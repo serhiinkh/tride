@@ -1,0 +1,5 @@
+project_id     = "your-gcp-project-id"
+region         = "us-central1"
+gemini_api_key = "paste-your-gemini-key-here"
+# image_tag is overridden after `gcloud builds submit`:
+#   terraform apply -var image_tag=$(git rev-parse --short HEAD)

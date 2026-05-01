@@ -1,0 +1,23 @@
+from functools import cached_property
+
+
+class GCSFileStorage:
+    def __init__(self, bucket_name: str) -> None:
+        self.bucket_name = bucket_name
+
+    @cached_property
+    def _bucket(self):
+        from google.cloud import storage  # imported lazily so local dev needn't install creds
+
+        return storage.Client().bucket(self.bucket_name)
+
+    def put(self, key: str, data: bytes, mime_type: str) -> None:
+        self._bucket.blob(key).upload_from_string(data, content_type=mime_type)
+
+    def get(self, key: str) -> bytes:
+        return self._bucket.blob(key).download_as_bytes()
+
+    def delete(self, key: str) -> None:
+        blob = self._bucket.blob(key)
+        if blob.exists():
+            blob.delete()
