@@ -1,0 +1,38 @@
+import json
+import logging
+from functools import cached_property
+from typing import Any
+
+from engine.queues.base import dispatch
+
+log = logging.getLogger(__name__)
+
+_QUEUE_KEY = "rag:jobs"
+
+
+class RedisQueue:
+    def __init__(self, url: str) -> None:
+        self.url = url
+
+    @cached_property
+    def _redis(self):
+        import redis
+
+        return redis.Redis.from_url(self.url)
+
+    def enqueue(self, task_name: str, payload: dict[str, Any]) -> None:
+        msg = json.dumps({"task": task_name, "payload": payload})
+        self._redis.rpush(_QUEUE_KEY, msg)
+
+    def run_worker(self) -> None:
+        log.info("redis worker started, blocking on %s", _QUEUE_KEY)
+        while True:
+            item = self._redis.blpop(_QUEUE_KEY, timeout=0)
+            if item is None:
+                continue
+            _, raw = item
+            try:
+                msg = json.loads(raw)
+                dispatch(msg["task"], msg.get("payload", {}))
+            except Exception:  # noqa: BLE001 — worker must not die on a bad message
+                log.exception("task failed")

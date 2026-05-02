@@ -26,22 +26,24 @@ The free tier comfortably covers the local quickstart below. See
 
 ## Local quickstart
 
-Requires Docker, Python 3.12+, and [`uv`](https://docs.astral.sh/uv/).
+Requires Docker, Python 3.12+, [`uv`](https://docs.astral.sh/uv/),
+Node 20+, and `pnpm` (auto-installed by Corepack).
 
 ```bash
 cp .env.example .env                   # then paste your GEMINI_API_KEY
-docker compose up -d                   # postgres + pgvector + redis
-uv sync
-uv run alembic upgrade head
-uv run python -m app.admin create-api-key --workspace default
-# ↑ prints `rag_...` — copy it into the API Key field in the UI
+make install                           # uv sync + pnpm install
+make migrate                           # apply alembic schema
 
-# in two separate terminals (or use a process manager):
-uv run uvicorn app.main:app --reload --port 8000
-uv run python -m app.worker
+# in three separate terminals:
+make dev                               # FastAPI on :8000 (also brings up postgres+redis)
+make worker                            # local Redis-queue worker
+make web                               # Vite dev server on :5173 (proxies API to :8000)
+
+# create an API key for the UI:
+uv run --package cli python -m cli.main create-api-key --workspace default
 ```
 
-Open <http://localhost:8000>.
+Open <http://localhost:5173>.
 
 ## End-to-end test
 
@@ -66,7 +68,7 @@ terraform apply -var project_id=<your-gcp-project>   # second pass wires Cloud R
 The Terraform stack creates: Cloud SQL (Postgres + pgvector), GCS bucket,
 Pub/Sub topic + push subscription with OIDC, Secret Manager entries,
 Artifact Registry repo, service accounts, and two Cloud Run services
-(`rag-api` and `rag-worker`).
+(`api` and `worker`).
 
 ## Architecture notes
 
@@ -124,24 +126,40 @@ land in the image layer — no HuggingFace pull on first request.
 ## Layout
 
 ```
-app/
-├── main.py                # FastAPI app
-├── worker.py              # local Redis worker entrypoint
-├── admin.py               # CLI: create-api-key, etc.
-├── config.py              # pydantic-settings
-├── db.py                  # SQLAlchemy session
-├── models.py              # ORM
-├── schemas.py             # Pydantic
-├── api/                   # routers
-├── auth/                  # api-key backend + middleware
-├── providers/             # Embedding / LLM (Gemini)
-├── storage/               # FileStorage: local | GCS
-├── queues/                # TaskQueue: redis | pubsub + task registry
-├── secrets/               # SecretProvider: env | Secret Manager
-├── vectors/               # VectorStore: pgvector + HNSW
-├── ingestion/             # Docling pipeline + Taskiq-style tasks
-├── filters/               # JSON filter DSL → SQLAlchemy
-└── rag/                   # query (RRF retrieve → LLM)
-infra/terraform/           # GCP modules + dev/prod environments
-web/                       # minimal vanilla-JS UI
+apps/
+├── api/                       # FastAPI HTTP surface
+│   └── src/api/
+│       ├── main.py
+│       ├── routers/           # thin: parse req → service → DTO → schema
+│       ├── services/          # FileService, VectorStoreService, AttachmentService, SearchService
+│       ├── auth/              # FastAPI middleware (key crypto in engine.auth)
+│       ├── vectors/, filters/ # pgvector hybrid search + JSON filter compiler
+│       └── schemas.py         # HTTP wire types
+├── worker/                    # Local Redis-queue worker
+│   └── src/worker/main.py
+├── cli/                       # Operator CLI (workspace + key admin)
+│   └── src/cli/main.py
+└── web/                       # Vite + React UI (@rag/web)
+
+python-packages/
+└── engine/                    # Shared engine code (api + worker + cli depend on it)
+    ├── alembic/               # migrations
+    └── src/engine/
+        ├── config.py, db.py
+        ├── models/            # ORM (one file per aggregate)
+        ├── repositories/      # data-access layer (returns ORM)
+        ├── dto/               # Pydantic data carriers between layers
+        ├── services/          # IngestionService (shared by api+worker)
+        ├── auth/api_key.py    # pure crypto (generate/hash/verify)
+        ├── ingestion/         # docling pipeline + queue handlers
+        └── providers/, queues/, secrets/, storage/
+
+packages/                      # JS/TS shared (stubs for now)
+├── ui/  tsconfig/  eslint-config/
+
+contracts/                     # OpenAPI contract (regenerated from FastAPI)
+infra/terraform/               # GCP modules + dev/prod environments
+docker-compose.yml             # local Postgres + Redis
+pyproject.toml                 # uv workspace root
+package.json + pnpm-workspace.yaml + turbo.json
 ```

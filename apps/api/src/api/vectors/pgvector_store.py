@@ -1,0 +1,141 @@
+"""pgvector-backed VectorStore.
+
+Hybrid retrieval via Reciprocal Rank Fusion (RRF):
+  - Vector ranker: cosine distance via `embedding <=> :qvec` (HNSW index)
+  - Lexical ranker: `ts_rank_cd(content_tsv, plainto_tsquery(:q))` (GIN index)
+
+Each ranker returns N candidates per store. Fuse:
+    rrf(c) = Σ 1 / (k + rank_in_ranker)
+across rankers where the chunk appears. No score normalization needed.
+"""
+
+from typing import Any
+from uuid import UUID
+
+from sqlalchemy import case, func, select
+from sqlalchemy.orm import Session
+
+from api.filters.compiler import compile_filter
+from engine.models import Chunk, VectorStoreFile
+from api.vectors.base import Hit
+
+
+class PgVectorStore:
+    def search(
+        self,
+        session: Session,
+        *,
+        workspace_id: UUID,
+        vector_store_ids: list[UUID],
+        query_text: str,
+        query_embedding: list[float],
+        top_k: int = 5,
+        score_threshold: float = 0.0,
+        filter: dict[str, Any] | None = None,
+        candidates_per_ranker: int = 50,
+        rrf_k: int = 60,
+    ) -> list[Hit]:
+        if not vector_store_ids:
+            return []
+
+        attr_clause = compile_filter(filter, VectorStoreFile.attributes) if filter else None
+
+        # ---- vector ranker ----
+        vec_q = (
+            select(
+                Chunk.id.label("chunk_id"),
+                func.row_number()
+                .over(order_by=Chunk.embedding.cosine_distance(query_embedding))
+                .label("rank"),
+            )
+            .join(VectorStoreFile, VectorStoreFile.id == Chunk.vector_store_file_id)
+            .where(
+                Chunk.workspace_id == workspace_id,
+                Chunk.vector_store_id.in_(vector_store_ids),
+                Chunk.embedding.is_not(None),
+                VectorStoreFile.status == "completed",
+            )
+            .order_by(Chunk.embedding.cosine_distance(query_embedding))
+            .limit(candidates_per_ranker)
+        )
+        if attr_clause is not None:
+            vec_q = vec_q.where(attr_clause)
+        vec_subq = vec_q.subquery("vec")
+
+        # ---- lexical (BM25-ish) ranker ----
+        ts_query = func.plainto_tsquery("english", query_text)
+        rank_expr = func.ts_rank_cd(Chunk.content_tsv, ts_query)
+        lex_q = (
+            select(
+                Chunk.id.label("chunk_id"),
+                func.row_number().over(order_by=rank_expr.desc()).label("rank"),
+            )
+            .join(VectorStoreFile, VectorStoreFile.id == Chunk.vector_store_file_id)
+            .where(
+                Chunk.workspace_id == workspace_id,
+                Chunk.vector_store_id.in_(vector_store_ids),
+                Chunk.content_tsv.op("@@")(ts_query),
+                VectorStoreFile.status == "completed",
+            )
+            .order_by(rank_expr.desc())
+            .limit(candidates_per_ranker)
+        )
+        if attr_clause is not None:
+            lex_q = lex_q.where(attr_clause)
+        lex_subq = lex_q.subquery("lex")
+
+        # ---- RRF fusion via FULL OUTER JOIN ----
+        # Joining (instead of UNION+SUM) preserves each ranker's rank so the
+        # response can show *why* a chunk surfaced, not just the fused score.
+        k = float(rrf_k)
+        chunk_id_col = func.coalesce(vec_subq.c.chunk_id, lex_subq.c.chunk_id).label("chunk_id")
+        vec_contrib = case((vec_subq.c.rank.is_not(None), 1.0 / (k + vec_subq.c.rank)), else_=0.0)
+        lex_contrib = case((lex_subq.c.rank.is_not(None), 1.0 / (k + lex_subq.c.rank)), else_=0.0)
+        score_col = (vec_contrib + lex_contrib).label("score")
+
+        fused = (
+            select(
+                chunk_id_col,
+                vec_subq.c.rank.label("vector_rank"),
+                lex_subq.c.rank.label("lexical_rank"),
+                score_col,
+            )
+            .select_from(vec_subq.join(lex_subq, vec_subq.c.chunk_id == lex_subq.c.chunk_id, full=True))
+            .where(score_col >= score_threshold)
+            .order_by(score_col.desc())
+            .limit(top_k)
+            .subquery("fused")
+        )
+
+        # ---- enrich with chunk + file data ----
+        rows = session.execute(
+            select(
+                Chunk.id,
+                Chunk.vector_store_file_id,
+                Chunk.vector_store_id,
+                VectorStoreFile.file_id,
+                Chunk.content,
+                Chunk.page_no,
+                fused.c.score,
+                fused.c.vector_rank,
+                fused.c.lexical_rank,
+            )
+            .join(fused, fused.c.chunk_id == Chunk.id)
+            .join(VectorStoreFile, VectorStoreFile.id == Chunk.vector_store_file_id)
+            .order_by(fused.c.score.desc())
+        ).all()
+
+        return [
+            Hit(
+                chunk_id=r[0],
+                vector_store_file_id=r[1],
+                vector_store_id=r[2],
+                file_id=r[3],
+                content=r[4],
+                page_no=r[5],
+                score=float(r[6]),
+                vector_rank=int(r[7]) if r[7] is not None else None,
+                lexical_rank=int(r[8]) if r[8] is not None else None,
+            )
+            for r in rows
+        ]
