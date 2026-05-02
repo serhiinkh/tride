@@ -10,7 +10,11 @@ from engine import ingestion  # noqa: F401  -- registers task handlers (worker m
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 
 settings = get_settings()
-app = FastAPI(title="RAG Engine", version="0.1.0")
+app = FastAPI(
+    title="Tride",
+    description="AI knowledge layer for engineering teams",
+    version="0.1.0",
+)
 
 
 @app.get("/healthz", include_in_schema=False)

@@ -4,12 +4,13 @@ These tests run against a *live* stack — start `make dev` and `make worker` in
 two terminals before invoking `make smoke`. The API URL defaults to
 http://127.0.0.1:8000 and can be overridden via SMOKE_API_URL.
 
-Auth is cookie-based. The session-scoped `admin_session` fixture bootstraps
-the first user as admin (or logs in if they already exist), then every
-project-scoped test gets a fresh project owned by that admin.
+Auth is cookie-based. The session-scoped `admin_session` fixture logs in (or
+bootstraps if needed) using the **shared dev admin** credentials. Manual UI
+work uses the same admin via `make seed-admin`, so smoke and manual dev
+coexist on the same DB without one blocking the other.
 
-Admin must exist for *any* test in this directory, so admin_session is
-autouse=True.
+Override the credentials with TRIDE_ADMIN_EMAIL / TRIDE_ADMIN_PASSWORD env
+vars if you want a non-default admin.
 """
 
 from __future__ import annotations
@@ -21,8 +22,8 @@ from collections.abc import Iterator
 import httpx
 import pytest
 
-ADMIN_EMAIL = "smoke-admin@example.com"
-ADMIN_PASSWORD = "smoke-admin-password-12345"
+ADMIN_EMAIL = os.environ.get("TRIDE_ADMIN_EMAIL", "admin@example.com")
+ADMIN_PASSWORD = os.environ.get("TRIDE_ADMIN_PASSWORD", "tride-admin-password-12345")
 
 
 @pytest.fixture(scope="session")
@@ -58,7 +59,7 @@ def admin_session(api_url: str) -> Iterator[httpx.Client]:
                 json={
                     "email": ADMIN_EMAIL,
                     "password": ADMIN_PASSWORD,
-                    "name": "Smoke Admin",
+                    "name": "Tride Admin",
                 },
             )
             if r.status_code != 201:

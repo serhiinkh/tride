@@ -23,9 +23,7 @@ export function AppShell() {
   return (
     <div className="flex min-h-screen flex-col bg-background text-foreground">
       <header className="flex h-14 items-center justify-between border-b border-border px-6">
-        <div className="text-sm font-semibold tracking-tight">
-          Project Knowledge Hub
-        </div>
+        <div className="text-base font-semibold tracking-tight">Tride</div>
 
         {user && (
           <DropdownMenu>

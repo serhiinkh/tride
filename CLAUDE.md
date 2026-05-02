@@ -29,13 +29,15 @@ For local dev, run `make dev`, `make worker`, `make web` in three terminals.
 
 ## Bootstrap a fresh install
 
-Auth is browser-only: HttpOnly cookie session, JWT inside. There's no API-key auth and no separate admin command — the **first user to register on a fresh install becomes admin**:
+Auth is browser-only: HttpOnly cookie session, JWT inside. There's no API-key auth — the **first user to register on a fresh install becomes admin**.
 
-```bash
-curl -X POST localhost:8000/v1/auth/register \
-     -H "Content-Type: application/json" \
-     -d '{"email":"you@example.com","password":"some-password-12345","name":"You"}'
-```
+The shared dev admin (used by both manual UI dev and the smoke suite) lives at:
+- Email:    `admin@example.com`
+- Password: `tride-admin-password-12345`
+
+After `make reset-db` (or on first install) run `make seed-admin` to create it. The target is idempotent (login-first; only registers if login fails). Override with `TRIDE_ADMIN_EMAIL=… TRIDE_ADMIN_PASSWORD=… make seed-admin`.
+
+Smoke tests use the same admin (read from `tests/smoke/conftest.py`'s `ADMIN_EMAIL` / `ADMIN_PASSWORD`, which honor the same `TRIDE_ADMIN_*` env vars). This means manual dev + `make smoke` coexist on the same DB without conflicts.
 
 Subsequent registrations require an admin's session cookie.
 

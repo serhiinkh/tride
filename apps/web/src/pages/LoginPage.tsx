@@ -41,7 +41,7 @@ export function LoginPage() {
       <div className="mb-6 space-y-1">
         <h1 className="text-lg font-semibold tracking-tight">Sign in</h1>
         <p className="text-xs text-muted-foreground">
-          Sign in to your Project Knowledge Hub.
+          Continue to your projects.
         </p>
       </div>
 

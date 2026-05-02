@@ -39,8 +39,11 @@ function AuthLayout() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-background p-6">
       <div className="w-full max-w-sm space-y-6">
-        <div className="text-center text-sm font-semibold tracking-tight">
-          Project Knowledge Hub
+        <div className="text-center">
+          <div className="text-2xl font-semibold tracking-tight">Tride</div>
+          <p className="mt-1 text-xs text-muted-foreground">
+            AI knowledge layer for engineering teams
+          </p>
         </div>
         <Outlet />
       </div>

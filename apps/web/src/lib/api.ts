@@ -83,6 +83,39 @@ export type Project = {
 export type ProjectCreateInput = { name: string; description?: string };
 export type ProjectUpdateInput = { name?: string; description?: string };
 
+export type AttachmentStatus = "in_progress" | "completed" | "failed";
+
+export type Attachment = {
+  id: string;
+  store_id: string;
+  status: AttachmentStatus;
+  attributes: Record<string, unknown>;
+  chunking_strategy: Record<string, unknown>;
+  pending_chunk_count: number | null;
+  error: string | null;
+  created_at: string;
+  completed_at: string | null;
+};
+
+export type ProjectFile = {
+  id: string;
+  project_id: string;
+  filename: string;
+  mime_type: string;
+  byte_size: number;
+  sha256: string;
+  created_at: string;
+  attachments: Attachment[];
+};
+
+export type FileUploadInput = {
+  file: File;
+  /** Optional override; defaults to {} server-side. */
+  chunkingStrategy?: Record<string, unknown>;
+  /** Optional StoreFile-level attributes for filter-time scoping. */
+  attributes?: Record<string, unknown>;
+};
+
 // --- Namespaced surface ---
 
 export const api = {
@@ -103,5 +136,24 @@ export const api = {
       apiFetch(`/v1/projects/${id}`, { method: "PATCH", body: JSON.stringify(input) }),
     delete: (id: string): Promise<void> =>
       apiFetch(`/v1/projects/${id}`, { method: "DELETE" }),
+  },
+  files: {
+    list: (projectId: string): Promise<ProjectFile[]> =>
+      apiFetch(`/v1/projects/${projectId}/files`),
+    get: (projectId: string, fileId: string): Promise<ProjectFile> =>
+      apiFetch(`/v1/projects/${projectId}/files/${fileId}`),
+    upload: (projectId: string, input: FileUploadInput): Promise<ProjectFile> => {
+      const fd = new FormData();
+      fd.append("file", input.file);
+      if (input.chunkingStrategy) {
+        fd.append("chunking_strategy", JSON.stringify(input.chunkingStrategy));
+      }
+      if (input.attributes) {
+        fd.append("attributes", JSON.stringify(input.attributes));
+      }
+      return apiFetch(`/v1/projects/${projectId}/files`, { method: "POST", body: fd });
+    },
+    delete: (projectId: string, fileId: string): Promise<void> =>
+      apiFetch(`/v1/projects/${projectId}/files/${fileId}`, { method: "DELETE" }),
   },
 };

@@ -1,12 +1,8 @@
 """Smoke tests for browser-session (cookie) auth.
 
-Independent of the API-key auth tests (`test_auth.py`). Both modes coexist;
-this file only exercises the new `/v1/auth/*` routes.
-
-The admin_session fixture handles bootstrap:
-  - if the users table is empty, registers the first user (auto-becomes admin)
-  - otherwise logs in with the seeded admin credentials
-That way these tests are idempotent across runs.
+Exercises the `/v1/auth/*` routes. The shared `admin_session` fixture +
+admin credentials live in conftest.py so manual dev (`make seed-admin`) and
+the smoke suite share the same admin user.
 """
 
 from __future__ import annotations
@@ -14,44 +10,8 @@ from __future__ import annotations
 import secrets
 
 import httpx
-import pytest
 
-ADMIN_EMAIL = "smoke-admin@example.com"
-ADMIN_PASSWORD = "smoke-admin-password-12345"
-
-
-@pytest.fixture(scope="session", autouse=True)
-def admin_session(api_url: str):
-    """httpx.Client whose cookie jar holds a valid admin session.
-
-    autouse=True so the bootstrap (register-then-login) runs before any test in
-    this module — including tests that don't take `admin_session` as a parameter
-    but assume at least one user exists in the DB."""
-    with httpx.Client(base_url=api_url, timeout=10.0) as client:
-        r = client.post(
-            "/v1/auth/login",
-            json={"email": ADMIN_EMAIL, "password": ADMIN_PASSWORD},
-        )
-        if r.status_code != 200:
-            # bootstrap path: no admin yet, so register-then-login
-            r = client.post(
-                "/v1/auth/register",
-                json={
-                    "email": ADMIN_EMAIL,
-                    "password": ADMIN_PASSWORD,
-                    "name": "Smoke Admin",
-                },
-            )
-            if r.status_code != 201:
-                pytest.skip(
-                    f"could not bootstrap admin (login {r.status_code}, register {r.status_code}): {r.text}"
-                )
-            r = client.post(
-                "/v1/auth/login",
-                json={"email": ADMIN_EMAIL, "password": ADMIN_PASSWORD},
-            )
-            r.raise_for_status()
-        yield client
+from tests.smoke.conftest import ADMIN_EMAIL, ADMIN_PASSWORD
 
 
 def test_unauthenticated_me_returns_401(api_url: str) -> None:

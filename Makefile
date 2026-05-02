@@ -1,4 +1,10 @@
-.PHONY: help install up down migrate reset-db dev api worker web build typecheck skills smoke
+.PHONY: help install up down migrate reset-db seed-admin dev api worker web build typecheck skills smoke
+
+# Shared dev admin — used by `make seed-admin` AND by the smoke-test fixtures so
+# both can coexist on the same DB. Override via env or `make seed-admin EMAIL=… PASSWORD=…`.
+TRIDE_ADMIN_EMAIL    ?= admin@example.com
+TRIDE_ADMIN_PASSWORD ?= tride-admin-password-12345
+TRIDE_API_URL        ?= http://127.0.0.1:8000
 
 # Auto-load .env so targets that cd into a subdir still see DATABASE_URL etc.
 ifneq (,$(wildcard .env))
@@ -14,6 +20,7 @@ help:
 	@echo "  make down       Stop Postgres + Redis"
 	@echo "  make migrate    Run alembic migrations"
 	@echo "  make reset-db   DESTRUCTIVE: drop public schema + re-migrate from scratch"
+	@echo "  make seed-admin Create the shared dev admin (idempotent; needs make dev running)"
 	@echo "  make dev        Start API with autoreload (depends on: up, migrate)"
 	@echo "  make api        Alias for make dev"
 	@echo "  make worker     Start the worker"
@@ -43,6 +50,32 @@ migrate:
 reset-db:
 	docker compose exec -T postgres psql -U rag -d rag -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public; GRANT ALL ON SCHEMA public TO rag; GRANT ALL ON SCHEMA public TO public;"
 	$(MAKE) migrate
+
+# Ensures the shared dev admin exists. Idempotent:
+#  1. Try login → 200 means user exists with these creds; done.
+#  2. Else try register → 201 means we bootstrapped the first admin; done.
+#  3. Else fail with the underlying status (403 = different admin, 401 wrong pw, etc.)
+seed-admin:
+	@echo "Seeding admin: $(TRIDE_ADMIN_EMAIL)"
+	@login_status=$$(curl -s -o /dev/null -w "%{http_code}" -X POST "$(TRIDE_API_URL)/v1/auth/login" \
+		-H "Content-Type: application/json" \
+		-d '{"email":"$(TRIDE_ADMIN_EMAIL)","password":"$(TRIDE_ADMIN_PASSWORD)"}'); \
+	if [ "$$login_status" = "200" ]; then \
+		echo "  already exists (login OK)"; exit 0; \
+	fi; \
+	if [ "$$login_status" = "000" ]; then \
+		echo "  API not reachable at $(TRIDE_API_URL). is 'make dev' running?"; exit 1; \
+	fi; \
+	register_status=$$(curl -s -o /dev/null -w "%{http_code}" -X POST "$(TRIDE_API_URL)/v1/auth/register" \
+		-H "Content-Type: application/json" \
+		-d '{"email":"$(TRIDE_ADMIN_EMAIL)","password":"$(TRIDE_ADMIN_PASSWORD)","name":"Tride Admin"}'); \
+	case "$$register_status" in \
+		201) echo "  created. login with $(TRIDE_ADMIN_EMAIL) / $(TRIDE_ADMIN_PASSWORD)" ;; \
+		403) echo "  bootstrap blocked: a different admin already exists (login returned $$login_status)."; \
+		     echo "  use 'make reset-db' to wipe, or pick a different TRIDE_ADMIN_EMAIL."; exit 1 ;; \
+		409) echo "  user with this email exists but the configured password doesn't match"; exit 1 ;; \
+		*)   echo "  unexpected register status $$register_status (login was $$login_status)"; exit 1 ;; \
+	esac
 
 dev: up migrate
 	uv run --package api uvicorn api.main:app --reload --host 0.0.0.0 --port 8000
