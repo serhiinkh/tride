@@ -1,10 +1,12 @@
-.PHONY: help install up down migrate dev api worker web build typecheck
+.PHONY: help install up down migrate dev api worker web build typecheck key
 
 # Auto-load .env so targets that cd into a subdir still see DATABASE_URL etc.
 ifneq (,$(wildcard .env))
 include .env
 export
 endif
+
+WORKSPACE ?= default
 
 help:
 	@echo "Targets:"
@@ -16,6 +18,7 @@ help:
 	@echo "  make api        Alias for make dev"
 	@echo "  make worker     Start the worker"
 	@echo "  make web        Start Vite dev server on :5173"
+	@echo "  make key        Mint an API key (vars: WORKSPACE=default LABEL=)"
 	@echo "  make build      pnpm turbo build"
 	@echo "  make typecheck  pnpm turbo typecheck"
 
@@ -42,6 +45,9 @@ worker:
 
 web:
 	pnpm --filter @rag/web dev
+
+key:
+	uv run --package cli python -m cli.main create-api-key --workspace $(WORKSPACE) $(if $(LABEL),--label $(LABEL))
 
 build:
 	pnpm turbo build

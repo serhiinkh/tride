@@ -73,10 +73,12 @@ export function SettingsPage() {
       <Card className="p-4">
         <div className="text-sm font-semibold">How to mint a key</div>
         <pre className="mt-2 overflow-x-auto rounded bg-muted p-3 font-mono text-[11px] scrollbar-thin">
-          uv run python -m app.admin create-api-key --workspace default
+          make key
         </pre>
         <p className="mt-2 text-xs text-muted-foreground">
-          Keys are bcrypt-hashed and shown once. The prefix (first 12 chars) is
+          Defaults to <code className="font-mono">workspace=default</code>. Override with{" "}
+          <code className="font-mono">make key WORKSPACE=myteam LABEL=dev</code>.
+          Keys are bcrypt-hashed and shown once; the prefix (first 12 chars) is
           indexed for O(1) lookup.
         </p>
       </Card>
