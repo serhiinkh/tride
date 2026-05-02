@@ -67,6 +67,10 @@ export type User = {
 
 export type LoginInput = { email: string; password: string };
 export type RegisterInput = { email: string; password: string; name?: string };
+export type ActivateInput = { token: string; password: string; name?: string };
+
+export type RegistrationStatus = { bootstrap: boolean };
+export type Invitation = { email: string };
 
 export type ProjectRole = "owner" | "member";
 
@@ -116,6 +120,22 @@ export type FileUploadInput = {
   attributes?: Record<string, unknown>;
 };
 
+export type Member = {
+  project_id: string;
+  user_id: string;
+  email: string;
+  name: string | null;
+  role: ProjectRole;
+  added_at: string;
+  /** True when the user has been invited but hasn't activated their account. */
+  is_pending: boolean;
+  /** Set only on the response of POST /members for a freshly-created pending
+   *  user; gives the admin a link to share while we don't have email yet. */
+  activation_url: string | null;
+};
+
+export type AddMemberInput = { email: string };
+
 // --- Namespaced surface ---
 
 export const api = {
@@ -126,6 +146,12 @@ export const api = {
     register: (input: RegisterInput): Promise<User> =>
       apiFetch("/v1/auth/register", { method: "POST", body: JSON.stringify(input) }),
     logout: (): Promise<void> => apiFetch("/v1/auth/logout", { method: "POST" }),
+    registrationStatus: (): Promise<RegistrationStatus> =>
+      apiFetch("/v1/auth/registration-status"),
+    invitation: (token: string): Promise<Invitation> =>
+      apiFetch(`/v1/auth/invitation/${encodeURIComponent(token)}`),
+    activate: (input: ActivateInput): Promise<User> =>
+      apiFetch("/v1/auth/activate", { method: "POST", body: JSON.stringify(input) }),
   },
   projects: {
     list: (): Promise<Project[]> => apiFetch("/v1/projects"),
@@ -155,5 +181,23 @@ export const api = {
     },
     delete: (projectId: string, fileId: string): Promise<void> =>
       apiFetch(`/v1/projects/${projectId}/files/${fileId}`, { method: "DELETE" }),
+  },
+  members: {
+    list: (projectId: string): Promise<Member[]> =>
+      apiFetch(`/v1/projects/${projectId}/members`),
+    add: (projectId: string, input: AddMemberInput): Promise<Member> =>
+      apiFetch(`/v1/projects/${projectId}/members`, {
+        method: "POST",
+        body: JSON.stringify(input),
+      }),
+    remove: (projectId: string, userId: string): Promise<void> =>
+      apiFetch(`/v1/projects/${projectId}/members/${userId}`, { method: "DELETE" }),
+    resendInvite: (
+      projectId: string,
+      userId: string,
+    ): Promise<{ activation_url: string }> =>
+      apiFetch(`/v1/projects/${projectId}/members/${userId}/resend-invite`, {
+        method: "POST",
+      }),
   },
 };

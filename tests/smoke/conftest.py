@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import os
 import secrets
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 
 import httpx
 import pytest
@@ -54,6 +54,9 @@ def admin_session(api_url: str) -> Iterator[httpx.Client]:
             json={"email": ADMIN_EMAIL, "password": ADMIN_PASSWORD},
         )
         if r.status_code != 200:
+            # Bootstrap path: only works while the users table is empty. The
+            # bootstrap-register endpoint also auto-logs the admin in via the
+            # session cookie, so no follow-up login is needed.
             r = client.post(
                 "/v1/auth/register",
                 json={
@@ -67,11 +70,6 @@ def admin_session(api_url: str) -> Iterator[httpx.Client]:
                     f"could not bootstrap admin user (register {r.status_code}): {r.text}",
                     returncode=2,
                 )
-            r = client.post(
-                "/v1/auth/login",
-                json={"email": ADMIN_EMAIL, "password": ADMIN_PASSWORD},
-            )
-            r.raise_for_status()
         yield client
 
 
@@ -85,3 +83,49 @@ def admin_project(admin_session: httpx.Client) -> Iterator[str]:
     project_id = r.json()["id"]
     yield project_id
     admin_session.delete(f"/v1/projects/{project_id}")
+
+
+@pytest.fixture()
+def make_user(
+    admin_session: httpx.Client, api_url: str
+) -> Callable[..., dict]:
+    """Factory for fully-activated non-admin users.
+
+    Direct registration is closed after bootstrap, so creating a user requires
+    going through the invitation flow:
+      1. admin spins up a throwaway project,
+      2. admin POSTs /members with the invitee's email — backend creates the
+         pending account + activation token,
+      3. invitee POSTs /v1/auth/activate with the token + chosen password,
+      4. throwaway project is deleted (membership cascades, user remains).
+
+    The returned user has zero project memberships, which is what most tests
+    that need an "outsider" actually want."""
+    def _make(*, email: str | None = None, password: str = "user-password-12345",
+              name: str = "Smoke User") -> dict:
+        email = email or f"user-{secrets.token_hex(4)}@example.com"
+        proj = admin_session.post(
+            "/v1/projects", json={"name": f"tmp-invite-{secrets.token_hex(3)}"}
+        )
+        proj.raise_for_status()
+        project_id = proj.json()["id"]
+        try:
+            inv = admin_session.post(
+                f"/v1/projects/{project_id}/members", json={"email": email}
+            )
+            inv.raise_for_status()
+            activation_url = inv.json()["activation_url"]
+            assert activation_url, "expected activation_url for newly-invited user"
+            token = activation_url.split("token=", 1)[1]
+            r = httpx.post(
+                f"{api_url}/v1/auth/activate",
+                json={"token": token, "password": password, "name": name},
+                timeout=10.0,
+            )
+            r.raise_for_status()
+            user_id = r.json()["id"]
+        finally:
+            admin_session.delete(f"/v1/projects/{project_id}")
+        return {"email": email, "password": password, "id": user_id}
+
+    return _make

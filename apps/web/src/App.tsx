@@ -4,7 +4,10 @@ import { AppShell } from "@/components/AppShell";
 import { RedirectIfAuthed } from "@/components/RedirectIfAuthed";
 import { RequireAuth } from "@/components/RequireAuth";
 import { LoginPage } from "@/pages/LoginPage";
-import { ProjectDetailPage } from "@/pages/ProjectDetailPage";
+import { ProjectFilesTab } from "@/pages/ProjectFilesTab";
+import { ProjectLayout } from "@/pages/ProjectLayout";
+import { ProjectMembersTab } from "@/pages/ProjectMembersTab";
+import { ProjectSettingsTab } from "@/pages/ProjectSettingsTab";
 import { ProjectsPage } from "@/pages/ProjectsPage";
 import { RegisterPage } from "@/pages/RegisterPage";
 
@@ -25,7 +28,14 @@ export function App() {
       <Route element={<RequireAuth />}>
         <Route element={<AppShell />}>
           <Route path="/projects" element={<ProjectsPage />} />
-          <Route path="/projects/:projectId" element={<ProjectDetailPage />} />
+
+          {/* Per-project layout with URL-based tabs. */}
+          <Route path="/projects/:projectId" element={<ProjectLayout />}>
+            <Route index element={<Navigate to="files" replace />} />
+            <Route path="files" element={<ProjectFilesTab />} />
+            <Route path="members" element={<ProjectMembersTab />} />
+            <Route path="settings" element={<ProjectSettingsTab />} />
+          </Route>
         </Route>
       </Route>
 

@@ -29,3 +29,6 @@ class ProjectMemberDTO(BaseModel):
     name: str | None
     role: str
     added_at: datetime
+    # True iff the user hasn't activated their account yet (admin invited them
+    # but they haven't followed the activation link to set a password).
+    is_pending: bool = False

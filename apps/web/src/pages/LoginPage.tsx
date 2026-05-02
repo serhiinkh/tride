@@ -28,9 +28,20 @@ export function LoginPage() {
   const onSubmit = (data: FormData) =>
     login.mutate(data, {
       onError: (err) => {
-        if (err instanceof ApiError && err.status === 401) {
-          form.setError("password", { message: "invalid email or password" });
-          return;
+        if (err instanceof ApiError) {
+          if (err.status === 401) {
+            form.setError("password", { message: "invalid email or password" });
+            return;
+          }
+          if (err.status === 403) {
+            // Pending invitation — guide the user back to their activation link
+            // rather than letting them retype passwords forever.
+            form.setError("email", {
+              message:
+                "this account hasn't been activated yet — open your invitation link to set a password",
+            });
+            return;
+          }
         }
         toast.error("Login failed", { description: err.message });
       },

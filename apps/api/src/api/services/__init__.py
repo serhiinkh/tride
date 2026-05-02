@@ -7,7 +7,6 @@ from api.services.file_service import (
 from api.services.project_service import (
     CannotRemoveLastOwnerError,
     MemberAlreadyExistsError,
-    MemberEmailNotFoundError,
     ProjectNotFoundError,
     ProjectService,
 )
@@ -25,7 +24,6 @@ __all__ = [
     "FileService",
     "FileTooLargeError",
     "MemberAlreadyExistsError",
-    "MemberEmailNotFoundError",
     "ProjectNotFoundError",
     "ProjectService",
     "PromptDebugDTO",

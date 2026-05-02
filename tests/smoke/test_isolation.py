@@ -2,25 +2,20 @@
 
 from __future__ import annotations
 
-import secrets
+from collections.abc import Callable
 
 import httpx
 import pytest
 
 
 @pytest.fixture()
-def outsider_session(admin_session: httpx.Client, api_url: str):
+def outsider_session(make_user: Callable[..., dict], api_url: str):
     """A second user that is NOT a member of admin_project."""
-    email = f"outsider-{secrets.token_hex(4)}@example.com"
-    password = "outsider-password-12345"
-    r = admin_session.post(
-        "/v1/auth/register",
-        json={"email": email, "password": password, "name": "Outsider"},
-    )
-    r.raise_for_status()
+    user = make_user()
     with httpx.Client(base_url=api_url, timeout=10.0) as client:
         client.post(
-            "/v1/auth/login", json={"email": email, "password": password}
+            "/v1/auth/login",
+            json={"email": user["email"], "password": user["password"]},
         ).raise_for_status()
         yield client
 

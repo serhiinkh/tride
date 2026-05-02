@@ -2,25 +2,29 @@
 
 from __future__ import annotations
 
+import logging
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
 from api.auth.membership import Role, require_project_member
-from api.dependencies import get_project_service
-from api.schemas import MemberInvite, MemberOut
+from api.dependencies import get_auth_service, get_project_service
+from api.schemas import MemberInvite, MemberOut, ResendInviteOut
 from api.services import (
     CannotRemoveLastOwnerError,
     MemberAlreadyExistsError,
-    MemberEmailNotFoundError,
     ProjectService,
 )
+from api.services.auth_service import AuthService, UserNotFoundError
+from engine.config import get_settings
 from engine.dto import ProjectMemberDTO
 
 router = APIRouter(
     prefix="/v1/projects/{project_id}/members",
     tags=["members"],
 )
+
+log = logging.getLogger(__name__)
 
 
 @router.post("", response_model=MemberOut, status_code=status.HTTP_201_CREATED)
@@ -31,12 +35,18 @@ def invite_member(
     svc: ProjectService = Depends(get_project_service),
 ) -> MemberOut:
     try:
-        dto = svc.add_member(project_id=project_id, email=body.email, role=body.role)
-    except MemberEmailNotFoundError:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "no user with that email")
+        dto, activation_token = svc.add_member(project_id=project_id, email=body.email)
     except MemberAlreadyExistsError:
         raise HTTPException(status.HTTP_409_CONFLICT, "user is already a member")
-    return _to_out(dto)
+
+    activation_url: str | None = None
+    if activation_token is not None:
+        activation_url = f"{get_settings().web_base_url}/register?token={activation_token}"
+        log.info(
+            "invitation: project=%s email=%s activation_url=%s",
+            project_id, body.email, activation_url,
+        )
+    return _to_out(dto, activation_url=activation_url)
 
 
 @router.get("", response_model=list[MemberOut])
@@ -46,6 +56,39 @@ def list_members(
     svc: ProjectService = Depends(get_project_service),
 ) -> list[MemberOut]:
     return [_to_out(m) for m in svc.list_members(project_id)]
+
+
+@router.post("/{member_user_id}/resend-invite", response_model=ResendInviteOut)
+def resend_invite(
+    project_id: UUID,
+    member_user_id: UUID,
+    _: object = Depends(require_project_member(Role.owner)),
+    svc: ProjectService = Depends(get_project_service),
+    auth: AuthService = Depends(get_auth_service),
+) -> ResendInviteOut:
+    """Issue a fresh activation token for a still-pending member and return
+    the new URL. Use case: admin closed the original invite toast and needs
+    the link again."""
+    members = svc.list_members(project_id)
+    member = next((m for m in members if m.user_id == member_user_id), None)
+    if member is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "no such member")
+    if not member.is_pending:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "member is already activated"
+        )
+
+    try:
+        token = auth.regenerate_activation_token(user_id=member_user_id)
+    except UserNotFoundError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "no such user")
+
+    activation_url = f"{get_settings().web_base_url}/register?token={token}"
+    log.info(
+        "invitation resent: project=%s email=%s activation_url=%s",
+        project_id, member.email, activation_url,
+    )
+    return ResendInviteOut(activation_url=activation_url)
 
 
 @router.delete("/{member_user_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -63,7 +106,7 @@ def remove_member(
         )
 
 
-def _to_out(dto: ProjectMemberDTO) -> MemberOut:
+def _to_out(dto: ProjectMemberDTO, *, activation_url: str | None = None) -> MemberOut:
     return MemberOut(
         project_id=dto.project_id,
         user_id=dto.user_id,
@@ -71,4 +114,6 @@ def _to_out(dto: ProjectMemberDTO) -> MemberOut:
         name=dto.name,
         role=dto.role,
         added_at=dto.added_at,
+        is_pending=dto.is_pending,
+        activation_url=activation_url,
     )

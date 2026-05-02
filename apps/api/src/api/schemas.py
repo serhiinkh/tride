@@ -9,6 +9,8 @@ from pydantic import BaseModel, EmailStr, Field
 
 
 class RegisterRequest(BaseModel):
+    """Bootstrap-only direct registration (first user becomes admin)."""
+
     email: EmailStr
     password: str = Field(min_length=8, max_length=200)
     name: str | None = None
@@ -25,6 +27,28 @@ class UserOut(BaseModel):
     name: str | None
     is_admin: bool
     created_at: datetime
+
+
+class RegistrationStatusOut(BaseModel):
+    """Tells the web UI whether `/v1/auth/register` is open or invite-only.
+
+    `bootstrap` is True iff zero users exist; the next `register` call will be
+    accepted and the resulting user becomes admin."""
+
+    bootstrap: bool
+
+
+class InvitationOut(BaseModel):
+    """Public view of a pending invitation: enough for the activation form to
+    confirm the email but never reveals other account fields."""
+
+    email: EmailStr
+
+
+class ActivateRequest(BaseModel):
+    token: str
+    password: str = Field(min_length=8, max_length=200)
+    name: str | None = None
 
 
 # --- Projects ---
@@ -53,8 +77,11 @@ class ProjectOut(BaseModel):
 
 
 class MemberInvite(BaseModel):
+    """Add `email` to a project. Always invited as `member` for now — owners can
+    promote later. If no user has this email, one is created on the fly and an
+    activation link is returned in the response."""
+
     email: EmailStr
-    role: str = Field(default="member", pattern="^(owner|member)$")
 
 
 class MemberOut(BaseModel):
@@ -64,6 +91,15 @@ class MemberOut(BaseModel):
     name: str | None
     role: str
     added_at: datetime
+    is_pending: bool = False
+    # Only set when this response is for a newly-invited user (POST /members
+    # auto-created the account). The activation URL the admin can copy/share
+    # while we don't have email delivery wired up. Cleared on subsequent GETs.
+    activation_url: str | None = None
+
+
+class ResendInviteOut(BaseModel):
+    activation_url: str
 
 
 # --- Files (attachments embedded inline) ---

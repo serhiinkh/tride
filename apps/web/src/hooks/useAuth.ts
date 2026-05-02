@@ -50,12 +50,25 @@ export function useRegister() {
     ApiError,
     { email: string; password: string; name?: string }
   >({
-    mutationFn: async (input) => {
-      // Register doesn't return a session cookie — log in immediately so the
-      // user lands authenticated.
-      await api.auth.register(input);
-      return api.auth.login({ email: input.email, password: input.password });
+    mutationFn: api.auth.register,
+    onSuccess: (user) => {
+      // The register endpoint sets the session cookie itself (bootstrap admin
+      // path), so we just need to seed the cache and route.
+      qc.setQueryData(ME_KEY, user);
+      navigate("/projects", { replace: true });
     },
+  });
+}
+
+export function useActivate() {
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+  return useMutation<
+    User,
+    ApiError,
+    { token: string; password: string; name?: string }
+  >({
+    mutationFn: api.auth.activate,
     onSuccess: (user) => {
       qc.setQueryData(ME_KEY, user);
       navigate("/projects", { replace: true });

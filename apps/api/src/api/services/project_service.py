@@ -8,6 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from api.repositories import StoreRepository
+from api.services.auth_service import AuthService
 from engine.config import get_settings
 from engine.dto import ProjectDTO, ProjectMemberDTO
 from engine.models import Project, ProjectMember, Store
@@ -20,10 +21,6 @@ from engine.repositories import (
 
 class ProjectNotFoundError(LookupError):
     """Raised when the project doesn't exist (or the caller isn't a member of it)."""
-
-
-class MemberEmailNotFoundError(LookupError):
-    """Raised when adding a member by email and no user has that email."""
 
 
 class MemberAlreadyExistsError(ValueError):
@@ -114,10 +111,24 @@ class ProjectService:
 
     def add_member(
         self, *, project_id: UUID, email: str, role: str = "member"
-    ) -> ProjectMemberDTO:
+    ) -> tuple[ProjectMemberDTO, str | None]:
+        """Add `email` to the project. If no user has that email, an invitation
+        is created on the fly and the new user is added with `password_hash IS
+        NULL` until they activate.
+
+        Returns `(member_dto, activation_token)` — `activation_token` is the
+        raw token for a freshly-created pending user, or None if the user
+        already existed (no token to surface).
+        """
         user = self._users.find_by_email(email)
+        activation_token: str | None = None
         if user is None:
-            raise MemberEmailNotFoundError(email)
+            # New user — invite them. AuthService commits the user row, then
+            # we add the membership in a separate commit. Both happen in the
+            # same request so there's no observable in-between state.
+            invited_dto, activation_token = AuthService(self._session).invite(email=email)
+            user = self._users.find_by_id(invited_dto.id)
+            assert user is not None
         try:
             self._members.add(
                 ProjectMember(project_id=project_id, user_id=user.id, role=role)
@@ -128,14 +139,16 @@ class ProjectService:
             raise MemberAlreadyExistsError(email) from e
         membership = self._members.find(project_id, user.id)
         assert membership is not None
-        return ProjectMemberDTO(
+        member_dto = ProjectMemberDTO(
             project_id=membership.project_id,
             user_id=membership.user_id,
             email=user.email,
             name=user.name,
             role=membership.role,
             added_at=membership.added_at,
+            is_pending=user.activated_at is None,
         )
+        return member_dto, activation_token
 
     def list_members(self, project_id: UUID) -> list[ProjectMemberDTO]:
         return [
@@ -146,6 +159,7 @@ class ProjectService:
                 name=u.name,
                 role=m.role,
                 added_at=m.added_at,
+                is_pending=u.activated_at is None,
             )
             for m, u in self._members.list_by_project(project_id)
         ]

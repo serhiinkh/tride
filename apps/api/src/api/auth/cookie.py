@@ -35,25 +35,6 @@ def current_user(
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "session user no longer exists")
 
 
-def optional_current_user(
-    request: Request,
-    auth: AuthService = Depends(get_auth_service),
-) -> UserDTO | None:
-    """Like `current_user` but returns None instead of raising on missing/invalid cookie.
-
-    Used by /v1/auth/register to distinguish bootstrap (no cookie) from invite
-    (cookie present, must be admin)."""
-    settings = get_settings()
-    token = request.cookies.get(settings.jwt_cookie_name)
-    if not token:
-        return None
-    try:
-        user_id = verify_jwt(token)
-        return auth.get_user(user_id)
-    except (InvalidTokenError, UserNotFoundError):
-        return None
-
-
 def set_session_cookie(response: Response, token: str) -> None:
     settings = get_settings()
     response.set_cookie(

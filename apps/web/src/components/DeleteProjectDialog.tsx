@@ -16,9 +16,11 @@ type Props = {
   project: Project;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Called after a successful delete (e.g. to navigate away from the project page). */
+  onDeleted?: () => void;
 };
 
-export function DeleteProjectDialog({ project, open, onOpenChange }: Props) {
+export function DeleteProjectDialog({ project, open, onOpenChange, onDeleted }: Props) {
   const deleteProject = useDeleteProject();
 
   const onConfirm = () =>
@@ -26,6 +28,7 @@ export function DeleteProjectDialog({ project, open, onOpenChange }: Props) {
       onSuccess: () => {
         toast.success(`Deleted project "${project.name}"`);
         onOpenChange(false);
+        onDeleted?.();
       },
       onError: (err) => {
         toast.error("Failed to delete project", { description: err.message });

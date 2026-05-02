@@ -31,6 +31,11 @@ class Settings(BaseSettings):
     jwt_cookie_name: str = "rag_session"
     jwt_cookie_secure: bool = False  # flip to True behind HTTPS
 
+    # Base URL of the web UI (used for invitation links). In dev the Vite
+    # server lives at :5173 and proxies /v1 to the API; in prod set this to
+    # the public app origin.
+    web_base_url: str = "http://localhost:5173"
+
     # local backends
     local_storage_dir: str = "./data/files"
     redis_url: str = "redis://localhost:6379/0"
