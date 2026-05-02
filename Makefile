@@ -1,4 +1,4 @@
-.PHONY: help install up down migrate dev api worker web build typecheck key skills
+.PHONY: help install up down migrate dev api worker web build typecheck key skills smoke
 
 # Auto-load .env so targets that cd into a subdir still see DATABASE_URL etc.
 ifneq (,$(wildcard .env))
@@ -22,6 +22,7 @@ help:
 	@echo "  make key        Mint an API key (vars: WORKSPACE=default LABEL=)"
 	@echo "  make build      pnpm turbo build"
 	@echo "  make typecheck  pnpm turbo typecheck"
+	@echo "  make smoke      Run smoke tests against the running stack (needs make dev + make worker)"
 
 install:
 	uv sync
@@ -59,3 +60,6 @@ build:
 
 typecheck:
 	pnpm turbo typecheck
+
+smoke:
+	uv run --group dev pytest tests/smoke/ -v
