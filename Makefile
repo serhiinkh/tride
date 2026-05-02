@@ -1,4 +1,4 @@
-.PHONY: help install up down migrate dev api worker web build typecheck skills smoke
+.PHONY: help install up down migrate reset-db dev api worker web build typecheck skills smoke
 
 # Auto-load .env so targets that cd into a subdir still see DATABASE_URL etc.
 ifneq (,$(wildcard .env))
@@ -13,6 +13,7 @@ help:
 	@echo "  make up         Start Postgres + Redis (docker compose)"
 	@echo "  make down       Stop Postgres + Redis"
 	@echo "  make migrate    Run alembic migrations"
+	@echo "  make reset-db   DESTRUCTIVE: drop public schema + re-migrate from scratch"
 	@echo "  make dev        Start API with autoreload (depends on: up, migrate)"
 	@echo "  make api        Alias for make dev"
 	@echo "  make worker     Start the worker"
@@ -37,6 +38,11 @@ down:
 
 migrate:
 	cd python-packages/engine && uv run alembic upgrade head
+
+# Wipes ALL data. Use when you need a fresh users/projects/etc. state during dev.
+reset-db:
+	docker compose exec -T postgres psql -U rag -d rag -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public; GRANT ALL ON SCHEMA public TO rag; GRANT ALL ON SCHEMA public TO public;"
+	$(MAKE) migrate
 
 dev: up migrate
 	uv run --package api uvicorn api.main:app --reload --host 0.0.0.0 --port 8000

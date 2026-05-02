@@ -46,6 +46,7 @@ class ProjectOut(BaseModel):
     description: str | None
     created_by_user_id: UUID
     created_at: datetime
+    your_role: str | None = None  # populated for routes that know the requester's role
 
 
 # --- Members ---

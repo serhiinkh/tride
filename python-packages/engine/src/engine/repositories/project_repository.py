@@ -13,16 +13,19 @@ class ProjectRepository:
     def get(self, project_id: UUID) -> Project | None:
         return self._s.get(Project, project_id)
 
-    def list_for_user(self, user_id: UUID) -> list[Project]:
-        """Projects the user is a member of, newest first."""
-        return list(
-            self._s.execute(
-                select(Project)
-                .join(ProjectMember, ProjectMember.project_id == Project.id)
-                .where(ProjectMember.user_id == user_id)
-                .order_by(Project.created_at.desc())
-            ).scalars()
-        )
+    def list_for_user(self, user_id: UUID) -> list[tuple[Project, str]]:
+        """Projects the user is a member of, newest first.
+
+        Returns (project, role) tuples so the API can surface the caller's role
+        on each project without an N+1 lookup.
+        """
+        rows = self._s.execute(
+            select(Project, ProjectMember.role)
+            .join(ProjectMember, ProjectMember.project_id == Project.id)
+            .where(ProjectMember.user_id == user_id)
+            .order_by(Project.created_at.desc())
+        ).all()
+        return [(project, role) for project, role in rows]
 
     def add(self, project: Project) -> None:
         self._s.add(project)

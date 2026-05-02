@@ -65,16 +65,19 @@ class ProjectService:
         self._stores.add(default_store)
 
         self._session.commit()
-        return ProjectDTO.model_validate(project)
+        return self._to_dto(project, role="owner")
 
     def list_for_user(self, user_id: UUID) -> list[ProjectDTO]:
-        return [ProjectDTO.model_validate(p) for p in self._projects.list_for_user(user_id)]
+        return [
+            self._to_dto(p, role=role)
+            for p, role in self._projects.list_for_user(user_id)
+        ]
 
-    def get(self, project_id: UUID) -> ProjectDTO:
+    def get(self, project_id: UUID, *, requester_role: str | None = None) -> ProjectDTO:
         row = self._projects.get(project_id)
         if row is None:
             raise ProjectNotFoundError(str(project_id))
-        return ProjectDTO.model_validate(row)
+        return self._to_dto(row, role=requester_role)
 
     def update(
         self,
@@ -82,6 +85,7 @@ class ProjectService:
         project_id: UUID,
         name: str | None = None,
         description: str | None = None,
+        requester_role: str | None = None,
     ) -> ProjectDTO:
         row = self._projects.get(project_id)
         if row is None:
@@ -91,7 +95,13 @@ class ProjectService:
         if description is not None:
             row.description = description
         self._session.commit()
-        return ProjectDTO.model_validate(row)
+        return self._to_dto(row, role=requester_role)
+
+    @staticmethod
+    def _to_dto(project: Project, *, role: str | None) -> ProjectDTO:
+        dto = ProjectDTO.model_validate(project)
+        dto.your_role = role
+        return dto
 
     def delete(self, project_id: UUID) -> None:
         row = self._projects.get(project_id)

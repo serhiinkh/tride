@@ -12,6 +12,10 @@ class ProjectDTO(BaseModel):
     description: str | None
     created_by_user_id: UUID
     created_at: datetime
+    # The role of the user who fetched this project. Set by the service layer
+    # when the requester's membership is known. None when constructed outside
+    # a request context.
+    your_role: str | None = None
 
 
 class ProjectMemberDTO(BaseModel):

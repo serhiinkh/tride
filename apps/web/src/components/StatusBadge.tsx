@@ -1,8 +1,10 @@
 import { Badge } from "@/components/ui/badge";
-import type { VsfStatus } from "@/lib/api";
+
+/** Status enum used by StoreFile / ingestion progress. */
+export type IngestionStatus = "in_progress" | "completed" | "failed";
 
 const VARIANT: Record<
-  VsfStatus,
+  IngestionStatus,
   "default" | "success" | "destructive" | "warning"
 > = {
   in_progress: "warning",
@@ -10,12 +12,12 @@ const VARIANT: Record<
   failed: "destructive",
 };
 
-const LABEL: Record<VsfStatus, string> = {
+const LABEL: Record<IngestionStatus, string> = {
   in_progress: "Processing",
   completed: "Ready",
   failed: "Failed",
 };
 
-export function StatusBadge({ status }: { status: VsfStatus }) {
+export function StatusBadge({ status }: { status: IngestionStatus }) {
   return <Badge variant={VARIANT[status]}>{LABEL[status]}</Badge>;
 }

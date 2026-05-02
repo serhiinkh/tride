@@ -7,7 +7,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, status
 
 from api.auth.cookie import current_user
-from api.auth.membership import Role, require_project_member
+from api.auth.membership import MemberContext, Role, require_project_member
 from api.dependencies import get_project_service
 from api.schemas import ProjectCreate, ProjectOut, ProjectUpdate
 from api.services import ProjectNotFoundError, ProjectService
@@ -37,11 +37,11 @@ def list_projects(
 @router.get("/{project_id}", response_model=ProjectOut)
 def get_project(
     project_id: UUID,
-    _: object = Depends(require_project_member()),
+    member: MemberContext = Depends(require_project_member()),
     svc: ProjectService = Depends(get_project_service),
 ) -> ProjectOut:
     try:
-        return _to_out(svc.get(project_id))
+        return _to_out(svc.get(project_id, requester_role=member.role.value))
     except ProjectNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "project not found")
 
@@ -50,12 +50,17 @@ def get_project(
 def update_project(
     project_id: UUID,
     body: ProjectUpdate,
-    _: object = Depends(require_project_member(Role.owner)),
+    member: MemberContext = Depends(require_project_member(Role.owner)),
     svc: ProjectService = Depends(get_project_service),
 ) -> ProjectOut:
     try:
         return _to_out(
-            svc.update(project_id=project_id, name=body.name, description=body.description)
+            svc.update(
+                project_id=project_id,
+                name=body.name,
+                description=body.description,
+                requester_role=member.role.value,
+            )
         )
     except ProjectNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "project not found")
@@ -64,7 +69,7 @@ def update_project(
 @router.delete("/{project_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_project(
     project_id: UUID,
-    _: object = Depends(require_project_member(Role.owner)),
+    _: MemberContext = Depends(require_project_member(Role.owner)),
     svc: ProjectService = Depends(get_project_service),
 ):
     try:
@@ -80,4 +85,5 @@ def _to_out(dto: ProjectDTO) -> ProjectOut:
         description=dto.description,
         created_by_user_id=dto.created_by_user_id,
         created_at=dto.created_at,
+        your_role=dto.your_role,
     )
