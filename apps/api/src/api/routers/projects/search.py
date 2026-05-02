@@ -1,8 +1,12 @@
+"""Search + LLM query, scoped to a project's default store."""
+
+from __future__ import annotations
+
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 
-from api.auth import auth_dependency
+from api.auth.membership import require_project_member
 from api.dependencies import get_search_service
 from api.schemas import (
     HitOut,
@@ -13,40 +17,45 @@ from api.schemas import (
     SearchResponse,
 )
 from api.services import (
-    EmptyVectorStoreIdsError,
+    DefaultStoreMissingError,
     SearchService,
-    VectorStoreNotFoundError,
+    StoreNotFoundError,
 )
 
-router = APIRouter(prefix="/v1", tags=["search"])
+router = APIRouter(
+    prefix="/v1/projects/{project_id}",
+    tags=["search"],
+    dependencies=[Depends(require_project_member())],
+)
 
 
 @router.post("/search", response_model=SearchResponse)
 def search(
+    project_id: UUID,
     body: SearchRequest,
-    workspace_id: UUID = Depends(auth_dependency),  # noqa: ARG001 -- auth required
+    store_id: UUID | None = Query(default=None),
     svc: SearchService = Depends(get_search_service),
 ) -> SearchResponse:
     try:
         hits = svc.search(
-            workspace_id=workspace_id,
-            vector_store_ids=body.vector_store_ids,
+            project_id=project_id,
             query=body.query,
             top_k=body.top_k,
             score_threshold=body.score_threshold,
             filter=body.filter,
+            store_id=store_id,
         )
-    except EmptyVectorStoreIdsError as e:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(e))
-    except VectorStoreNotFoundError as e:
+    except StoreNotFoundError as e:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(e))
+    except DefaultStoreMissingError:
+        raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, "project default store missing")
     return SearchResponse(hits=[HitOut(**h.__dict__) for h in hits])
 
 
 @router.post("/query", response_model=QueryResponse)
 def query(
+    project_id: UUID,  # noqa: ARG001 -- path param needed for membership dep
     body: QueryRequest,
-    workspace_id: UUID = Depends(auth_dependency),  # noqa: ARG001 -- auth required
     svc: SearchService = Depends(get_search_service),
 ) -> QueryResponse:
     result = svc.summarize(

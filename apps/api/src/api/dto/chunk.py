@@ -11,9 +11,9 @@ class ChunkDTO(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: UUID
-    workspace_id: UUID
-    vector_store_id: UUID
-    vector_store_file_id: UUID
+    project_id: UUID
+    store_id: UUID
+    store_file_id: UUID
     ordinal: int
     content: str
     page_no: int | None
@@ -22,13 +22,13 @@ class ChunkDTO(BaseModel):
 
 
 class ChunkPreviewDTO(BaseModel):
-    """Lightweight projection used by `GET /v1/files/{id}/chunks`."""
+    """Lightweight projection used by `GET /v1/projects/{id}/files/{id}/chunks`."""
 
     model_config = ConfigDict(from_attributes=True)
 
     id: UUID
-    vector_store_file_id: UUID
-    vector_store_id: UUID
+    store_file_id: UUID
+    store_id: UUID
     ordinal: int
     page_no: int | None
     content: str

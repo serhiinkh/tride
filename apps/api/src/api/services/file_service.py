@@ -1,3 +1,10 @@
+"""File upload + lifecycle, scoped to a project.
+
+Upload combines two operations: persist the File row AND create a fresh
+StoreFile attachment in the project's default store, then enqueue ingestion.
+This is the only way files enter a project.
+"""
+
 from __future__ import annotations
 
 import hashlib
@@ -5,13 +12,15 @@ from uuid import UUID, uuid4
 
 from sqlalchemy.orm import Session
 
+from api.dto import ChunkPreviewDTO, FileDTO, StoreFileDTO
+from api.repositories import StoreRepository
 from engine.config import get_settings
-from api.dto import ChunkPreviewDTO, FileDTO
-from engine.models import File
+from engine.models import File, StoreFile
+from engine.queues import get_queue
 from engine.repositories import (
     ChunkRepository,
     FileRepository,
-    VectorStoreFileRepository,
+    StoreFileRepository,
 )
 from engine.storage import get_file_storage
 
@@ -21,16 +30,12 @@ class FileTooLargeError(ValueError):
 
 
 class FileNotFoundError(LookupError):
-    """Raised when a file lookup misses inside the workspace."""
+    """Raised when the file isn't in the requested project."""
 
 
-class FileAttachedError(RuntimeError):
-    """Raised on delete when the file is attached to one or more vector stores
-    and `force=False`."""
-
-    def __init__(self, attached_store_ids: list[UUID]) -> None:
-        super().__init__("file is attached to vector stores")
-        self.attached_store_ids = attached_store_ids
+class DefaultStoreMissingError(RuntimeError):
+    """Raised if a project has no default store (data inconsistency — should never happen
+    because ProjectService.create() always provisions one)."""
 
 
 class FileService:
@@ -38,65 +43,113 @@ class FileService:
         self._session = session
         self._files = FileRepository(session)
         self._chunks = ChunkRepository(session)
-        self._vsfs = VectorStoreFileRepository(session)
+        self._store_files = StoreFileRepository(session)
+        self._stores = StoreRepository(session)
         self._storage = get_file_storage()
+        self._queue = get_queue()
 
     def upload(
         self,
         *,
-        workspace_id: UUID,
+        project_id: UUID,
         filename: str,
         mime_type: str,
         data: bytes,
+        attributes: dict | None = None,
+        chunking_strategy: dict | None = None,
+        store_id: UUID | None = None,
     ) -> FileDTO:
+        """Persist file (deduped by sha within project) and attach it to a store
+        (always a fresh attachment, even on duplicate upload). Enqueues ingest."""
         max_bytes = get_settings().max_file_bytes
         if len(data) > max_bytes:
             raise FileTooLargeError(f"file exceeds max size of {max_bytes} bytes")
 
+        # resolve target store
+        if store_id is not None:
+            store = self._stores.find_by_project_and_id(project_id, store_id)
+        else:
+            store = self._stores.get_default_for_project(project_id)
+        if store is None:
+            raise DefaultStoreMissingError(str(project_id))
+
         sha = hashlib.sha256(data).hexdigest()
-        existing = self._files.find_by_sha(workspace_id, sha)
+        existing = self._files.find_by_sha(project_id, sha)
         if existing is not None:
-            return FileDTO.model_validate(existing)
+            file_row = existing
+        else:
+            file_id = uuid4()
+            storage_key = f"{project_id}/{file_id}"
+            self._storage.put(storage_key, data, mime_type)
+            file_row = File(
+                id=file_id,
+                project_id=project_id,
+                filename=filename,
+                mime_type=mime_type,
+                byte_size=len(data),
+                sha256=sha,
+                storage_key=storage_key,
+            )
+            self._files.add(file_row)
+            self._session.flush()  # populate file_row.id
 
-        file_id = uuid4()
-        storage_key = f"{workspace_id}/{file_id}"
-        self._storage.put(storage_key, data, mime_type)
-
-        row = File(
-            id=file_id,
-            workspace_id=workspace_id,
-            filename=filename,
-            mime_type=mime_type,
-            byte_size=len(data),
-            sha256=sha,
-            storage_key=storage_key,
+        # always create a fresh attachment so re-uploading triggers re-ingestion
+        store_file = StoreFile(
+            project_id=project_id,
+            store_id=store.id,
+            file_id=file_row.id,
+            attributes=attributes or {},
+            chunking_strategy=chunking_strategy or {},
+            status="in_progress",
         )
-        self._files.add(row)
+        self._store_files.add(store_file)
         self._session.commit()
-        return FileDTO.model_validate(row)
 
-    def list(self, workspace_id: UUID) -> list[FileDTO]:
-        return [
-            FileDTO.model_validate(r) for r in self._files.list_by_workspace(workspace_id)
-        ]
+        self._queue.enqueue("ingest_job", {"store_file_id": str(store_file.id)})
+        return self._to_dto(file_row, [store_file])
 
-    def get(self, workspace_id: UUID, file_id: UUID) -> FileDTO:
-        row = self._files.get(workspace_id, file_id)
+    def list(self, project_id: UUID) -> list[FileDTO]:
+        files = self._files.list_by_project(project_id)
+        # batch-fetch all attachments for these files
+        attachments_by_file: dict[UUID, list[StoreFile]] = {f.id: [] for f in files}
+        for f in files:
+            for sf in self._store_files.list_by_file(project_id, f.id):
+                attachments_by_file[f.id].append(sf)
+        return [self._to_dto(f, attachments_by_file[f.id]) for f in files]
+
+    def get(self, project_id: UUID, file_id: UUID) -> FileDTO:
+        row = self._files.get(project_id, file_id)
         if row is None:
             raise FileNotFoundError(str(file_id))
-        return FileDTO.model_validate(row)
+        attachments = self._store_files.list_by_file(project_id, file_id)
+        return self._to_dto(row, attachments)
 
-    def delete(self, workspace_id: UUID, file_id: UUID, *, force: bool = False) -> None:
-        row = self._files.get(workspace_id, file_id)
+    def update_attributes(
+        self, *, project_id: UUID, file_id: UUID, attributes: dict
+    ) -> FileDTO:
+        """Updates the default attachment's attributes. (Multi-attachment editing
+        is deferred until multi-store-per-project is real.)"""
+        if self._files.get(project_id, file_id) is None:
+            raise FileNotFoundError(str(file_id))
+        attachments = self._store_files.list_by_file(project_id, file_id)
+        if not attachments:
+            raise FileNotFoundError(str(file_id))
+        # update the attachment in the project's default store, falling back
+        # to the first attachment if no default exists.
+        default_store = self._stores.get_default_for_project(project_id)
+        target = next(
+            (a for a in attachments if default_store and a.store_id == default_store.id),
+            attachments[0],
+        )
+        self._store_files.set_attributes(target.id, attributes)
+        self._session.commit()
+        return self.get(project_id, file_id)
+
+    def delete(self, project_id: UUID, file_id: UUID) -> None:
+        row = self._files.get(project_id, file_id)
         if row is None:
             raise FileNotFoundError(str(file_id))
-
-        attached = self._vsfs.list_attached_store_ids_for_file(workspace_id, file_id)
-        if attached and not force:
-            raise FileAttachedError(attached)
-        if attached:
-            self._vsfs.delete_all_for_file(workspace_id, file_id)
-
+        self._store_files.delete_all_for_file(project_id, file_id)
         self._storage.delete(row.storage_key)
         self._files.delete(row)
         self._session.commit()
@@ -104,15 +157,27 @@ class FileService:
     def list_chunks(
         self,
         *,
-        workspace_id: UUID,
+        project_id: UUID,
         file_id: UUID,
-        vector_store_id: UUID | None = None,
+        store_id: UUID | None = None,
         limit: int = 200,
         offset: int = 0,
     ) -> list[ChunkPreviewDTO]:
-        if self._files.get(workspace_id, file_id) is None:
+        if self._files.get(project_id, file_id) is None:
             raise FileNotFoundError(str(file_id))
-        rows = self._chunks.list_by_file(
-            workspace_id, file_id, vector_store_id, limit, offset
-        )
+        rows = self._chunks.list_by_file(project_id, file_id, store_id, limit, offset)
         return [ChunkPreviewDTO.model_validate(r) for r in rows]
+
+    @staticmethod
+    def _to_dto(file_row: File, attachments: list[StoreFile]) -> FileDTO:
+        return FileDTO(
+            id=file_row.id,
+            project_id=file_row.project_id,
+            filename=file_row.filename,
+            mime_type=file_row.mime_type,
+            byte_size=file_row.byte_size,
+            sha256=file_row.sha256,
+            storage_key=file_row.storage_key,
+            created_at=file_row.created_at,
+            attachments=[StoreFileDTO.model_validate(a) for a in attachments],
+        )

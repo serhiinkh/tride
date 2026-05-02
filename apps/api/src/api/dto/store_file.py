@@ -5,12 +5,14 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict
 
 
-class VectorStoreFileDTO(BaseModel):
+class StoreFileDTO(BaseModel):
+    """An attachment of a file to a store within a project."""
+
     model_config = ConfigDict(from_attributes=True)
 
     id: UUID
-    workspace_id: UUID
-    vector_store_id: UUID
+    project_id: UUID
+    store_id: UUID
     file_id: UUID
     status: str
     attributes: dict[str, Any]

@@ -3,15 +3,22 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
+from api.dto.store_file import StoreFileDTO
+
 
 class FileDTO(BaseModel):
+    """A file uploaded to a project. `attachments` lists every StoreFile that
+    references this file (length 1 today; length N when multi-store-per-project
+    arrives)."""
+
     model_config = ConfigDict(from_attributes=True)
 
     id: UUID
-    workspace_id: UUID
+    project_id: UUID
     filename: str
     mime_type: str
     byte_size: int
     sha256: str
     storage_key: str
     created_at: datetime
+    attachments: list[StoreFileDTO] = []

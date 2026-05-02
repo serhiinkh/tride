@@ -8,8 +8,8 @@ from sqlalchemy.orm import Session
 @dataclass
 class Hit:
     chunk_id: UUID
-    vector_store_file_id: UUID
-    vector_store_id: UUID
+    store_file_id: UUID
+    store_id: UUID
     file_id: UUID
     content: str
     page_no: int | None
@@ -23,8 +23,8 @@ class VectorStore(Protocol):
         self,
         session: Session,
         *,
-        workspace_id: UUID,
-        vector_store_ids: list[UUID],
+        project_id: UUID,
+        store_ids: list[UUID],
         query_text: str,
         query_embedding: list[float],
         top_k: int = 5,

@@ -4,7 +4,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from engine.models import Chunk, VectorStoreFile
+from engine.models import Chunk, StoreFile
 
 
 class ChunkRepository:
@@ -29,23 +29,23 @@ class ChunkRepository:
 
     def list_by_file(
         self,
-        workspace_id: UUID,
+        project_id: UUID,
         file_id: UUID,
-        vector_store_id: UUID | None = None,
+        store_id: UUID | None = None,
         limit: int = 200,
         offset: int = 0,
     ) -> list[Chunk]:
         stmt = (
             select(Chunk)
-            .join(VectorStoreFile, VectorStoreFile.id == Chunk.vector_store_file_id)
+            .join(StoreFile, StoreFile.id == Chunk.store_file_id)
             .where(
-                Chunk.workspace_id == workspace_id,
-                VectorStoreFile.file_id == file_id,
+                Chunk.project_id == project_id,
+                StoreFile.file_id == file_id,
             )
-            .order_by(Chunk.vector_store_id, Chunk.ordinal)
+            .order_by(Chunk.store_id, Chunk.ordinal)
             .limit(limit)
             .offset(offset)
         )
-        if vector_store_id is not None:
-            stmt = stmt.where(Chunk.vector_store_id == vector_store_id)
+        if store_id is not None:
+            stmt = stmt.where(Chunk.store_id == store_id)
         return list(self._s.execute(stmt).scalars())

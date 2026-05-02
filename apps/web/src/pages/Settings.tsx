@@ -71,15 +71,13 @@ export function SettingsPage() {
       </Card>
 
       <Card className="p-4">
-        <div className="text-sm font-semibold">How to mint a key</div>
-        <pre className="mt-2 overflow-x-auto rounded bg-muted p-3 font-mono text-[11px] scrollbar-thin">
-          make key
-        </pre>
+        <div className="text-sm font-semibold">Auth has moved to user accounts</div>
         <p className="mt-2 text-xs text-muted-foreground">
-          Defaults to <code className="font-mono">workspace=default</code>. Override with{" "}
-          <code className="font-mono">make key WORKSPACE=myteam LABEL=dev</code>.
-          Keys are bcrypt-hashed and shown once; the prefix (first 12 chars) is
-          indexed for O(1) lookup.
+          API keys + workspaces are gone. Auth is now browser sessions (HttpOnly
+          cookie) backed by user accounts and project membership. The first user
+          to register on a fresh install becomes admin; admins can invite others.
+          The UI for login + projects is being rebuilt — until then this page is
+          a placeholder.
         </p>
       </Card>
     </div>

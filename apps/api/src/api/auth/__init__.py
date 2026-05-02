@@ -1,4 +1,5 @@
-from engine.auth.api_key import generate_api_key, hash_key, verify_key
-from api.auth.middleware import auth_dependency
+"""Auth surface for the API app.
 
-__all__ = ["auth_dependency", "generate_api_key", "hash_key", "verify_key"]
+`cookie.py`: HttpOnly cookie session for browser users.
+`membership.py`: project-membership dependency factory (added in Phase 5).
+"""

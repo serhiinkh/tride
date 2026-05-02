@@ -11,8 +11,8 @@ class File(Base):
     __tablename__ = "files"
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
-    workspace_id: Mapped[UUID] = mapped_column(
-        ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False, index=True
+    project_id: Mapped[UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True
     )
     filename: Mapped[str] = mapped_column(String(512), nullable=False)
     mime_type: Mapped[str] = mapped_column(String(255), nullable=False)
@@ -21,4 +21,4 @@ class File(Base):
     storage_key: Mapped[str] = mapped_column(String(512), nullable=False)
     created_at: Mapped[datetime] = now_column()
 
-    __table_args__ = (UniqueConstraint("workspace_id", "sha256", name="uq_files_workspace_sha"),)
+    __table_args__ = (UniqueConstraint("project_id", "sha256", name="uq_files_project_sha"),)

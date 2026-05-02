@@ -1,3 +1,3 @@
-from api.repositories.vector_store_repository import VectorStoreRepository
+from api.repositories.store_repository import StoreRepository
 
-__all__ = ["VectorStoreRepository"]
+__all__ = ["StoreRepository"]

@@ -16,8 +16,8 @@ from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
 from api.filters.compiler import compile_filter
-from engine.models import Chunk, VectorStoreFile
 from api.vectors.base import Hit
+from engine.models import Chunk, StoreFile
 
 
 class PgVectorStore:
@@ -25,8 +25,8 @@ class PgVectorStore:
         self,
         session: Session,
         *,
-        workspace_id: UUID,
-        vector_store_ids: list[UUID],
+        project_id: UUID,
+        store_ids: list[UUID],
         query_text: str,
         query_embedding: list[float],
         top_k: int = 5,
@@ -35,10 +35,10 @@ class PgVectorStore:
         candidates_per_ranker: int = 50,
         rrf_k: int = 60,
     ) -> list[Hit]:
-        if not vector_store_ids:
+        if not store_ids:
             return []
 
-        attr_clause = compile_filter(filter, VectorStoreFile.attributes) if filter else None
+        attr_clause = compile_filter(filter, StoreFile.attributes) if filter else None
 
         # ---- vector ranker ----
         vec_q = (
@@ -48,12 +48,12 @@ class PgVectorStore:
                 .over(order_by=Chunk.embedding.cosine_distance(query_embedding))
                 .label("rank"),
             )
-            .join(VectorStoreFile, VectorStoreFile.id == Chunk.vector_store_file_id)
+            .join(StoreFile, StoreFile.id == Chunk.store_file_id)
             .where(
-                Chunk.workspace_id == workspace_id,
-                Chunk.vector_store_id.in_(vector_store_ids),
+                Chunk.project_id == project_id,
+                Chunk.store_id.in_(store_ids),
                 Chunk.embedding.is_not(None),
-                VectorStoreFile.status == "completed",
+                StoreFile.status == "completed",
             )
             .order_by(Chunk.embedding.cosine_distance(query_embedding))
             .limit(candidates_per_ranker)
@@ -70,12 +70,12 @@ class PgVectorStore:
                 Chunk.id.label("chunk_id"),
                 func.row_number().over(order_by=rank_expr.desc()).label("rank"),
             )
-            .join(VectorStoreFile, VectorStoreFile.id == Chunk.vector_store_file_id)
+            .join(StoreFile, StoreFile.id == Chunk.store_file_id)
             .where(
-                Chunk.workspace_id == workspace_id,
-                Chunk.vector_store_id.in_(vector_store_ids),
+                Chunk.project_id == project_id,
+                Chunk.store_id.in_(store_ids),
                 Chunk.content_tsv.op("@@")(ts_query),
-                VectorStoreFile.status == "completed",
+                StoreFile.status == "completed",
             )
             .order_by(rank_expr.desc())
             .limit(candidates_per_ranker)
@@ -85,8 +85,6 @@ class PgVectorStore:
         lex_subq = lex_q.subquery("lex")
 
         # ---- RRF fusion via FULL OUTER JOIN ----
-        # Joining (instead of UNION+SUM) preserves each ranker's rank so the
-        # response can show *why* a chunk surfaced, not just the fused score.
         k = float(rrf_k)
         chunk_id_col = func.coalesce(vec_subq.c.chunk_id, lex_subq.c.chunk_id).label("chunk_id")
         vec_contrib = case((vec_subq.c.rank.is_not(None), 1.0 / (k + vec_subq.c.rank)), else_=0.0)
@@ -111,9 +109,9 @@ class PgVectorStore:
         rows = session.execute(
             select(
                 Chunk.id,
-                Chunk.vector_store_file_id,
-                Chunk.vector_store_id,
-                VectorStoreFile.file_id,
+                Chunk.store_file_id,
+                Chunk.store_id,
+                StoreFile.file_id,
                 Chunk.content,
                 Chunk.page_no,
                 fused.c.score,
@@ -121,15 +119,15 @@ class PgVectorStore:
                 fused.c.lexical_rank,
             )
             .join(fused, fused.c.chunk_id == Chunk.id)
-            .join(VectorStoreFile, VectorStoreFile.id == Chunk.vector_store_file_id)
+            .join(StoreFile, StoreFile.id == Chunk.store_file_id)
             .order_by(fused.c.score.desc())
         ).all()
 
         return [
             Hit(
                 chunk_id=r[0],
-                vector_store_file_id=r[1],
-                vector_store_id=r[2],
+                store_file_id=r[1],
+                store_id=r[2],
                 file_id=r[3],
                 content=r[4],
                 page_no=r[5],

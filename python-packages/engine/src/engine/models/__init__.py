@@ -5,21 +5,24 @@ each table on `Base.metadata`. Alembic's env.py imports this package so every
 model participates in autogeneration.
 """
 
-from engine.models.api_key import ApiKey
 from engine.models.base import Base
 from engine.models.chunk import Chunk
 from engine.models.file import File
-from engine.models.vector_store import VectorStore
-from engine.models.vector_store_file import VectorStoreFile, VsfStatus
-from engine.models.workspace import Workspace
+from engine.models.project import Project
+from engine.models.project_member import ProjectMember, ProjectRole
+from engine.models.store import Store
+from engine.models.store_file import StoreFile, StoreFileStatus
+from engine.models.user import User
 
 __all__ = [
-    "ApiKey",
     "Base",
     "Chunk",
     "File",
-    "VectorStore",
-    "VectorStoreFile",
-    "VsfStatus",
-    "Workspace",
+    "Project",
+    "ProjectMember",
+    "ProjectRole",
+    "Store",
+    "StoreFile",
+    "StoreFileStatus",
+    "User",
 ]

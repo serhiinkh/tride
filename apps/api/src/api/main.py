@@ -2,7 +2,8 @@ import logging
 
 from fastapi import FastAPI
 
-from api.routers import files, internal, search, vector_store_files, vector_stores
+from api.routers import auth, internal
+from api.routers.projects import crud_router, files_router, members_router, search_router
 from engine.config import get_settings
 from engine import ingestion  # noqa: F401  -- registers task handlers (worker mode needs them)
 
@@ -20,8 +21,9 @@ def healthz() -> dict[str, str]:
 if settings.worker_mode:
     app.include_router(internal.router)
 else:
-    app.include_router(files.router)
-    app.include_router(vector_stores.router)
-    app.include_router(vector_store_files.router)
-    app.include_router(search.router)
+    app.include_router(auth.router)
+    app.include_router(crud_router)
+    app.include_router(members_router)
+    app.include_router(files_router)
+    app.include_router(search_router)
     app.include_router(internal.router)

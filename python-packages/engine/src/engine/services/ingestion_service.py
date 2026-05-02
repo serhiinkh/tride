@@ -1,8 +1,8 @@
 """Business logic for the two-stage ingestion pipeline.
 
 Both stages are idempotent — Pub/Sub at-least-once delivery is handled by:
-- `parse_and_chunk` row-locks the VSF and short-circuits if `pending_chunk_count`
-  is already populated.
+- `parse_and_chunk_store_file` row-locks the StoreFile and short-circuits if
+  `pending_chunk_count` is already populated.
 - `embed_chunks` skips already-embedded rows and only the final batch flips
   status to `completed`.
 """
@@ -20,7 +20,7 @@ from engine.queues import get_queue
 from engine.repositories import (
     ChunkRepository,
     FileRepository,
-    VectorStoreFileRepository,
+    StoreFileRepository,
 )
 from engine.storage import get_file_storage
 
@@ -35,27 +35,30 @@ class IngestionService:
 
     def __init__(self, session: Session) -> None:
         self._session = session
-        self._vsfs = VectorStoreFileRepository(session)
+        self._store_files = StoreFileRepository(session)
         self._files = FileRepository(session)
         self._chunks = ChunkRepository(session)
         self._storage = get_file_storage()
         self._embedding = get_embedding_provider()
         self._queue = get_queue()
 
-    def parse_and_chunk_vsf(self, vsf_id: UUID) -> None:
+    def parse_and_chunk_store_file(self, store_file_id: UUID) -> None:
         """Stage 1: Docling parse → persist chunks (no embeddings) → enqueue
         embed_batch_jobs for the new chunks."""
-        vsf = self._vsfs.lock_by_id(vsf_id)
-        if vsf is None:
-            log.warning("ingest_job: vsf %s not found", vsf_id)
+        sf = self._store_files.lock_by_id(store_file_id)
+        if sf is None:
+            log.warning("ingest_job: store_file %s not found", store_file_id)
             return
-        if vsf.pending_chunk_count is not None:
-            log.info("ingest_job: vsf %s already ingested (idempotent skip)", vsf_id)
+        if sf.pending_chunk_count is not None:
+            log.info(
+                "ingest_job: store_file %s already ingested (idempotent skip)",
+                store_file_id,
+            )
             return
 
-        file_row = self._files.get_by_id(vsf.file_id)
+        file_row = self._files.get_by_id(sf.file_id)
         if file_row is None:
-            self._vsfs.mark_failed(vsf_id, "source file not found")
+            self._store_files.mark_failed(store_file_id, "source file not found")
             self._session.commit()
             return
 
@@ -64,26 +67,26 @@ class IngestionService:
             parsed = parse_and_chunk(
                 filename=file_row.filename,
                 data=data,
-                chunking_strategy=vsf.chunking_strategy,
+                chunking_strategy=sf.chunking_strategy,
             )
         except Exception as e:  # noqa: BLE001
-            log.exception("ingest_job: parse failed for vsf %s", vsf_id)
-            self._vsfs.mark_failed(vsf_id, f"parse failed: {e}")
+            log.exception("ingest_job: parse failed for store_file %s", store_file_id)
+            self._store_files.mark_failed(store_file_id, f"parse failed: {e}")
             self._session.commit()
             return
 
         if not parsed:
-            self._vsfs.set_pending_chunk_count(vsf_id, 0)
-            self._vsfs.mark_completed(vsf_id, datetime.now(timezone.utc))
+            self._store_files.set_pending_chunk_count(store_file_id, 0)
+            self._store_files.mark_completed(store_file_id, datetime.now(timezone.utc))
             self._session.commit()
             return
 
         chunk_ids: list[UUID] = []
         for c in parsed:
             row = Chunk(
-                workspace_id=vsf.workspace_id,
-                vector_store_id=vsf.vector_store_id,
-                vector_store_file_id=vsf.id,
+                project_id=sf.project_id,
+                store_id=sf.store_id,
+                store_file_id=sf.id,
                 ordinal=c.ordinal,
                 content=c.content,
                 page_no=c.page_no,
@@ -91,7 +94,7 @@ class IngestionService:
             )
             chunk_ids.append(self._chunks.add_and_flush(row))
 
-        self._vsfs.set_pending_chunk_count(vsf_id, len(chunk_ids))
+        self._store_files.set_pending_chunk_count(store_file_id, len(chunk_ids))
         self._session.commit()
 
         # Fan out embed batches once the parse transaction is committed.
@@ -99,36 +102,43 @@ class IngestionService:
             batch = chunk_ids[i : i + EMBED_BATCH_SIZE]
             self._queue.enqueue(
                 "embed_batch_job",
-                {"vsf_id": str(vsf_id), "chunk_ids": [str(c) for c in batch]},
+                {
+                    "store_file_id": str(store_file_id),
+                    "chunk_ids": [str(c) for c in batch],
+                },
             )
 
-    def embed_chunks(self, vsf_id: UUID, chunk_ids: list[UUID]) -> None:
-        """Stage N: embed up to EMBED_BATCH_SIZE chunks and update VSF progress."""
+    def embed_chunks(self, store_file_id: UUID, chunk_ids: list[UUID]) -> None:
+        """Stage N: embed up to EMBED_BATCH_SIZE chunks and update progress."""
         rows = self._chunks.list_by_ids(chunk_ids)
         if not rows:
             return
 
         unembedded = [r for r in rows if r.embedding is None]
         if not unembedded:
-            log.info("embed_batch_job: vsf %s batch already embedded", vsf_id)
-            self._finish_batch(vsf_id, len(rows))
+            log.info(
+                "embed_batch_job: store_file %s batch already embedded", store_file_id
+            )
+            self._finish_batch(store_file_id, len(rows))
             return
 
         try:
             embeddings = self._embedding.embed([r.content for r in unembedded])
         except Exception as e:  # noqa: BLE001
-            log.exception("embed_batch_job: embed call failed for vsf %s", vsf_id)
-            self._vsfs.mark_failed(vsf_id, f"embed failed: {e}")
+            log.exception(
+                "embed_batch_job: embed call failed for store_file %s", store_file_id
+            )
+            self._store_files.mark_failed(store_file_id, f"embed failed: {e}")
             self._session.commit()
             return
 
         for chunk_row, vec in zip(unembedded, embeddings, strict=True):
             chunk_row.embedding = vec
         self._session.flush()
-        self._finish_batch(vsf_id, len(rows))
+        self._finish_batch(store_file_id, len(rows))
 
-    def _finish_batch(self, vsf_id: UUID, n: int) -> None:
-        remaining = self._vsfs.decrement_pending(vsf_id, n)
+    def _finish_batch(self, store_file_id: UUID, n: int) -> None:
+        remaining = self._store_files.decrement_pending(store_file_id, n)
         if remaining <= 0:
-            self._vsfs.mark_completed(vsf_id, datetime.now(timezone.utc))
+            self._store_files.mark_completed(store_file_id, datetime.now(timezone.utc))
         self._session.commit()

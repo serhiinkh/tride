@@ -1,7 +1,6 @@
-"""End-to-end smoke: upload → attach → ingest → search.
+"""End-to-end smoke: create project → upload file → poll until ingested → search.
 
-Requires both the API (`make dev`) and the worker (`make worker`) to be
-running, since ingestion is a worker-side job.
+Requires both the API (`make dev`) and the worker (`make worker`).
 """
 
 from __future__ import annotations
@@ -16,37 +15,37 @@ INGEST_TIMEOUT_SECONDS = 90
 POLL_INTERVAL_SECONDS = 1.0
 
 
-def test_full_ingestion_flow(client: httpx.Client, tmp_path: Path) -> None:
-    # 1. Upload a tiny text file
+def test_full_ingestion_flow(
+    admin_session: httpx.Client, admin_project: str, tmp_path: Path
+) -> None:
+    project_id = admin_project
+
+    # 1. Upload a tiny text file (combined upload+attach)
     sample = b"Photosynthesis is the process plants use to convert sunlight into chemical energy."
     fp = tmp_path / "smoke.txt"
     fp.write_bytes(sample)
 
     with fp.open("rb") as f:
-        r = client.post("/v1/files", files={"file": ("smoke.txt", f, "text/plain")})
+        r = admin_session.post(
+            f"/v1/projects/{project_id}/files",
+            files={"file": ("smoke.txt", f, "text/plain")},
+            data={"chunking_strategy": '{"type":"docling"}'},
+        )
     assert r.status_code == 201, r.text
-    file_id = r.json()["id"]
+    body = r.json()
+    file_id = body["id"]
+    assert len(body["attachments"]) == 1, "expected 1 attachment for the default store"
+    attachment_id = body["attachments"][0]["id"]
 
-    # 2. Create a vector store
-    r = client.post("/v1/vector_stores", json={"name": "smoke-store"})
-    assert r.status_code == 201, r.text
-    store_id = r.json()["id"]
-
-    # 3. Attach (kicks off ingest_job on the worker)
-    r = client.post(
-        f"/v1/vector_stores/{store_id}/files",
-        json={"file_id": file_id, "chunking_strategy": {"type": "docling"}},
-    )
-    assert r.status_code == 202, r.text
-    vsf_id = r.json()["id"]
-
-    # 4. Poll until ingestion completes (or fails)
+    # 2. Poll until ingestion completes
     deadline = time.time() + INGEST_TIMEOUT_SECONDS
     status = "in_progress"
     while time.time() < deadline:
-        r = client.get(f"/v1/vector_stores/{store_id}/files/{vsf_id}")
+        r = admin_session.get(f"/v1/projects/{project_id}/files/{file_id}")
         r.raise_for_status()
-        status = r.json()["status"]
+        body = r.json()
+        attachment = next(a for a in body["attachments"] if a["id"] == attachment_id)
+        status = attachment["status"]
         if status in ("completed", "failed"):
             break
         time.sleep(POLL_INTERVAL_SECONDS)
@@ -54,24 +53,23 @@ def test_full_ingestion_flow(client: httpx.Client, tmp_path: Path) -> None:
     if status != "completed":
         pytest.fail(
             f"ingestion did not complete within {INGEST_TIMEOUT_SECONDS}s "
-            f"(status={status}). Is the worker running? See `make worker`."
+            f"(status={status}). Is the worker running?"
         )
 
-    # 5. Search returns at least one hit and the content matches
-    r = client.post(
-        "/v1/search",
-        json={
-            "vector_store_ids": [store_id],
-            "query": "photosynthesis",
-            "top_k": 3,
-        },
+    # 3. Search returns at least one hit
+    r = admin_session.post(
+        f"/v1/projects/{project_id}/search",
+        json={"query": "photosynthesis", "top_k": 3},
     )
     assert r.status_code == 200, r.text
     hits = r.json()["hits"]
     assert hits, "search returned no hits for ingested content"
     assert "photosynthesis" in hits[0]["content"].lower()
 
-    # 6. Cleanup (best-effort; ignore failures so the test doesn't mask the real result)
-    client.delete(f"/v1/vector_stores/{store_id}/files/{vsf_id}")
-    client.delete(f"/v1/files/{file_id}")
-    client.delete(f"/v1/vector_stores/{store_id}")
+    # 4. LLM query returns an answer
+    r = admin_session.post(
+        f"/v1/projects/{project_id}/query",
+        json={"query": "What is photosynthesis?", "hits": hits, "include_prompt": False},
+    )
+    assert r.status_code == 200, r.text
+    assert "answer" in r.json()

@@ -7,24 +7,37 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 All operator workflows go through the root `Makefile`. The Makefile auto-loads `.env`, so targets that `cd` into subdirectories (e.g. `make migrate`) still see `DATABASE_URL` etc.
 
 ```bash
-make install              # uv sync + pnpm install
+make install              # uv sync + pnpm install + restore agent skills
 make up / make down       # Postgres + Redis (docker compose)
 make migrate              # alembic upgrade head (run from python-packages/engine/)
 make dev                  # API on :8000 with autoreload (depends on: up, migrate)
 make worker               # Redis-queue worker
 make web                  # Vite dev server on :5173 (proxies /v1, /healthz, /_internal to :8000)
-make key                  # Mint API key. Vars: WORKSPACE=default LABEL=
+make smoke                # Run smoke tests against the running stack (needs make dev + make worker)
 make typecheck            # turbo typecheck across JS workspace
+make skills               # Restore agent skills from skills-lock.json
 ```
 
 Direct `uv run` invocation when bypassing Make (note `--package` selects the workspace member):
 ```bash
 uv run --package api uvicorn api.main:app --reload
 uv run --package worker python -m worker.main
-uv run --package cli python -m cli.main create-api-key --workspace default
+uv run --package cli python -m cli.main --help     # cli is currently a stub
 ```
 
-For local dev, run `make dev`, `make worker`, `make web` in three terminals; mint a key with `make key` and paste it into the web Settings page.
+For local dev, run `make dev`, `make worker`, `make web` in three terminals.
+
+## Bootstrap a fresh install
+
+Auth is browser-only: HttpOnly cookie session, JWT inside. There's no API-key auth and no separate admin command — the **first user to register on a fresh install becomes admin**:
+
+```bash
+curl -X POST localhost:8000/v1/auth/register \
+     -H "Content-Type: application/json" \
+     -d '{"email":"you@example.com","password":"some-password-12345","name":"You"}'
+```
+
+Subsequent registrations require an admin's session cookie.
 
 ## Workspace layout
 
@@ -33,7 +46,9 @@ This is a `uv` + `pnpm` monorepo with two parallel workspace systems:
 - **uv workspace** (`pyproject.toml` at root): four Python packages — `api`, `worker`, `cli`, `engine`
 - **pnpm workspace** (`pnpm-workspace.yaml`): one app (`apps/web`) + three stub packages (`packages/{ui,tsconfig,eslint-config}`)
 
-Each Python app uses src layout: `apps/<app>/src/<app>/` and `python-packages/engine/src/engine/`. The directory after `src/` is the importable Python package (`from api.routers import …`, `from engine.models import …`).
+Each Python app uses src layout: `apps/<app>/src/<app>/` and `python-packages/engine/src/engine/`. The directory after `src/` is the importable Python package (`from api.routers.projects import …`, `from engine.models import …`).
+
+`apps/cli` is currently a Typer stub — no commands yet.
 
 ## The boundary rule that shapes everything
 
@@ -42,11 +57,64 @@ Each Python app uses src layout: `apps/<app>/src/<app>/` and `python-packages/en
 This is the load-bearing architectural decision. When adding new code, ask: which apps will use this?
 
 - Used by api + worker → `engine/`
-- Used by api + cli (e.g. auth crypto, ApiKey + Workspace models for cli admin) → `engine/`
-- Used by api only (e.g. DTOs, `VectorStoreRepository`, FastAPI routers, vector search backend) → `apps/api/src/api/`
-- Used by cli only (e.g. `WorkspaceRepository`) → `apps/cli/src/cli/`
+- Used by api + cli (e.g. `engine/auth/passwords.py`, `engine/auth/tokens.py`) → `engine/`
+- Used by api only (e.g. `api/dto/*`, `api/repositories/store_repository.py`, FastAPI routers, vector search backend) → `apps/api/src/api/`
+- Used by cli only → `apps/cli/src/cli/`
 
 **Models are a special case**: all SQLAlchemy ORM classes live in `engine/models/` regardless of which app uses each one. They share `Base.metadata` and Alembic owns the schema; splitting them across packages would invert the engine→apps dependency direction.
+
+## The data model
+
+Top-level container is **Project**. Users authenticate (cookie session) → become members of zero or more projects via `project_members` (roles: `owner`, `member`). Files, attachments, and chunks are all `project_id`-scoped.
+
+```
+users  ─────────────────────────────┐
+                                    │
+projects  ←─ project_members ─→  user_id
+   │   (role: owner | member)
+   │
+   ├─→ stores              (one default store per project; multi-store deferred)
+   │     │
+   │     └─→ store_files   (a file's attachment to a store; carries chunking_strategy + attributes)
+   │           │
+   │           └─→ chunks  (parsed text + embedding)
+   │
+   └─→ files               (uploaded source files, deduped by sha256 within project)
+```
+
+Key invariants:
+- Each project has exactly one row in `stores` with `is_default = true` (enforced by partial unique index `uq_stores_project_default`). Created atomically by `ProjectService.create()`.
+- A `store_files` row owns its chunks (cascade delete). Attaching the same file twice creates two store_files rows with two independent chunk sets.
+- API URL surface uses `/v1/projects/{project_id}/...` — the store is implicit (default) but `?store_id=` is reserved as an optional override for the multi-store-per-project future.
+
+## Auth flow
+
+Cookie-based JWT only. There's a single dependency factory:
+
+```python
+# apps/api/src/api/auth/membership.py
+def require_project_member(*allowed_roles: Role)  # default: any role
+```
+
+Routers declare it at the router level for member+ access:
+
+```python
+router = APIRouter(
+    prefix="/v1/projects/{project_id}/files",
+    dependencies=[Depends(require_project_member())],
+)
+```
+
+Owner-only operations declare it on the route:
+
+```python
+@router.delete("/{project_id}", dependencies=[Depends(require_project_member(Role.owner))])
+def delete_project(...): ...
+```
+
+Failure modes: missing/invalid cookie → 401; cookie valid but user not a project member → **404** (not 403 — we don't leak whether the project exists). Wrong role → 403.
+
+`/v1/auth/*` routes use `current_user` (cookie required, no membership check). `/v1/auth/register` uses `optional_current_user` because it's open while the users table is empty (bootstrap path).
 
 ## Layered architecture inside api
 
@@ -54,58 +122,59 @@ Each request flows through fixed layers — do not skip them:
 
 ```
 HTTP request
-  → router        (apps/api/src/api/routers/*.py)         parse, auth, error mapping
-    → service     (apps/api/src/api/services/*.py)        business logic, cross-aggregate orchestration
+  → router        (apps/api/src/api/routers/projects/*.py)  parse, auth, error mapping
+    → service     (apps/api/src/api/services/*.py)          business logic, cross-aggregate orchestration
       → repository (engine/repositories/, api/repositories/) data access only — every SELECT/INSERT/UPDATE
-        → ORM      (engine/models/*.py)                    SQLAlchemy declarative
+        → ORM      (engine/models/*.py)                      SQLAlchemy declarative
 ```
 
 Return types per layer:
 - **Repos return ORM objects.** Worker needs ORM for `with_for_update()` row locking and tracked updates; we kept that flexibility everywhere.
-- **Services return DTOs** (Pydantic, `engine/dto/` for shared DTOs, `api/dto/` for api-only). Services do `DTO.model_validate(orm_row)` at the boundary.
+- **Services return DTOs** (Pydantic). `engine/dto/` for shared DTOs, `api/dto/` for api-only. Services do `DTO.model_validate(orm_row)` at the boundary.
 - **Routers return HTTP wire schemas** (`api/schemas.py`). Routers map DTO → wire schema via small `_to_out()` helpers. Wire schemas can hide internal fields (e.g. `storage_key` is in `FileDTO` but not `FileOut`).
 
-Routers must not import `engine.models`, `engine.repositories`, or `sqlalchemy`. The architecture check is `grep -rn "from engine.models\|from engine.repositories\|from sqlalchemy" apps/api/src/api/routers/` — should return nothing.
+Routers must not import `engine.models`, `engine.repositories`, or `sqlalchemy`. Boundary check:
 
-`session.execute()` and `session.add/delete()` should only appear in `repositories/`, `db.py`, and `vectors/pgvector_store.py` (the dynamic-SQL exception for hybrid search). Routers and services own `session.commit()` (transaction boundaries).
+```bash
+grep -rn "from engine.models\|from engine.repositories\|from sqlalchemy" apps/api/src/api/routers/   # should return nothing
+```
 
-## Auth model
-
-`auth_dependency` (`apps/api/src/api/auth/middleware.py`) is a FastAPI `Depends` that returns a `UUID` workspace_id. Every router that needs auth declares `workspace_id: UUID = Depends(auth_dependency)` and passes it to the service. Services use it as a query filter — there's no per-row RLS. Workspace scoping is enforced in code via repository method signatures (`list_by_workspace(workspace_id)`, `get(workspace_id, file_id)`, etc.).
-
-API key crypto (`engine/auth/api_key.py`) is shared by api (verifies on each request) and cli (mints new keys). The crypto is pure (`bcrypt`); the FastAPI middleware lives in api.
+`session.execute()` and `session.add/delete()` should only appear in `repositories/`, `db.py`, and `api/vectors/pgvector_store.py` (the dynamic-SQL exception for hybrid search). Routers and services own `session.commit()` (transaction boundaries).
 
 ## Two-stage ingestion (worker side)
 
-`AttachmentService.attach()` creates a `vector_store_files` row and enqueues an `ingest_job`. The worker pipeline is two-staged for Cloud Run + Pub/Sub timing limits:
+`FileService.upload()` creates a `File` row + a `StoreFile` row + enqueues an `ingest_job` — all in one transaction (one HTTP request). The worker pipeline is two-staged for Cloud Run + Pub/Sub timing limits:
 
-1. **`ingest_job`** (`IngestionService.parse_and_chunk_vsf` in `engine/services/ingestion_service.py`) — locks the VSF, parses + chunks via Docling, persists `chunks` rows with `embedding=NULL`, sets `pending_chunk_count = N`, enqueues `ceil(N/100)` `embed_batch_job`s.
-2. **`embed_batch_job`** — embeds up to 100 chunks per invocation. Each invocation atomically decrements `pending_chunk_count`; the one that drives it to 0 flips VSF status to `completed`.
+1. **`ingest_job`** (`IngestionService.parse_and_chunk_store_file` in `engine/services/ingestion_service.py`) — locks the StoreFile, parses + chunks via Docling, persists `chunks` rows with `embedding=NULL`, sets `pending_chunk_count = N`, enqueues `ceil(N/100)` `embed_batch_job`s.
+2. **`embed_batch_job`** — embeds up to 100 chunks per invocation. Each invocation atomically decrements `pending_chunk_count`; the one that drives it to 0 flips StoreFile status to `completed`.
 
 Both stages are idempotent (row lock + `pending_chunk_count IS NULL` guard for stage 1; `embedding IS NOT NULL` skip for stage 2). Pub/Sub at-least-once redelivery cannot double-write.
 
-The handlers in `engine/ingestion/handlers.py` are thin shims — they open a session, construct `IngestionService`, and call a method. All business logic is in the service.
+The handlers in `engine/ingestion/handlers.py` are thin shims — they open a session, construct `IngestionService`, and call a method. **`IngestionService` is imported lazily inside each handler** to avoid an import cycle (`engine.services` → `IngestionService` → `engine.ingestion` → `__init__` → `handlers` → `engine.services`).
 
 ## Data shape (non-obvious bits)
 
-- **Each attachment owns its chunks.** Attaching the same `File` to two `VectorStore`s parses + embeds twice, producing two independent `Chunk` sets. This is intentional — different attachments can have different `chunking_strategy` and different `attributes` for filter-time scoping.
-- **Filters target `vector_store_files.attributes`, not `chunks`.** Updating an attribute is O(1) (one row) instead of rewriting thousands of chunk rows. The filter compiler (`api/filters/compiler.py`) emits SQL that joins through the VSF table.
+- **Each attachment owns its chunks.** Attaching the same `File` to two `Store`s parses + embeds twice, producing two independent `Chunk` sets. This is intentional — different attachments can have different `chunking_strategy` and different `attributes` for filter-time scoping.
+- **Re-uploading the same file produces a fresh attachment.** `FileService.upload` dedupes the `File` by `(project_id, sha256)` but always creates a new `StoreFile` and enqueues a fresh ingest job. Re-uploads should re-ingest, not silently no-op.
+- **Filters target `store_files.attributes`, not `chunks`.** Updating an attribute is O(1) (one row) instead of rewriting thousands of chunk rows. The filter compiler (`api/filters/compiler.py`) emits SQL that joins through the StoreFile table.
 - **Hybrid search is RRF over BM25 + vector** (`api/vectors/pgvector_store.py`). Both rankers select 50 candidates, then a Reciprocal Rank Fusion CTE merges them. The HNSW vector index and GIN/tsvector lexical index both live on `chunks`.
 
 ## Schema migrations
 
 - Alembic config + versions live in `python-packages/engine/alembic/`, not at repo root.
 - `alembic/env.py` imports `engine.db.Base` and `engine.models` (the `__init__.py` registers every model on `Base.metadata`). **If you add a new ORM class, also add it to `engine/models/__init__.py`** — otherwise alembic autogenerate produces empty migrations.
-- The HNSW vector index, GIN index on `chunks.content_tsv`, and GIN index on `vector_store_files.attributes` are created by hand in `0001_init.py` (not declared on the ORM). `alembic check` will always report them as "should remove" — that's expected noise; do not "fix" it by removing the indexes.
+- The HNSW vector index, GIN index on `chunks.content_tsv`, and GIN index on `store_files.attributes` are created by hand in the migrations (not declared on the ORM). `alembic check` will always report them as "should remove" — that's expected noise; do not "fix" it by removing the indexes.
+- Migration `0003_projects.py` is destructive — drops `workspaces`, `api_keys`, `vector_stores`, etc. and recreates the schema around projects + store. To apply on an existing dev DB: `docker compose exec postgres psql -U rag -d rag -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public;"` then `make migrate`.
 
 ## Conventions worth knowing before editing
 
-- Service files (`apps/api/src/api/services/*.py`) start with `from __future__ import annotations`. Without it, the `list()` method shadows `list[T]` in type annotations and breaks at class definition time.
+- Service files (`apps/api/src/api/services/*.py`) start with `from __future__ import annotations`. Without it, methods named `list()` would shadow `list[T]` in type annotations and break at class definition time.
 - Single `uv.lock` at repo root covers all four Python packages. Per-app Dockerfiles use `uv sync --package <name> --frozen` to install only that app's deps.
 - Per-app Dockerfiles (`apps/api/Dockerfile`, `apps/worker/Dockerfile`) build with **repo root as build context** so they can copy `python-packages/engine/` and the workspace lock. Web has no Dockerfile yet (deploy as static).
 - The api does not serve the Vite bundle. Run `make web` for the UI; Vite dev server proxies `/v1`, `/healthz`, `/_internal` to `:8000`.
 - `WORKER_MODE=true` on the api process exposes only `/_internal/jobs` (Pub/Sub push handler) — used in cloud where api and worker are separate Cloud Run services pointing at the same image. Locally, the api always exposes both.
 - Backends behind protocols: storage (`local | gcs`), queue (`redis | pubsub`), secrets (`env | gcp`). Selected by `*_BACKEND` env vars in `engine/config.py`. Adding a third backend means implementing the protocol in `engine/<area>/<name>.py` and wiring it in `engine/<area>/__init__.py`.
+- Test emails must use `example.com` (or another RFC 2606 reserved test domain) — Pydantic's `EmailStr` rejects `.test` / `.local` / `.localhost` as reserved special-use TLDs.
 
 ## Reusable utilities to know about
 
@@ -113,9 +182,15 @@ The handlers in `engine/ingestion/handlers.py` are thin shims — they open a se
 - `engine/providers/registry.py` — `get_embedding_provider()` and `get_llm_provider()` are the universal factories; both gated on `EMBEDDING_PROVIDER` / `LLM_PROVIDER`. Adding a new provider (e.g. Ollama, Anthropic) means subclassing the protocols in `engine/providers/base.py` and registering in `registry.py`.
 - `engine/storage/__init__.py` — `get_file_storage()` returns the configured `FileStorage`. Used by both `FileService.upload` (api) and `IngestionService` (worker).
 - `engine/db.py` — `get_session()` is the FastAPI dependency; `get_sessionmaker()` is for worker handlers and CLI commands that need to manage their own session lifetime.
+- `engine/auth/passwords.py` — bcrypt hash + verify for user passwords.
+- `engine/auth/tokens.py` — `issue_jwt(user_id)` + `verify_jwt(token)` for browser sessions. Reads `JWT_SECRET` from settings; generates an ephemeral one in dev with a warning.
 
 ## Things deliberately not done yet
 
-- **No tests.** Architecture is testable (services + repos with explicit constructor deps), but pytest setup hasn't been done.
+- **No tests outside smoke.** Architecture is testable (services + repos with explicit constructor deps), but no unit tests exist.
 - **No CI.** No `.github/workflows/`.
 - **`infra/terraform/`** is from the pre-restructure layout — image references and entrypoints point at the old `app.main:app` and single `Dockerfile`. Reviving cloud deploy needs that updated.
+- **Web is broken (intentional).** The UI was built for the API-key + workspace world. Step ahead is a UI rebuild on top of the project + cookie auth surface.
+- **No password reset / email verification / 2FA / SSO.** Add when needed.
+- **Membership invite-by-email requires the invitee to already exist** (returns 404 if not). No pending-invitation flow.
+- **Single store per project.** `is_default` flag and `store_id` query parameter are reserved for multi-store-per-project; the routes don't expose multi-store yet.

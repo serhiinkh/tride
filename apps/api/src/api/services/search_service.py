@@ -1,4 +1,4 @@
-"""Search + summarize. Absorbs the former `rag/query.py` module."""
+"""Search + LLM-summarize over a project's stores."""
 
 from __future__ import annotations
 
@@ -8,10 +8,9 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from api.services.vector_store_service import VectorStoreNotFoundError
+from api.repositories import StoreRepository
 from api.vectors import Hit, get_vector_store
 from engine.providers import get_embedding_provider, get_llm_provider
-from api.repositories import VectorStoreRepository
 
 _SYSTEM_PROMPT = (
     "You answer questions strictly from the provided context. "
@@ -33,14 +32,18 @@ class SummaryDTO:
     prompt: PromptDebugDTO | None = None
 
 
-class EmptyVectorStoreIdsError(ValueError):
-    """Raised when search is called with no vector_store_ids."""
+class StoreNotFoundError(LookupError):
+    """Raised when a referenced store doesn't belong to the project."""
+
+
+class DefaultStoreMissingError(RuntimeError):
+    """Raised if a project has no default store."""
 
 
 class SearchService:
     def __init__(self, session: Session) -> None:
         self._session = session
-        self._stores = VectorStoreRepository(session)
+        self._stores = StoreRepository(session)
         self._embedding = get_embedding_provider()
         self._llm = get_llm_provider()
         self._vector_store = get_vector_store()
@@ -48,19 +51,19 @@ class SearchService:
     def search(
         self,
         *,
-        workspace_id: UUID,
-        vector_store_ids: list[UUID],
+        project_id: UUID,
         query: str,
         top_k: int = 5,
         score_threshold: float = 0.0,
         filter: dict[str, Any] | None = None,
+        store_id: UUID | None = None,
     ) -> list[Hit]:
-        self._require_stores(workspace_id, vector_store_ids)
+        target_store = self._resolve_store(project_id, store_id)
         [embedding] = self._embedding.embed([query])
         return self._vector_store.search(
             self._session,
-            workspace_id=workspace_id,
-            vector_store_ids=vector_store_ids,
+            project_id=project_id,
+            store_ids=[target_store],
             query_text=query,
             query_embedding=embedding,
             top_k=top_k,
@@ -86,12 +89,13 @@ class SearchService:
         )
         return SummaryDTO(answer=text, prompt=prompt)
 
-    def _require_stores(self, workspace_id: UUID, ids: list[UUID]) -> None:
-        if not ids:
-            raise EmptyVectorStoreIdsError("vector_store_ids must not be empty")
-        found = self._stores.find_existing_ids(workspace_id, ids)
-        missing = set(ids) - found
-        if missing:
-            raise VectorStoreNotFoundError(
-                f"vector stores not found: {sorted(str(m) for m in missing)}"
-            )
+    def _resolve_store(self, project_id: UUID, store_id: UUID | None) -> UUID:
+        if store_id is not None:
+            store = self._stores.find_by_project_and_id(project_id, store_id)
+            if store is None:
+                raise StoreNotFoundError(str(store_id))
+            return store.id
+        default = self._stores.get_default_for_project(project_id)
+        if default is None:
+            raise DefaultStoreMissingError(str(project_id))
+        return default.id

@@ -31,7 +31,7 @@ Node 20+, and `pnpm` (auto-installed by Corepack).
 
 ```bash
 cp .env.example .env                   # then paste your GEMINI_API_KEY
-make install                           # uv sync + pnpm install
+make install                           # uv sync + pnpm install + restore agent skills
 make migrate                           # apply alembic schema
 
 # in three separate terminals:
@@ -39,21 +39,26 @@ make dev                               # FastAPI on :8000 (also brings up postgr
 make worker                            # local Redis-queue worker
 make web                               # Vite dev server on :5173 (proxies API to :8000)
 
-# create an API key for the UI:
-uv run --package cli python -m cli.main create-api-key --workspace default
+# bootstrap the first user (becomes admin):
+curl -X POST localhost:8000/v1/auth/register \
+     -H "Content-Type: application/json" \
+     -d '{"email":"you@example.com","password":"some-password-12345","name":"You"}'
 ```
 
-Open <http://localhost:5173>.
+Open <http://localhost:5173>. **The web UI is currently being rebuilt** for the
+project + cookie auth model; until then, exercise the API via curl or `make smoke`.
 
-## End-to-end test
+## End-to-end (via API for now)
 
-1. Upload a file in the **Files** panel
-2. Create a vector store in the **Vector Stores** panel
-3. In the **Attach** panel, attach the file to the store with optional
-   `attributes` JSON (e.g. `{"lang":"en"}`)
-4. Watch the attachment status flip from `in_progress` → `completed`
-5. In the **Search** panel, select one or more stores, type a query, and click
-   **Ask (RAG)** for a generated answer with citations
+1. Register the first user (above) → admin
+2. Login: `POST /v1/auth/login` with `{email, password}` (sets a `rag_session` cookie)
+3. Create a project: `POST /v1/projects` with `{name}` (auto-creates a default store)
+4. Upload a file: `POST /v1/projects/{id}/files` (multipart: `file=@…`, optional `chunking_strategy`)
+5. Poll the file's `attachments[0].status` until it flips to `completed`
+6. Search: `POST /v1/projects/{id}/search` with `{query, top_k}`
+7. LLM summary: `POST /v1/projects/{id}/query` with `{query, hits, include_prompt}`
+
+`make smoke` runs the same flow as automated tests against the running stack.
 
 ## Cloud deployment (GCP)
 
