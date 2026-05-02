@@ -6,7 +6,7 @@ from uuid import UUID, uuid4
 from sqlalchemy.orm import Session
 
 from engine.config import get_settings
-from engine.dto import ChunkPreviewDTO, FileDTO
+from api.dto import ChunkPreviewDTO, FileDTO
 from engine.models import File
 from engine.repositories import (
     ChunkRepository,

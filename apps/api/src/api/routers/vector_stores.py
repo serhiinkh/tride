@@ -6,7 +6,7 @@ from api.auth import auth_dependency
 from api.dependencies import get_vector_store_service
 from api.schemas import VectorStoreCreate, VectorStoreOut
 from api.services import VectorStoreNotFoundError, VectorStoreService
-from engine.dto import VectorStoreDTO
+from api.dto import VectorStoreDTO
 
 router = APIRouter(prefix="/v1/vector_stores", tags=["vector_stores"])
 

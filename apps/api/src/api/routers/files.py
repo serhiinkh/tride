@@ -11,7 +11,7 @@ from api.services import (
     FileService,
     FileTooLargeError,
 )
-from engine.dto import ChunkPreviewDTO, FileDTO
+from api.dto import ChunkPreviewDTO, FileDTO
 
 router = APIRouter(prefix="/v1/files", tags=["files"])
 

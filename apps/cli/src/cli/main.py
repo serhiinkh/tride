@@ -15,7 +15,8 @@ from sqlalchemy.exc import IntegrityError
 from engine.auth.api_key import generate_api_key, hash_key
 from engine.db import get_sessionmaker
 from engine.models import ApiKey, Workspace
-from engine.repositories import ApiKeyRepository, WorkspaceRepository
+from cli.repositories import WorkspaceRepository
+from engine.repositories import ApiKeyRepository
 
 app = typer.Typer(no_args_is_help=True)
 

@@ -16,7 +16,7 @@ from api.services import (
     FileNotFoundError,
     VectorStoreNotFoundError,
 )
-from engine.dto import VectorStoreFileDTO
+from api.dto import VectorStoreFileDTO
 
 router = APIRouter(prefix="/v1/vector_stores/{store_id}/files", tags=["vector_store_files"])
 

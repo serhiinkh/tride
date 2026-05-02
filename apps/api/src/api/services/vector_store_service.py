@@ -5,9 +5,9 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from engine.config import get_settings
-from engine.dto import VectorStoreDTO
+from api.dto import VectorStoreDTO
 from engine.models import VectorStore
-from engine.repositories import VectorStoreRepository
+from api.repositories import VectorStoreRepository
 
 
 class VectorStoreNotFoundError(LookupError):

@@ -10,24 +10,17 @@ entry point for business logic.
 from fastapi import Depends
 from sqlalchemy.orm import Session
 
+from api.repositories import VectorStoreRepository
 from engine.db import get_session
 from engine.repositories import (
     ApiKeyRepository,
     ChunkRepository,
     FileRepository,
     VectorStoreFileRepository,
-    VectorStoreRepository,
-    WorkspaceRepository,
 )
 
 
 # --- Repositories (used directly by auth middleware) ---
-
-
-def get_workspace_repository(
-    session: Session = Depends(get_session),
-) -> WorkspaceRepository:
-    return WorkspaceRepository(session)
 
 
 def get_api_key_repository(session: Session = Depends(get_session)) -> ApiKeyRepository:

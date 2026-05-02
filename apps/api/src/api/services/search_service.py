@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from api.services.vector_store_service import VectorStoreNotFoundError
 from api.vectors import Hit, get_vector_store
 from engine.providers import get_embedding_provider, get_llm_provider
-from engine.repositories import VectorStoreRepository
+from api.repositories import VectorStoreRepository
 
 _SYSTEM_PROMPT = (
     "You answer questions strictly from the provided context. "

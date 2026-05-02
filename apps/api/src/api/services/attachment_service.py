@@ -7,14 +7,11 @@ from sqlalchemy.orm import Session
 
 from api.services.file_service import FileNotFoundError
 from api.services.vector_store_service import VectorStoreNotFoundError
-from engine.dto import VectorStoreFileDTO
+from api.dto import VectorStoreFileDTO
 from engine.models import VectorStoreFile
 from engine.queues import get_queue
-from engine.repositories import (
-    FileRepository,
-    VectorStoreFileRepository,
-    VectorStoreRepository,
-)
+from api.repositories import VectorStoreRepository
+from engine.repositories import FileRepository, VectorStoreFileRepository
 
 
 class AttachmentNotFoundError(LookupError):
