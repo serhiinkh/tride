@@ -1,4 +1,4 @@
-.PHONY: help install up down migrate dev api worker web build typecheck key
+.PHONY: help install up down migrate dev api worker web build typecheck key skills
 
 # Auto-load .env so targets that cd into a subdir still see DATABASE_URL etc.
 ifneq (,$(wildcard .env))
@@ -10,7 +10,8 @@ WORKSPACE ?= default
 
 help:
 	@echo "Targets:"
-	@echo "  make install    uv sync + pnpm install"
+	@echo "  make install    uv sync + pnpm install + restore agent skills"
+	@echo "  make skills     Restore agent skills from skills-lock.json"
 	@echo "  make up         Start Postgres + Redis (docker compose)"
 	@echo "  make down       Stop Postgres + Redis"
 	@echo "  make migrate    Run alembic migrations"
@@ -25,6 +26,10 @@ help:
 install:
 	uv sync
 	pnpm install
+	$(MAKE) skills
+
+skills:
+	npx -y skills experimental_install
 
 up:
 	docker compose up -d
