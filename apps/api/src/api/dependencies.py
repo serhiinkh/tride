@@ -17,6 +17,13 @@ from fastapi import Depends
 from sqlalchemy.orm import Session
 
 from api.repositories import StoreRepository
+from api.services import (
+    AuthService,
+    ChatService,
+    FileService,
+    ProjectService,
+    SearchService,
+)
 from engine.db import get_session
 from engine.repositories import (
     ChunkRepository,
@@ -68,33 +75,23 @@ def get_chunk_repository(session: Session = Depends(get_session)) -> ChunkReposi
 # --- services ---
 
 
-def get_auth_service(session: Session = Depends(get_session)):
-    from api.services.auth_service import AuthService
-
+def get_auth_service(session: Session = Depends(get_session)) -> AuthService:
     return AuthService(session)
 
 
-def get_project_service(session: Session = Depends(get_session)):
-    from api.services import ProjectService
-
+def get_project_service(session: Session = Depends(get_session)) -> ProjectService:
     return ProjectService(session)
 
 
-def get_file_service(session: Session = Depends(get_session)):
-    from api.services import FileService
-
+def get_file_service(session: Session = Depends(get_session)) -> FileService:
     return FileService(session)
 
 
-def get_search_service(session: Session = Depends(get_session)):
-    from api.services import SearchService
-
+def get_search_service(session: Session = Depends(get_session)) -> SearchService:
     return SearchService(session)
 
 
-def get_chat_service(session: Session = Depends(get_session)):
-    from api.services import ChatService
-
+def get_chat_service(session: Session = Depends(get_session)) -> ChatService:
     return ChatService(session)
 
 

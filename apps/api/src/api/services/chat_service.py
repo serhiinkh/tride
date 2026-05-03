@@ -20,6 +20,7 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
+from api.services.search_service import SearchService
 from api.vectors import Hit
 from engine.dto import ChatDTO, ChatMessageDTO, CitationDTO
 from engine.models import Chat, ChatMessage
@@ -130,12 +131,7 @@ class ChatService:
         Reuses `SearchService.search()` for retrieval and the shared LLM
         provider; the prompt is custom because we need conversation history
         plus the retrieved context.
-
-        Imports `SearchService` lazily to avoid pulling LLM/embedding clients
-        into every CRUD code path.
         """
-        from api.services.search_service import SearchService
-
         chat = self._load_owned(chat_id, requester_user_id)
 
         # 1. Persist the user message first so it's visible even if the LLM call fails.
@@ -212,8 +208,6 @@ class ChatService:
         stream — FastAPI's StreamingResponse drains the generator, so the user
         always gets their answer persisted (matches ChatGPT's behavior).
         """
-        from api.services.search_service import SearchService
-
         chat = self._load_owned(chat_id, requester_user_id)
 
         # 1. Persist user turn first; emit immediately so the UI can render it

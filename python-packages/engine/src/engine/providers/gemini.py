@@ -1,6 +1,8 @@
 from functools import cached_property
 from typing import Iterator
 
+from google import genai
+from google.genai import types
 from tenacity import (
     retry,
     retry_if_exception_type,
@@ -30,15 +32,11 @@ class GeminiEmbedding:
         self.dim = dim
 
     @cached_property
-    def _client(self):
-        from google import genai
-
+    def _client(self) -> genai.Client:
         return genai.Client(api_key=self.api_key)
 
     @retry(**_RETRY)
     def _embed_one_batch(self, texts: list[str]) -> list[list[float]]:
-        from google.genai import types
-
         result = self._client.models.embed_content(
             model=self.model,
             contents=texts,
@@ -59,15 +57,11 @@ class GeminiLLM:
         self.model = model
 
     @cached_property
-    def _client(self):
-        from google import genai
-
+    def _client(self) -> genai.Client:
         return genai.Client(api_key=self.api_key)
 
     @retry(**_RETRY)
     def generate(self, system: str, user: str) -> str:
-        from google.genai import types
-
         result = self._client.models.generate_content(
             model=self.model,
             contents=user,
@@ -84,8 +78,6 @@ class GeminiLLM:
         fails fast on auth/quota errors; transient failures during iteration
         bubble up and become an `event: error` for the streaming endpoint.
         """
-        from google.genai import types
-
         response = self._client.models.generate_content_stream(
             model=self.model,
             contents=user,

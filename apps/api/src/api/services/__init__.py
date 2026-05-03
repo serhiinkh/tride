@@ -1,3 +1,4 @@
+from api.services.auth_service import AuthService
 from api.services.chat_service import (
     ChatNotFoundError,
     ChatService,
@@ -23,6 +24,7 @@ from api.services.search_service import (
 )
 
 __all__ = [
+    "AuthService",
     "CannotRemoveLastOwnerError",
     "ChatNotFoundError",
     "ChatService",
