@@ -1,4 +1,5 @@
 from functools import cached_property
+from typing import Iterator
 
 from tenacity import (
     retry,
@@ -73,3 +74,23 @@ class GeminiLLM:
             config=types.GenerateContentConfig(system_instruction=system),
         )
         return result.text or ""
+
+    def stream(self, system: str, user: str) -> Iterator[str]:
+        """Yield text chunks as they arrive from Gemini.
+
+        We deliberately don't wrap iteration in `@retry` — once chunks have
+        been yielded to the caller we can't replay the prefix. The initial
+        `generate_content_stream` call (which sets up the stream) is cheap and
+        fails fast on auth/quota errors; transient failures during iteration
+        bubble up and become an `event: error` for the streaming endpoint.
+        """
+        from google.genai import types
+
+        response = self._client.models.generate_content_stream(
+            model=self.model,
+            contents=user,
+            config=types.GenerateContentConfig(system_instruction=system),
+        )
+        for chunk in response:
+            if chunk.text:
+                yield chunk.text

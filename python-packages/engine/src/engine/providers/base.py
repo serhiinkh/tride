@@ -1,4 +1,4 @@
-from typing import Protocol
+from typing import Iterator, Protocol
 
 
 class EmbeddingProvider(Protocol):
@@ -9,3 +9,12 @@ class EmbeddingProvider(Protocol):
 
 class LLMProvider(Protocol):
     def generate(self, system: str, user: str) -> str: ...
+
+    def stream(self, system: str, user: str) -> Iterator[str]:
+        """Yield partial text chunks as they arrive from the model.
+
+        Concatenating all yielded chunks should equal what `generate()` would
+        return. Used by the chat-streaming path; block-and-show callers stick
+        with `generate()`.
+        """
+        ...

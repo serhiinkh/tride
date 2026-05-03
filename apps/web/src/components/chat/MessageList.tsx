@@ -1,27 +1,39 @@
 import { useEffect, useRef } from "react";
 
-import { MessageBubble, ThinkingBubble } from "@/components/chat/MessageBubble";
+import { MessageBubble, StreamingBubble } from "@/components/chat/MessageBubble";
 import { type ChatMessage } from "@/lib/api";
 
 type Props = {
   messages: ChatMessage[];
-  isThinking: boolean;
+  /** True while a streaming response is in flight. When set, `streamingText`
+   *  (possibly empty during the warm-up before the first token) renders as
+   *  the in-progress assistant bubble. */
+  isStreaming: boolean;
+  streamingText: string;
   /** Receives the message + 0-based citation index when the user clicks a
    *  citation pill or sources-row inside an assistant message. */
   onCiteClick?: (message: ChatMessage, citationIndex: number) => void;
 };
 
-export function MessageList({ messages, isThinking, onCiteClick }: Props) {
+export function MessageList({
+  messages,
+  isStreaming,
+  streamingText,
+  onCiteClick,
+}: Props) {
   const bottomRef = useRef<HTMLDivElement>(null);
 
-  // Scroll-to-bottom on new messages or when the assistant starts thinking.
-  // Using `messages.length` as the dep avoids re-running on prop identity
-  // changes that don't actually add a turn.
+  // Auto-scroll on new messages, when streaming starts/stops, and as tokens
+  // accumulate so the user follows the tail. Token-rate scrolls are cheap
+  // since `behavior: 'auto'` skips the smooth animation.
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [messages.length, isThinking]);
+    bottomRef.current?.scrollIntoView({
+      behavior: isStreaming ? "auto" : "smooth",
+      block: "end",
+    });
+  }, [messages.length, isStreaming, streamingText]);
 
-  if (!messages.length && !isThinking) {
+  if (!messages.length && !isStreaming) {
     return (
       <div className="flex flex-1 items-center justify-center p-6">
         <p className="text-sm text-muted-foreground">
@@ -42,7 +54,7 @@ export function MessageList({ messages, isThinking, onCiteClick }: Props) {
             onCiteClick={onCiteClick ? (i) => onCiteClick(m, i) : undefined}
           />
         ))}
-        {isThinking && <ThinkingBubble />}
+        {isStreaming && <StreamingBubble text={streamingText} />}
         <div ref={bottomRef} />
       </div>
     </div>

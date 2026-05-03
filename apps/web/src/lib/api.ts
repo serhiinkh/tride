@@ -175,6 +175,12 @@ export type RenameChatInput = { title: string };
 export type SendMessageInput = { content: string };
 export type MessagePair = { user: ChatMessage; assistant: ChatMessage };
 
+export type StreamEvent =
+  | { event: "user"; data: ChatMessage }
+  | { event: "token"; data: { text: string } }
+  | { event: "assistant"; data: ChatMessage }
+  | { event: "error"; data: { message: string } };
+
 // --- Namespaced surface ---
 
 export const api = {
@@ -247,6 +253,7 @@ export const api = {
         method: "POST",
         body: JSON.stringify(input),
       }),
+    streamMessage: streamMessage,
   },
   members: {
     list: (projectId: string): Promise<Member[]> =>
@@ -267,3 +274,76 @@ export const api = {
       }),
   },
 };
+
+/**
+ * POST a message to the streaming endpoint and yield SSE events as they arrive.
+ *
+ * Uses fetch + ReadableStream because EventSource is GET-only. The framing is
+ * a small subset of SSE: blank-line-separated blocks, each with one `event:`
+ * line and one `data:` JSON line.
+ *
+ * Pass an AbortSignal to stop reading; note the server intentionally keeps
+ * generating + persisting the assistant message even after the client aborts,
+ * so the answer lands in the DB regardless.
+ */
+async function* streamMessage(
+  projectId: string,
+  chatId: string,
+  input: SendMessageInput,
+  signal?: AbortSignal,
+): AsyncGenerator<StreamEvent> {
+  const res = await fetch(
+    `/v1/projects/${projectId}/chats/${chatId}/messages/stream`,
+    {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+      signal,
+    },
+  );
+  if (!res.ok) {
+    const body = await res.json().catch(() => null);
+    throw new ApiError(res.status, body);
+  }
+  if (!res.body) {
+    throw new ApiError(0, null, "streaming response had no body");
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      // SSE blocks are separated by a blank line ("\n\n"). Anything after the
+      // last separator is a partial block we'll combine with the next chunk.
+      const blocks = buffer.split("\n\n");
+      buffer = blocks.pop() ?? "";
+      for (const block of blocks) {
+        const ev = parseSseBlock(block);
+        if (ev) yield ev;
+      }
+    }
+  } finally {
+    // Release the reader so the underlying connection can be reclaimed even
+    // when the consumer stops iterating early.
+    reader.releaseLock();
+  }
+}
+
+function parseSseBlock(block: string): StreamEvent | null {
+  let event = "";
+  let data = "";
+  for (const line of block.split("\n")) {
+    if (line.startsWith("event:")) event = line.slice("event:".length).trim();
+    else if (line.startsWith("data:")) data += line.slice("data:".length).trim();
+  }
+  if (!event || !data) return null;
+  try {
+    return { event, data: JSON.parse(data) } as StreamEvent;
+  } catch {
+    return null;
+  }
+}

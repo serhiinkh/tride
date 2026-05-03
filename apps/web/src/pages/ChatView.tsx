@@ -1,31 +1,34 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { toast } from "sonner";
 
 import { Composer } from "@/components/chat/Composer";
 import { MessageList } from "@/components/chat/MessageList";
 import { SourceDrawer } from "@/components/chat/SourceDrawer";
-import { useChat, useRenameChat, useSendMessage } from "@/hooks/useChats";
+import { useChat, useRenameChat, useStreamMessage } from "@/hooks/useChats";
 import { type Citation } from "@/lib/api";
 
 export function ChatView() {
   const { projectId, chatId } = useParams<{ projectId: string; chatId: string }>();
   const chat = useChat(projectId, chatId);
-  const send = useSendMessage(projectId!, chatId!);
+  const stream = useStreamMessage(projectId!, chatId!);
   const rename = useRenameChat(projectId!);
 
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState("");
   const [activeCitation, setActiveCitation] = useState<{ citation: Citation; index: number } | null>(null);
 
-  const onSend = (content: string) =>
-    send.mutate(
-      { content },
-      {
-        onError: (err) =>
-          toast.error("Couldn't send message", { description: err.message }),
-      },
-    );
+  // Surface stream errors via toast; clear handled via the hook setting
+  // `error` back to null on next send.
+  useEffect(() => {
+    if (stream.error) {
+      toast.error("Couldn't send message", { description: stream.error.message });
+    }
+  }, [stream.error]);
+
+  const onSend = (content: string) => {
+    void stream.send(content);
+  };
 
   if (chat.isLoading) {
     return (
@@ -95,14 +98,15 @@ export function ChatView() {
 
       <MessageList
         messages={chat.data.messages}
-        isThinking={send.isPending}
+        isStreaming={stream.isStreaming}
+        streamingText={stream.streamingText}
         onCiteClick={(message, i) => {
           const c = message.citations?.[i];
           if (c) setActiveCitation({ citation: c, index: i + 1 });
         }}
       />
 
-      <Composer onSend={onSend} disabled={send.isPending} />
+      <Composer onSend={onSend} disabled={stream.isStreaming} />
 
       <SourceDrawer
         citation={activeCitation?.citation ?? null}

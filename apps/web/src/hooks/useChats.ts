@@ -1,10 +1,17 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from "@tanstack/react-query";
+import { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import {
   api,
-  type ApiError,
+  ApiError,
   type Chat,
+  type ChatMessage,
   type ChatWithMessages,
   type CreateChatInput,
   type MessagePair,
@@ -81,18 +88,98 @@ export function useSendMessage(projectId: string, chatId: string) {
     mutationFn: (input) => api.chats.sendMessage(projectId, chatId, input),
     onSuccess: (pair) => {
       // Optimistically append both messages so the UI doesn't flash.
-      const key = chatKey(projectId, chatId);
-      const cached = qc.getQueryData<ChatWithMessages>(key);
-      if (cached) {
-        qc.setQueryData<ChatWithMessages>(key, {
-          ...cached,
-          messages: [...cached.messages, pair.user, pair.assistant],
-        });
-      } else {
-        qc.invalidateQueries({ queryKey: key });
-      }
+      appendMessage(qc, projectId, chatId, pair.user);
+      appendMessage(qc, projectId, chatId, pair.assistant);
       // Sidebar reorders by updated_at.
       qc.invalidateQueries({ queryKey: chatsKey(projectId) });
     },
   });
+}
+
+/**
+ * Streaming counterpart of `useSendMessage`. Appends the user turn to the
+ * cache as soon as the server confirms it, accumulates `streamingText` as
+ * tokens arrive, and replaces the streaming bubble with the persisted
+ * assistant message at the end.
+ *
+ * `cancel()` aborts the fetch — the server keeps generating + persisting,
+ * so the answer lands in the DB regardless. The next visit to the chat will
+ * surface it via the regular `useChat` query.
+ */
+export function useStreamMessage(projectId: string, chatId: string) {
+  const qc = useQueryClient();
+  const [isStreaming, setIsStreaming] = useState(false);
+  const [streamingText, setStreamingText] = useState("");
+  const [error, setError] = useState<ApiError | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+
+  const send = async (content: string) => {
+    if (isStreaming) return;
+    setError(null);
+    setStreamingText("");
+    setIsStreaming(true);
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    let acc = "";
+    try {
+      for await (const ev of api.chats.streamMessage(
+        projectId,
+        chatId,
+        { content },
+        controller.signal,
+      )) {
+        if (ev.event === "user") {
+          appendMessage(qc, projectId, chatId, ev.data);
+        } else if (ev.event === "token") {
+          acc += ev.data.text;
+          setStreamingText(acc);
+        } else if (ev.event === "assistant") {
+          appendMessage(qc, projectId, chatId, ev.data);
+        } else if (ev.event === "error") {
+          setError(new ApiError(0, null, ev.data.message));
+        }
+      }
+    } catch (e) {
+      // AbortError from the user navigating away or hitting cancel is fine —
+      // the server keeps writing in the background. Anything else surfaces.
+      const name = e instanceof Error ? e.name : "";
+      if (name !== "AbortError") {
+        setError(
+          e instanceof ApiError ? e : new ApiError(0, null, String(e)),
+        );
+      }
+    } finally {
+      setIsStreaming(false);
+      setStreamingText("");
+      abortRef.current = null;
+      // updated_at moved on the server → resort the sidebar.
+      qc.invalidateQueries({ queryKey: chatsKey(projectId) });
+    }
+  };
+
+  const cancel = () => abortRef.current?.abort();
+
+  return { send, cancel, isStreaming, streamingText, error };
+}
+
+function appendMessage(
+  qc: QueryClient,
+  projectId: string,
+  chatId: string,
+  message: ChatMessage,
+) {
+  const key = chatKey(projectId, chatId);
+  const cached = qc.getQueryData<ChatWithMessages>(key);
+  if (cached) {
+    // Guard against duplicates if the user event arrives + the regular query
+    // re-fetches around the same time.
+    if (cached.messages.some((m) => m.id === message.id)) return;
+    qc.setQueryData<ChatWithMessages>(key, {
+      ...cached,
+      messages: [...cached.messages, message],
+    });
+  } else {
+    qc.invalidateQueries({ queryKey: key });
+  }
 }

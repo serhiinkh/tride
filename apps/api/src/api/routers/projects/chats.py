@@ -9,9 +9,15 @@ as 404 (we don't leak existence)."""
 
 from __future__ import annotations
 
+import json
+import queue
+import threading
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.responses import StreamingResponse
+
+from engine.db import get_sessionmaker
 
 from api.auth.membership import MemberContext, require_project_member
 from api.dependencies import get_chat_service
@@ -106,6 +112,69 @@ def send_message(
     return MessagePairOut(
         user=_message_to_out(user_msg),
         assistant=_message_to_out(assistant_msg),
+    )
+
+
+@router.post("/{chat_id}/messages/stream")
+def send_message_stream(
+    project_id: UUID,  # noqa: ARG001
+    chat_id: UUID,
+    body: SendMessageRequest,
+    ctx: MemberContext = Depends(require_project_member()),
+    svc: ChatService = Depends(get_chat_service),
+):
+    """SSE variant of `POST /messages`. Emits `event: user`, then a stream of
+    `event: token`, then a terminal `event: assistant` (success) or
+    `event: error` (failure).
+
+    Cancellation contract: if the client disconnects, the LLM keeps generating
+    and the assistant message is committed to the DB anyway — the user gets
+    their answer next time they open the chat. To make this work the actual
+    work runs on a background thread with its own DB session; FastAPI is free
+    to cancel the response generator without killing the producer.
+    """
+
+    # Validate ownership before opening the stream so a 404 stays a proper 404
+    # response — once we return StreamingResponse, the status code is locked.
+    try:
+        svc.get(chat_id=chat_id, requester_user_id=ctx.user.id)
+    except ChatNotFoundError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "chat not found")
+
+    # Hand-off queue between the producer thread and the SSE generator.
+    # Producer keeps draining the LLM even if the consumer (the client
+    # connection) goes away.
+    events: "queue.Queue[object]" = queue.Queue()
+    SENTINEL = object()
+
+    def producer():
+        try:
+            with get_sessionmaker()() as session:
+                worker_svc = ChatService(session)
+                for ev in worker_svc.send_message_stream(
+                    chat_id=chat_id,
+                    requester_user_id=ctx.user.id,
+                    content=body.content,
+                ):
+                    events.put(ev)
+        finally:
+            events.put(SENTINEL)
+
+    threading.Thread(target=producer, daemon=True).start()
+
+    def event_stream():
+        while True:
+            ev = events.get()
+            if ev is SENTINEL:
+                break
+            yield f"event: {ev.event}\ndata: {json.dumps(ev.data)}\n\n"
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        # Defeat proxy buffering (nginx etc.) so tokens reach the browser as
+        # they arrive rather than getting batched.
+        headers={"X-Accel-Buffering": "no", "Cache-Control": "no-cache"},
     )
 
 

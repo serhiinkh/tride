@@ -6,8 +6,9 @@ because it ingests a tiny document and waits for chunks to land."""
 
 from __future__ import annotations
 
+import json
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 
 import httpx
@@ -21,6 +22,25 @@ def _make_chat(client: httpx.Client, project_id: str) -> str:
     r = client.post(f"/v1/projects/{project_id}/chats", json={})
     r.raise_for_status()
     return r.json()["id"]
+
+
+def _parse_sse(lines: Iterable[str]) -> Iterator[dict]:
+    """Tiny SSE reader: yields {"event": <name>, "data": <parsed json>} for
+    each blank-line-separated block. Mirrors what the web client does."""
+    event: str | None = None
+    data_parts: list[str] = []
+    for raw in lines:
+        line = raw.rstrip("\r")
+        if line == "":
+            if event is not None:
+                yield {"event": event, "data": json.loads("".join(data_parts))}
+            event = None
+            data_parts = []
+            continue
+        if line.startswith("event:"):
+            event = line[len("event:") :].strip()
+        elif line.startswith("data:"):
+            data_parts.append(line[len("data:") :].strip())
 
 
 def test_send_message_returns_user_and_assistant(
@@ -160,3 +180,47 @@ def test_send_message_with_ingested_doc_returns_citations(
     assert citations, "expected citations after asking about an ingested doc"
     assert citations[0]["filename"] == "tride-pitch.txt"
     assert "tride" in citations[0]["content"].lower()
+
+
+def test_stream_message_emits_user_then_tokens_then_assistant(
+    api_url: str, admin_session: httpx.Client, admin_project: str
+) -> None:
+    """SSE endpoint: order is one `user` event → ≥1 `token` events → one
+    terminal `assistant` event. Both turns end up in the DB."""
+    chat_id = _make_chat(admin_session, admin_project)
+    with httpx.stream(
+        "POST",
+        f"{api_url}/v1/projects/{admin_project}/chats/{chat_id}/messages/stream",
+        json={"content": "What is in this project?"},
+        cookies=admin_session.cookies,
+        timeout=60.0,
+    ) as r:
+        r.raise_for_status()
+        events = list(_parse_sse(r.iter_lines()))
+
+    assert events, "no SSE events received"
+    assert events[0]["event"] == "user"
+    assert events[0]["data"]["content"] == "What is in this project?"
+    assert any(e["event"] == "token" for e in events)
+    assert events[-1]["event"] == "assistant", events[-1]
+    assert events[-1]["data"]["role"] == "assistant"
+    assert events[-1]["data"]["content"], "assistant message empty"
+
+    # Server-side persistence: both messages survive the stream.
+    msgs = admin_session.get(
+        f"/v1/projects/{admin_project}/chats/{chat_id}"
+    ).json()["messages"]
+    assert [m["role"] for m in msgs] == ["user", "assistant"]
+
+
+def test_stream_message_unknown_chat_returns_404(
+    api_url: str, admin_session: httpx.Client, admin_project: str
+) -> None:
+    """Ownership is checked before the stream opens so 404 stays an HTTP 404."""
+    r = httpx.post(
+        f"{api_url}/v1/projects/{admin_project}/chats/00000000-0000-0000-0000-000000000000/messages/stream",
+        json={"content": "anything"},
+        cookies=admin_session.cookies,
+        timeout=10.0,
+    )
+    assert r.status_code == 404

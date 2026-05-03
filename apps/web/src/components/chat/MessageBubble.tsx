@@ -183,3 +183,27 @@ export function ThinkingBubble() {
     </div>
   );
 }
+
+/**
+ * In-progress assistant turn rendered while tokens stream in. Same shape as
+ * an assistant MessageBubble minus the citations accordion (we only parse
+ * `[N]` refs once the full text has landed). A blinking caret marks the live
+ * tail. When `text` is empty, defers to <ThinkingBubble /> so the user gets
+ * an immediate "I heard you" response while we wait for the first token.
+ */
+export function StreamingBubble({ text }: { text: string }) {
+  if (!text) return <ThinkingBubble />;
+  return (
+    <div className="flex gap-3">
+      <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-muted text-xs font-medium">
+        T
+      </div>
+      <div className="min-w-0 flex-1">
+        <div className="inline-block max-w-full whitespace-pre-wrap break-words rounded-lg bg-muted px-3.5 py-2 text-sm text-foreground">
+          {text}
+          <span className="ml-0.5 inline-block h-3.5 w-[2px] translate-y-0.5 animate-pulse bg-foreground/70 align-middle" />
+        </div>
+      </div>
+    </div>
+  );
+}

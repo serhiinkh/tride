@@ -11,7 +11,11 @@ and "not yours" so we don't leak existence.
 
 from __future__ import annotations
 
+import logging
+from collections.abc import Iterator
+from dataclasses import dataclass
 from datetime import datetime, timezone
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy.orm import Session
@@ -21,6 +25,8 @@ from engine.dto import ChatDTO, ChatMessageDTO, CitationDTO
 from engine.models import Chat, ChatMessage
 from engine.providers import get_llm_provider
 from engine.repositories import ChatMessageRepository, ChatRepository, FileRepository
+
+log = logging.getLogger(__name__)
 
 _TITLE_MAX = 255
 
@@ -48,6 +54,15 @@ class ChatNotFoundError(LookupError):
 
 class ChatTitleTooLongError(ValueError):
     """Raised when a rename / create exceeds the 255-char column limit."""
+
+
+@dataclass
+class StreamEvent:
+    """One framed event emitted by `send_message_stream`. The router serialises
+    these into SSE lines on the wire; the service stays transport-agnostic."""
+
+    event: str  # "user" | "token" | "assistant" | "error"
+    data: dict[str, Any]
 
 
 class ChatService:
@@ -183,6 +198,76 @@ class ChatService:
 
         return _message_to_dto(user_message), _message_to_dto(assistant_message)
 
+    def send_message_stream(
+        self, *, chat_id: UUID, requester_user_id: UUID, content: str
+    ) -> Iterator[StreamEvent]:
+        """Streaming variant of `send_message`. Yields:
+
+        - one `user` event with the persisted user-turn DTO
+        - zero or more `token` events with the LLM's text chunks
+        - exactly one terminal event: `assistant` (success) or `error` (failure)
+
+        On success the assistant message is committed to the DB. The generator
+        is designed to keep running even if the HTTP client disconnects mid-
+        stream — FastAPI's StreamingResponse drains the generator, so the user
+        always gets their answer persisted (matches ChatGPT's behavior).
+        """
+        from api.services.search_service import SearchService
+
+        chat = self._load_owned(chat_id, requester_user_id)
+
+        # 1. Persist user turn first; emit immediately so the UI can render it
+        # while the LLM works.
+        user_message = ChatMessage(
+            chat_id=chat.id,
+            role="user",
+            content=content,
+            created_at=datetime.now(timezone.utc),
+        )
+        self._messages.add(user_message)
+        self._session.flush()
+        yield StreamEvent("user", _message_dict(user_message))
+
+        # 2. Snapshot prior history (excluding the just-added user message),
+        # retrieve context, build the prompt.
+        history = self._messages.list_by_chat(chat.id)
+        prior = [m for m in history if m.id != user_message.id]
+        hits = SearchService(self._session).search(
+            project_id=chat.project_id, query=content, top_k=_TOP_K
+        )
+        user_prompt = _build_user_prompt(prior, content, hits)
+
+        # 3. Stream LLM tokens. Catch broadly because Gemini errors come in
+        # several shapes; we surface a single `event: error` and roll back the
+        # uncommitted user-message flush.
+        text_parts: list[str] = []
+        try:
+            for token in get_llm_provider().stream(_SYSTEM_PROMPT, user_prompt):
+                text_parts.append(token)
+                yield StreamEvent("token", {"text": token})
+        except Exception as e:  # noqa: BLE001 -- intentional broad catch
+            log.exception("LLM stream failed for chat=%s", chat.id)
+            self._session.rollback()
+            yield StreamEvent("error", {"message": str(e)})
+            return
+
+        # 4. Persist assistant turn + bump updated_at + auto-title on first turn.
+        citations = self._build_citations(hits)
+        assistant_message = ChatMessage(
+            chat_id=chat.id,
+            role="assistant",
+            content="".join(text_parts),
+            citations=[c.model_dump(mode="json") for c in citations] or None,
+            created_at=datetime.now(timezone.utc),
+        )
+        self._messages.add(assistant_message)
+        self._chats.touch(chat)
+        if chat.title == "New chat" and len(prior) == 0:
+            chat.title = _autogen_title(content)
+        self._session.commit()
+
+        yield StreamEvent("assistant", _message_dict(assistant_message))
+
     # --- helpers ---
 
     def _load_owned(self, chat_id: UUID, requester_user_id: UUID) -> Chat:
@@ -264,3 +349,9 @@ def _message_to_dto(message) -> ChatMessageDTO:
         citations=citations,
         created_at=message.created_at,
     )
+
+
+def _message_dict(message) -> dict[str, Any]:
+    """JSON-ready dict matching `ChatMessageOut` so it can be dropped straight
+    into an SSE `data:` payload. Same shape the block-and-show endpoint emits."""
+    return _message_to_dto(message).model_dump(mode="json")
