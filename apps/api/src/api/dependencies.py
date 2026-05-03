@@ -92,6 +92,12 @@ def get_search_service(session: Session = Depends(get_session)):
     return SearchService(session)
 
 
+def get_chat_service(session: Session = Depends(get_session)):
+    from api.services import ChatService
+
+    return ChatService(session)
+
+
 # --- Annotated aliases (use these in router signatures) ---
 
 

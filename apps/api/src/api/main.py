@@ -3,7 +3,13 @@ import logging
 from fastapi import FastAPI
 
 from api.routers import auth, internal
-from api.routers.projects import crud_router, files_router, members_router, search_router
+from api.routers.projects import (
+    chats_router,
+    crud_router,
+    files_router,
+    members_router,
+    search_router,
+)
 from engine.config import get_settings
 from engine import ingestion  # noqa: F401  -- registers task handlers (worker mode needs them)
 
@@ -30,4 +36,5 @@ else:
     app.include_router(members_router)
     app.include_router(files_router)
     app.include_router(search_router)
+    app.include_router(chats_router)
     app.include_router(internal.router)

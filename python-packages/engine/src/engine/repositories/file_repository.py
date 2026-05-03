@@ -34,6 +34,15 @@ class FileRepository:
         already enforced when the StoreFile was created."""
         return self._s.get(File, file_id)
 
+    def find_many_by_ids(self, file_ids: list[UUID]) -> list[File]:
+        """Bulk lookup used to build citations: hits give us file_ids, we need
+        filenames in one round-trip rather than N."""
+        if not file_ids:
+            return []
+        return list(
+            self._s.execute(select(File).where(File.id.in_(file_ids))).scalars()
+        )
+
     def add(self, file: File) -> None:
         self._s.add(file)
 

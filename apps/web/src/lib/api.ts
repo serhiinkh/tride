@@ -136,6 +136,45 @@ export type Member = {
 
 export type AddMemberInput = { email: string };
 
+// --- Chat ---
+
+export type Chat = {
+  id: string;
+  project_id: string;
+  user_id: string;
+  title: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export type ChatMessageRole = "user" | "assistant";
+
+export type Citation = {
+  chunk_id: string;
+  file_id: string;
+  store_file_id: string;
+  filename: string;
+  page_no: number | null;
+  content: string;
+  score: number;
+};
+
+export type ChatMessage = {
+  id: string;
+  chat_id: string;
+  role: ChatMessageRole;
+  content: string;
+  citations: Citation[] | null;
+  created_at: string;
+};
+
+export type ChatWithMessages = { chat: Chat; messages: ChatMessage[] };
+
+export type CreateChatInput = { title?: string };
+export type RenameChatInput = { title: string };
+export type SendMessageInput = { content: string };
+export type MessagePair = { user: ChatMessage; assistant: ChatMessage };
+
 // --- Namespaced surface ---
 
 export const api = {
@@ -181,6 +220,33 @@ export const api = {
     },
     delete: (projectId: string, fileId: string): Promise<void> =>
       apiFetch(`/v1/projects/${projectId}/files/${fileId}`, { method: "DELETE" }),
+  },
+  chats: {
+    list: (projectId: string): Promise<Chat[]> =>
+      apiFetch(`/v1/projects/${projectId}/chats`),
+    get: (projectId: string, chatId: string): Promise<ChatWithMessages> =>
+      apiFetch(`/v1/projects/${projectId}/chats/${chatId}`),
+    create: (projectId: string, input: CreateChatInput = {}): Promise<Chat> =>
+      apiFetch(`/v1/projects/${projectId}/chats`, {
+        method: "POST",
+        body: JSON.stringify(input),
+      }),
+    rename: (projectId: string, chatId: string, input: RenameChatInput): Promise<Chat> =>
+      apiFetch(`/v1/projects/${projectId}/chats/${chatId}`, {
+        method: "PATCH",
+        body: JSON.stringify(input),
+      }),
+    delete: (projectId: string, chatId: string): Promise<void> =>
+      apiFetch(`/v1/projects/${projectId}/chats/${chatId}`, { method: "DELETE" }),
+    sendMessage: (
+      projectId: string,
+      chatId: string,
+      input: SendMessageInput,
+    ): Promise<MessagePair> =>
+      apiFetch(`/v1/projects/${projectId}/chats/${chatId}/messages`, {
+        method: "POST",
+        body: JSON.stringify(input),
+      }),
   },
   members: {
     list: (projectId: string): Promise<Member[]> =>

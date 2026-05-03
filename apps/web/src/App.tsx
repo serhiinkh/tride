@@ -3,7 +3,10 @@ import { Navigate, Outlet, Route, Routes } from "react-router-dom";
 import { AppShell } from "@/components/AppShell";
 import { RedirectIfAuthed } from "@/components/RedirectIfAuthed";
 import { RequireAuth } from "@/components/RequireAuth";
+import { ChatEmptyState } from "@/components/chat/ChatEmptyState";
+import { ChatView } from "@/pages/ChatView";
 import { LoginPage } from "@/pages/LoginPage";
+import { ProjectChatTab } from "@/pages/ProjectChatTab";
 import { ProjectFilesTab } from "@/pages/ProjectFilesTab";
 import { ProjectLayout } from "@/pages/ProjectLayout";
 import { ProjectMembersTab } from "@/pages/ProjectMembersTab";
@@ -29,9 +32,13 @@ export function App() {
         <Route element={<AppShell />}>
           <Route path="/projects" element={<ProjectsPage />} />
 
-          {/* Per-project layout with URL-based tabs. */}
+          {/* Per-project layout with URL-based tabs. Chat is the default landing tab. */}
           <Route path="/projects/:projectId" element={<ProjectLayout />}>
-            <Route index element={<Navigate to="files" replace />} />
+            <Route index element={<Navigate to="chat" replace />} />
+            <Route path="chat" element={<ProjectChatTab />}>
+              <Route index element={<ChatEmptyState />} />
+              <Route path=":chatId" element={<ChatView />} />
+            </Route>
             <Route path="files" element={<ProjectFilesTab />} />
             <Route path="members" element={<ProjectMembersTab />} />
             <Route path="settings" element={<ProjectSettingsTab />} />

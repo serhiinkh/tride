@@ -6,6 +6,8 @@ model participates in autogeneration.
 """
 
 from engine.models.base import Base
+from engine.models.chat import Chat
+from engine.models.chat_message import ChatMessage, ChatMessageRole
 from engine.models.chunk import Chunk
 from engine.models.file import File
 from engine.models.project import Project
@@ -16,6 +18,9 @@ from engine.models.user import User
 
 __all__ = [
     "Base",
+    "Chat",
+    "ChatMessage",
+    "ChatMessageRole",
     "Chunk",
     "File",
     "Project",

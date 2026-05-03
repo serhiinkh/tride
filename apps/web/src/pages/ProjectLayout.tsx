@@ -7,6 +7,7 @@ import { useProject } from "@/hooks/useProjects";
 import { cn } from "@/lib/utils";
 
 const TABS = [
+  { to: "chat", label: "Chat" },
   { to: "files", label: "Files" },
   { to: "members", label: "Members" },
   { to: "settings", label: "Settings" },

@@ -102,6 +102,59 @@ class ResendInviteOut(BaseModel):
     activation_url: str
 
 
+# --- Chat ---
+
+
+class ChatCreate(BaseModel):
+    title: str | None = Field(default=None, max_length=255)
+
+
+class ChatRename(BaseModel):
+    title: str = Field(min_length=1, max_length=255)
+
+
+class ChatOut(BaseModel):
+    id: UUID
+    project_id: UUID
+    user_id: UUID
+    title: str
+    created_at: datetime
+    updated_at: datetime
+
+
+class CitationOut(BaseModel):
+    chunk_id: UUID
+    file_id: UUID
+    store_file_id: UUID
+    filename: str
+    page_no: int | None
+    content: str
+    score: float
+
+
+class ChatMessageOut(BaseModel):
+    id: UUID
+    chat_id: UUID
+    role: str
+    content: str
+    citations: list[CitationOut] | None = None
+    created_at: datetime
+
+
+class ChatWithMessagesOut(BaseModel):
+    chat: ChatOut
+    messages: list[ChatMessageOut]
+
+
+class SendMessageRequest(BaseModel):
+    content: str = Field(min_length=1, max_length=10_000)
+
+
+class MessagePairOut(BaseModel):
+    user: ChatMessageOut
+    assistant: ChatMessageOut
+
+
 # --- Files (attachments embedded inline) ---
 
 

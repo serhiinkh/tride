@@ -1,3 +1,8 @@
+from api.services.chat_service import (
+    ChatNotFoundError,
+    ChatService,
+    ChatTitleTooLongError,
+)
 from api.services.file_service import (
     DefaultStoreMissingError,
     FileNotFoundError,
@@ -19,6 +24,9 @@ from api.services.search_service import (
 
 __all__ = [
     "CannotRemoveLastOwnerError",
+    "ChatNotFoundError",
+    "ChatService",
+    "ChatTitleTooLongError",
     "DefaultStoreMissingError",
     "FileNotFoundError",
     "FileService",
