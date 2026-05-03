@@ -1,5 +1,7 @@
 import { Toaster as SonnerToaster, type ToasterProps } from "sonner";
 
+import { useTheme } from "@/components/ThemeProvider";
+
 /**
  * shadcn-styled wrapper around sonner's Toaster.
  *
@@ -9,13 +11,13 @@ import { Toaster as SonnerToaster, type ToasterProps } from "sonner";
  * Card / Dialog primitives the rest of the app uses.
  */
 export function Toaster(props: ToasterProps) {
+  const { resolvedTheme } = useTheme();
   return (
     <SonnerToaster
       position="top-right"
-      // We hardcode dark mode on <html class="dark"> for now; tell sonner so it
-      // doesn't fall back to its bright default palette. Replace with a theme
-      // hook when we add a real toggle.
-      theme="dark"
+      // Bind sonner's palette to our active theme so the close button + base
+      // colors switch with light/dark instead of falling back to its defaults.
+      theme={resolvedTheme}
       closeButton
       toastOptions={{
         unstyled: false,

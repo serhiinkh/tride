@@ -34,10 +34,20 @@ function bucketFor(updatedAt: string): Bucket {
 
 const BUCKET_ORDER: Bucket[] = ["Today", "Yesterday", "This week", "Older"];
 
-export function ChatSidebar() {
+/**
+ * Chats section of the global sidebar. Renders nothing unless the user is on
+ * a project route — outside a project there's no notion of "current project's
+ * chats."
+ */
+export function SidebarChats() {
   const { projectId } = useParams<{ projectId: string }>();
+  if (!projectId) return null;
+  return <ChatsList projectId={projectId} />;
+}
+
+function ChatsList({ projectId }: { projectId: string }) {
   const chats = useChats(projectId);
-  const createChat = useCreateChat(projectId!);
+  const createChat = useCreateChat(projectId);
 
   const onNewChat = () =>
     createChat.mutate(undefined, {
@@ -48,30 +58,29 @@ export function ChatSidebar() {
   const grouped = groupByBucket(chats.data ?? []);
 
   return (
-    <aside className="flex h-full w-72 flex-shrink-0 flex-col border-r border-border bg-muted/10">
-      <div className="border-b border-border p-3">
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="px-3 pb-2 pt-1">
         <Button
           onClick={onNewChat}
           disabled={createChat.isPending}
           className="w-full justify-start"
           variant="outline"
+          size="sm"
         >
-          <MessageSquarePlus className="mr-2 h-4 w-4" />
+          <MessageSquarePlus className="mr-2 h-3.5 w-3.5" />
           {createChat.isPending ? "Creating…" : "New chat"}
         </Button>
       </div>
 
-      <div className="flex-1 overflow-y-auto px-2 py-3">
+      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
         {chats.isLoading ? (
           <SidebarSkeleton />
         ) : chats.isError ? (
-          <p className="px-2 text-xs text-destructive">
-            {chats.error.message}
-          </p>
+          <p className="px-2 text-xs text-destructive">{chats.error.message}</p>
         ) : !chats.data || chats.data.length === 0 ? (
           <p className="px-2 text-xs text-muted-foreground">No chats yet.</p>
         ) : (
-          <div className="space-y-4">
+          <div className="space-y-3">
             {BUCKET_ORDER.filter((b) => grouped[b]?.length).map((bucket) => (
               <div key={bucket}>
                 <div className="mb-1 px-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
@@ -79,11 +88,7 @@ export function ChatSidebar() {
                 </div>
                 <div className="space-y-0.5">
                   {grouped[bucket]!.map((chat) => (
-                    <ChatRow
-                      key={chat.id}
-                      chat={chat}
-                      projectId={projectId!}
-                    />
+                    <ChatRow key={chat.id} chat={chat} projectId={projectId} />
                   ))}
                 </div>
               </div>
@@ -91,7 +96,7 @@ export function ChatSidebar() {
           </div>
         )}
       </div>
-    </aside>
+    </div>
   );
 }
 
@@ -208,7 +213,7 @@ function ChatRow({ chat, projectId }: { chat: Chat; projectId: string }) {
 function SidebarSkeleton() {
   return (
     <div className="space-y-1.5 px-2">
-      {Array.from({ length: 5 }).map((_, i) => (
+      {Array.from({ length: 4 }).map((_, i) => (
         <div
           key={i}
           className="h-7 animate-pulse rounded bg-muted/30"
