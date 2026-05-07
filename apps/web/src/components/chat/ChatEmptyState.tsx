@@ -1,43 +1,59 @@
-import { MessageSquare, Plus } from "lucide-react";
-import { useParams } from "react-router-dom";
+import { Plus } from "lucide-react";
+import { Navigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
-import { useCreateChat } from "@/hooks/useChats";
+import { useChats, useCreateChat } from "@/hooks/useChats";
 
+/**
+ * Index route for `/projects/:id/chat`. Redirects to the most recently
+ * updated chat when any exist; otherwise renders a single "start chat"
+ * button. Deliberately no useEffect-driven auto-create — StrictMode would
+ * double-fire it and produce ghost chats.
+ */
 export function ChatEmptyState() {
   const { projectId } = useParams<{ projectId: string }>();
+  const chats = useChats(projectId);
   const createChat = useCreateChat(projectId!);
 
+  if (!projectId || chats.isLoading) {
+    return <div className="flex flex-1" />;
+  }
+
+  if (chats.isError) {
+    return (
+      <div className="flex flex-1 items-center justify-center p-6">
+        <p className="text-sm text-destructive">
+          Failed to load chats: {chats.error.message}
+        </p>
+      </div>
+    );
+  }
+
+  // Land on the most recent chat. The list is already ordered updated_at DESC.
+  if (chats.data && chats.data.length > 0) {
+    return (
+      <Navigate
+        to={`/projects/${projectId}/chat/${chats.data[0].id}`}
+        replace
+      />
+    );
+  }
+
+  // No chats yet — single button entry-point. useCreateChat navigates to the
+  // new chat on success.
   const onStart = () =>
     createChat.mutate(undefined, {
       onError: (err) =>
-        toast.error("Could not start chat", { description: err.message }),
+        toast.error("Couldn't start chat", { description: err.message }),
     });
 
   return (
     <div className="flex flex-1 items-center justify-center p-6">
-      <Card className="flex max-w-md flex-col items-center gap-3 p-12 text-center">
-        <div className="flex h-12 w-12 items-center justify-center rounded-full bg-primary/10 text-primary">
-          <MessageSquare className="h-6 w-6" />
-        </div>
-        <div>
-          <h3 className="text-base font-semibold">Start a conversation</h3>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Ask questions grounded in this project's files. Each chat is private
-            to you.
-          </p>
-        </div>
-        <Button
-          onClick={onStart}
-          disabled={createChat.isPending}
-          className="mt-2"
-        >
-          <Plus className="mr-1.5 h-4 w-4" />
-          {createChat.isPending ? "Creating…" : "New chat"}
-        </Button>
-      </Card>
+      <Button onClick={onStart} disabled={createChat.isPending} size="lg">
+        <Plus className="mr-1.5 size-4" />
+        {createChat.isPending ? "Creating…" : "Start your first chat"}
+      </Button>
     </div>
   );
 }

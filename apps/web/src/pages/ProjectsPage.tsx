@@ -2,6 +2,7 @@ import { FolderPlus, Plus } from "lucide-react";
 import { useState } from "react";
 
 import { CreateProjectDialog } from "@/components/CreateProjectDialog";
+import { PageContainer } from "@/components/PageContainer";
 import { ProjectCard } from "@/components/ProjectCard";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -12,6 +13,7 @@ export function ProjectsPage() {
   const { data: projects, isLoading, isError, error } = useProjects();
 
   return (
+    <PageContainer>
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
@@ -46,6 +48,7 @@ export function ProjectsPage() {
 
       <CreateProjectDialog open={createOpen} onOpenChange={setCreateOpen} />
     </div>
+    </PageContainer>
   );
 }
 

@@ -5,6 +5,7 @@ from api.services.chat_service import (
     ChatTitleTooLongError,
 )
 from api.services.file_service import (
+    ChunkNotFoundError,
     DefaultStoreMissingError,
     FileNotFoundError,
     FileService,
@@ -29,6 +30,7 @@ __all__ = [
     "ChatNotFoundError",
     "ChatService",
     "ChatTitleTooLongError",
+    "ChunkNotFoundError",
     "DefaultStoreMissingError",
     "FileNotFoundError",
     "FileService",

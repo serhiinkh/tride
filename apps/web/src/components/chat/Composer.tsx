@@ -1,8 +1,7 @@
-import { Send } from "lucide-react";
+import { ArrowUp } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
-import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
+import { cn } from "@/lib/utils";
 
 type Props = {
   onSend: (content: string) => void;
@@ -10,14 +9,16 @@ type Props = {
 };
 
 /**
- * Multiline composer with Cmd/Ctrl+Enter to send. Plain Enter inserts a
- * newline (matches ChatGPT). Auto-grows up to ~6 lines, scrolls beyond.
+ * Chat composer styled like ChatGPT/Claude/Gemini: the textarea and send
+ * button live inside a single rounded "bubble" container with a focus-within
+ * ring, instead of being two separate widgets side-by-side. Auto-grows up to
+ * ~6 lines; ⌘/Ctrl+Enter to send, plain Enter for newline.
  */
 export function Composer({ onSend, disabled }: Props) {
   const [value, setValue] = useState("");
   const ref = useRef<HTMLTextAreaElement>(null);
 
-  // Auto-grow: reset height to recompute scrollHeight, then cap.
+  // Auto-grow: reset height to recompute scrollHeight, then cap at ~6 lines.
   useEffect(() => {
     const ta = ref.current;
     if (!ta) return;
@@ -25,43 +26,53 @@ export function Composer({ onSend, disabled }: Props) {
     ta.style.height = `${Math.min(ta.scrollHeight, 192)}px`;
   }, [value]);
 
+  const canSend = !disabled && value.trim().length > 0;
   const submit = () => {
-    const trimmed = value.trim();
-    if (!trimmed || disabled) return;
-    onSend(trimmed);
+    if (!canSend) return;
+    onSend(value.trim());
     setValue("");
   };
 
   return (
-    <div className="border-t border-border bg-background px-6 py-4">
-      <div className="mx-auto flex max-w-3xl items-end gap-2">
-        <Textarea
-          ref={ref}
-          value={value}
-          onChange={(e) => setValue(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
-              e.preventDefault();
-              submit();
-            }
-          }}
-          placeholder="Ask anything about this project's files…"
-          rows={1}
-          className="min-h-[44px] resize-none"
-        />
-        <Button
-          type="button"
-          onClick={submit}
-          disabled={disabled || !value.trim()}
-          className="h-11"
-          aria-label="Send message"
-        >
-          <Send className="h-4 w-4" />
-        </Button>
+    <div className="px-6 pb-4 pt-2">
+      <div className="mx-auto max-w-3xl">
+        <div className="relative rounded-2xl border border-border bg-muted/30 transition-colors focus-within:border-ring/50 focus-within:bg-background">
+          <textarea
+            ref={ref}
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+                e.preventDefault();
+                submit();
+              }
+            }}
+            placeholder="Ask anything about this project's files…"
+            rows={1}
+            // pb-12 reserves room for the absolutely-positioned send button
+            // so text never sits underneath it.
+            className="block max-h-48 w-full resize-none bg-transparent px-4 pb-12 pt-3 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
+          />
+          <button
+            type="button"
+            onClick={submit}
+            disabled={!canSend}
+            aria-label="Send message"
+            title="Send (⌘/Ctrl+Enter)"
+            className={cn(
+              "absolute bottom-2 right-2 flex size-8 items-center justify-center rounded-full transition-colors",
+              canSend
+                ? "bg-primary text-primary-foreground hover:bg-primary/90"
+                : "cursor-not-allowed bg-muted-foreground/20 text-muted-foreground",
+            )}
+          >
+            <ArrowUp className="size-4" />
+          </button>
+        </div>
+        <p className="mt-2 text-center text-[11px] text-muted-foreground">
+          ⌘/Ctrl+Enter to send · Enter for new line
+        </p>
       </div>
-      <p className="mx-auto mt-2 max-w-3xl text-[11px] text-muted-foreground">
-        ⌘/Ctrl+Enter to send · Enter for new line
-      </p>
     </div>
   );
 }

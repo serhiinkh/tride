@@ -2,24 +2,30 @@ import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { toast } from "sonner";
 
+import { ChatHeader } from "@/components/chat/ChatHeader";
 import { Composer } from "@/components/chat/Composer";
 import { MessageList } from "@/components/chat/MessageList";
-import { SourceDrawer } from "@/components/chat/SourceDrawer";
-import { useChat, useRenameChat, useStreamMessage } from "@/hooks/useChats";
+import { SourcePanel } from "@/components/chat/SourcePanel";
+import { useChat, useStreamMessage } from "@/hooks/useChats";
 import { type Citation } from "@/lib/api";
+
+type ActiveCitation = { citation: Citation; index: number };
 
 export function ChatView() {
   const { projectId, chatId } = useParams<{ projectId: string; chatId: string }>();
   const chat = useChat(projectId, chatId);
   const stream = useStreamMessage(projectId!, chatId!);
-  const rename = useRenameChat(projectId!);
 
-  const [editingTitle, setEditingTitle] = useState(false);
-  const [titleDraft, setTitleDraft] = useState("");
-  const [activeCitation, setActiveCitation] = useState<{ citation: Citation; index: number } | null>(null);
+  const [activeCitation, setActiveCitation] = useState<ActiveCitation | null>(null);
 
-  // Surface stream errors via toast; clear handled via the hook setting
-  // `error` back to null on next send.
+  // Reset the citation panel whenever we navigate to a different chat — the
+  // citation belongs to a specific message, and it'd be confusing to see it
+  // hanging in a different conversation.
+  useEffect(() => {
+    setActiveCitation(null);
+  }, [chatId]);
+
+  // Surface stream errors via toast.
   useEffect(() => {
     if (stream.error) {
       toast.error("Couldn't send message", { description: stream.error.message });
@@ -32,90 +38,58 @@ export function ChatView() {
 
   if (chat.isLoading) {
     return (
-      <div className="flex h-full flex-col">
-        <div className="border-b border-border px-6 py-3">
-          <div className="h-6 w-48 animate-pulse rounded bg-muted/30" />
-        </div>
-        <div className="flex-1 animate-pulse bg-muted/10" />
-      </div>
+      <main className="flex min-w-0 flex-1 animate-pulse flex-col gap-4 p-6">
+        <div className="h-6 w-48 rounded bg-muted/30" />
+        <div className="h-32 flex-1 rounded bg-muted/10" />
+      </main>
     );
   }
 
   if (chat.isError || !chat.data) {
     return (
-      <div className="flex flex-1 items-center justify-center p-6">
+      <main className="flex min-w-0 flex-1 items-center justify-center p-6">
         <p className="text-sm text-destructive">
           {chat.error?.status === 404
             ? "Chat not found."
             : chat.error?.message ?? "Failed to load chat"}
         </p>
-      </div>
+      </main>
     );
   }
 
-  const onCommitRename = () => {
-    const next = titleDraft.trim();
-    setEditingTitle(false);
-    if (!next || next === chat.data.chat.title) return;
-    rename.mutate(
-      { chatId: chatId!, input: { title: next } },
-      {
-        onError: (err) =>
-          toast.error("Rename failed", { description: err.message }),
-      },
+  // Toggle behavior: clicking the same citation pill while the panel is open
+  // closes it. A different pill swaps the panel content (panel stays open).
+  const onCiteClick = (message: { citations: Citation[] | null }, i: number) => {
+    const c = message.citations?.[i];
+    if (!c) return;
+    setActiveCitation((prev) =>
+      prev && prev.citation.chunk_id === c.chunk_id
+        ? null
+        : { citation: c, index: i + 1 },
     );
   };
 
   return (
-    <div className="flex h-full flex-col">
-      <div className="border-b border-border px-6 py-3">
-        {editingTitle ? (
-          <input
-            autoFocus
-            value={titleDraft}
-            onChange={(e) => setTitleDraft(e.target.value)}
-            onBlur={onCommitRename}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") onCommitRename();
-              if (e.key === "Escape") setEditingTitle(false);
-            }}
-            className="w-full rounded bg-background px-1 text-base font-medium outline-none ring-1 ring-ring"
-          />
-        ) : (
-          <button
-            type="button"
-            onClick={() => {
-              setTitleDraft(chat.data.chat.title);
-              setEditingTitle(true);
-            }}
-            className="rounded px-1 text-left text-base font-medium hover:bg-accent/50"
-            title="Click to rename"
-          >
-            {chat.data.chat.title}
-          </button>
-        )}
-      </div>
+    <>
+      <main className="flex min-w-0 flex-1 flex-col">
+        <ChatHeader projectId={projectId!} chat={chat.data.chat} />
+        <MessageList
+          messages={chat.data.messages}
+          isStreaming={stream.isStreaming}
+          streamingText={stream.streamingText}
+          onCiteClick={onCiteClick}
+        />
+        <Composer onSend={onSend} disabled={stream.isStreaming} />
+      </main>
 
-      <MessageList
-        messages={chat.data.messages}
-        isStreaming={stream.isStreaming}
-        streamingText={stream.streamingText}
-        onCiteClick={(message, i) => {
-          const c = message.citations?.[i];
-          if (c) setActiveCitation({ citation: c, index: i + 1 });
-        }}
-      />
-
-      <Composer onSend={onSend} disabled={stream.isStreaming} />
-
-      <SourceDrawer
-        citation={activeCitation?.citation ?? null}
-        index={activeCitation?.index ?? null}
-        open={!!activeCitation}
-        onOpenChange={(o) => {
-          if (!o) setActiveCitation(null);
-        }}
-      />
-    </div>
+      {activeCitation && (
+        <SourcePanel
+          projectId={projectId!}
+          citation={activeCitation.citation}
+          index={activeCitation.index}
+          onClose={() => setActiveCitation(null)}
+        />
+      )}
+    </>
   );
 }

@@ -1,17 +1,16 @@
 import { Outlet } from "react-router-dom";
 
 /**
- * Chat tab chrome: a bordered panel that fills the available height. The
- * chats list lives in the AppSidebar now, so this tab is just the active
- * chat (or empty state) rendered into the Outlet.
+ * Two-panel chat surface: the active chat (or empty state) plus an optional
+ * citation panel rendered by ChatView. The chat list lives in the title
+ * dropdown, so there's no left panel here.
  *
- * Height = viewport minus AppShell padding (p-6 ≈ 48px) and the project
- * header + tabs (~120px). Calc'd here to keep the chat surface scrollable
- * independently of the page.
+ * `h-full` works because AppShell's main is already height-constrained to
+ * the viewport (no padding around it any more).
  */
 export function ProjectChatTab() {
   return (
-    <div className="flex h-[calc(100vh-14rem)] overflow-hidden rounded-lg border border-border bg-background">
+    <div className="flex h-full overflow-hidden">
       <Outlet />
     </div>
   );

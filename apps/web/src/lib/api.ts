@@ -112,6 +112,16 @@ export type ProjectFile = {
   attachments: Attachment[];
 };
 
+export type Chunk = {
+  id: string;
+  store_file_id: string;
+  store_id: string;
+  file_id: string;
+  ordinal: number;
+  page_no: number | null;
+  content: string;
+};
+
 export type FileUploadInput = {
   file: File;
   /** Optional override; defaults to {} server-side. */
@@ -226,6 +236,26 @@ export const api = {
     },
     delete: (projectId: string, fileId: string): Promise<void> =>
       apiFetch(`/v1/projects/${projectId}/files/${fileId}`, { method: "DELETE" }),
+    chunks: (
+      projectId: string,
+      fileId: string,
+      opts: {
+        aroundChunkId?: string;
+        window?: number;
+        limit?: number;
+        offset?: number;
+      } = {},
+    ): Promise<Chunk[]> => {
+      const qs = new URLSearchParams();
+      if (opts.aroundChunkId) qs.set("around_chunk_id", opts.aroundChunkId);
+      if (opts.window != null) qs.set("window", String(opts.window));
+      if (opts.limit != null) qs.set("limit", String(opts.limit));
+      if (opts.offset != null) qs.set("offset", String(opts.offset));
+      const qstr = qs.toString();
+      return apiFetch(
+        `/v1/projects/${projectId}/files/${fileId}/chunks${qstr ? `?${qstr}` : ""}`,
+      );
+    },
   },
   chats: {
     list: (projectId: string): Promise<Chat[]> =>

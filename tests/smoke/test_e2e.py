@@ -73,3 +73,16 @@ def test_full_ingestion_flow(
     )
     assert r.status_code == 200, r.text
     assert "answer" in r.json()
+
+    # 5. Chunk-context endpoint: ?around_chunk_id returns the cited chunk + neighbours
+    cited_chunk_id = hits[0]["chunk_id"]
+    r = admin_session.get(
+        f"/v1/projects/{project_id}/files/{file_id}/chunks",
+        params={"around_chunk_id": cited_chunk_id, "window": 1},
+    )
+    assert r.status_code == 200, r.text
+    context = r.json()
+    assert any(c["id"] == cited_chunk_id for c in context), "anchor missing from context"
+    # Returned chunks are contiguous in ordinal (no gaps).
+    ordinals = sorted(c["ordinal"] for c in context)
+    assert ordinals == list(range(ordinals[0], ordinals[-1] + 1))

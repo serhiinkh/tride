@@ -10,6 +10,8 @@ import json
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
+from fastapi.responses import Response
+from urllib.parse import quote
 
 from api.auth.membership import require_project_member
 from api.dependencies import get_file_service
@@ -20,6 +22,7 @@ from api.schemas import (
     FileOut,
 )
 from api.services import (
+    ChunkNotFoundError,
     DefaultStoreMissingError,
     FileNotFoundError,
     FileService,
@@ -97,6 +100,28 @@ def update_file_attributes(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "file not found")
 
 
+@router.get("/{file_id}/download")
+def download_file(
+    project_id: UUID,
+    file_id: UUID,
+    files: FileService = Depends(get_file_service),
+) -> Response:
+    """Stream the original uploaded bytes back. Used by the citation panel's
+    'Open file' link. The browser handles the download via the
+    `Content-Disposition: attachment` header."""
+    try:
+        data, filename, mime_type = files.read(project_id, file_id)
+    except FileNotFoundError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "file not found")
+    # RFC 5987 quoting so filenames with spaces / unicode survive the header.
+    disposition = f'attachment; filename*=UTF-8\'\'{quote(filename)}'
+    return Response(
+        content=data,
+        media_type=mime_type,
+        headers={"Content-Disposition": disposition},
+    )
+
+
 @router.delete("/{file_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_file(
     project_id: UUID,
@@ -116,18 +141,34 @@ def list_chunks(
     store_id: UUID | None = Query(default=None),
     limit: int = Query(default=200, ge=1, le=1000),
     offset: int = Query(default=0, ge=0),
+    around_chunk_id: UUID | None = Query(default=None),
+    window: int = Query(default=1, ge=0, le=10),
     files: FileService = Depends(get_file_service),
 ) -> list[ChunkOut]:
+    """List chunks for a file. Two modes:
+
+    - **Default**: paginated, ordered by `(store_id, ordinal)`. Use `limit` / `offset`.
+    - **Citation context**: pass `around_chunk_id` to get the cited chunk plus
+      `±window` neighbours from the same StoreFile. `limit` / `offset` are
+      ignored in this mode.
+    """
     try:
-        chunks = files.list_chunks(
-            project_id=project_id,
-            file_id=file_id,
-            store_id=store_id,
-            limit=limit,
-            offset=offset,
-        )
+        if around_chunk_id is not None:
+            chunks = files.get_chunk_context(
+                project_id=project_id, chunk_id=around_chunk_id, window=window
+            )
+        else:
+            chunks = files.list_chunks(
+                project_id=project_id,
+                file_id=file_id,
+                store_id=store_id,
+                limit=limit,
+                offset=offset,
+            )
     except FileNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "file not found")
+    except ChunkNotFoundError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "chunk not found")
     return [
         ChunkOut(
             id=c.id,

@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { z } from "zod";
 
 import { DeleteProjectDialog } from "@/components/DeleteProjectDialog";
+import { PageContainer } from "@/components/PageContainer";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -57,6 +58,7 @@ export function ProjectSettingsTab() {
   }
 
   return (
+    <PageContainer>
     <div className="space-y-8 max-w-2xl">
       <Card className="p-6">
         <h2 className="text-base font-semibold">General</h2>
@@ -131,6 +133,7 @@ export function ProjectSettingsTab() {
         </p>
       )}
     </div>
+    </PageContainer>
   );
 }
 

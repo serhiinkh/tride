@@ -33,6 +33,11 @@ class FileNotFoundError(LookupError):
     """Raised when the file isn't in the requested project."""
 
 
+class ChunkNotFoundError(LookupError):
+    """Raised when a chunk lookup (e.g. citation context) misses — the chunk
+    is gone (file deleted, re-ingested) or never belonged to the project."""
+
+
 class DefaultStoreMissingError(RuntimeError):
     """Raised if a project has no default store (data inconsistency — should never happen
     because ProjectService.create() always provisions one)."""
@@ -145,6 +150,16 @@ class FileService:
         self._session.commit()
         return self.get(project_id, file_id)
 
+    def read(self, project_id: UUID, file_id: UUID) -> tuple[bytes, str, str]:
+        """Fetch the original file bytes plus its filename and mime type.
+        Used by the download endpoint. Storage backend is opaque — both local
+        and GCS implement `.get(key) -> bytes`."""
+        row = self._files.get(project_id, file_id)
+        if row is None:
+            raise FileNotFoundError(str(file_id))
+        data = self._storage.get(row.storage_key)
+        return data, row.filename, row.mime_type
+
     def delete(self, project_id: UUID, file_id: UUID) -> None:
         row = self._files.get(project_id, file_id)
         if row is None:
@@ -166,6 +181,18 @@ class FileService:
         if self._files.get(project_id, file_id) is None:
             raise FileNotFoundError(str(file_id))
         rows = self._chunks.list_by_file(project_id, file_id, store_id, limit, offset)
+        return [ChunkPreviewDTO.model_validate(r) for r in rows]
+
+    def get_chunk_context(
+        self, *, project_id: UUID, chunk_id: UUID, window: int = 1
+    ) -> list[ChunkPreviewDTO]:
+        """Return the cited chunk plus its `±window` neighbours from the same
+        StoreFile. Caller can identify the cited chunk by matching `chunk_id`
+        in the returned list. Raises `ChunkNotFoundError` if the chunk is
+        gone (file deleted or re-ingested under a new StoreFile)."""
+        rows = self._chunks.find_around(project_id, chunk_id, window)
+        if not rows:
+            raise ChunkNotFoundError(str(chunk_id))
         return [ChunkPreviewDTO.model_validate(r) for r in rows]
 
     @staticmethod

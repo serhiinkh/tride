@@ -49,3 +49,33 @@ class ChunkRepository:
         if store_id is not None:
             stmt = stmt.where(Chunk.store_id == store_id)
         return list(self._s.execute(stmt).scalars())
+
+    def find_around(
+        self, project_id: UUID, chunk_id: UUID, window: int
+    ) -> list[Chunk]:
+        """Return the chunk identified by `chunk_id` together with its
+        neighbours (`±window` ordinals) from the same StoreFile, ordered by
+        ordinal. Used to render a citation in context.
+
+        Returns an empty list if the chunk doesn't exist or doesn't belong
+        to the project. Anchor + neighbours come from the same StoreFile so
+        we don't mix chunks from a re-ingested attachment.
+        """
+        anchor = self._s.execute(
+            select(Chunk).where(
+                Chunk.id == chunk_id, Chunk.project_id == project_id
+            )
+        ).scalar_one_or_none()
+        if anchor is None:
+            return []
+        return list(
+            self._s.execute(
+                select(Chunk)
+                .where(
+                    Chunk.store_file_id == anchor.store_file_id,
+                    Chunk.ordinal >= anchor.ordinal - window,
+                    Chunk.ordinal <= anchor.ordinal + window,
+                )
+                .order_by(Chunk.ordinal)
+            ).scalars()
+        )

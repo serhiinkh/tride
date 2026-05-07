@@ -4,6 +4,7 @@ import { useParams } from "react-router-dom";
 
 import { AddMemberDialog } from "@/components/AddMemberDialog";
 import { MemberRow } from "@/components/MemberRow";
+import { PageContainer } from "@/components/PageContainer";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { useAuth } from "@/hooks/useAuth";
@@ -20,6 +21,7 @@ export function ProjectMembersTab() {
   const canManage = project.data?.your_role === "owner";
 
   return (
+    <PageContainer>
     <section className="space-y-3">
       <div className="flex items-end justify-between gap-2">
         <div>
@@ -69,6 +71,7 @@ export function ProjectMembersTab() {
         />
       )}
     </section>
+    </PageContainer>
   );
 }
 

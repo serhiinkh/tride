@@ -2,6 +2,7 @@ import { FileText } from "lucide-react";
 import { useParams } from "react-router-dom";
 
 import { FileRow } from "@/components/FileRow";
+import { PageContainer } from "@/components/PageContainer";
 import { Card } from "@/components/ui/card";
 import { UploadButton } from "@/components/UploadButton";
 import { useFiles } from "@/hooks/useFiles";
@@ -18,6 +19,7 @@ export function ProjectFilesTab() {
     project.data?.your_role !== null && project.data?.your_role !== undefined;
 
   return (
+    <PageContainer>
     <section className="space-y-3">
       <div className="flex items-end justify-between gap-2">
         <div>
@@ -53,6 +55,7 @@ export function ProjectFilesTab() {
         </Card>
       )}
     </section>
+    </PageContainer>
   );
 }
 
