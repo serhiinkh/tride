@@ -7,17 +7,29 @@ import {
   type ProjectFile,
 } from "@/lib/api";
 
-const filesKey = (projectId: string) => ["projects", projectId, "files"] as const;
+type FilesScope = { folderId?: string; rootOnly?: boolean };
+
+const filesKey = (projectId: string, scope: FilesScope = {}) =>
+  [
+    "projects",
+    projectId,
+    "files",
+    scope.folderId ?? null,
+    scope.rootOnly ? "root" : null,
+  ] as const;
+
+const filesAllKey = (projectId: string) =>
+  ["projects", projectId, "files"] as const;
 
 /**
- * Lists files in a project. Polls every 2s while any attachment is `in_progress`
- * (so the UI shows ingestion status flipping to `completed` without manual refresh)
- * and stops polling once everything is settled.
+ * Lists files in a project, optionally scoped to a folder. Polls every 2s
+ * while any attachment is `in_progress` so ingestion status flips to
+ * `completed` without manual refresh; stops once everything is settled.
  */
-export function useFiles(projectId: string | undefined) {
+export function useFiles(projectId: string | undefined, scope: FilesScope = {}) {
   return useQuery<ProjectFile[], ApiError>({
-    queryKey: filesKey(projectId ?? ""),
-    queryFn: () => api.files.list(projectId!),
+    queryKey: filesKey(projectId ?? "", scope),
+    queryFn: () => api.files.list(projectId!, scope),
     enabled: !!projectId,
     refetchInterval: (query) => {
       const data = query.state.data;
@@ -35,7 +47,8 @@ export function useUploadFile(projectId: string) {
   return useMutation<ProjectFile, ApiError, FileUploadInput>({
     mutationFn: (input) => api.files.upload(projectId, input),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: filesKey(projectId) });
+      // Invalidate every files query for this project (any folder scope).
+      qc.invalidateQueries({ queryKey: filesAllKey(projectId) });
     },
   });
 }
@@ -45,7 +58,7 @@ export function useDeleteFile(projectId: string) {
   return useMutation<void, ApiError, string>({
     mutationFn: (fileId) => api.files.delete(projectId, fileId),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: filesKey(projectId) });
+      qc.invalidateQueries({ queryKey: filesAllKey(projectId) });
     },
   });
 }

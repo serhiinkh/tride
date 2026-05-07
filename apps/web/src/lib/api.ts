@@ -104,6 +104,8 @@ export type Attachment = {
 export type ProjectFile = {
   id: string;
   project_id: string;
+  folder_id: string | null;
+  folder_path: string;
   filename: string;
   mime_type: string;
   byte_size: number;
@@ -111,6 +113,19 @@ export type ProjectFile = {
   created_at: string;
   attachments: Attachment[];
 };
+
+export type Folder = {
+  id: string;
+  project_id: string;
+  parent_folder_id: string | null;
+  name: string;
+  path: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export type CreateFolderInput = { name: string; parent_folder_id?: string | null };
+export type RenameFolderInput = { name: string };
 
 export type Chunk = {
   id: string;
@@ -128,6 +143,8 @@ export type FileUploadInput = {
   chunkingStrategy?: Record<string, unknown>;
   /** Optional StoreFile-level attributes for filter-time scoping. */
   attributes?: Record<string, unknown>;
+  /** When set, the file lands inside this folder. NULL/undefined = project root. */
+  folderId?: string;
 };
 
 export type Member = {
@@ -164,6 +181,7 @@ export type Citation = {
   file_id: string;
   store_file_id: string;
   filename: string;
+  folder_path: string;
   page_no: number | null;
   content: string;
   score: number;
@@ -219,8 +237,18 @@ export const api = {
       apiFetch(`/v1/projects/${id}`, { method: "DELETE" }),
   },
   files: {
-    list: (projectId: string): Promise<ProjectFile[]> =>
-      apiFetch(`/v1/projects/${projectId}/files`),
+    list: (
+      projectId: string,
+      opts: { folderId?: string; rootOnly?: boolean } = {},
+    ): Promise<ProjectFile[]> => {
+      const qs = new URLSearchParams();
+      if (opts.folderId) qs.set("folder_id", opts.folderId);
+      if (opts.rootOnly) qs.set("root_only", "true");
+      const qstr = qs.toString();
+      return apiFetch(
+        `/v1/projects/${projectId}/files${qstr ? `?${qstr}` : ""}`,
+      );
+    },
     get: (projectId: string, fileId: string): Promise<ProjectFile> =>
       apiFetch(`/v1/projects/${projectId}/files/${fileId}`),
     upload: (projectId: string, input: FileUploadInput): Promise<ProjectFile> => {
@@ -231,6 +259,9 @@ export const api = {
       }
       if (input.attributes) {
         fd.append("attributes", JSON.stringify(input.attributes));
+      }
+      if (input.folderId) {
+        fd.append("folder_id", input.folderId);
       }
       return apiFetch(`/v1/projects/${projectId}/files`, { method: "POST", body: fd });
     },
@@ -284,6 +315,28 @@ export const api = {
         body: JSON.stringify(input),
       }),
     streamMessage: streamMessage,
+  },
+  folders: {
+    list: (projectId: string): Promise<Folder[]> =>
+      apiFetch(`/v1/projects/${projectId}/folders`),
+    create: (projectId: string, input: CreateFolderInput): Promise<Folder> =>
+      apiFetch(`/v1/projects/${projectId}/folders`, {
+        method: "POST",
+        body: JSON.stringify(input),
+      }),
+    rename: (
+      projectId: string,
+      folderId: string,
+      input: RenameFolderInput,
+    ): Promise<Folder> =>
+      apiFetch(`/v1/projects/${projectId}/folders/${folderId}`, {
+        method: "PATCH",
+        body: JSON.stringify(input),
+      }),
+    delete: (projectId: string, folderId: string): Promise<void> =>
+      apiFetch(`/v1/projects/${projectId}/folders/${folderId}`, {
+        method: "DELETE",
+      }),
   },
   members: {
     list: (projectId: string): Promise<Member[]> =>

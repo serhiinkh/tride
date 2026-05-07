@@ -10,6 +10,7 @@ from engine.models.chat import Chat
 from engine.models.chat_message import ChatMessage, ChatMessageRole
 from engine.models.chunk import Chunk
 from engine.models.file import File
+from engine.models.folder import Folder
 from engine.models.project import Project
 from engine.models.project_member import ProjectMember, ProjectRole
 from engine.models.store import Store
@@ -23,6 +24,7 @@ __all__ = [
     "ChatMessageRole",
     "Chunk",
     "File",
+    "Folder",
     "Project",
     "ProjectMember",
     "ProjectRole",

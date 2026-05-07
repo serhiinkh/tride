@@ -15,6 +15,8 @@ class FileDTO(BaseModel):
 
     id: UUID
     project_id: UUID
+    folder_id: UUID | None = None
+    folder_path: str = "/"
     filename: str
     mime_type: str
     byte_size: int

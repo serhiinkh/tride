@@ -10,6 +10,13 @@ from api.services.file_service import (
     FileNotFoundError,
     FileService,
     FileTooLargeError,
+    UnsupportedFileTypeError,
+)
+from api.services.folder_service import (
+    FolderNameConflictError,
+    FolderNameInvalidError,
+    FolderNotFoundError,
+    FolderService,
 )
 from api.services.project_service import (
     CannotRemoveLastOwnerError,
@@ -35,6 +42,10 @@ __all__ = [
     "FileNotFoundError",
     "FileService",
     "FileTooLargeError",
+    "FolderNameConflictError",
+    "FolderNameInvalidError",
+    "FolderNotFoundError",
+    "FolderService",
     "MemberAlreadyExistsError",
     "ProjectNotFoundError",
     "ProjectService",
@@ -42,4 +53,5 @@ __all__ = [
     "SearchService",
     "StoreNotFoundError",
     "SummaryDTO",
+    "UnsupportedFileTypeError",
 ]

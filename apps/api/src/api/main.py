@@ -7,6 +7,7 @@ from api.routers.projects import (
     chats_router,
     crud_router,
     files_router,
+    folders_router,
     members_router,
     search_router,
 )
@@ -35,6 +36,7 @@ else:
     app.include_router(crud_router)
     app.include_router(members_router)
     app.include_router(files_router)
+    app.include_router(folders_router)
     app.include_router(search_router)
     app.include_router(chats_router)
     app.include_router(internal.router)

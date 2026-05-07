@@ -5,18 +5,38 @@ worker Cloud Run service, so this module is unused there.
 """
 
 import logging
+import time
 
 from engine.queues import get_queue
 from engine.queues.redis_queue import RedisQueue
 from engine import ingestion  # noqa: F401  -- registers task handlers
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+log = logging.getLogger(__name__)
+
+
+def _prewarm_docling() -> None:
+    """Force model load + accelerator init before we accept any jobs.
+
+    Without this, the very first ingest job pays a ~2 minute cold-start tax
+    (HF metadata round-trip + layout/TableFormer model load + mps kernel
+    compile + tokenizer load). Doing it at boot moves that cost off the
+    user's perceived upload latency.
+    """
+    from engine.ingestion.docling_pipeline import _converter, _chunker
+
+    log.info("prewarm: loading Docling pipeline…")
+    started = time.monotonic()
+    _converter()
+    _chunker(max_tokens=None, merge_peers=True)
+    log.info("prewarm: ready in %.1fs", time.monotonic() - started)
 
 
 def main() -> None:
     queue = get_queue()
     if not isinstance(queue, RedisQueue):
         raise RuntimeError("local worker only supports the redis queue backend")
+    _prewarm_docling()
     queue.run_worker()
 
 

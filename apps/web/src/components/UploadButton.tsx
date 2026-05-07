@@ -4,13 +4,24 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { useUploadFile } from "@/hooks/useFiles";
+import {
+  isAllowedFilename,
+  SUPPORTED_TYPES_SUMMARY,
+} from "@/lib/folderUpload";
 import { formatBytes } from "@/lib/utils";
 
 // Matches the backend's MAX_FILE_BYTES default (50 MB). If you change one,
 // change the other — they're not currently exchanged via API.
 const MAX_FILE_BYTES = 50 * 1024 * 1024;
 
-export function UploadButton({ projectId }: { projectId: string }) {
+export function UploadButton({
+  projectId,
+  folderId,
+}: {
+  projectId: string;
+  /** When set, uploads land in this folder. Undefined = project root. */
+  folderId?: string;
+}) {
   const inputRef = useRef<HTMLInputElement>(null);
   const upload = useUploadFile(projectId);
 
@@ -20,6 +31,13 @@ export function UploadButton({ projectId }: { projectId: string }) {
     e.target.value = "";
     if (!file) return;
 
+    if (!isAllowedFilename(file.name)) {
+      toast.error(`Can't upload ${file.name}`, {
+        description: `This file type isn't supported. Supported: ${SUPPORTED_TYPES_SUMMARY}.`,
+      });
+      return;
+    }
+
     if (file.size > MAX_FILE_BYTES) {
       toast.error(
         `File too large (${formatBytes(file.size)}). Max ${formatBytes(MAX_FILE_BYTES)}.`,
@@ -28,7 +46,7 @@ export function UploadButton({ projectId }: { projectId: string }) {
     }
 
     upload.mutate(
-      { file },
+      { file, folderId },
       {
         onSuccess: () => toast.success(`Uploaded ${file.name}`),
         onError: (err) => toast.error(`Upload failed: ${err.detail()}`),
@@ -46,10 +64,11 @@ export function UploadButton({ projectId }: { projectId: string }) {
         disabled={upload.isPending}
       />
       <Button
+        size="sm"
         onClick={() => inputRef.current?.click()}
         disabled={upload.isPending}
       >
-        <Upload className="mr-1.5 h-4 w-4" />
+        <Upload className="mr-1.5 size-3.5" />
         {upload.isPending ? "Uploading…" : "Upload file"}
       </Button>
     </>

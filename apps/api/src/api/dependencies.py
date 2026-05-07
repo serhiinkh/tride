@@ -21,6 +21,7 @@ from api.services import (
     AuthService,
     ChatService,
     FileService,
+    FolderService,
     ProjectService,
     SearchService,
 )
@@ -85,6 +86,10 @@ def get_project_service(session: Session = Depends(get_session)) -> ProjectServi
 
 def get_file_service(session: Session = Depends(get_session)) -> FileService:
     return FileService(session)
+
+
+def get_folder_service(session: Session = Depends(get_session)) -> FolderService:
+    return FolderService(session)
 
 
 def get_search_service(session: Session = Depends(get_session)) -> SearchService:

@@ -285,6 +285,7 @@ class ChatService:
                 file_id=h.file_id,
                 store_file_id=h.store_file_id,
                 filename=files[h.file_id].filename if h.file_id in files else "(deleted)",
+                folder_path=files[h.file_id].folder_path if h.file_id in files else "/",
                 page_no=h.page_no,
                 content=h.content,
                 score=h.score,

@@ -11,6 +11,11 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+psycopg://rag:rag@localhost:5432/rag"
     embedding_dim: int = 768
     max_file_bytes: int = 50 * 1024 * 1024
+    # Hard cap on the parsed text size of a single document. Bytes-on-disk
+    # ≠ word count: a 1MB CSV can hold 100K+ rows, each a chunk-candidate,
+    # which puts the HybridChunker into a tokenizer death-march. Documents
+    # over this limit fail fast in the worker before any embedding cost.
+    max_doc_words: int = 200_000
 
     # providers
     embedding_provider: Literal["gemini"] = "gemini"

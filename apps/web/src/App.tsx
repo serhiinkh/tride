@@ -40,6 +40,7 @@ export function App() {
               <Route path=":chatId" element={<ChatView />} />
             </Route>
             <Route path="files" element={<ProjectFilesTab />} />
+            <Route path="files/f/:folderId" element={<ProjectFilesTab />} />
             <Route path="members" element={<ProjectMembersTab />} />
             <Route path="settings" element={<ProjectSettingsTab />} />
           </Route>

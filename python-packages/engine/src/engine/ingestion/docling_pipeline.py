@@ -10,6 +10,23 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Any
 
+from engine.config import get_settings
+
+
+class DocumentTooLargeError(ValueError):
+    """Raised when the parsed document exceeds the configured word cap.
+
+    Caught by the worker and converted into a `failed` StoreFile status with
+    a human-readable error message — no embedding work happens.
+    """
+
+    def __init__(self, word_count: int, limit: int) -> None:
+        super().__init__(
+            f"document has {word_count:,} words, exceeds limit of {limit:,}"
+        )
+        self.word_count = word_count
+        self.limit = limit
+
 
 @dataclass
 class ParsedChunk:
@@ -55,6 +72,17 @@ def parse_and_chunk(
     try:
         result = _converter().convert(tmp_path)
         doc = result.document
+
+        # Word-count guard — runs BEFORE chunking. The HybridChunker
+        # tokenizes every chunk against an HF tokenizer and silently spends
+        # minutes on huge CSVs / spreadsheet exports. Better to fail loudly
+        # here than burn embed quota on a doc the user didn't realise was
+        # 50K rows long.
+        word_limit = get_settings().max_doc_words
+        word_count = _count_words(doc.export_to_text())
+        if word_count > word_limit:
+            raise DocumentTooLargeError(word_count, word_limit)
+
         chunker = _chunker(max_tokens, merge_peers)
 
         out: list[ParsedChunk] = []
@@ -72,6 +100,12 @@ def parse_and_chunk(
         return out
     finally:
         Path(tmp_path).unlink(missing_ok=True)
+
+
+def _count_words(text: str) -> int:
+    # Whitespace split is fine for a denial gate — we don't need linguistic
+    # accuracy, just a fast cardinality bound.
+    return len(text.split())
 
 
 def _chunk_page_no(chunk) -> int | None:

@@ -14,6 +14,7 @@ class CitationDTO(BaseModel):
     file_id: UUID
     store_file_id: UUID
     filename: str
+    folder_path: str = "/"
     page_no: int | None
     content: str
     score: float

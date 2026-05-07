@@ -27,7 +27,9 @@ from api.services import (
     FileNotFoundError,
     FileService,
     FileTooLargeError,
+    UnsupportedFileTypeError,
 )
+from api.services.file_service import FolderNotFoundError
 
 router = APIRouter(
     prefix="/v1/projects/{project_id}/files",
@@ -42,6 +44,7 @@ async def upload_file(
     file: UploadFile = File(...),
     chunking_strategy: str | None = Form(default=None),
     attributes: str | None = Form(default=None),
+    folder_id: UUID | None = Form(default=None),
     store_id: UUID | None = Query(default=None),
     files: FileService = Depends(get_file_service),
 ) -> FileOut:
@@ -55,20 +58,33 @@ async def upload_file(
             attributes=_parse_json(attributes),
             chunking_strategy=_parse_json(chunking_strategy),
             store_id=store_id,
+            folder_id=folder_id,
         )
     except FileTooLargeError as e:
         raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, str(e))
+    except UnsupportedFileTypeError as e:
+        raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, str(e))
     except DefaultStoreMissingError:
         raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, "project default store missing")
+    except FolderNotFoundError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "folder not found")
     return _file_dto_to_out(dto)
 
 
 @router.get("", response_model=list[FileOut])
 def list_files(
     project_id: UUID,
+    folder_id: UUID | None = Query(default=None),
+    root_only: bool = Query(default=False),
     files: FileService = Depends(get_file_service),
 ) -> list[FileOut]:
-    return [_file_dto_to_out(d) for d in files.list(project_id)]
+    """List files in the project. By default returns every file (used by the
+    chat citation lookup + global search). Pass ``folder_id`` to scope to a
+    specific folder, or ``root_only=true`` to return only files at the root."""
+    return [
+        _file_dto_to_out(d)
+        for d in files.list(project_id, folder_id=folder_id, root_only=root_only)
+    ]
 
 
 @router.get("/{file_id}", response_model=FileOut)
@@ -199,6 +215,8 @@ def _file_dto_to_out(dto) -> FileOut:
     return FileOut(
         id=dto.id,
         project_id=dto.project_id,
+        folder_id=dto.folder_id,
+        folder_path=dto.folder_path,
         filename=dto.filename,
         mime_type=dto.mime_type,
         byte_size=dto.byte_size,

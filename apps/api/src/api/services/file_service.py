@@ -8,6 +8,7 @@ This is the only way files enter a project.
 from __future__ import annotations
 
 import hashlib
+from pathlib import Path
 from uuid import UUID, uuid4
 
 from sqlalchemy.orm import Session
@@ -20,13 +21,51 @@ from engine.queues import get_queue
 from engine.repositories import (
     ChunkRepository,
     FileRepository,
+    FolderRepository,
     StoreFileRepository,
 )
 from engine.storage import get_file_storage
 
 
+# Allowlist of file extensions we accept for ingestion. Aligned with what
+# Docling can actually parse well in the default DocumentConverter pipeline.
+# Audio/video, specialized XML (USPTO/JATS/XBRL), METS_GBS archives, and
+# Docling's own JSON round-trip format are deliberately excluded — the
+# audio pipeline isn't wired and the rest are too niche to surface.
+ALLOWED_EXTENSIONS = frozenset({
+    # Office documents
+    ".pdf", ".docx", ".pptx", ".xlsx",
+    # Markup / plain text (Docling treats .txt as Markdown)
+    ".md", ".txt", ".html", ".htm", ".adoc", ".tex",
+    # Tabular
+    ".csv",
+    # Images — go through Docling's OCR pipeline
+    ".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".webp",
+})
+
+# Human-readable summary used in error messages on both sides of the API.
+SUPPORTED_TYPES_SUMMARY = (
+    "PDF, Word, PowerPoint, Excel, CSV, Markdown, plain text, HTML, "
+    "AsciiDoc, LaTeX, and common image formats"
+)
+
+
 class FileTooLargeError(ValueError):
     """Raised when an uploaded file exceeds `settings.max_file_bytes`."""
+
+
+class UnsupportedFileTypeError(ValueError):
+    """Raised when the file's extension is not on the allowlist. Message
+    is user-facing — the API surfaces it verbatim in the 415 response so
+    the UI can show the user why their upload was rejected."""
+
+    def __init__(self, extension: str) -> None:
+        ext_label = extension or "no extension"
+        super().__init__(
+            f"File type {ext_label!r} isn't supported. "
+            f"Supported types: {SUPPORTED_TYPES_SUMMARY}."
+        )
+        self.extension = extension
 
 
 class FileNotFoundError(LookupError):
@@ -36,6 +75,11 @@ class FileNotFoundError(LookupError):
 class ChunkNotFoundError(LookupError):
     """Raised when a chunk lookup (e.g. citation context) misses — the chunk
     is gone (file deleted, re-ingested) or never belonged to the project."""
+
+
+class FolderNotFoundError(LookupError):
+    """Raised when an upload references a folder that doesn't exist (or
+    belongs to a different project)."""
 
 
 class DefaultStoreMissingError(RuntimeError):
@@ -50,6 +94,7 @@ class FileService:
         self._chunks = ChunkRepository(session)
         self._store_files = StoreFileRepository(session)
         self._stores = StoreRepository(session)
+        self._folders = FolderRepository(session)
         self._storage = get_file_storage()
         self._queue = get_queue()
 
@@ -63,9 +108,18 @@ class FileService:
         attributes: dict | None = None,
         chunking_strategy: dict | None = None,
         store_id: UUID | None = None,
+        folder_id: UUID | None = None,
     ) -> FileDTO:
         """Persist file (deduped by sha within project) and attach it to a store
-        (always a fresh attachment, even on duplicate upload). Enqueues ingest."""
+        (always a fresh attachment, even on duplicate upload). Enqueues ingest.
+
+        ``folder_id``: if set, the file is placed inside that folder and its
+        denormalized ``folder_path`` is set from the folder's path.
+        """
+        ext = Path(filename).suffix.lower()
+        if ext not in ALLOWED_EXTENSIONS:
+            raise UnsupportedFileTypeError(ext)
+
         max_bytes = get_settings().max_file_bytes
         if len(data) > max_bytes:
             raise FileTooLargeError(f"file exceeds max size of {max_bytes} bytes")
@@ -78,6 +132,14 @@ class FileService:
         if store is None:
             raise DefaultStoreMissingError(str(project_id))
 
+        # resolve target folder for path denormalization
+        folder_path = "/"
+        if folder_id is not None:
+            folder = self._folders.find_by_id(folder_id)
+            if folder is None or folder.project_id != project_id:
+                raise FolderNotFoundError(str(folder_id))
+            folder_path = folder.path
+
         sha = hashlib.sha256(data).hexdigest()
         existing = self._files.find_by_sha(project_id, sha)
         if existing is not None:
@@ -89,6 +151,8 @@ class FileService:
             file_row = File(
                 id=file_id,
                 project_id=project_id,
+                folder_id=folder_id,
+                folder_path=folder_path,
                 filename=filename,
                 mime_type=mime_type,
                 byte_size=len(data),
@@ -113,8 +177,28 @@ class FileService:
         self._queue.enqueue("ingest_job", {"store_file_id": str(store_file.id)})
         return self._to_dto(file_row, [store_file])
 
-    def list(self, project_id: UUID) -> list[FileDTO]:
-        files = self._files.list_by_project(project_id)
+    def list(
+        self,
+        project_id: UUID,
+        *,
+        folder_id: UUID | None = None,
+        root_only: bool = False,
+    ) -> list[FileDTO]:
+        """List files in the project. Three modes:
+
+        - default (no filter): every file in the project (used by chat
+          citations, search, and the file picker)
+        - ``folder_id`` set: only files in that folder
+        - ``root_only=True``: only files at project root (folder_id IS NULL).
+          Mutually exclusive with ``folder_id``.
+        """
+        all_files = self._files.list_by_project(project_id)
+        if folder_id is not None:
+            files = [f for f in all_files if f.folder_id == folder_id]
+        elif root_only:
+            files = [f for f in all_files if f.folder_id is None]
+        else:
+            files = all_files
         # batch-fetch all attachments for these files
         attachments_by_file: dict[UUID, list[StoreFile]] = {f.id: [] for f in files}
         for f in files:
@@ -200,6 +284,8 @@ class FileService:
         return FileDTO(
             id=file_row.id,
             project_id=file_row.project_id,
+            folder_id=file_row.folder_id,
+            folder_path=file_row.folder_path,
             filename=file_row.filename,
             mime_type=file_row.mime_type,
             byte_size=file_row.byte_size,

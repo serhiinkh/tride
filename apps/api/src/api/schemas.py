@@ -102,6 +102,28 @@ class ResendInviteOut(BaseModel):
     activation_url: str
 
 
+# --- Folders ---
+
+
+class FolderCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=255)
+    parent_folder_id: UUID | None = None
+
+
+class FolderRename(BaseModel):
+    name: str = Field(min_length=1, max_length=255)
+
+
+class FolderOut(BaseModel):
+    id: UUID
+    project_id: UUID
+    parent_folder_id: UUID | None
+    name: str
+    path: str
+    created_at: datetime
+    updated_at: datetime
+
+
 # --- Chat ---
 
 
@@ -127,6 +149,7 @@ class CitationOut(BaseModel):
     file_id: UUID
     store_file_id: UUID
     filename: str
+    folder_path: str = "/"
     page_no: int | None
     content: str
     score: float
@@ -179,6 +202,8 @@ class AttachmentOut(BaseModel):
 class FileOut(BaseModel):
     id: UUID
     project_id: UUID
+    folder_id: UUID | None = None
+    folder_path: str = "/"
     filename: str
     mime_type: str
     byte_size: int

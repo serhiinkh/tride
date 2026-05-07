@@ -13,7 +13,10 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from engine.ingestion.docling_pipeline import parse_and_chunk
+from engine.ingestion.docling_pipeline import (
+    DocumentTooLargeError,
+    parse_and_chunk,
+)
 from engine.models import Chunk
 from engine.providers import get_embedding_provider
 from engine.queues import get_queue
@@ -69,6 +72,17 @@ class IngestionService:
                 data=data,
                 chunking_strategy=sf.chunking_strategy,
             )
+        except DocumentTooLargeError as e:
+            # Expected denial — log a short warning, no traceback.
+            log.warning(
+                "ingest_job: document too large for store_file %s (%d words, limit %d)",
+                store_file_id,
+                e.word_count,
+                e.limit,
+            )
+            self._store_files.mark_failed(store_file_id, str(e))
+            self._session.commit()
+            return
         except Exception as e:  # noqa: BLE001
             log.exception("ingest_job: parse failed for store_file %s", store_file_id)
             self._store_files.mark_failed(store_file_id, f"parse failed: {e}")
