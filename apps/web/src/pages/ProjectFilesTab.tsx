@@ -95,17 +95,32 @@ export function ProjectFilesTab() {
   // The "current" filename is the first in-progress one — approximate but
   // reflects what users see in the per-row badges, and good enough for a
   // single-worker dev setup.
+  //
+  // We deliberately exclude files that have been `in_progress` for longer
+  // than `STUCK_THRESHOLD_MS`. A worker crash mid-job leaves the row
+  // marked in_progress forever, and without this filter the banner
+  // shows "Indexing 1 file" indefinitely with no way to clear it.
+  // (Server-side sweeper to auto-fail those is the proper long-term fix.)
   const progress = useMemo(() => {
+    const STUCK_THRESHOLD_MS = 30 * 60 * 1000;
+    const now = Date.now();
     const all = allFiles.data ?? [];
     if (all.length === 0) return null;
-    const inProgress = all.filter((f) =>
-      f.attachments.some((a) => a.status === "in_progress"),
-    );
+    const inProgress = all.filter((f) => {
+      if (!f.attachments.some((a) => a.status === "in_progress")) return false;
+      const createdMs = new Date(f.created_at).getTime();
+      return now - createdMs < STUCK_THRESHOLD_MS;
+    });
     if (inProgress.length === 0) return null;
+    // `done` excludes both completed AND stuck — counting completed only
+    // would imply progress is being made on those stuck rows, which it
+    // isn't. The number reflects "files we're actively chasing".
     return {
       inProgress: inProgress.length,
       total: all.length,
-      done: all.length - inProgress.length,
+      done: all.filter((f) =>
+        f.attachments.some((a) => a.status === "completed"),
+      ).length,
       currentName: inProgress[0]?.filename,
     };
   }, [allFiles.data]);

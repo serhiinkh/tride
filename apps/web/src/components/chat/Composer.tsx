@@ -12,7 +12,7 @@ type Props = {
  * Chat composer styled like ChatGPT/Claude/Gemini: the textarea and send
  * button live inside a single rounded "bubble" container with a focus-within
  * ring, instead of being two separate widgets side-by-side. Auto-grows up to
- * ~6 lines; ⌘/Ctrl+Enter to send, plain Enter for newline.
+ * ~6 lines; Enter sends, Shift/⌘/Ctrl+Enter inserts a newline.
  */
 export function Composer({ onSend, disabled }: Props) {
   const [value, setValue] = useState("");
@@ -42,7 +42,17 @@ export function Composer({ onSend, disabled }: Props) {
             value={value}
             onChange={(e) => setValue(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+              // Enter sends; Shift/⌘/Ctrl+Enter falls through to the
+              // textarea's default newline insertion. Ignore Enter while
+              // an IME composition is in progress so picking a candidate
+              // doesn't fire-and-send.
+              if (
+                e.key === "Enter" &&
+                !e.shiftKey &&
+                !e.metaKey &&
+                !e.ctrlKey &&
+                !e.nativeEvent.isComposing
+              ) {
                 e.preventDefault();
                 submit();
               }
@@ -58,7 +68,7 @@ export function Composer({ onSend, disabled }: Props) {
             onClick={submit}
             disabled={!canSend}
             aria-label="Send message"
-            title="Send (⌘/Ctrl+Enter)"
+            title="Send (Enter)"
             className={cn(
               "absolute bottom-2 right-2 flex size-8 items-center justify-center rounded-full transition-colors",
               canSend
@@ -70,7 +80,7 @@ export function Composer({ onSend, disabled }: Props) {
           </button>
         </div>
         <p className="mt-2 text-center text-[11px] text-muted-foreground">
-          ⌘/Ctrl+Enter to send · Enter for new line
+          Enter to send · Shift+Enter for new line
         </p>
       </div>
     </div>

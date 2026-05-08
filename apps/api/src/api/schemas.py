@@ -155,12 +155,20 @@ class CitationOut(BaseModel):
     score: float
 
 
+class ToolEventOut(BaseModel):
+    id: str
+    name: str
+    arguments: dict[str, Any] = {}
+    summary: str
+
+
 class ChatMessageOut(BaseModel):
     id: UUID
     chat_id: UUID
     role: str
     content: str
     citations: list[CitationOut] | None = None
+    tool_events: list[ToolEventOut] | None = None
     created_at: datetime
 
 
@@ -195,6 +203,8 @@ class AttachmentOut(BaseModel):
     chunking_strategy: dict[str, Any]
     pending_chunk_count: int | None
     error: str | None
+    summary: str | None = None
+    label: str | None = None
     created_at: datetime
     completed_at: datetime | None
 

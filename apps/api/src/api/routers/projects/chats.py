@@ -30,6 +30,7 @@ from api.schemas import (
     CitationOut,
     MessagePairOut,
     SendMessageRequest,
+    ToolEventOut,
 )
 from api.services import ChatNotFoundError, ChatService, ChatTitleTooLongError
 from engine.dto import ChatDTO, ChatMessageDTO
@@ -217,6 +218,11 @@ def _message_to_out(dto: ChatMessageDTO) -> ChatMessageOut:
         citations=(
             [CitationOut(**c.model_dump()) for c in dto.citations]
             if dto.citations
+            else None
+        ),
+        tool_events=(
+            [ToolEventOut(**e.model_dump()) for e in dto.tool_events]
+            if dto.tool_events
             else None
         ),
         created_at=dto.created_at,

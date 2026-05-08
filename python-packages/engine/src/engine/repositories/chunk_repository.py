@@ -20,6 +20,21 @@ class ChunkRepository:
         self._s.flush()
         return chunk.id
 
+    def list_by_store_file(
+        self, store_file_id: UUID, limit: int = 200, offset: int = 0
+    ) -> list[Chunk]:
+        """Ordered chunk listing for one attachment. Used by summarization
+        + the agent's `get_file_chunks` tool."""
+        return list(
+            self._s.execute(
+                select(Chunk)
+                .where(Chunk.store_file_id == store_file_id)
+                .order_by(Chunk.ordinal)
+                .limit(limit)
+                .offset(offset)
+            ).scalars()
+        )
+
     def list_by_ids(self, chunk_ids: Iterable[UUID]) -> list[Chunk]:
         return list(
             self._s.execute(

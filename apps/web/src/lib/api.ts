@@ -97,6 +97,11 @@ export type Attachment = {
   chunking_strategy: Record<string, unknown>;
   pending_chunk_count: number | null;
   error: string | null;
+  /** Auto-generated 2-3 sentence summary; null until summarization runs. */
+  summary: string | null;
+  /** Short categorical label (e.g. "System Architecture"); null until
+   *  summarization runs. UI groups by exact match. */
+  label: string | null;
   created_at: string;
   completed_at: string | null;
 };
@@ -187,12 +192,27 @@ export type Citation = {
   score: number;
 };
 
+/** Replay record of one tool the chat agent invoked while answering.
+ *  Persisted on the assistant message so a page reload still shows the
+ *  "Searching … / Found N results" strip. */
+export type ToolEvent = {
+  /** Provider-assigned id (Gemini) or one synthesized by the agent. */
+  id: string;
+  name: string;
+  arguments: Record<string, unknown>;
+  /** One-line UI summary like "8 results for 'fieldsense architecture'". */
+  summary: string;
+};
+
 export type ChatMessage = {
   id: string;
   chat_id: string;
   role: ChatMessageRole;
   content: string;
   citations: Citation[] | null;
+  /** Set on assistant messages produced by the agent. Null on user
+   *  messages and on legacy assistant messages predating the agent. */
+  tool_events: ToolEvent[] | null;
   created_at: string;
 };
 
@@ -206,6 +226,14 @@ export type MessagePair = { user: ChatMessage; assistant: ChatMessage };
 export type StreamEvent =
   | { event: "user"; data: ChatMessage }
   | { event: "token"; data: { text: string } }
+  | {
+      event: "tool_call";
+      data: { id: string; name: string; arguments: Record<string, unknown> };
+    }
+  | {
+      event: "tool_result";
+      data: { id: string; name: string; summary: string };
+    }
   | { event: "assistant"; data: ChatMessage }
   | { event: "error"; data: { message: string } };
 

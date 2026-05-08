@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 
 import { MessageBubble, StreamingBubble } from "@/components/chat/MessageBubble";
+import { type StreamingToolEvent } from "@/hooks/useChats";
 import { type ChatMessage } from "@/lib/api";
 
 type Props = {
@@ -10,6 +11,9 @@ type Props = {
    *  the in-progress assistant bubble. */
   isStreaming: boolean;
   streamingText: string;
+  /** Tool calls the agent has made for the in-flight message. Rendered
+   *  above the streaming bubble; null/undefined for non-streaming. */
+  streamingTools?: StreamingToolEvent[];
   /** Receives the message + 0-based citation index when the user clicks a
    *  citation pill or sources-row inside an assistant message. */
   onCiteClick?: (message: ChatMessage, citationIndex: number) => void;
@@ -19,6 +23,7 @@ export function MessageList({
   messages,
   isStreaming,
   streamingText,
+  streamingTools,
   onCiteClick,
 }: Props) {
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -54,7 +59,9 @@ export function MessageList({
             onCiteClick={onCiteClick ? (i) => onCiteClick(m, i) : undefined}
           />
         ))}
-        {isStreaming && <StreamingBubble text={streamingText} />}
+        {isStreaming && (
+          <StreamingBubble text={streamingText} toolEvents={streamingTools} />
+        )}
         <div ref={bottomRef} />
       </div>
     </div>

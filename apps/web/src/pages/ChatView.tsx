@@ -77,6 +77,7 @@ export function ChatView() {
           messages={chat.data.messages}
           isStreaming={stream.isStreaming}
           streamingText={stream.streamingText}
+          streamingTools={stream.streamingTools}
           onCiteClick={onCiteClick}
         />
         <Composer onSend={onSend} disabled={stream.isStreaming} />

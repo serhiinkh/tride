@@ -34,3 +34,15 @@ def embed_batch_job(payload: dict[str, Any]) -> None:
     sessionmaker = get_sessionmaker()
     with sessionmaker() as session:
         IngestionService(session).embed_chunks(store_file_id, chunk_ids)
+
+
+@register("summarize_job")
+def summarize_job(payload: dict[str, Any]) -> None:
+    """Generate per-doc summary + label after ingestion completes.
+    Enqueued by `IngestionService._finish_batch` once embedding is done."""
+    from engine.services import SummarizationService  # lazy: see module docstring
+
+    store_file_id = UUID(payload["store_file_id"])
+    sessionmaker = get_sessionmaker()
+    with sessionmaker() as session:
+        SummarizationService(session).summarize_store_file(store_file_id)

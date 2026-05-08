@@ -19,5 +19,7 @@ class StoreFileDTO(BaseModel):
     chunking_strategy: dict[str, Any]
     pending_chunk_count: int | None
     error: str | None
+    summary: str | None = None
+    label: str | None = None
     created_at: datetime
     completed_at: datetime | None

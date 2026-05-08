@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
@@ -20,6 +20,17 @@ class CitationDTO(BaseModel):
     score: float
 
 
+class ToolEventDTO(BaseModel):
+    """Replay record of one tool call the chat agent made while
+    producing an assistant message. Persisted on the assistant message
+    so the UI's tool-call strip survives a page reload."""
+
+    id: str
+    name: str
+    arguments: dict[str, Any] = {}
+    summary: str
+
+
 class ChatMessageDTO(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -28,6 +39,7 @@ class ChatMessageDTO(BaseModel):
     role: Literal["user", "assistant"]
     content: str
     citations: list[CitationDTO] | None = None
+    tool_events: list[ToolEventDTO] | None = None
     created_at: datetime
 
 

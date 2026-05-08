@@ -106,10 +106,21 @@ export function useSendMessage(projectId: string, chatId: string) {
  * so the answer lands in the DB regardless. The next visit to the chat will
  * surface it via the regular `useChat` query.
  */
+/** UI state for one tool the agent invoked. `summary` arrives later via
+ *  the matching `tool_result` event — until then the strip shows a
+ *  spinner with `arguments` rendered as the in-flight label. */
+export type StreamingToolEvent = {
+  id: string;
+  name: string;
+  arguments: Record<string, unknown>;
+  summary: string | null; // null while the call is in flight
+};
+
 export function useStreamMessage(projectId: string, chatId: string) {
   const qc = useQueryClient();
   const [isStreaming, setIsStreaming] = useState(false);
   const [streamingText, setStreamingText] = useState("");
+  const [streamingTools, setStreamingTools] = useState<StreamingToolEvent[]>([]);
   const [error, setError] = useState<ApiError | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
@@ -117,6 +128,7 @@ export function useStreamMessage(projectId: string, chatId: string) {
     if (isStreaming) return;
     setError(null);
     setStreamingText("");
+    setStreamingTools([]);
     setIsStreaming(true);
     const controller = new AbortController();
     abortRef.current = controller;
@@ -134,6 +146,24 @@ export function useStreamMessage(projectId: string, chatId: string) {
         } else if (ev.event === "token") {
           acc += ev.data.text;
           setStreamingText(acc);
+        } else if (ev.event === "tool_call") {
+          // Append a new in-flight entry; the matching tool_result fills
+          // it in by id (matching ids are guaranteed by the agent loop).
+          setStreamingTools((prev) => [
+            ...prev,
+            {
+              id: ev.data.id,
+              name: ev.data.name,
+              arguments: ev.data.arguments,
+              summary: null,
+            },
+          ]);
+        } else if (ev.event === "tool_result") {
+          setStreamingTools((prev) =>
+            prev.map((t) =>
+              t.id === ev.data.id ? { ...t, summary: ev.data.summary } : t,
+            ),
+          );
         } else if (ev.event === "assistant") {
           appendMessage(qc, projectId, chatId, ev.data);
         } else if (ev.event === "error") {
@@ -152,6 +182,7 @@ export function useStreamMessage(projectId: string, chatId: string) {
     } finally {
       setIsStreaming(false);
       setStreamingText("");
+      setStreamingTools([]);
       abortRef.current = null;
       // updated_at moved on the server → resort the sidebar.
       qc.invalidateQueries({ queryKey: chatsKey(projectId) });
@@ -160,7 +191,7 @@ export function useStreamMessage(projectId: string, chatId: string) {
 
   const cancel = () => abortRef.current?.abort();
 
-  return { send, cancel, isStreaming, streamingText, error };
+  return { send, cancel, isStreaming, streamingText, streamingTools, error };
 }
 
 function appendMessage(

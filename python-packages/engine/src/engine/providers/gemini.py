@@ -1,3 +1,4 @@
+import uuid
 from functools import cached_property
 from typing import Iterator
 
@@ -9,6 +10,8 @@ from tenacity import (
     stop_after_attempt,
     wait_exponential,
 )
+
+from engine.providers.base import LlmMessage, ToolCall, ToolSpec
 
 
 _RETRY = dict(
@@ -86,3 +89,117 @@ class GeminiLLM:
         for chunk in response:
             if chunk.text:
                 yield chunk.text
+
+    @retry(**_RETRY)
+    def generate_with_tools(
+        self,
+        system: str,
+        messages: list[LlmMessage],
+        tools: list[ToolSpec],
+    ) -> tuple[str | None, list[ToolCall]]:
+        """One round of an agentic loop. Translates our tool-use protocol
+        to/from Gemini's function-calling primitives.
+
+        Gemini's role model: "user" and "model" only. Tool results live as
+        `function_response` parts under "user" turns (the agent reports
+        results back as part of the user's side of the conversation).
+        Assistant tool calls live as `function_call` parts under "model"
+        turns.
+
+        Retried at the setup level — the response is fully buffered (no
+        partial state to replay), so this is safe.
+        """
+        contents = [_to_gemini_content(m) for m in messages]
+        function_declarations = [_tool_spec_to_decl(t) for t in tools]
+        config = types.GenerateContentConfig(
+            system_instruction=system,
+            tools=[types.Tool(function_declarations=function_declarations)]
+            if function_declarations
+            else None,
+        )
+        result = self._client.models.generate_content(
+            model=self.model,
+            contents=contents,
+            config=config,
+        )
+
+        tool_calls = _extract_tool_calls(result)
+        if tool_calls:
+            return None, tool_calls
+        return (result.text or ""), []
+
+
+# --- protocol ↔ Gemini SDK adapters ---
+
+
+def _tool_spec_to_decl(spec: ToolSpec) -> types.FunctionDeclaration:
+    return types.FunctionDeclaration(
+        name=spec.name,
+        description=spec.description,
+        # The SDK accepts either `parameters` (its OpenAPI-ish schema
+        # type) or `parameters_json_schema` (raw JSON Schema dict). The
+        # latter is simpler for us — we author tools as plain dicts.
+        parameters_json_schema=spec.parameters_schema,
+    )
+
+
+def _to_gemini_content(m: LlmMessage) -> types.Content:
+    """Map our LlmMessage onto a Gemini `Content`."""
+    if m.role == "user":
+        return types.Content(role="user", parts=[types.Part(text=m.content)])
+    if m.role == "tool":
+        # Tool results go on the "user" side in Gemini. Body is the JSON
+        # the agent computed (we wrap in a single-key dict because Gemini
+        # expects an object response, not a bare string).
+        return types.Content(
+            role="user",
+            parts=[
+                types.Part(
+                    function_response=types.FunctionResponse(
+                        id=m.tool_call_id,
+                        name=m.tool_name or "tool",
+                        response={"result": m.content},
+                    )
+                )
+            ],
+        )
+    # assistant
+    parts: list[types.Part] = []
+    if m.content:
+        parts.append(types.Part(text=m.content))
+    for call in m.tool_calls:
+        parts.append(
+            types.Part(
+                function_call=types.FunctionCall(
+                    id=call.id,
+                    name=call.name,
+                    args=call.arguments,
+                )
+            )
+        )
+    return types.Content(role="model", parts=parts)
+
+
+def _extract_tool_calls(result) -> list[ToolCall]:
+    """Pull `function_call` parts out of the response. Gemini may return
+    multiple in one turn (parallel calls), and assigns its own id when
+    present; we synthesize one if not so the agent can correlate
+    results."""
+    out: list[ToolCall] = []
+    candidates = getattr(result, "candidates", None) or []
+    for cand in candidates:
+        content = getattr(cand, "content", None)
+        if content is None:
+            continue
+        for part in getattr(content, "parts", None) or []:
+            fc = getattr(part, "function_call", None)
+            if fc is None:
+                continue
+            out.append(
+                ToolCall(
+                    id=fc.id or f"call_{uuid.uuid4().hex[:8]}",
+                    name=fc.name,
+                    arguments=dict(fc.args or {}),
+                )
+            )
+    return out

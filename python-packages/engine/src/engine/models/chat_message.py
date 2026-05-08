@@ -25,4 +25,11 @@ class ChatMessage(Base):
     # messages. Schema is a list of {chunk_id, file_id, store_file_id, content,
     # page_no, score, filename}; see CitationDTO.
     citations: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB, nullable=True)
+    # Replay log of the agent's tool calls + one-line summaries that
+    # produced this assistant message. Null on user messages and on
+    # legacy assistant messages predating the agent. Schema:
+    # [{id, name, arguments, summary}].
+    tool_events: Mapped[list[dict[str, Any]] | None] = mapped_column(
+        JSONB, nullable=True
+    )
     created_at: Mapped[datetime] = now_column()

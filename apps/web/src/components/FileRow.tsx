@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { MouseEvent as ReactMouseEvent } from "react";
 
 import { DeleteFileDialog } from "@/components/DeleteFileDialog";
+import { LabelChip } from "@/components/files/LabelChip";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Button } from "@/components/ui/button";
 import {
@@ -73,6 +74,12 @@ export function FileRow({
             <span>Added {formatRelative(file.created_at)}</span>
           </div>
         </div>
+
+        {attachment?.label && (
+          <div className="flex-shrink-0">
+            <LabelChip label={attachment.label} summary={attachment.summary} />
+          </div>
+        )}
 
         {attachment && (
           <div className="flex-shrink-0">

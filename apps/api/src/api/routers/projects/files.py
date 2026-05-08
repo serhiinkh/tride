@@ -231,6 +231,8 @@ def _file_dto_to_out(dto) -> FileOut:
                 chunking_strategy=a.chunking_strategy,
                 pending_chunk_count=a.pending_chunk_count,
                 error=a.error,
+                summary=a.summary,
+                label=a.label,
                 created_at=a.created_at,
                 completed_at=a.completed_at,
             )

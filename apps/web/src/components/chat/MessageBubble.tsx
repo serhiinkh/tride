@@ -2,6 +2,10 @@ import { Children, cloneElement, isValidElement, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
+import {
+  ToolCallStrip,
+  type ToolStripItem,
+} from "@/components/chat/ToolCallStrip";
 import { type ChatMessage, type Citation } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
@@ -15,6 +19,17 @@ type Props = {
 export function MessageBubble({ message, onCiteClick }: Props) {
   const isUser = message.role === "user";
   const citations = message.citations ?? [];
+  // Persisted agent activity from the assistant message. Already-completed
+  // tool calls render as static pills (`summary` is filled in).
+  const toolEvents: ToolStripItem[] =
+    !isUser && message.tool_events
+      ? message.tool_events.map((e) => ({
+          id: e.id,
+          name: e.name,
+          arguments: e.arguments,
+          summary: e.summary,
+        }))
+      : [];
 
   return (
     <div className={cn("flex gap-3", isUser ? "flex-row-reverse" : "flex-row")}>
@@ -35,11 +50,14 @@ export function MessageBubble({ message, onCiteClick }: Props) {
               {message.content}
             </div>
           ) : (
-            <AssistantMarkdown
-              content={message.content}
-              citations={citations}
-              onCiteClick={onCiteClick}
-            />
+            <div className="flex flex-col gap-2">
+              {toolEvents.length > 0 && <ToolCallStrip items={toolEvents} />}
+              <AssistantMarkdown
+                content={message.content}
+                citations={citations}
+                onCiteClick={onCiteClick}
+              />
+            </div>
           )}
         </div>
       </div>
@@ -89,18 +107,33 @@ function AssistantMarkdown({
   };
 
   return (
-    <div className="prose prose-sm max-w-none px-1 py-1 text-foreground prose-p:my-2 prose-ul:my-2 prose-ol:my-2 prose-li:my-0.5 prose-headings:my-2 prose-pre:my-2 prose-code:before:hidden prose-code:after:hidden first:[&>:first-child]:mt-0 last:[&>:last-child]:mb-0">
+    <div className="prose prose-sm max-w-none px-1 py-1 text-foreground prose-p:my-2 prose-ul:my-2 prose-ol:my-2 prose-li:my-0.5 prose-headings:my-2 prose-pre:my-2 prose-code:before:hidden prose-code:after:hidden prose-strong:text-foreground prose-headings:text-foreground prose-em:text-foreground prose-code:text-foreground prose-blockquote:text-foreground first:[&>:first-child]:mt-0 last:[&>:last-child]:mb-0">
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         components={{
           // Wrap each block-level renderer with the citation transformer so
           // any `[N]` text nodes inside it get replaced with badges.
-          p: ({ children, ...props }) => <p {...props}>{transform(children)}</p>,
-          li: ({ children, ...props }) => <li {...props}>{transform(children)}</li>,
-          h1: ({ children, ...props }) => <h1 {...props}>{transform(children)}</h1>,
-          h2: ({ children, ...props }) => <h2 {...props}>{transform(children)}</h2>,
-          h3: ({ children, ...props }) => <h3 {...props}>{transform(children)}</h3>,
-          h4: ({ children, ...props }) => <h4 {...props}>{transform(children)}</h4>,
+          // Strip `node` from rest props — react-markdown passes its
+          // internal AST node through, and React would otherwise forward
+          // it to the DOM as `node="[object Object]"`.
+          p: ({ children, node: _node, ...props }) => (
+            <p {...props}>{transform(children)}</p>
+          ),
+          li: ({ children, node: _node, ...props }) => (
+            <li {...props}>{transform(children)}</li>
+          ),
+          h1: ({ children, node: _node, ...props }) => (
+            <h1 {...props}>{transform(children)}</h1>
+          ),
+          h2: ({ children, node: _node, ...props }) => (
+            <h2 {...props}>{transform(children)}</h2>
+          ),
+          h3: ({ children, node: _node, ...props }) => (
+            <h3 {...props}>{transform(children)}</h3>
+          ),
+          h4: ({ children, node: _node, ...props }) => (
+            <h4 {...props}>{transform(children)}</h4>
+          ),
         }}
       >
         {content}
@@ -206,18 +239,35 @@ export function ThinkingBubble() {
  * blinking caret. Citations and markdown formatting only render after the
  * stream completes — during streaming it stays as plain text so partial
  * markdown (`**unfini`) doesn't render half-rendered junk.
+ *
+ * `toolEvents` (when present) renders the agent's in-flight tool-call
+ * strip above the text — this is what the user sees while the agent
+ * researches before producing the final answer.
  */
-export function StreamingBubble({ text }: { text: string }) {
-  if (!text) return <ThinkingBubble />;
+export function StreamingBubble({
+  text,
+  toolEvents,
+}: {
+  text: string;
+  toolEvents?: ToolStripItem[];
+}) {
+  const hasTools = (toolEvents?.length ?? 0) > 0;
+  // Pure thinking spinner only when we have neither tools nor text yet.
+  if (!text && !hasTools) return <ThinkingBubble />;
   return (
     <div className="flex gap-3">
       <div className="flex size-8 flex-shrink-0 items-center justify-center rounded-full bg-muted text-xs font-medium">
         T
       </div>
       <div className="min-w-0 flex-1">
-        <div className="inline-block max-w-full whitespace-pre-wrap break-words px-1 py-1 text-sm text-foreground">
-          {text}
-          <span className="ml-0.5 inline-block h-3.5 w-[2px] translate-y-0.5 animate-pulse bg-foreground/70 align-middle" />
+        <div className="flex flex-col gap-2">
+          {hasTools && <ToolCallStrip items={toolEvents!} />}
+          {text && (
+            <div className="inline-block max-w-full whitespace-pre-wrap break-words px-1 py-1 text-sm text-foreground">
+              {text}
+              <span className="ml-0.5 inline-block h-3.5 w-[2px] translate-y-0.5 animate-pulse bg-foreground/70 align-middle" />
+            </div>
+          )}
         </div>
       </div>
     </div>

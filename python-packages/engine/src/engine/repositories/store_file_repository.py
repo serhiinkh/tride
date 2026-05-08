@@ -118,3 +118,35 @@ class StoreFileRepository:
             .where(StoreFile.id == store_file_id)
             .values(status="failed", error=error)
         )
+
+    def set_summary_label(
+        self, store_file_id: UUID, summary: str, label: str
+    ) -> None:
+        """Persist the auto-generated summary + label. Run by the
+        `summarize_job` worker handler (and the one-time backfill CLI)."""
+        self._s.execute(
+            update(StoreFile)
+            .where(StoreFile.id == store_file_id)
+            .values(summary=summary, label=label)
+        )
+
+    def list_completed_without_summary(
+        self, project_id: UUID | None = None
+    ) -> list[StoreFile]:
+        """Used by the backfill CLI to find pre-existing files that need
+        summaries. `project_id=None` scans every project."""
+        stmt = select(StoreFile).where(
+            StoreFile.status == "completed", StoreFile.summary.is_(None)
+        )
+        if project_id is not None:
+            stmt = stmt.where(StoreFile.project_id == project_id)
+        return list(self._s.execute(stmt).scalars())
+
+    def list_completed(self, project_id: UUID | None = None) -> list[StoreFile]:
+        """All completed files, with or without an existing summary. Used
+        by the backfill CLI's `--force` mode to refresh summaries after
+        the prompt changes."""
+        stmt = select(StoreFile).where(StoreFile.status == "completed")
+        if project_id is not None:
+            stmt = stmt.where(StoreFile.project_id == project_id)
+        return list(self._s.execute(stmt).scalars())

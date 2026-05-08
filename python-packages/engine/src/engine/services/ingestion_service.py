@@ -153,6 +153,14 @@ class IngestionService:
 
     def _finish_batch(self, store_file_id: UUID, n: int) -> None:
         remaining = self._store_files.decrement_pending(store_file_id, n)
-        if remaining <= 0:
+        just_completed = remaining <= 0
+        if just_completed:
             self._store_files.mark_completed(store_file_id, datetime.now(timezone.utc))
         self._session.commit()
+        # Fire summarization once, on the batch that finishes ingestion.
+        # Idempotent on the worker side (handler skips if already
+        # summarized), so a duplicate Pub/Sub redelivery is harmless.
+        if just_completed:
+            self._queue.enqueue(
+                "summarize_job", {"store_file_id": str(store_file_id)}
+            )
