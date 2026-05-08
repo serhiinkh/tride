@@ -13,6 +13,7 @@ import {
   type Chat,
   type ChatMessage,
   type ChatWithMessages,
+  type Citation,
   type CreateChatInput,
   type MessagePair,
   type RenameChatInput,
@@ -119,21 +120,30 @@ export type StreamingToolEvent = {
 export function useStreamMessage(projectId: string, chatId: string) {
   const qc = useQueryClient();
   const [isStreaming, setIsStreaming] = useState(false);
-  const [streamingText, setStreamingText] = useState("");
+  // Each chunk is kept separate so we could re-introduce per-chunk fade
+  // animations later; today we just join() them for rendering.
+  const [streamingChunks, setStreamingChunks] = useState<string[]>([]);
   const [streamingTools, setStreamingTools] = useState<StreamingToolEvent[]>([]);
+  // Cumulative citations as the agent harvests search hits. Used by
+  // the streaming bubble so [N] markers become clickable badges as
+  // soon as their evidence arrives — not only after the final
+  // `assistant` event swap.
+  const [streamingCitations, setStreamingCitations] = useState<Citation[]>([]);
   const [error, setError] = useState<ApiError | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+
+  const streamingText = streamingChunks.join("");
 
   const send = async (content: string) => {
     if (isStreaming) return;
     setError(null);
-    setStreamingText("");
+    setStreamingChunks([]);
     setStreamingTools([]);
+    setStreamingCitations([]);
     setIsStreaming(true);
     const controller = new AbortController();
     abortRef.current = controller;
 
-    let acc = "";
     try {
       for await (const ev of api.chats.streamMessage(
         projectId,
@@ -144,8 +154,7 @@ export function useStreamMessage(projectId: string, chatId: string) {
         if (ev.event === "user") {
           appendMessage(qc, projectId, chatId, ev.data);
         } else if (ev.event === "token") {
-          acc += ev.data.text;
-          setStreamingText(acc);
+          setStreamingChunks((prev) => [...prev, ev.data.text]);
         } else if (ev.event === "tool_call") {
           // Append a new in-flight entry; the matching tool_result fills
           // it in by id (matching ids are guaranteed by the agent loop).
@@ -164,6 +173,14 @@ export function useStreamMessage(projectId: string, chatId: string) {
               t.id === ev.data.id ? { ...t, summary: ev.data.summary } : t,
             ),
           );
+        } else if (ev.event === "citations") {
+          // Server sends a cumulative snapshot, not a delta — replace.
+          setStreamingCitations(ev.data.citations);
+        } else if (ev.event === "text_clear") {
+          // Defensive fallback — the agent no longer fires this event
+          // (pre-search rounds buffer text instead of streaming), but
+          // we still reset on it in case a future code path needs it.
+          setStreamingChunks([]);
         } else if (ev.event === "assistant") {
           appendMessage(qc, projectId, chatId, ev.data);
         } else if (ev.event === "error") {
@@ -181,8 +198,9 @@ export function useStreamMessage(projectId: string, chatId: string) {
       }
     } finally {
       setIsStreaming(false);
-      setStreamingText("");
+      setStreamingChunks([]);
       setStreamingTools([]);
+      setStreamingCitations([]);
       abortRef.current = null;
       // updated_at moved on the server → resort the sidebar.
       qc.invalidateQueries({ queryKey: chatsKey(projectId) });
@@ -191,7 +209,16 @@ export function useStreamMessage(projectId: string, chatId: string) {
 
   const cancel = () => abortRef.current?.abort();
 
-  return { send, cancel, isStreaming, streamingText, streamingTools, error };
+  return {
+    send,
+    cancel,
+    isStreaming,
+    streamingText,
+    streamingChunks,
+    streamingTools,
+    streamingCitations,
+    error,
+  };
 }
 
 function appendMessage(

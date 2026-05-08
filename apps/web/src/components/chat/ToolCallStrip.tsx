@@ -1,4 +1,6 @@
 import {
+  ChevronDown,
+  ChevronUp,
   FileSearch,
   FileText,
   Folder,
@@ -6,6 +8,7 @@ import {
   Search,
   Wrench,
 } from "lucide-react";
+import { useState } from "react";
 
 import { cn } from "@/lib/utils";
 
@@ -23,20 +26,50 @@ type Props = {
 };
 
 /**
- * Compact horizontal strip of agent activity rendered above the
- * assistant bubble. One pill per tool call, in chronological order.
- * Pills show:
- *   - tool icon + tool-specific in-flight label (e.g. `Searching: "auth"`)
- *   - spinner while running
- *   - one-line summary once the result arrives ("8 results")
+ * Agent activity above the assistant bubble. Shows ONLY the most recent
+ * tool call by default — that's the "what's happening right now" signal
+ * the user actually wants. Older calls collapse behind a `+N ▼`
+ * affordance; clicking it expands the full chronological log so you
+ * can see every search query and result the agent ran.
  */
 export function ToolCallStrip({ items }: Props) {
+  const [expanded, setExpanded] = useState(false);
   if (items.length === 0) return null;
+  const last = items[items.length - 1];
+  const hiddenCount = items.length - 1;
+
+  if (expanded && hiddenCount > 0) {
+    return (
+      <div className="flex flex-col items-start gap-1 rounded-md border border-border bg-muted/20 p-2">
+        {items.map((it) => (
+          <ToolPill key={it.id} item={it} />
+        ))}
+        <button
+          type="button"
+          onClick={() => setExpanded(false)}
+          className="inline-flex items-center gap-1 px-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
+        >
+          <ChevronUp className="size-3" />
+          Hide log
+        </button>
+      </div>
+    );
+  }
+
   return (
-    <div className="flex flex-wrap gap-1.5">
-      {items.map((it) => (
-        <ToolPill key={it.id} item={it} />
-      ))}
+    <div className="flex flex-wrap items-center gap-1.5">
+      <ToolPill item={last} />
+      {hiddenCount > 0 && (
+        <button
+          type="button"
+          onClick={() => setExpanded(true)}
+          className="inline-flex items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
+          title={`Show all ${items.length} actions`}
+        >
+          <span>+{hiddenCount}</span>
+          <ChevronDown className="size-3" />
+        </button>
+      )}
     </div>
   );
 }
@@ -53,7 +86,7 @@ function ToolPill({ item }: { item: ToolStripItem }) {
       title={`${item.name}(${JSON.stringify(item.arguments)})`}
     >
       <Icon className="size-3" />
-      <span className="truncate max-w-[36ch]">
+      <span className="max-w-[48ch] truncate">
         {inFlight ? inFlightLabel(item) : item.summary}
       </span>
       {inFlight && <Loader2 className="size-3 animate-spin" />}

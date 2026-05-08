@@ -58,7 +58,15 @@ class StreamEvent:
                         UI can render it before the agent starts)
       - "tool_call":    {id, name, arguments} — agent invoked a tool
       - "tool_result":  {id, name, summary}   — short synopsis of the result
+      - "citations":    {citations} — cumulative live citation array
+                                      (fired after each `search` call;
+                                      lets the UI promote [N] markers
+                                      to clickable badges as the answer
+                                      streams instead of waiting for
+                                      the terminal `assistant` event)
       - "token":        {text} — partial text of the final answer
+      - "text_clear":   {}    — discard accumulated streamed text (rare;
+                                fires when a no-search round is coached)
       - "assistant":    persisted assistant-turn DTO (sent on success)
       - "error":        {message} — terminal failure, no assistant turn
     """
@@ -204,9 +212,16 @@ class ChatService:
                     yield StreamEvent("tool_call", event.data)
                 elif event.kind == "tool_result":
                     yield StreamEvent("tool_result", event.data)
+                elif event.kind == "citations":
+                    yield StreamEvent("citations", event.data)
                 elif event.kind == "text_chunk":
                     text_parts.append(event.data["text"])
                     yield StreamEvent("token", {"text": event.data["text"]})
+                elif event.kind == "text_clear":
+                    # Discard streamed text from a coached round — the
+                    # next iteration will re-stream the corrected answer.
+                    text_parts.clear()
+                    yield StreamEvent("text_clear", {})
                 elif event.kind == "done":
                     full_text = event.data["full_text"]
                     citations_payload = event.data["citations"] or None

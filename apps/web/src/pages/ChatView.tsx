@@ -69,6 +69,19 @@ export function ChatView() {
     );
   };
 
+  // Same toggle, but sourced from the live streaming citations array
+  // (no persisted message yet). The handler is a no-op until the agent
+  // has emitted at least one `citations` event.
+  const onStreamingCiteClick = (i: number) => {
+    const c = stream.streamingCitations[i];
+    if (!c) return;
+    setActiveCitation((prev) =>
+      prev && prev.citation.chunk_id === c.chunk_id
+        ? null
+        : { citation: c, index: i + 1 },
+    );
+  };
+
   return (
     <>
       <main className="flex min-w-0 flex-1 flex-col">
@@ -76,9 +89,11 @@ export function ChatView() {
         <MessageList
           messages={chat.data.messages}
           isStreaming={stream.isStreaming}
-          streamingText={stream.streamingText}
+          streamingChunks={stream.streamingChunks}
           streamingTools={stream.streamingTools}
+          streamingCitations={stream.streamingCitations}
           onCiteClick={onCiteClick}
+          onStreamingCiteClick={onStreamingCiteClick}
         />
         <Composer onSend={onSend} disabled={stream.isStreaming} />
       </main>

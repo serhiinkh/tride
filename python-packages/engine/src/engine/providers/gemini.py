@@ -11,7 +11,14 @@ from tenacity import (
     wait_exponential,
 )
 
-from engine.providers.base import LlmMessage, ToolCall, ToolSpec
+from engine.providers.base import (
+    LlmMessage,
+    ToolCall,
+    ToolSpec,
+    TurnEvent,
+    TurnTextChunk,
+    TurnToolCall,
+)
 
 
 _RETRY = dict(
@@ -127,6 +134,54 @@ class GeminiLLM:
         if tool_calls:
             return None, tool_calls
         return (result.text or ""), []
+
+    def generate_with_tools_stream(
+        self,
+        system: str,
+        messages: list[LlmMessage],
+        tools: list[ToolSpec],
+    ) -> Iterator[TurnEvent]:
+        """Streamed planning round. Same shape as `generate_with_tools`
+        but yields events as Gemini emits them instead of buffering the
+        entire response. Use this for the agent loop so the user sees
+        real tokens for the final answer.
+
+        Not wrapped in `@retry` — once chunks have been yielded we can't
+        replay them. The setup call (which is cheap and fails fast on
+        auth/quota) is what would benefit from retry; transient failures
+        mid-iteration bubble up.
+        """
+        contents = [_to_gemini_content(m) for m in messages]
+        function_declarations = [_tool_spec_to_decl(t) for t in tools]
+        config = types.GenerateContentConfig(
+            system_instruction=system,
+            tools=[types.Tool(function_declarations=function_declarations)]
+            if function_declarations
+            else None,
+        )
+        response = self._client.models.generate_content_stream(
+            model=self.model,
+            contents=contents,
+            config=config,
+        )
+        for chunk in response:
+            for cand in getattr(chunk, "candidates", None) or []:
+                content = getattr(cand, "content", None)
+                if content is None:
+                    continue
+                for part in getattr(content, "parts", None) or []:
+                    text = getattr(part, "text", None)
+                    if text:
+                        yield TurnTextChunk(text=text)
+                    fc = getattr(part, "function_call", None)
+                    if fc is not None:
+                        yield TurnToolCall(
+                            call=ToolCall(
+                                id=fc.id or f"call_{uuid.uuid4().hex[:8]}",
+                                name=fc.name,
+                                arguments=dict(fc.args or {}),
+                            )
+                        )
 
 
 # --- protocol ↔ Gemini SDK adapters ---

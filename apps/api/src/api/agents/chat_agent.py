@@ -27,7 +27,13 @@ from api.agents.chat_tools import (
 from api.repositories import StoreRepository
 from engine.dto import CitationDTO
 from engine.providers import get_llm_provider
-from engine.providers.base import LLMProvider, LlmMessage, ToolCall
+from engine.providers.base import (
+    LLMProvider,
+    LlmMessage,
+    ToolCall,
+    TurnTextChunk,
+    TurnToolCall,
+)
 from engine.repositories import FileRepository
 
 log = logging.getLogger(__name__)
@@ -92,6 +98,12 @@ class AgentEvent:
 
     - kind="tool_call":   {id, name, arguments}
     - kind="tool_result": {id, name, summary}  (one-line synopsis, not full body)
+    - kind="citations":   {citations}        (cumulative list, fired
+                                              after every `search` call
+                                              so the UI can render [N]
+                                              badges live as the answer
+                                              streams; final list ships
+                                              again on `done` for safety)
     - kind="text_chunk":  {text}              (final-answer streaming)
     - kind="done":        {citations, full_text, tool_events}
     - kind="error":       {message}
@@ -142,23 +154,55 @@ class ChatAgent:
         # do it again — bounce out to a real answer instead of looping.
         coached_for_search = False
 
+        # `committed_text` accumulates ONLY text from rounds we keep
+        # (i.e. not discarded coaching attempts). The "done" event ships
+        # this as full_text and the DB persists it.
+        committed_text_parts: list[str] = []
+
         for iteration in range(MAX_ITERATIONS):
+            # Live-stream text only once we know the round is committable.
+            # Pre-search rounds risk being coached away (and would
+            # otherwise show-then-hide), so we buffer them instead.
+            can_stream_live = search_calls > 0 or coached_for_search
+
+            round_text_parts: list[str] = []
+            round_tool_calls: list[ToolCall] = []
             try:
-                text, tool_calls = self._llm.generate_with_tools(
+                for evt in self._llm.generate_with_tools_stream(
                     _SYSTEM_PROMPT, conv, TOOL_SPECS
-                )
+                ):
+                    if isinstance(evt, TurnTextChunk):
+                        round_text_parts.append(evt.text)
+                        if can_stream_live:
+                            yield AgentEvent("text_chunk", {"text": evt.text})
+                    elif isinstance(evt, TurnToolCall):
+                        round_tool_calls.append(evt.call)
             except Exception as e:  # noqa: BLE001
                 log.exception(
-                    "chat agent: LLM call failed at iteration %d", iteration
+                    "chat agent: LLM stream failed at iteration %d", iteration
                 )
                 yield AgentEvent("error", {"message": str(e)})
                 return
 
-            if tool_calls:
-                # Record the assistant turn (with calls but no text) so the
-                # next round's prompt has the full conversation.
-                conv.append(LlmMessage(role="assistant", content="", tool_calls=tool_calls))
-                for call in tool_calls:
+            round_text = "".join(round_text_parts)
+
+            if round_tool_calls:
+                # Mixed turn: text (a "thought" preface) + tool calls. If
+                # we live-streamed it, great. If we buffered it, flush now
+                # in one go before the tool calls execute — the user sees
+                # the thought right before the matching pill.
+                if round_text and not can_stream_live:
+                    yield AgentEvent("text_chunk", {"text": round_text})
+                if round_text:
+                    committed_text_parts.append(round_text)
+                conv.append(
+                    LlmMessage(
+                        role="assistant",
+                        content=round_text,
+                        tool_calls=round_tool_calls,
+                    )
+                )
+                for call in round_tool_calls:
                     if call.name == "search":
                         search_calls += 1
                     yield AgentEvent(
@@ -171,6 +215,21 @@ class ChatAgent:
                         "tool_result",
                         {"id": call.id, "name": call.name, "summary": summary},
                     )
+                    # Push the cumulative citation snapshot to the UI
+                    # immediately after a successful search, so [N] badges
+                    # in the soon-to-stream answer can resolve live.
+                    if call.name == "search" and ctx.citations:
+                        live_cits = _build_citations(
+                            self._session, self._project_id, ctx.citations
+                        )
+                        yield AgentEvent(
+                            "citations",
+                            {
+                                "citations": [
+                                    c.model_dump(mode="json") for c in live_cits
+                                ]
+                            },
+                        )
                     tool_events.append(
                         {
                             "id": call.id,
@@ -190,16 +249,17 @@ class ChatAgent:
                             tool_name=call.name,
                         )
                     )
-                continue  # next iteration: model sees tool results, decides next move
+                continue  # next iteration: model sees tool results
 
-            # Model returned text — wants to terminate. Enforce the
-            # search-at-least-once rule before letting it: send a synthetic
-            # tool result coaching the model to call search, then loop.
-            # One-shot coaching only — if the model re-asserts a non-search
-            # answer after coaching, ship it.
-            if search_calls == 0 and not coached_for_search:
+            # Text-only round (no tool calls). Two sub-cases:
+            # 1. Pre-search → silently coach. We didn't live-stream this
+            #    round (can_stream_live was false), so no UI reset needed.
+            # 2. Otherwise → this IS the final answer; commit + done.
+            if not can_stream_live:
                 log.info(
-                    "chat agent: model tried to answer without search; coaching to retry"
+                    "chat agent: model tried to answer without search; "
+                    "coaching (buffered %d chars, not shown)",
+                    len(round_text),
                 )
                 coached_for_search = True
                 conv.append(
@@ -215,13 +275,8 @@ class ChatAgent:
                 )
                 continue
 
-            # Got final text. Stream it to the client. Gemini's
-            # function-calling response is buffered (no native streaming
-            # mid-call), so we emulate streaming by chunking the text.
-            full_text = text or ""
-            for piece in _stream_chunks(full_text):
-                yield AgentEvent("text_chunk", {"text": piece})
-
+            committed_text_parts.append(round_text)
+            full_text = "".join(committed_text_parts)
             citations = _build_citations(self._session, self._project_id, ctx.citations)
             yield AgentEvent(
                 "done",
@@ -233,20 +288,21 @@ class ChatAgent:
             )
             return
 
-        # Hit iteration cap. Emit a graceful final answer based on what
-        # we already have, so the user isn't left without a response.
+        # Hit iteration cap. Stream a graceful final note so the user
+        # isn't left hanging. Use the buffered (non-streaming) path here
+        # — there's no model call, just a static string.
         warning = (
             "I gathered some information but couldn't fully complete the "
             "research within the iteration budget. Here's what I found so far. "
             "Try asking again with a more specific question if you need more."
         )
-        for piece in _stream_chunks(warning):
-            yield AgentEvent("text_chunk", {"text": piece})
+        yield AgentEvent("text_chunk", {"text": warning})
+        committed_text_parts.append(warning)
         citations = _build_citations(self._session, self._project_id, ctx.citations)
         yield AgentEvent(
             "done",
             {
-                "full_text": warning,
+                "full_text": "".join(committed_text_parts),
                 "citations": [c.model_dump(mode="json") for c in citations],
                 "tool_events": tool_events,
             },
@@ -266,24 +322,6 @@ class ChatAgent:
 
 
 # --- module helpers ---
-
-
-def _stream_chunks(text: str, chunk_size: int = 60) -> Iterator[str]:
-    """Split a finished string into pseudo-stream chunks so the client
-    sees gradual rendering. Word-aware splitting avoids tearing words
-    in half."""
-    if not text:
-        return
-    words = text.split(" ")
-    buf = ""
-    for w in words:
-        if buf and len(buf) + 1 + len(w) > chunk_size:
-            yield buf
-            buf = w
-        else:
-            buf = f"{buf} {w}".lstrip()
-    if buf:
-        yield buf
 
 
 def _summarize_tool_result(name: str, result: dict[str, Any]) -> str:
@@ -309,22 +347,20 @@ def _summarize_tool_result(name: str, result: dict[str, Any]) -> str:
 def _build_citations(
     session: Session, project_id: UUID, hits: list
 ) -> list[CitationDTO]:
-    """Same shape ChatService.send_message used to build. Deduplicates
-    consecutive citations by chunk_id (the ordering already follows
-    iteration / score so dups are rare; this is just safety)."""
+    """Build the citations array consumed by the UI. Position N in the
+    output corresponds 1:1 with the `id: N+1` value the agent's search
+    tool exposed to the model (see chat_tools.tool_search). NO dedup
+    by chunk_id — the model may legitimately cite the same chunk via
+    two different positions (returned by two different search calls),
+    and breaking that index alignment would silently drop badges."""
     if not hits:
         return []
     files_repo = FileRepository(session)
     file_ids = list({h.file_id for h in hits})
     files = {f.id: f for f in files_repo.find_many_by_ids(file_ids)}
-    # Stores not currently used in CitationDTO but harmless to fetch.
     _ = StoreRepository  # silence linter — keeping import for future filter use
     out: list[CitationDTO] = []
-    seen: set = set()
     for h in hits:
-        if h.chunk_id in seen:
-            continue
-        seen.add(h.chunk_id)
         f = files.get(h.file_id)
         out.append(
             CitationDTO(

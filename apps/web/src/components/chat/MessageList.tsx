@@ -2,41 +2,51 @@ import { useEffect, useRef } from "react";
 
 import { MessageBubble, StreamingBubble } from "@/components/chat/MessageBubble";
 import { type StreamingToolEvent } from "@/hooks/useChats";
-import { type ChatMessage } from "@/lib/api";
+import { type ChatMessage, type Citation } from "@/lib/api";
 
 type Props = {
   messages: ChatMessage[];
-  /** True while a streaming response is in flight. When set, `streamingText`
-   *  (possibly empty during the warm-up before the first token) renders as
-   *  the in-progress assistant bubble. */
+  /** True while a streaming response is in flight. When set, the chunks
+   *  (possibly empty during the warm-up before the first token) render
+   *  as the in-progress assistant bubble. */
   isStreaming: boolean;
-  streamingText: string;
+  /** Streamed text chunks accumulating during the response. */
+  streamingChunks: string[];
   /** Tool calls the agent has made for the in-flight message. Rendered
    *  above the streaming bubble; null/undefined for non-streaming. */
   streamingTools?: StreamingToolEvent[];
+  /** Live citations harvested as the agent searches. Lets [N] markers
+   *  in the streaming text resolve to clickable badges immediately. */
+  streamingCitations?: Citation[];
   /** Receives the message + 0-based citation index when the user clicks a
    *  citation pill or sources-row inside an assistant message. */
   onCiteClick?: (message: ChatMessage, citationIndex: number) => void;
+  /** Receives the citation index when the user clicks a badge in the
+   *  in-flight streaming bubble. The "message" is synthetic since the
+   *  assistant turn isn't persisted yet. */
+  onStreamingCiteClick?: (citationIndex: number) => void;
 };
 
 export function MessageList({
   messages,
   isStreaming,
-  streamingText,
+  streamingChunks,
   streamingTools,
+  streamingCitations,
   onCiteClick,
+  onStreamingCiteClick,
 }: Props) {
   const bottomRef = useRef<HTMLDivElement>(null);
 
-  // Auto-scroll on new messages, when streaming starts/stops, and as tokens
-  // accumulate so the user follows the tail. Token-rate scrolls are cheap
-  // since `behavior: 'auto'` skips the smooth animation.
+  // Auto-scroll on new messages, when streaming starts/stops, and as
+  // chunks arrive so the user follows the tail. Token-rate scrolls are
+  // cheap since `behavior: 'auto'` skips the smooth animation.
   useEffect(() => {
     bottomRef.current?.scrollIntoView({
       behavior: isStreaming ? "auto" : "smooth",
       block: "end",
     });
-  }, [messages.length, isStreaming, streamingText]);
+  }, [messages.length, isStreaming, streamingChunks.length]);
 
   if (!messages.length && !isStreaming) {
     return (
@@ -60,7 +70,12 @@ export function MessageList({
           />
         ))}
         {isStreaming && (
-          <StreamingBubble text={streamingText} toolEvents={streamingTools} />
+          <StreamingBubble
+            chunks={streamingChunks}
+            toolEvents={streamingTools}
+            citations={streamingCitations}
+            onCiteClick={onStreamingCiteClick}
+          />
         )}
         <div ref={bottomRef} />
       </div>

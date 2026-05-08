@@ -1,5 +1,5 @@
 from dataclasses import dataclass, field
-from typing import Any, Iterator, Literal, Protocol
+from typing import Any, Iterator, Literal, Protocol, Union
 
 
 class EmbeddingProvider(Protocol):
@@ -62,6 +62,27 @@ class LlmMessage:
     tool_name: str | None = None
 
 
+@dataclass
+class TurnTextChunk:
+    """A piece of streamed text from one planning round."""
+
+    text: str
+
+
+@dataclass
+class TurnToolCall:
+    """A function-invocation request emitted mid-stream by the model.
+    Function-calling parts arrive atomically (Gemini doesn't stream the
+    arguments piece-by-piece); the agent buffers all calls in a turn and
+    executes them once the stream ends."""
+
+    call: ToolCall
+
+
+# Discriminated union the agent loop iterates per round.
+TurnEvent = Union[TurnTextChunk, TurnToolCall]
+
+
 class LLMProvider(Protocol):
     def generate(self, system: str, user: str) -> str: ...
 
@@ -80,14 +101,26 @@ class LLMProvider(Protocol):
         messages: list[LlmMessage],
         tools: list[ToolSpec],
     ) -> tuple[str | None, list[ToolCall]]:
-        """One round of an agentic loop. Sends `system` + `messages` to the
-        model with the available `tools`, and returns either:
-        - `(text, [])` — the model produced a final answer; agent terminates.
-        - `(None, [calls...])` — the model asked the agent to invoke
-          functions. Caller executes them, appends results as
-          `role="tool"` messages, and calls `generate_with_tools` again.
+        """Buffered (non-streaming) variant of `generate_with_tools_stream`.
+        Returns either `(text, [])` (final answer) or `(None, [calls...])`
+        (agent should execute and loop). Useful for tests and any caller
+        that doesn't need token-by-token output."""
+        ...
 
-        Implementations must always return one branch or the other —
-        never both, never neither.
+    def generate_with_tools_stream(
+        self,
+        system: str,
+        messages: list[LlmMessage],
+        tools: list[ToolSpec],
+    ) -> Iterator[TurnEvent]:
+        """One round of an agentic loop, STREAMED. Yields `TurnTextChunk`
+        as text arrives and `TurnToolCall` as the model emits each
+        function call. A single round may yield text-only, calls-only, or
+        a mix (a "thought" preface before tool calls). The caller drains
+        the iterator, accumulates calls, and decides:
+
+        - If any TurnToolCall events occurred → execute them, append
+          results, loop.
+        - Otherwise → the streamed text was the final answer.
         """
         ...

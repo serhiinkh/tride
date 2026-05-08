@@ -235,25 +235,35 @@ export function ThinkingBubble() {
 }
 
 /**
- * In-progress assistant turn rendered while tokens stream in. Raw text + a
- * blinking caret. Citations and markdown formatting only render after the
- * stream completes — during streaming it stays as plain text so partial
- * markdown (`**unfini`) doesn't render half-rendered junk.
+ * In-progress assistant turn rendered while tokens stream in. Renders
+ * the accumulated text through markdown so headings, bullets, and
+ * **bold** look right as soon as they arrive — instead of showing the
+ * raw `*` / `#` characters and only formatting after the stream ends.
+ *
+ * Citations may arrive partway through the stream (after each `search`
+ * tool call). When present, `[N]` markers in the text resolve to live
+ * clickable badges immediately. Markers without a corresponding
+ * citation stay as plain text until their entry appears.
  *
  * `toolEvents` (when present) renders the agent's in-flight tool-call
- * strip above the text — this is what the user sees while the agent
+ * strip above the text — what the user sees while the agent
  * researches before producing the final answer.
  */
 export function StreamingBubble({
-  text,
+  chunks,
   toolEvents,
+  citations,
+  onCiteClick,
 }: {
-  text: string;
+  chunks: string[];
   toolEvents?: ToolStripItem[];
+  citations?: Citation[];
+  onCiteClick?: (index: number) => void;
 }) {
   const hasTools = (toolEvents?.length ?? 0) > 0;
-  // Pure thinking spinner only when we have neither tools nor text yet.
-  if (!text && !hasTools) return <ThinkingBubble />;
+  const text = chunks.join("");
+  const hasText = text.length > 0;
+  if (!hasText && !hasTools) return <ThinkingBubble />;
   return (
     <div className="flex gap-3">
       <div className="flex size-8 flex-shrink-0 items-center justify-center rounded-full bg-muted text-xs font-medium">
@@ -262,11 +272,12 @@ export function StreamingBubble({
       <div className="min-w-0 flex-1">
         <div className="flex flex-col gap-2">
           {hasTools && <ToolCallStrip items={toolEvents!} />}
-          {text && (
-            <div className="inline-block max-w-full whitespace-pre-wrap break-words px-1 py-1 text-sm text-foreground">
-              {text}
-              <span className="ml-0.5 inline-block h-3.5 w-[2px] translate-y-0.5 animate-pulse bg-foreground/70 align-middle" />
-            </div>
+          {hasText && (
+            <AssistantMarkdown
+              content={text}
+              citations={citations ?? []}
+              onCiteClick={onCiteClick}
+            />
           )}
         </div>
       </div>

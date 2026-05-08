@@ -234,6 +234,15 @@ export type StreamEvent =
       event: "tool_result";
       data: { id: string; name: string; summary: string };
     }
+  /** Cumulative citation snapshot fired after each `search` tool call.
+   *  Lets the streaming UI promote inline `[N]` markers to clickable
+   *  badges live, before the terminal `assistant` event arrives. Each
+   *  event REPLACES the prior list (it's not a delta). */
+  | { event: "citations"; data: { citations: Citation[] } }
+  /** Reset the in-flight streaming text. Sent when the agent coaches
+   *  a no-search round — the streamed text from that round was invalid
+   *  and the corrected answer is about to start. Rare. */
+  | { event: "text_clear"; data: Record<string, never> }
   | { event: "assistant"; data: ChatMessage }
   | { event: "error"; data: { message: string } };
 
