@@ -64,6 +64,10 @@ class StreamEvent:
                                       to clickable badges as the answer
                                       streams instead of waiting for
                                       the terminal `assistant` event)
+      - "thought":      {id, text}   — streamed reasoning chunk when
+                                      thinking mode is on; client
+                                      groups by id (one thought per
+                                      planning round)
       - "token":        {text} — partial text of the final answer
       - "text_clear":   {}    — discard accumulated streamed text (rare;
                                 fires when a no-search round is coached)
@@ -131,14 +135,22 @@ class ChatService:
     # --- send message (RAG glue) ---
 
     def send_message(
-        self, *, chat_id: UUID, requester_user_id: UUID, content: str
+        self,
+        *,
+        chat_id: UUID,
+        requester_user_id: UUID,
+        content: str,
+        mode: str = "standard",
     ) -> tuple[ChatMessageDTO, ChatMessageDTO]:
         """Block-and-show variant of `send_message_stream`. Drains the
         agent's event stream into a single assistant message + citations
         + tool_events record, then commits and returns. Used by callers
         that don't want SSE (the legacy non-streaming endpoint, tests)."""
         events = self.send_message_stream(
-            chat_id=chat_id, requester_user_id=requester_user_id, content=content
+            chat_id=chat_id,
+            requester_user_id=requester_user_id,
+            content=content,
+            mode=mode,
         )
         user_dto: ChatMessageDTO | None = None
         assistant_dto: ChatMessageDTO | None = None
@@ -157,7 +169,12 @@ class ChatService:
         return user_dto, assistant_dto
 
     def send_message_stream(
-        self, *, chat_id: UUID, requester_user_id: UUID, content: str
+        self,
+        *,
+        chat_id: UUID,
+        requester_user_id: UUID,
+        content: str,
+        mode: str = "standard",
     ) -> Iterator[StreamEvent]:
         """Streaming variant of `send_message`, driven by the chat agent. Yields:
 
@@ -197,6 +214,7 @@ class ChatService:
             project_id=chat.project_id,
             session=self._session,
             history_lines=_format_history_lines(prior),
+            thinking=(mode == "thinking"),
         )
         prior_llm = _to_llm_messages(prior)
 
@@ -214,6 +232,8 @@ class ChatService:
                     yield StreamEvent("tool_result", event.data)
                 elif event.kind == "citations":
                     yield StreamEvent("citations", event.data)
+                elif event.kind == "thought":
+                    yield StreamEvent("thought", event.data)
                 elif event.kind == "text_chunk":
                     text_parts.append(event.data["text"])
                     yield StreamEvent("token", {"text": event.data["text"]})

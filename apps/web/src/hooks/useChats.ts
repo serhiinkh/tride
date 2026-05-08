@@ -12,6 +12,7 @@ import {
   ApiError,
   type Chat,
   type ChatMessage,
+  type ChatMode,
   type ChatWithMessages,
   type Citation,
   type CreateChatInput,
@@ -109,12 +110,16 @@ export function useSendMessage(projectId: string, chatId: string) {
  */
 /** UI state for one tool the agent invoked. `summary` arrives later via
  *  the matching `tool_result` event — until then the strip shows a
- *  spinner with `arguments` rendered as the in-flight label. */
+ *  spinner with `arguments` rendered as the in-flight label.
+ *  For thought items (`name === "thought"`) `summary` accumulates
+ *  reasoning chunks; `thoughtComplete` flips to true once any
+ *  non-thought event arrives, signalling the model has moved on. */
 export type StreamingToolEvent = {
   id: string;
   name: string;
   arguments: Record<string, unknown>;
   summary: string | null; // null while the call is in flight
+  thoughtComplete?: boolean;
 };
 
 export function useStreamMessage(projectId: string, chatId: string) {
@@ -134,7 +139,7 @@ export function useStreamMessage(projectId: string, chatId: string) {
 
   const streamingText = streamingChunks.join("");
 
-  const send = async (content: string) => {
+  const send = async (content: string, mode: ChatMode = "standard") => {
     if (isStreaming) return;
     setError(null);
     setStreamingChunks([]);
@@ -148,13 +153,60 @@ export function useStreamMessage(projectId: string, chatId: string) {
       for await (const ev of api.chats.streamMessage(
         projectId,
         chatId,
-        { content },
+        { content, mode },
         controller.signal,
       )) {
+        // Any non-thought event means the model has stopped emitting
+        // thought chunks — flip every in-flight thought to complete so
+        // its pill stops showing the spinner. Cheap and idempotent.
+        if (ev.event !== "thought") {
+          setStreamingTools((prev) =>
+            prev.some(
+              (t) => t.name === "thought" && t.thoughtComplete === false,
+            )
+              ? prev.map((t) =>
+                  t.name === "thought" && t.thoughtComplete === false
+                    ? { ...t, thoughtComplete: true }
+                    : t,
+                )
+              : prev,
+          );
+        }
+
         if (ev.event === "user") {
           appendMessage(qc, projectId, chatId, ev.data);
         } else if (ev.event === "token") {
           setStreamingChunks((prev) => [...prev, ev.data.text]);
+        } else if (ev.event === "thought") {
+          // Group thought chunks by id (one thought per planning round).
+          // Render as a special tool-strip pill (name === "thought").
+          // `summary` accumulates the text; `thoughtComplete=false`
+          // keeps the spinner spinning until a non-thought event flips
+          // it true upstream.
+          setStreamingTools((prev) => {
+            const existing = prev.find((t) => t.id === ev.data.id);
+            if (existing) {
+              return prev.map((t) =>
+                t.id === ev.data.id
+                  ? {
+                      ...t,
+                      summary: (t.summary ?? "") + ev.data.text,
+                      thoughtComplete: false,
+                    }
+                  : t,
+              );
+            }
+            return [
+              ...prev,
+              {
+                id: ev.data.id,
+                name: "thought",
+                arguments: {},
+                summary: ev.data.text,
+                thoughtComplete: false,
+              },
+            ];
+          });
         } else if (ev.event === "tool_call") {
           // Append a new in-flight entry; the matching tool_result fills
           // it in by id (matching ids are guaranteed by the agent loop).

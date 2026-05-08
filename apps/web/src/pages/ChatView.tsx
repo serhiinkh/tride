@@ -7,7 +7,7 @@ import { Composer } from "@/components/chat/Composer";
 import { MessageList } from "@/components/chat/MessageList";
 import { SourcePanel } from "@/components/chat/SourcePanel";
 import { useChat, useStreamMessage } from "@/hooks/useChats";
-import { type Citation } from "@/lib/api";
+import { type ChatMode, type Citation } from "@/lib/api";
 
 type ActiveCitation = { citation: Citation; index: number };
 
@@ -32,8 +32,8 @@ export function ChatView() {
     }
   }, [stream.error]);
 
-  const onSend = (content: string) => {
-    void stream.send(content);
+  const onSend = (content: string, mode: ChatMode) => {
+    void stream.send(content, mode);
   };
 
   if (chat.isLoading) {

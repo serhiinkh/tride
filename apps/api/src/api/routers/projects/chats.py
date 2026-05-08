@@ -106,7 +106,10 @@ def send_message(
 ) -> MessagePairOut:
     try:
         user_msg, assistant_msg = svc.send_message(
-            chat_id=chat_id, requester_user_id=ctx.user.id, content=body.content
+            chat_id=chat_id,
+            requester_user_id=ctx.user.id,
+            content=body.content,
+            mode=body.mode,
         )
     except ChatNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "chat not found")
@@ -156,6 +159,7 @@ def send_message_stream(
                     chat_id=chat_id,
                     requester_user_id=ctx.user.id,
                     content=body.content,
+                    mode=body.mode,
                 ):
                     events.put(ev)
         finally:

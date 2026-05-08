@@ -17,6 +17,7 @@ from engine.providers.base import (
     ToolSpec,
     TurnEvent,
     TurnTextChunk,
+    TurnThought,
     TurnToolCall,
 )
 
@@ -140,11 +141,19 @@ class GeminiLLM:
         system: str,
         messages: list[LlmMessage],
         tools: list[ToolSpec],
+        thinking: bool = False,
     ) -> Iterator[TurnEvent]:
         """Streamed planning round. Same shape as `generate_with_tools`
         but yields events as Gemini emits them instead of buffering the
         entire response. Use this for the agent loop so the user sees
         real tokens for the final answer.
+
+        ``thinking=True`` switches Gemini into extended-reasoning mode:
+        the model produces internal-thought tokens BEFORE answering, and
+        the SDK marks those parts with `part.thought=True`. We yield
+        them as `TurnThought` events so the UI can render them in a
+        separate strip. Budget is `-1` (dynamic) — the model decides
+        depth per question.
 
         Not wrapped in `@retry` — once chunks have been yielded we can't
         replay them. The setup call (which is cheap and fails fast on
@@ -157,6 +166,12 @@ class GeminiLLM:
             system_instruction=system,
             tools=[types.Tool(function_declarations=function_declarations)]
             if function_declarations
+            else None,
+            thinking_config=types.ThinkingConfig(
+                thinking_budget=-1,  # dynamic — model self-selects depth
+                include_thoughts=True,
+            )
+            if thinking
             else None,
         )
         response = self._client.models.generate_content_stream(
@@ -172,7 +187,13 @@ class GeminiLLM:
                 for part in getattr(content, "parts", None) or []:
                     text = getattr(part, "text", None)
                     if text:
-                        yield TurnTextChunk(text=text)
+                        # Gemini marks thought parts with `thought=True`
+                        # — same shape as a text part otherwise. Don't
+                        # let thoughts bleed into the streamed answer.
+                        if getattr(part, "thought", False):
+                            yield TurnThought(text=text)
+                        else:
+                            yield TurnTextChunk(text=text)
                     fc = getattr(part, "function_call", None)
                     if fc is not None:
                         yield TurnToolCall(

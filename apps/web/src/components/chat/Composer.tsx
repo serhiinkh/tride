@@ -1,11 +1,33 @@
-import { ArrowUp } from "lucide-react";
+import { ArrowUp, Brain, Check, ChevronDown, Zap } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { type ChatMode } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 type Props = {
-  onSend: (content: string) => void;
+  onSend: (content: string, mode: ChatMode) => void;
   disabled: boolean;
+};
+
+const MODE_LABEL: Record<ChatMode, string> = {
+  standard: "Standard",
+  thinking: "Thinking",
+};
+
+const MODE_DESCRIPTION: Record<ChatMode, string> = {
+  standard: "Fast answers for everyday questions.",
+  thinking: "Slower; the model reasons before answering.",
+};
+
+const MODE_ICON: Record<ChatMode, typeof Zap> = {
+  standard: Zap,
+  thinking: Brain,
 };
 
 /**
@@ -13,9 +35,15 @@ type Props = {
  * button live inside a single rounded "bubble" container with a focus-within
  * ring, instead of being two separate widgets side-by-side. Auto-grows up to
  * ~6 lines; Enter sends, Shift/⌘/Ctrl+Enter inserts a newline.
+ *
+ * The mode dropdown sits inside the bubble (bottom-left). It's sticky for
+ * the lifetime of the composer (i.e. per-chat in the current ChatView)
+ * so the user can flip into Thinking once and have it stay on for the
+ * conversation. Each send always carries the current mode.
  */
 export function Composer({ onSend, disabled }: Props) {
   const [value, setValue] = useState("");
+  const [mode, setMode] = useState<ChatMode>("standard");
   const ref = useRef<HTMLTextAreaElement>(null);
 
   // Auto-grow: reset height to recompute scrollHeight, then cap at ~6 lines.
@@ -29,9 +57,11 @@ export function Composer({ onSend, disabled }: Props) {
   const canSend = !disabled && value.trim().length > 0;
   const submit = () => {
     if (!canSend) return;
-    onSend(value.trim());
+    onSend(value.trim(), mode);
     setValue("");
   };
+
+  const ModeIcon = MODE_ICON[mode];
 
   return (
     <div className="px-6 pb-4 pt-2">
@@ -59,10 +89,56 @@ export function Composer({ onSend, disabled }: Props) {
             }}
             placeholder="Ask anything about this project's files…"
             rows={1}
-            // pb-12 reserves room for the absolutely-positioned send button
-            // so text never sits underneath it.
+            // pb-12 reserves room for the absolutely-positioned controls
+            // so text never sits underneath them.
             className="block max-h-48 w-full resize-none bg-transparent px-4 pb-12 pt-3 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
           />
+
+          {/* Mode picker — sticky per composer instance. */}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                aria-label={`Mode: ${MODE_LABEL[mode]}`}
+                title={MODE_DESCRIPTION[mode]}
+                className={cn(
+                  "absolute bottom-2 left-2 inline-flex items-center gap-1 rounded-full border border-border px-2.5 py-1 text-xs transition-colors hover:bg-muted",
+                  mode === "thinking"
+                    ? "bg-primary/10 text-foreground"
+                    : "bg-transparent text-muted-foreground",
+                )}
+              >
+                <ModeIcon className="size-3.5" />
+                <span>{MODE_LABEL[mode]}</span>
+                <ChevronDown className="size-3 opacity-60" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="w-56">
+              {(Object.keys(MODE_LABEL) as ChatMode[]).map((m) => {
+                const Icon = MODE_ICON[m];
+                const selected = m === mode;
+                return (
+                  <DropdownMenuItem
+                    key={m}
+                    onSelect={() => setMode(m)}
+                    className="flex items-start gap-2"
+                  >
+                    <Icon className="mt-0.5 size-4 shrink-0" />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5 text-sm font-medium">
+                        {MODE_LABEL[m]}
+                        {selected && <Check className="size-3.5" />}
+                      </div>
+                      <div className="text-xs text-muted-foreground">
+                        {MODE_DESCRIPTION[m]}
+                      </div>
+                    </div>
+                  </DropdownMenuItem>
+                );
+              })}
+            </DropdownMenuContent>
+          </DropdownMenu>
+
           <button
             type="button"
             onClick={submit}

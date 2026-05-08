@@ -32,6 +32,7 @@ from engine.providers.base import (
     LlmMessage,
     ToolCall,
     TurnTextChunk,
+    TurnThought,
     TurnToolCall,
 )
 from engine.repositories import FileRepository
@@ -104,6 +105,11 @@ class AgentEvent:
                                               badges live as the answer
                                               streams; final list ships
                                               again on `done` for safety)
+    - kind="thought":     {id, text}         (streamed reasoning chunks
+                                              when thinking mode is on;
+                                              accumulated client-side
+                                              by `id` and shown in the
+                                              tool strip as a brain pill)
     - kind="text_chunk":  {text}              (final-answer streaming)
     - kind="done":        {citations, full_text, tool_events}
     - kind="error":       {message}
@@ -120,11 +126,13 @@ class ChatAgent:
         project_id: UUID,
         session: Session,
         history_lines: list[str],
+        thinking: bool = False,
         llm: LLMProvider | None = None,
     ) -> None:
         self._project_id = project_id
         self._session = session
         self._history_lines = history_lines
+        self._thinking = thinking
         self._llm = llm or get_llm_provider()
 
     def run(
@@ -167,9 +175,15 @@ class ChatAgent:
 
             round_text_parts: list[str] = []
             round_tool_calls: list[ToolCall] = []
+            # Per-round thought accumulator. One thought event spans a
+            # planning round; the agent forwards each chunk live (so the
+            # UI sees the brain pill update progressively) and persists
+            # the joined text to tool_events for replay.
+            thought_id = f"thought_{iteration}"
+            thought_parts: list[str] = []
             try:
                 for evt in self._llm.generate_with_tools_stream(
-                    _SYSTEM_PROMPT, conv, TOOL_SPECS
+                    _SYSTEM_PROMPT, conv, TOOL_SPECS, thinking=self._thinking
                 ):
                     if isinstance(evt, TurnTextChunk):
                         round_text_parts.append(evt.text)
@@ -177,6 +191,12 @@ class ChatAgent:
                             yield AgentEvent("text_chunk", {"text": evt.text})
                     elif isinstance(evt, TurnToolCall):
                         round_tool_calls.append(evt.call)
+                    elif isinstance(evt, TurnThought):
+                        thought_parts.append(evt.text)
+                        yield AgentEvent(
+                            "thought",
+                            {"id": thought_id, "text": evt.text},
+                        )
             except Exception as e:  # noqa: BLE001
                 log.exception(
                     "chat agent: LLM stream failed at iteration %d", iteration
@@ -185,6 +205,18 @@ class ChatAgent:
                 return
 
             round_text = "".join(round_text_parts)
+            round_thought = "".join(thought_parts)
+            if round_thought:
+                # Persist as a single tool_events entry so reload shows
+                # the same brain pill that streamed live.
+                tool_events.append(
+                    {
+                        "id": thought_id,
+                        "name": "thought",
+                        "arguments": {},
+                        "summary": round_thought,
+                    }
+                )
 
             if round_tool_calls:
                 # Mixed turn: text (a "thought" preface) + tool calls. If

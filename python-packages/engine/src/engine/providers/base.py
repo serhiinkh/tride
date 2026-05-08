@@ -79,8 +79,18 @@ class TurnToolCall:
     call: ToolCall
 
 
+@dataclass
+class TurnThought:
+    """A streamed chunk of the model's *internal reasoning* — emitted only
+    when thinking mode is on. UI surfaces these separately from the
+    final-answer text (collapsed brain pill), and they don't count toward
+    the persisted assistant message content."""
+
+    text: str
+
+
 # Discriminated union the agent loop iterates per round.
-TurnEvent = Union[TurnTextChunk, TurnToolCall]
+TurnEvent = Union[TurnTextChunk, TurnToolCall, TurnThought]
 
 
 class LLMProvider(Protocol):
@@ -112,15 +122,23 @@ class LLMProvider(Protocol):
         system: str,
         messages: list[LlmMessage],
         tools: list[ToolSpec],
+        thinking: bool = False,
     ) -> Iterator[TurnEvent]:
         """One round of an agentic loop, STREAMED. Yields `TurnTextChunk`
-        as text arrives and `TurnToolCall` as the model emits each
-        function call. A single round may yield text-only, calls-only, or
-        a mix (a "thought" preface before tool calls). The caller drains
-        the iterator, accumulates calls, and decides:
+        as text arrives, `TurnToolCall` as the model emits each function
+        call, and `TurnThought` for internal reasoning when thinking is
+        enabled. A single round may yield any mix (text-only, calls-only,
+        or a "thought" preface before tool calls). The caller drains the
+        iterator, accumulates calls, and decides:
 
         - If any TurnToolCall events occurred → execute them, append
           results, loop.
         - Otherwise → the streamed text was the final answer.
+
+        ``thinking=True`` enables the model's extended-reasoning mode
+        (Gemini's `thinking_config` with dynamic budget). The model
+        decides per-question how much to think; trivial lookups stay
+        fast, complex synthesis gets more reasoning. Thought content is
+        surfaced via TurnThought events.
         """
         ...

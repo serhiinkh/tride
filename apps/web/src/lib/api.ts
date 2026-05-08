@@ -220,7 +220,11 @@ export type ChatWithMessages = { chat: Chat; messages: ChatMessage[] };
 
 export type CreateChatInput = { title?: string };
 export type RenameChatInput = { title: string };
-export type SendMessageInput = { content: string };
+/** Per-message agent mode. "standard" runs normally; "thinking" enables
+ *  Gemini's extended-reasoning mode (visible thoughts, slightly higher
+ *  latency, better answers on hard synthesis questions). */
+export type ChatMode = "standard" | "thinking";
+export type SendMessageInput = { content: string; mode?: ChatMode };
 export type MessagePair = { user: ChatMessage; assistant: ChatMessage };
 
 export type StreamEvent =
@@ -239,6 +243,10 @@ export type StreamEvent =
    *  badges live, before the terminal `assistant` event arrives. Each
    *  event REPLACES the prior list (it's not a delta). */
   | { event: "citations"; data: { citations: Citation[] } }
+  /** A streamed chunk of the model's reasoning, only fired when
+   *  thinking mode is on. Client groups chunks by `id` (one thought per
+   *  planning round) and renders as a brain pill in the tool strip. */
+  | { event: "thought"; data: { id: string; text: string } }
   /** Reset the in-flight streaming text. Sent when the agent coaches
    *  a no-search round — the streamed text from that round was invalid
    *  and the corrected answer is about to start. Rare. */

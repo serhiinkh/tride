@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, EmailStr, Field
@@ -179,6 +179,11 @@ class ChatWithMessagesOut(BaseModel):
 
 class SendMessageRequest(BaseModel):
     content: str = Field(min_length=1, max_length=10_000)
+    # "standard" runs the agent normally; "thinking" enables Gemini's
+    # extended-reasoning mode (dynamic thinking budget) and surfaces the
+    # model's thoughts via streaming `thought` events. Default keeps
+    # latency low for trivial questions.
+    mode: Literal["standard", "thinking"] = "standard"
 
 
 class MessagePairOut(BaseModel):
