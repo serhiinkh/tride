@@ -29,10 +29,38 @@ class Settings(BaseSettings):
     # OpenRouter, Together, Groq, Anyscale, Fireworks. Picked when
     # LLM_PROVIDER and/or EMBEDDING_PROVIDER is set to "openai_compat".
     # See README "Switching models" for the full setup story.
+    #
+    # Two layers of settings:
+    #
+    # 1. Shared defaults (`openai_base_url`, `openai_api_key`,
+    #    `openai_llm_model`, `openai_embed_model`) — what local Ollama /
+    #    OpenAI-Inc / single-endpoint deployments use. One URL serves
+    #    both `/v1/chat/completions` and `/v1/embeddings`.
+    #
+    # 2. Per-role overrides (`openai_llm_*`, `openai_embed_*`) — for
+    #    deployments where LLM and embeddings live on SEPARATE services
+    #    (e.g. our private GCP setup: vLLM-on-GPU for the LLM + a tiny
+    #    CPU container for the embedder). Each override falls back to
+    #    the shared default when empty.
+    #
+    # `*_auth_mode` controls how the api_key is obtained:
+    # - "static": use the configured key literally (default; works for
+    #   OpenAI-Inc, OpenRouter, local Ollama).
+    # - "oidc_gcp": mint a fresh GCP OIDC token before each call (used
+    #   when the target is an internal Cloud Run service authenticated
+    #   via IAM `roles/run.invoker`). Token audience = base_url's host.
     openai_base_url: str = "https://api.openai.com/v1"
     openai_api_key: str = ""
     openai_llm_model: str = "gpt-4o-mini"
     openai_embed_model: str = "text-embedding-3-small"
+
+    openai_llm_base_url: str = ""    # falls back to openai_base_url
+    openai_llm_api_key: str = ""     # falls back to openai_api_key
+    openai_embed_base_url: str = ""  # falls back to openai_base_url
+    openai_embed_api_key: str = ""   # falls back to openai_api_key
+
+    openai_llm_auth_mode: Literal["static", "oidc_gcp"] = "static"
+    openai_embed_auth_mode: Literal["static", "oidc_gcp"] = "static"
 
     # backends
     storage_backend: Literal["local", "gcs"] = "local"

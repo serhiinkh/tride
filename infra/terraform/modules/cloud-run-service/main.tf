@@ -5,14 +5,29 @@ resource "google_cloud_run_v2_service" "this" {
   ingress  = var.ingress
 
   template {
-    service_account = var.service_account_email
-    timeout         = "${var.timeout_seconds}s"
+    service_account                  = var.service_account_email
+    timeout                          = "${var.timeout_seconds}s"
     max_instance_request_concurrency = var.concurrency
+
+    # GPU services need a node_selector pointing at the accelerator
+    # type; CPU-only services must omit the block entirely (an empty
+    # accelerator string is invalid).
+    dynamic "node_selector" {
+      for_each = var.gpu_type != "" ? [1] : []
+      content {
+        accelerator = var.gpu_type
+      }
+    }
 
     scaling {
       min_instance_count = var.min_instances
       max_instance_count = var.max_instances
     }
+
+    # GPU instances need explicit gpu_zonal_redundancy_disabled = true
+    # for the single-zone scheduling that the accelerator class
+    # constrains us to. CPU-only services skip this entirely.
+    gpu_zonal_redundancy_disabled = var.gpu_type != "" ? true : null
 
     dynamic "volumes" {
       for_each = var.cloudsql_connection_name != "" ? [1] : []
@@ -28,10 +43,17 @@ resource "google_cloud_run_v2_service" "this" {
       image = var.image
 
       resources {
-        limits = {
-          cpu    = var.cpu
-          memory = var.memory
-        }
+        limits = merge(
+          {
+            cpu    = var.cpu
+            memory = var.memory
+          },
+          # GPU is requested via the `nvidia.com/gpu` resource limit;
+          # combined with node_selector.accelerator above, Cloud Run
+          # provisions an instance with the requested accelerator.
+          var.gpu_type != "" ? { "nvidia.com/gpu" = "1" } : {},
+          var.ephemeral_storage != "" ? { "ephemeral-storage" = var.ephemeral_storage } : {},
+        )
         cpu_idle          = !var.cpu_always_allocated
         startup_cpu_boost = true
       }

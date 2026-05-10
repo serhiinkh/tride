@@ -81,3 +81,28 @@ variable "cloudsql_connection_name" {
   type    = string
   default = ""
 }
+
+# --- GPU + large-image support (private inference services) ---
+
+variable "gpu_type" {
+  description = <<-EOT
+    GPU accelerator type. Empty string = no GPU (default; everything
+    we ship today). Valid values today: "nvidia-l4" (24GB, multi-region),
+    "nvidia-rtx-pro-6000" (96GB, us-central1 only). Other types may be
+    added by GCP; pass-through.
+  EOT
+  type        = string
+  default     = ""
+}
+
+variable "ephemeral_storage" {
+  description = <<-EOT
+    Writable scratch space (tmpfs). Default Cloud Run sizing is fine
+    for typical workloads. Bump for containers that write large
+    amounts of intermediate data; vLLM/embed services typically don't
+    need this. Empty = use Cloud Run default. Format like "32Gi".
+  EOT
+  type        = string
+  default     = ""
+}
+

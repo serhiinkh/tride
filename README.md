@@ -140,18 +140,110 @@ align across models.
 
 ## Cloud deployment (GCP)
 
+The Terraform stack in `infra/terraform/environments/dev` deploys to a single
+GCP project, behind a Google-managed external HTTPS load balancer with IAP
+gating access to a configurable list of Google identities. Bots and scanners
+get a 403 at the load balancer **before** any Cloud Run cold-start cost.
+
+Two deployment modes from the same stack, picked by a single Terraform var:
+
+- **Default (Gemini-based)** — what most deployments use. Cheap, fast.
+  api + worker + web (SPA) services behind LB+IAP. Cost: ~$50-150/mo idle.
+- **Private (opt-in)** — adds two more Cloud Run services: `inference`
+  (RTX Pro 6000, 96GB VRAM, baked llama3.3:70b AWQ) and `embed`
+  (CPU-only Ollama, baked bge-large). api/worker swap to the
+  `openai_compat` provider pointing at internal URLs over IAM-authenticated
+  service-to-service calls. For privacy-sensitive deployments where data
+  shouldn't leave the customer's VPC. Cost: ~$200-400/mo idle plus
+  request-based GPU compute.
+
+### One-time prerequisites
+
+1. **Pick a domain you control** (e.g. `tride.acme.com`). After the
+   first apply you'll point its A record at the LB IP.
+2. **Configure the OAuth consent screen** in the GCP console:
+   APIs & Services → OAuth consent screen → choose Internal (Workspace
+   org) → publish.
+3. **Create an OAuth 2.0 client ID** under APIs & Services → Credentials
+   → Create Credentials → OAuth client ID → Web application. Add an
+   Authorized redirect URI of:
+   `https://iap.googleapis.com/v1/oauth/clientIds/<CLIENT_ID>:handleRedirect`
+   (after creating the client, come back to add the URI with its own ID).
+   This step is manual because Google deprecated the IAP OAuth Admin API
+   in July 2025; can no longer be safely managed via Terraform.
+
+### Default deploy (Gemini)
+
 ```bash
 cd infra/terraform/environments/dev
 terraform init
-terraform apply -var project_id=<your-gcp-project>
-gcloud builds submit --tag $REGION-docker.pkg.dev/<project>/rag/rag:latest
-terraform apply -var project_id=<your-gcp-project>   # second pass wires Cloud Run
+terraform apply \
+  -var project_id=<your-gcp-project> \
+  -var app_domain=<your.domain.com> \
+  -var iap_oauth_client_id=<from step 3> \
+  -var iap_oauth_client_secret=<from step 3> \
+  -var 'iap_allowed_members=["user:you@example.com"]' \
+  -var gemini_api_key=<your-key>
+
+# Build the api/worker/web images (use the included cloudbuild.yaml
+# files in apps/api, apps/worker, apps/web — one each).
+gcloud builds submit --config apps/api/cloudbuild.yaml .
+gcloud builds submit --config apps/worker/cloudbuild.yaml .
+gcloud builds submit --config apps/web/cloudbuild.yaml .
+
+# Wire the freshly-built tags. Get tags from `gcloud artifacts docker
+# images list us-central1-docker.pkg.dev/<project>/tride/api`.
+terraform apply -var image_tag=<api-tag> -var web_image_tag=<web-tag> ...
+
+# Get the LB IP and point your DNS A record at it. Wait 10-60 min for
+# the managed SSL cert to provision.
+terraform output lb_ip
 ```
 
-The Terraform stack creates: Cloud SQL (Postgres + pgvector), GCS bucket,
-Pub/Sub topic + push subscription with OIDC, Secret Manager entries,
-Artifact Registry repo, service accounts, and two Cloud Run services
-(`api` and `worker`).
+Once DNS resolves and the cert provisions, hit `https://<your.domain>` in
+a browser. IAP redirects to Google sign-in; only allowed members can reach
+the app. Inside, register the first user (becomes admin) and start uploading.
+
+### Private mode (self-hosted llama3.3:70b)
+
+Add three flags to the apply (everything else identical to the default):
+
+```bash
+terraform apply \
+  -var use_private_inference=true \
+  -var inference_image_tag=latest \
+  -var embed_image_tag=latest \
+  …all the default-mode flags…
+
+# Build the inference + embed images (HF token in Secret Manager
+# named "hf-token" if you use a gated model variant).
+gcloud builds submit --config apps/inference/cloudbuild.yaml .  # ~60-90 min
+gcloud builds submit --config apps/embed/cloudbuild.yaml .       # ~5 min
+```
+
+⚠️ **Switching modes is destructive.** Default mode embeds at 768
+dimensions (Gemini); private mode at 1024 (bge-large). pgvector column
+type is fixed at first migrate, so flipping `use_private_inference`
+on an existing DB won't let you query old vectors with the new model.
+Either flip on a fresh DB or re-ingest after the switch.
+
+### What gets deployed
+
+| Resource | Default | Private mode |
+|---|---|---|
+| Cloud SQL Postgres + pgvector | ✓ | ✓ |
+| Memorystore (not used today; queue is Pub/Sub) | — | — |
+| GCS bucket for files | ✓ | ✓ |
+| Pub/Sub topic + push subscription with OIDC | ✓ | ✓ |
+| Secret Manager (db password, gemini key) | ✓ | ✓ |
+| Artifact Registry repo | ✓ | ✓ |
+| `api` Cloud Run (internal LB ingress) | ✓ | ✓ |
+| `worker` Cloud Run (internal ingress) | ✓ | ✓ |
+| `web` Cloud Run (SPA, internal LB ingress) | ✓ | ✓ |
+| `inference` Cloud Run (RTX Pro 6000) | — | ✓ |
+| `embed` Cloud Run (CPU) | — | ✓ |
+| External HTTPS LB + Google-managed cert + IAP | ✓ | ✓ |
+| Service accounts + IAM bindings | ✓ | ✓ |
 
 ## Architecture notes
 

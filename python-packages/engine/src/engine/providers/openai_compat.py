@@ -26,8 +26,10 @@ import json
 import logging
 import uuid
 from functools import cached_property
-from typing import Any, Iterator
+from typing import Any, Iterator, Literal
+from urllib.parse import urlparse
 
+import httpx
 from openai import OpenAI
 from tenacity import (
     retry,
@@ -107,6 +109,56 @@ def _warn_if_dim_mismatch(model: str, configured_dim: int) -> None:
         )
 
 
+AuthMode = Literal["static", "oidc_gcp"]
+
+
+def _build_openai_client(
+    *, api_key: str, base_url: str, auth_mode: AuthMode
+) -> OpenAI:
+    """Construct the OpenAI SDK client with optional GCP OIDC auth.
+
+    `static` mode is the simple path: api_key is the literal Bearer
+    token. `oidc_gcp` mode swaps in a custom httpx.Client with a
+    request hook that mints + caches a fresh OIDC token (audience =
+    base_url's scheme+host) before each call. The google-auth library
+    handles refresh — tokens are valid for ~1h and re-fetched on
+    expiry. Used to call internal Cloud Run services protected by
+    `roles/run.invoker`.
+    """
+    if auth_mode == "static":
+        return OpenAI(api_key=api_key or "unused", base_url=base_url)
+
+    # auth_mode == "oidc_gcp" — lazily import google-auth so non-cloud
+    # deployments don't pay the import cost. The dep is already pulled
+    # transitively by google-cloud-pubsub (engine/queues/pubsub.py).
+    from google.auth import default as google_default_credentials  # lazy: cloud-only
+    from google.auth.transport.requests import Request as _GoogleAuthRequest  # lazy
+    from google.oauth2 import id_token as google_id_token  # lazy
+
+    parsed = urlparse(base_url)
+    audience = f"{parsed.scheme}://{parsed.netloc}"
+
+    # google-auth's id_token.fetch_id_token wants a Request object; reuse
+    # one across hook invocations. Token cache is held by the OIDC token
+    # source which fetch_id_token returns.
+    auth_request = _GoogleAuthRequest()
+    # Use the default service-account credentials of the current
+    # process. On Cloud Run these come from the metadata server.
+    google_default_credentials()  # ensures default creds resolvable; raises if not
+
+    def _inject_oidc_token(request: httpx.Request) -> None:
+        token = google_id_token.fetch_id_token(auth_request, audience)
+        request.headers["Authorization"] = f"Bearer {token}"
+
+    http_client = httpx.Client(
+        event_hooks={"request": [_inject_oidc_token]},
+        timeout=httpx.Timeout(connect=10.0, read=600.0, write=10.0, pool=10.0),
+    )
+    # api_key here is meaningless (the hook overwrites Authorization),
+    # but the SDK requires a non-empty value.
+    return OpenAI(api_key="oidc", base_url=base_url, http_client=http_client)
+
+
 class OpenAICompatEmbedding:
     """Embedding provider for any OpenAI-compatible endpoint.
 
@@ -115,16 +167,26 @@ class OpenAICompatEmbedding:
     per-call ceiling would.
     """
 
-    def __init__(self, api_key: str, base_url: str, model: str, dim: int) -> None:
+    def __init__(
+        self,
+        api_key: str,
+        base_url: str,
+        model: str,
+        dim: int,
+        auth_mode: AuthMode = "static",
+    ) -> None:
         self.api_key = api_key
         self.base_url = base_url
         self.model = model
         self.dim = dim
+        self.auth_mode = auth_mode
         _warn_if_dim_mismatch(model, dim)
 
     @cached_property
     def _client(self) -> OpenAI:
-        return OpenAI(api_key=self.api_key or "unused", base_url=self.base_url)
+        return _build_openai_client(
+            api_key=self.api_key, base_url=self.base_url, auth_mode=self.auth_mode
+        )
 
     @retry(**_RETRY)
     def _embed_one_batch(self, texts: list[str]) -> list[list[float]]:
@@ -142,14 +204,23 @@ class OpenAICompatLLM:
     """LLM provider for any OpenAI-compatible chat endpoint. See module
     docstring for the trade-offs vs. Gemini."""
 
-    def __init__(self, api_key: str, base_url: str, model: str) -> None:
+    def __init__(
+        self,
+        api_key: str,
+        base_url: str,
+        model: str,
+        auth_mode: AuthMode = "static",
+    ) -> None:
         self.api_key = api_key
         self.base_url = base_url
         self.model = model
+        self.auth_mode = auth_mode
 
     @cached_property
     def _client(self) -> OpenAI:
-        return OpenAI(api_key=self.api_key or "unused", base_url=self.base_url)
+        return _build_openai_client(
+            api_key=self.api_key, base_url=self.base_url, auth_mode=self.auth_mode
+        )
 
     @retry(**_RETRY)
     def generate(self, system: str, user: str) -> str:

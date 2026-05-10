@@ -14,12 +14,25 @@ def get_embedding_provider() -> EmbeddingProvider:
         api_key = s.gemini_api_key or get_secret_provider().get("gemini-api-key")
         return GeminiEmbedding(api_key=api_key, model=s.gemini_embed_model, dim=s.embedding_dim)
     if s.embedding_provider == "openai_compat":
-        api_key = s.openai_api_key or get_secret_provider().get("openai-api-key")
+        # Prefer per-role override; fall back to the shared openai_*
+        # defaults so single-endpoint deployments (Ollama, OpenAI Inc.)
+        # don't have to set the long names.
+        base_url = s.openai_embed_base_url or s.openai_base_url
+        api_key = (
+            s.openai_embed_api_key
+            or s.openai_api_key
+            or (
+                get_secret_provider().get("openai-api-key")
+                if s.openai_embed_auth_mode == "static"
+                else ""  # oidc_gcp doesn't need a literal key
+            )
+        )
         return OpenAICompatEmbedding(
             api_key=api_key,
-            base_url=s.openai_base_url,
+            base_url=base_url,
             model=s.openai_embed_model,
             dim=s.embedding_dim,
+            auth_mode=s.openai_embed_auth_mode,
         )
     raise RuntimeError(f"unknown embedding provider: {s.embedding_provider}")
 
@@ -31,10 +44,20 @@ def get_llm_provider() -> LLMProvider:
         api_key = s.gemini_api_key or get_secret_provider().get("gemini-api-key")
         return GeminiLLM(api_key=api_key, model=s.gemini_llm_model)
     if s.llm_provider == "openai_compat":
-        api_key = s.openai_api_key or get_secret_provider().get("openai-api-key")
+        base_url = s.openai_llm_base_url or s.openai_base_url
+        api_key = (
+            s.openai_llm_api_key
+            or s.openai_api_key
+            or (
+                get_secret_provider().get("openai-api-key")
+                if s.openai_llm_auth_mode == "static"
+                else ""
+            )
+        )
         return OpenAICompatLLM(
             api_key=api_key,
-            base_url=s.openai_base_url,
+            base_url=base_url,
             model=s.openai_llm_model,
+            auth_mode=s.openai_llm_auth_mode,
         )
     raise RuntimeError(f"unknown LLM provider: {s.llm_provider}")

@@ -194,10 +194,9 @@ The handlers in `engine/ingestion/handlers.py` are thin shims — they open a se
 
 ## Things deliberately not done yet
 
-- **No tests outside smoke.** Architecture is testable (services + repos with explicit constructor deps), but no unit tests exist.
+- **No tests outside smoke + the new `tests/unit/`.** Architecture is testable (services + repos with explicit constructor deps), but coverage is sparse; unit tests cover only the openai_compat helpers.
 - **No CI.** No `.github/workflows/`.
-- **`infra/terraform/`** is from the pre-restructure layout — image references and entrypoints point at the old `app.main:app` and single `Dockerfile`. Reviving cloud deploy needs that updated.
-- **Web is broken (intentional).** The UI was built for the API-key + workspace world. Step ahead is a UI rebuild on top of the project + cookie auth surface.
+- **No password reset / email verification / 2FA / SSO at the app level.** In cloud deploy, IAP handles identity at the LB; in-app cookie auth still operates on top.
 - **No password reset / email verification / 2FA / SSO.** Add when needed.
 - **Membership invite-by-email requires the invitee to already exist** (returns 404 if not). No pending-invitation flow.
 - **Single store per project.** `is_default` flag and `store_id` query parameter are reserved for multi-store-per-project; the routes don't expose multi-store yet.

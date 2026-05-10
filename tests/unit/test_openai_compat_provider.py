@@ -15,7 +15,10 @@ import logging
 from engine.providers.base import LlmMessage, ToolCall, ToolSpec
 from engine.providers.openai_compat import (
     KNOWN_EMBEDDING_DIMS,
+    OpenAICompatEmbedding,
+    OpenAICompatLLM,
     _accumulate_tool_call,
+    _build_openai_client,
     _finalize_tool_calls,
     _to_openai_messages,
     _tool_specs_to_openai,
@@ -234,3 +237,63 @@ def test_known_dims_table_has_expected_entries() -> None:
     assert KNOWN_EMBEDDING_DIMS["nomic-embed-text"] == 768
     assert KNOWN_EMBEDDING_DIMS["text-embedding-3-small"] == 1536
     assert KNOWN_EMBEDDING_DIMS["text-embedding-3-large"] == 3072
+    # bge-large is the embed model for our private-cloud deployment;
+    # locking it here so a casual edit doesn't break the planned dim.
+    assert KNOWN_EMBEDDING_DIMS["bge-large-en-v1.5"] == 1024
+
+
+# --- auth_mode wiring ---
+
+
+def test_static_auth_mode_builds_plain_openai_client() -> None:
+    """The default static path constructs an OpenAI SDK client directly,
+    no custom httpx layer needed. Ensures local Ollama / OpenAI-Inc /
+    OpenRouter setups stay zero-overhead."""
+    client = _build_openai_client(
+        api_key="sk-test", base_url="http://localhost:11434/v1", auth_mode="static"
+    )
+    assert client.api_key == "sk-test"
+    assert str(client.base_url).rstrip("/") == "http://localhost:11434/v1"
+
+
+def test_static_auth_mode_with_empty_key_uses_placeholder() -> None:
+    """OpenAI SDK refuses an empty api_key string. For local Ollama
+    where no key is meaningful, we substitute a literal placeholder."""
+    client = _build_openai_client(
+        api_key="", base_url="http://localhost:11434/v1", auth_mode="static"
+    )
+    assert client.api_key == "unused"
+
+
+def test_provider_constructors_accept_auth_mode() -> None:
+    """Both provider classes need to thread auth_mode through to
+    _build_openai_client. Direct construction (skipping the registry)
+    must work for tests."""
+    llm = OpenAICompatLLM(
+        api_key="k",
+        base_url="https://example.com/v1",
+        model="m",
+        auth_mode="static",
+    )
+    assert llm.auth_mode == "static"
+
+    emb = OpenAICompatEmbedding(
+        api_key="k",
+        base_url="https://example.com/v1",
+        model="bge-large-en-v1.5",
+        dim=1024,
+        auth_mode="static",
+    )
+    assert emb.auth_mode == "static"
+    assert emb.dim == 1024
+
+
+def test_provider_constructors_default_auth_mode_is_static() -> None:
+    """Backwards compatibility: existing call sites that don't pass
+    auth_mode (Phase A is additive) continue working as before."""
+    llm = OpenAICompatLLM(api_key="k", base_url="https://example.com/v1", model="m")
+    emb = OpenAICompatEmbedding(
+        api_key="k", base_url="https://example.com/v1", model="m", dim=768
+    )
+    assert llm.auth_mode == "static"
+    assert emb.auth_mode == "static"

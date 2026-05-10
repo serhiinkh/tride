@@ -1,0 +1,32 @@
+# Cloud Build pipeline for the embed container. Tiny image (~3GB),
+# so the default Cloud Build worker is fine; defaults are kept where
+# possible.
+
+substitutions:
+  _REGION: us-central1
+  _REPO: tride
+  _IMAGE: embed
+  _TAG: latest
+  _MODEL: bge-large
+
+options:
+  logging: CLOUD_LOGGING_ONLY
+
+# Conservative timeout — model pull is the slowest step (~3 min on
+# Cloud Build's network).
+timeout: 1200s
+
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args:
+      - build
+      - --tag=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_IMAGE}:${_TAG}
+      - --tag=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_IMAGE}:$BUILD_ID
+      - --build-arg=MODEL=${_MODEL}
+      - apps/embed
+
+  - name: gcr.io/cloud-builders/docker
+    args: [push, --all-tags, '${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_IMAGE}']
+
+images:
+  - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_IMAGE}:${_TAG}

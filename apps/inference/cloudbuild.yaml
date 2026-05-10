@@ -1,0 +1,49 @@
+# Cloud Build pipeline for the inference container.
+#
+# The build is dominated by downloading + baking ~35GB of Llama 3.3 70B
+# AWQ weights into the image. Default Cloud Build worker (e2-medium,
+# 100GB disk, 60min timeout) WILL fail — it runs out of disk during
+# the layer commit and times out waiting on HF download. So this
+# config bumps machine size, disk, and timeout to safe values.
+
+substitutions:
+  _REGION: us-central1
+  _REPO: tride
+  _IMAGE: inference
+  _TAG: latest
+  _MODEL_REPO: hugging-quants/Llama-3.3-70B-Instruct-AWQ-INT4
+
+# `e2-highcpu-32` gives plenty of CPU for the parallel HF download +
+# the docker layer commit. `disk_size: 200` (GB) leaves headroom for
+# the ~35GB weights + ~15GB vLLM image + buffer for the layer tar.
+options:
+  machineType: E2_HIGHCPU_32
+  diskSizeGb: 200
+  logging: CLOUD_LOGGING_ONLY
+
+# Total expected duration: 60-90 min for a fresh build (HF download
+# is the long pole at ~15-20 min on Cloud Build's network). Cached
+# layers cut subsequent builds to ~5 min unless _MODEL_REPO changes.
+timeout: 5400s  # 90 minutes
+
+availableSecrets:
+  secretManager:
+    - versionName: projects/$PROJECT_ID/secrets/hf-token/versions/latest
+      env: HF_TOKEN
+
+steps:
+  - name: gcr.io/cloud-builders/docker
+    secretEnv: ['HF_TOKEN']
+    args:
+      - build
+      - --tag=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_IMAGE}:${_TAG}
+      - --tag=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_IMAGE}:$BUILD_ID
+      - --build-arg=MODEL_REPO=${_MODEL_REPO}
+      - --secret=id=hf_token,env=HF_TOKEN
+      - apps/inference
+
+  - name: gcr.io/cloud-builders/docker
+    args: [push, --all-tags, '${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_IMAGE}']
+
+images:
+  - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_IMAGE}:${_TAG}
