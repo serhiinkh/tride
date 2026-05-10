@@ -18,11 +18,21 @@ class Settings(BaseSettings):
     max_doc_words: int = 200_000
 
     # providers
-    embedding_provider: Literal["gemini"] = "gemini"
-    llm_provider: Literal["gemini"] = "gemini"
+    embedding_provider: Literal["gemini", "openai_compat"] = "gemini"
+    llm_provider: Literal["gemini", "openai_compat"] = "gemini"
     gemini_api_key: str = ""
     gemini_embed_model: str = "gemini-embedding-001"
     gemini_llm_model: str = "gemini-2.5-flash"
+
+    # openai-compatible — works for any endpoint that speaks OpenAI's
+    # Chat Completions / Embeddings API: OpenAI itself, Ollama, vLLM,
+    # OpenRouter, Together, Groq, Anyscale, Fireworks. Picked when
+    # LLM_PROVIDER and/or EMBEDDING_PROVIDER is set to "openai_compat".
+    # See README "Switching models" for the full setup story.
+    openai_base_url: str = "https://api.openai.com/v1"
+    openai_api_key: str = ""
+    openai_llm_model: str = "gpt-4o-mini"
+    openai_embed_model: str = "text-embedding-3-small"
 
     # backends
     storage_backend: Literal["local", "gcs"] = "local"

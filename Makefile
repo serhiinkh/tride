@@ -1,4 +1,4 @@
-.PHONY: help install up down migrate reset-db seed-admin dev api worker web build typecheck skills smoke
+.PHONY: help install up down migrate reset-db seed-admin dev api worker web build typecheck skills smoke unit
 
 # Shared dev admin — used by `make seed-admin` AND by the smoke-test fixtures so
 # both can coexist on the same DB. Override via env or `make seed-admin EMAIL=… PASSWORD=…`.
@@ -28,6 +28,7 @@ help:
 	@echo "  make build      pnpm turbo build"
 	@echo "  make typecheck  pnpm turbo typecheck"
 	@echo "  make smoke      Run smoke tests against the running stack (needs make dev + make worker)"
+	@echo "  make unit       Run pure unit tests (no running stack required)"
 
 install:
 	uv sync
@@ -96,3 +97,6 @@ typecheck:
 
 smoke:
 	uv run --group dev pytest tests/smoke/ -v
+
+unit:
+	uv run --group dev pytest tests/unit/ -v

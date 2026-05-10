@@ -1,15 +1,21 @@
-"""One-time backfill: generate summary + label for every completed
-StoreFile that doesn't have one.
+"""Backfill: generate summary + label for completed StoreFiles.
 
 Usage:
+    # all files missing a summary (never-attempted + previously failed)
     uv run --package api python -m api.commands.summarize_backfill --all
+
+    # only files where summarization was attempted and FAILED — useful
+    # after the parser becomes more tolerant or the LLM model changes
+    uv run --package api python -m api.commands.summarize_backfill --all --retry-failed
+
+    # re-summarize EVERY completed file, overwriting existing summaries
+    uv run --package api python -m api.commands.summarize_backfill --all --force
+
+    # restrict any of the above to a single project
     uv run --package api python -m api.commands.summarize_backfill --project-id <uuid>
 
-This script is intended to be run ONCE per environment, after the 0007
-migration ships, to backfill files that were ingested before the
-auto-summarization hook existed. After a successful run on the user's
-data, this file should be deleted (no production code-path depends on it
-— the worker handles new ingestions automatically).
+The worker handles new ingestions automatically; this CLI exists for
+backfills (after migrations / prompt changes / model swaps).
 """
 
 from __future__ import annotations
@@ -46,12 +52,22 @@ def main() -> int:
     group.add_argument(
         "--project-id", type=UUID, help="Limit to one project (UUID)."
     )
-    parser.add_argument(
+    mode_group = parser.add_mutually_exclusive_group()
+    mode_group.add_argument(
         "--force",
         action="store_true",
         help=(
             "Re-summarize files that ALREADY have a summary. Use after "
             "the summary prompt changes to refresh prior runs."
+        ),
+    )
+    mode_group.add_argument(
+        "--retry-failed",
+        action="store_true",
+        help=(
+            "Only retry files where summarization was attempted and "
+            "FAILED (summary_error is set). Use after the parser "
+            "becomes more tolerant or the LLM model changes."
         ),
     )
     args = parser.parse_args()
@@ -65,21 +81,29 @@ def main() -> int:
         repo = StoreFileRepository(session)
         if args.force:
             targets = repo.list_completed(project_id=project_filter)
+        elif args.retry_failed:
+            targets = repo.list_summary_failed(project_id=project_filter)
         else:
             targets = repo.list_completed_without_summary(project_id=project_filter)
         target_ids = [sf.id for sf in targets]
 
     total = len(target_ids)
     if total == 0:
-        msg = (
-            "Nothing to backfill — no completed files in scope."
-            if args.force
-            else "Nothing to backfill — every completed file already has a summary."
-        )
+        if args.force:
+            msg = "Nothing to backfill — no completed files in scope."
+        elif args.retry_failed:
+            msg = "Nothing to retry — no files have a recorded summary_error."
+        else:
+            msg = "Nothing to backfill — every completed file already has a summary."
         print(msg)
         return 0
 
-    label = "Re-summarizing" if args.force else "Backfilling summary + label for"
+    if args.force:
+        label = "Re-summarizing"
+    elif args.retry_failed:
+        label = "Retrying failed summarization for"
+    else:
+        label = "Backfilling summary + label for"
     print(f"{label} {total} file(s)…")
     ok = 0
     failed = 0

@@ -15,6 +15,7 @@ dependencies = [
     "pyjwt>=2.10",
     "email-validator>=2.2",
     "google-genai>=0.3",
+    "openai>=1.40",
     "docling>=2.0",
     "taskiq>=0.11",
     "taskiq-redis>=1.0",

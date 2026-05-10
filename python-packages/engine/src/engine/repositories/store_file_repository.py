@@ -122,21 +122,51 @@ class StoreFileRepository:
     def set_summary_label(
         self, store_file_id: UUID, summary: str, label: str
     ) -> None:
-        """Persist the auto-generated summary + label. Run by the
-        `summarize_job` worker handler (and the one-time backfill CLI)."""
+        """Persist the auto-generated summary + label, clearing any prior
+        `summary_error` so the row reflects the latest successful
+        attempt. Run by the `summarize_job` worker handler and the
+        one-time backfill CLI."""
         self._s.execute(
             update(StoreFile)
             .where(StoreFile.id == store_file_id)
-            .values(summary=summary, label=label)
+            .values(summary=summary, label=label, summary_error=None)
+        )
+
+    def set_summary_error(self, store_file_id: UUID, error: str) -> None:
+        """Record that a summarization attempt failed. The file's status
+        stays `completed` because chunks + embeddings are fine — only
+        the metadata is missing. Truncated to keep the column bounded."""
+        self._s.execute(
+            update(StoreFile)
+            .where(StoreFile.id == store_file_id)
+            .values(summary_error=error[:1000])
         )
 
     def list_completed_without_summary(
         self, project_id: UUID | None = None
     ) -> list[StoreFile]:
-        """Used by the backfill CLI to find pre-existing files that need
-        summaries. `project_id=None` scans every project."""
+        """Backfill target: files that have never been successfully
+        summarized. Includes both never-attempted and
+        attempted-then-failed (so a single backfill run sweeps both).
+        `project_id=None` scans every project."""
         stmt = select(StoreFile).where(
             StoreFile.status == "completed", StoreFile.summary.is_(None)
+        )
+        if project_id is not None:
+            stmt = stmt.where(StoreFile.project_id == project_id)
+        return list(self._s.execute(stmt).scalars())
+
+    def list_summary_failed(
+        self, project_id: UUID | None = None
+    ) -> list[StoreFile]:
+        """Backfill target for the `--retry-failed` mode: only files
+        where summarization was attempted and failed (summary_error is
+        set). Lets operators sweep failures specifically without
+        retrying the never-attempted set."""
+        stmt = select(StoreFile).where(
+            StoreFile.status == "completed",
+            StoreFile.summary.is_(None),
+            StoreFile.summary_error.is_not(None),
         )
         if project_id is not None:
             stmt = stmt.where(StoreFile.project_id == project_id)

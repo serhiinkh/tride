@@ -1,0 +1,370 @@
+"""OpenAI-compatible LLM + embedding provider.
+
+Talks to anything that exposes the OpenAI Chat Completions / Embeddings
+API surface: OpenAI Inc., Ollama, vLLM, OpenRouter, Together, Groq,
+Anyscale, Fireworks, LM Studio, etc. One adapter, many backends — see
+README "Switching models" for setup.
+
+Mirrors the [GeminiLLM][engine.providers.gemini.GeminiLLM] pattern so
+the two providers behave identically from the agent's perspective:
+- `@cached_property` lazy-init of the SDK client.
+- `@retry` on buffered methods (we can replay the request).
+- NO `@retry` on streaming methods (yielded chunks can't be replayed).
+- Translation helpers between our protocol types and OpenAI's wire format.
+
+Limitations vs. Gemini:
+- Thinking mode is accepted but ignored. OpenAI Inc.'s API has no
+  thinking flag; OSS thinking models (DeepSeek-R1, Qwen-QwQ) emit
+  `<think>...</think>` blocks that flow through as regular text
+  for now. A `<think>` parser could later promote them into
+  TurnThought events (model-specific, parked).
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import uuid
+from functools import cached_property
+from typing import Any, Iterator
+
+from openai import OpenAI
+from tenacity import (
+    retry,
+    retry_if_exception_type,
+    stop_after_attempt,
+    wait_exponential,
+)
+
+from engine.providers.base import (
+    LlmMessage,
+    ToolCall,
+    ToolSpec,
+    TurnEvent,
+    TurnTextChunk,
+    TurnToolCall,
+)
+
+log = logging.getLogger(__name__)
+
+
+_RETRY = dict(
+    stop=stop_after_attempt(5),
+    wait=wait_exponential(multiplier=1, min=2, max=30),
+    retry=retry_if_exception_type(Exception),
+    reraise=True,
+)
+
+
+# Known output dimensions for popular embedding models. The configured
+# `EMBEDDING_DIM` MUST match — the `chunks.embedding` pgvector column
+# type is fixed at first migration, so a mismatch fails every chunk
+# insert. Use this table to pick the right dim before `make migrate`.
+# See pgvector docs: https://github.com/pgvector/pgvector#vector-functions
+KNOWN_EMBEDDING_DIMS: dict[str, int] = {
+    # OpenAI Inc.
+    "text-embedding-3-small": 1536,
+    "text-embedding-3-large": 3072,
+    "text-embedding-ada-002": 1536,
+    # Ollama / OSS commonly served
+    "nomic-embed-text": 768,
+    "mxbai-embed-large": 1024,
+    "bge-base-en-v1.5": 768,
+    "bge-large-en-v1.5": 1024,
+    "bge-m3": 1024,
+    "all-minilm": 384,
+    "all-mpnet-base-v2": 768,
+    "multilingual-e5-large": 1024,
+}
+
+
+def _warn_if_dim_mismatch(model: str, configured_dim: int) -> None:
+    """Log loudly at provider construction if the user's `EMBEDDING_DIM`
+    doesn't match the configured model's known output dim. We can't fix
+    it (the schema is already migrated by the time anyone calls embed)
+    but we can save them an hour of confused INSERT errors."""
+    expected = KNOWN_EMBEDDING_DIMS.get(model)
+    if expected is None:
+        # Unknown model — could be a fine-tune, a private deployment, or
+        # just something we haven't catalogued. Trust the user.
+        log.info(
+            "openai_compat: %r is not in our known-dim table; trusting "
+            "EMBEDDING_DIM=%d. See README 'Switching models' to verify.",
+            model,
+            configured_dim,
+        )
+        return
+    if expected != configured_dim:
+        log.error(
+            "openai_compat: EMBEDDING_DIM=%d does NOT match %r's expected "
+            "output dim of %d. Vector inserts will fail. Either set "
+            "EMBEDDING_DIM=%d in .env (and re-migrate against an empty DB) "
+            "or pick a different model. See README 'Switching models'.",
+            configured_dim,
+            model,
+            expected,
+            expected,
+        )
+
+
+class OpenAICompatEmbedding:
+    """Embedding provider for any OpenAI-compatible endpoint.
+
+    Batching matches `GeminiEmbedding` (≤100 texts per call) — keeps
+    latency predictable and retries cheaper than the SDK's higher
+    per-call ceiling would.
+    """
+
+    def __init__(self, api_key: str, base_url: str, model: str, dim: int) -> None:
+        self.api_key = api_key
+        self.base_url = base_url
+        self.model = model
+        self.dim = dim
+        _warn_if_dim_mismatch(model, dim)
+
+    @cached_property
+    def _client(self) -> OpenAI:
+        return OpenAI(api_key=self.api_key or "unused", base_url=self.base_url)
+
+    @retry(**_RETRY)
+    def _embed_one_batch(self, texts: list[str]) -> list[list[float]]:
+        result = self._client.embeddings.create(model=self.model, input=texts)
+        return [d.embedding for d in result.data]
+
+    def embed(self, texts: list[str]) -> list[list[float]]:
+        out: list[list[float]] = []
+        for i in range(0, len(texts), 100):
+            out.extend(self._embed_one_batch(texts[i : i + 100]))
+        return out
+
+
+class OpenAICompatLLM:
+    """LLM provider for any OpenAI-compatible chat endpoint. See module
+    docstring for the trade-offs vs. Gemini."""
+
+    def __init__(self, api_key: str, base_url: str, model: str) -> None:
+        self.api_key = api_key
+        self.base_url = base_url
+        self.model = model
+
+    @cached_property
+    def _client(self) -> OpenAI:
+        return OpenAI(api_key=self.api_key or "unused", base_url=self.base_url)
+
+    @retry(**_RETRY)
+    def generate(self, system: str, user: str) -> str:
+        result = self._client.chat.completions.create(
+            model=self.model,
+            messages=[
+                {"role": "system", "content": system},
+                {"role": "user", "content": user},
+            ],
+        )
+        return (result.choices[0].message.content or "") if result.choices else ""
+
+    def stream(self, system: str, user: str) -> Iterator[str]:
+        """Yield text chunks as they arrive. No `@retry` — once we yield
+        the prefix we can't replay. The setup call is cheap and fails
+        fast on auth/quota; transient errors mid-iteration bubble up."""
+        response = self._client.chat.completions.create(
+            model=self.model,
+            messages=[
+                {"role": "system", "content": system},
+                {"role": "user", "content": user},
+            ],
+            stream=True,
+        )
+        for chunk in response:
+            if not chunk.choices:
+                continue
+            text = chunk.choices[0].delta.content
+            if text:
+                yield text
+
+    @retry(**_RETRY)
+    def generate_with_tools(
+        self,
+        system: str,
+        messages: list[LlmMessage],
+        tools: list[ToolSpec],
+    ) -> tuple[str | None, list[ToolCall]]:
+        """Buffered planning round. Used by tests / non-streaming
+        callers; the agent loop uses `generate_with_tools_stream`."""
+        result = self._client.chat.completions.create(
+            model=self.model,
+            messages=[{"role": "system", "content": system}, *_to_openai_messages(messages)],
+            tools=_tool_specs_to_openai(tools) or None,
+        )
+        if not result.choices:
+            return "", []
+        msg = result.choices[0].message
+        calls = _extract_tool_calls(msg)
+        if calls:
+            return None, calls
+        return (msg.content or ""), []
+
+    def generate_with_tools_stream(
+        self,
+        system: str,
+        messages: list[LlmMessage],
+        tools: list[ToolSpec],
+        thinking: bool = False,  # noqa: ARG002 — see module docstring
+    ) -> Iterator[TurnEvent]:
+        """Streamed planning round. Translates between our `TurnEvent`
+        union and OpenAI's `delta` chunks. The hard part is tool calls:
+        OpenAI streams `function.arguments` as a string fragment per
+        chunk, keyed by `delta.tool_calls[i].index`. We accumulate per
+        index and yield each `TurnToolCall` once its arguments parse
+        cleanly (typically when `finish_reason` flips to "tool_calls").
+
+        ``thinking`` is currently ignored — the OpenAI API surface has
+        no thinking flag, and OSS reasoning models (DeepSeek-R1,
+        Qwen-QwQ) emit `<think>...</think>` blocks as regular text.
+        """
+        response = self._client.chat.completions.create(
+            model=self.model,
+            messages=[{"role": "system", "content": system}, *_to_openai_messages(messages)],
+            tools=_tool_specs_to_openai(tools) or None,
+            stream=True,
+        )
+
+        # Per-index accumulator: {index: {"id", "name", "args_buffer"}}.
+        tool_buf: dict[int, dict[str, str]] = {}
+
+        for chunk in response:
+            if not chunk.choices:
+                continue
+            choice = chunk.choices[0]
+            delta = choice.delta
+
+            text = getattr(delta, "content", None)
+            if text:
+                yield TurnTextChunk(text=text)
+
+            tcs = getattr(delta, "tool_calls", None) or []
+            for tc in tcs:
+                _accumulate_tool_call(tc, tool_buf)
+
+        # Stream ended — finalize any accumulated tool calls. We do this
+        # at the end (rather than on `finish_reason == "tool_calls"`)
+        # because finish_reason isn't always reliable across providers.
+        for call in _finalize_tool_calls(tool_buf):
+            yield TurnToolCall(call=call)
+
+
+# --- protocol ↔ OpenAI SDK adapters ---
+
+
+def _to_openai_messages(messages: list[LlmMessage]) -> list[dict[str, Any]]:
+    """Map our LlmMessage list onto OpenAI's `messages` array. Roles:
+    user → user; assistant (with optional tool_calls) → assistant;
+    tool → tool with tool_call_id."""
+    out: list[dict[str, Any]] = []
+    for m in messages:
+        if m.role == "user":
+            out.append({"role": "user", "content": m.content})
+        elif m.role == "tool":
+            out.append(
+                {
+                    "role": "tool",
+                    "tool_call_id": m.tool_call_id or "",
+                    "content": m.content,
+                }
+            )
+        else:  # assistant
+            entry: dict[str, Any] = {"role": "assistant", "content": m.content or None}
+            if m.tool_calls:
+                entry["tool_calls"] = [
+                    {
+                        "id": c.id,
+                        "type": "function",
+                        "function": {
+                            "name": c.name,
+                            "arguments": json.dumps(c.arguments),
+                        },
+                    }
+                    for c in m.tool_calls
+                ]
+            out.append(entry)
+    return out
+
+
+def _tool_specs_to_openai(tools: list[ToolSpec]) -> list[dict[str, Any]]:
+    return [
+        {
+            "type": "function",
+            "function": {
+                "name": t.name,
+                "description": t.description,
+                "parameters": t.parameters_schema,
+            },
+        }
+        for t in tools
+    ]
+
+
+def _extract_tool_calls(message: Any) -> list[ToolCall]:
+    """Pull `tool_calls` out of a buffered (non-streaming) chat message."""
+    out: list[ToolCall] = []
+    for tc in getattr(message, "tool_calls", None) or []:
+        fn = getattr(tc, "function", None)
+        if fn is None:
+            continue
+        try:
+            args = json.loads(fn.arguments or "{}")
+        except json.JSONDecodeError:
+            log.warning("openai_compat: tool call %r has malformed args, skipping", tc.id)
+            continue
+        out.append(
+            ToolCall(
+                id=tc.id or f"call_{uuid.uuid4().hex[:8]}",
+                name=fn.name,
+                arguments=args,
+            )
+        )
+    return out
+
+
+def _accumulate_tool_call(tc: Any, buf: dict[int, dict[str, str]]) -> None:
+    """OpenAI streams tool calls one fragment per chunk. Each delta
+    carries an `index` (the only stable correlator), an optional `id`
+    (only present on the first delta of a call), and partial `name` /
+    `arguments` strings. Concatenate them into the per-index buffer."""
+    idx = getattr(tc, "index", None)
+    if idx is None:
+        return
+    entry = buf.setdefault(idx, {"id": "", "name": "", "args_buffer": ""})
+    if tc.id:
+        entry["id"] = tc.id
+    fn = getattr(tc, "function", None)
+    if fn is None:
+        return
+    if fn.name:
+        entry["name"] = fn.name
+    if fn.arguments:
+        entry["args_buffer"] += fn.arguments
+
+
+def _finalize_tool_calls(buf: dict[int, dict[str, str]]) -> Iterator[ToolCall]:
+    """Walk the accumulator in index order, parse JSON args, and yield
+    one ToolCall per accumulated entry. Skips (with a warning) any call
+    whose arguments don't parse — better than crashing the whole turn."""
+    for idx in sorted(buf.keys()):
+        entry = buf[idx]
+        if not entry["name"]:
+            log.warning("openai_compat: tool call at index %d has no name, skipping", idx)
+            continue
+        try:
+            args = json.loads(entry["args_buffer"] or "{}")
+        except json.JSONDecodeError:
+            log.warning(
+                "openai_compat: tool call %r has malformed args %r, skipping",
+                entry["name"],
+                entry["args_buffer"],
+            )
+            continue
+        yield ToolCall(
+            id=entry["id"] or f"call_{uuid.uuid4().hex[:8]}",
+            name=entry["name"],
+            arguments=args,
+        )

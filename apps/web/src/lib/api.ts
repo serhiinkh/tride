@@ -97,11 +97,17 @@ export type Attachment = {
   chunking_strategy: Record<string, unknown>;
   pending_chunk_count: number | null;
   error: string | null;
-  /** Auto-generated 2-3 sentence summary; null until summarization runs. */
+  /** Auto-generated 2-3 sentence summary; null until summarization runs
+   *  (or if it failed — see `summary_error`). */
   summary: string | null;
   /** Short categorical label (e.g. "System Architecture"); null until
    *  summarization runs. UI groups by exact match. */
   label: string | null;
+  /** Set when a summarization attempt failed (typically the model
+   *  returned non-JSON). Distinguishes "tried + failed" from "never
+   *  attempted" — both leave `summary` null. Re-run the backfill CLI
+   *  with --retry-failed to attempt again. */
+  summary_error: string | null;
   created_at: string;
   completed_at: string | null;
 };

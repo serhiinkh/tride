@@ -21,5 +21,6 @@ class StoreFileDTO(BaseModel):
     error: str | None
     summary: str | None = None
     label: str | None = None
+    summary_error: str | None = None
     created_at: datetime
     completed_at: datetime | None

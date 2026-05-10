@@ -180,6 +180,7 @@ The handlers in `engine/ingestion/handlers.py` are thin shims — they open a se
 - The api does not serve the Vite bundle. Run `make web` for the UI; Vite dev server proxies `/v1`, `/healthz`, `/_internal` to `:8000`.
 - `WORKER_MODE=true` on the api process exposes only `/_internal/jobs` (Pub/Sub push handler) — used in cloud where api and worker are separate Cloud Run services pointing at the same image. Locally, the api always exposes both.
 - Backends behind protocols: storage (`local | gcs`), queue (`redis | pubsub`), secrets (`env | gcp`). Selected by `*_BACKEND` env vars in `engine/config.py`. Adding a third backend means implementing the protocol in `engine/<area>/<name>.py` and wiring it in `engine/<area>/__init__.py`.
+- **Bring your own model**: `LLM_PROVIDER` and `EMBEDDING_PROVIDER` switch between `gemini` (default) and `openai_compat` (anything OpenAI-API-shaped — Ollama, vLLM, OpenRouter, OpenAI Inc.). See README "Switching models" for the env block + the embedding-dim lookup table.
 - Test emails must use `example.com` (or another RFC 2606 reserved test domain) — Pydantic's `EmailStr` rejects `.test` / `.local` / `.localhost` as reserved special-use TLDs.
 
 ## Reusable utilities to know about

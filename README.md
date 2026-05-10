@@ -1,18 +1,39 @@
-# RAG Engine
+# Tride
 
-Open-source, cloud-native vector store / retrieval engine. Inspired by OpenAI's
-[Retrieval API](https://developers.openai.com/api/docs/guides/retrieval):
-**Files** are uploaded once; **Vector Stores** are searchable collections;
-**Vector Store Files** are lifecycle-tracked attachments.
+A **project knowledge base** for engineering teams. Upload documents
+(meeting notes, architecture docs, user stories, specs) into a project,
+then chat with an AI agent that actually understands your corpus —
+instead of losing context across Slack threads, Notion pages, and
+Google Docs.
 
-- Postgres + `pgvector` (HNSW)
-- Hybrid retrieval via Reciprocal Rank Fusion (BM25 + vector)
-- [Docling](https://www.docling.ai/) for document parsing + structure-aware chunking
-  (PDF, DOCX, PPTX, XLSX, HTML, MD, images)
-- Provider-agnostic: ships with Gemini (`gemini-embedding-001` + `gemini-2.5-flash`)
-- Backends behind protocols: storage (local / GCS), queue (Redis / Pub/Sub),
-  secrets (env / Secret Manager) — same code locally and in production
-- API-key auth with workspace scoping
+## What it does
+
+- **Chat with your project** — agentic RAG over your files. The agent
+  plans (search · list folders · list files · read chunks), cites
+  sources inline as numbered badges, and streams answers token-by-token.
+- **Optional thinking mode** — flip a dropdown to enable extended
+  reasoning for hard synthesis questions; pills show the model's
+  thoughts as it works.
+- **Folder organization** — Google-Drive-style folders with
+  drag-and-drop uploads, multi-select, recursive delete.
+- **Auto-summary + labels** — every ingested file gets a 3-sentence
+  summary and a categorical label (System Architecture, Meeting Notes,
+  User Stories, …) generated automatically by the worker.
+- **Document parsing** — [Docling](https://www.docling.ai/) handles
+  PDF, Word, PowerPoint, Excel, CSV, Markdown, HTML, AsciiDoc, LaTeX,
+  and OCR'd images.
+- **Bring your own model** — works with Gemini out of the box, or any
+  OpenAI-compatible endpoint (Ollama, vLLM, OpenRouter, Together,
+  Groq, OpenAI itself). One env-var swap; no lock-in. See
+  [Switching models](#switching-models-bring-your-own).
+- **Local or cloud** — same code runs offline (Ollama + local Postgres)
+  or on GCP (Cloud SQL + GCS + Pub/Sub).
+
+Under the hood: Postgres + `pgvector` (HNSW), hybrid retrieval via
+Reciprocal Rank Fusion (BM25 + vector), backends behind protocols
+(storage: local / GCS, queue: Redis / Pub/Sub, secrets: env / Secret
+Manager) — same code locally and in production. Browser auth is a
+HttpOnly cookie session (project-membership scoping).
 
 ## Get a free Gemini API key
 
@@ -45,20 +66,77 @@ curl -X POST localhost:8000/v1/auth/register \
      -d '{"email":"you@example.com","password":"some-password-12345","name":"You"}'
 ```
 
-Open <http://localhost:5173>. **The web UI is currently being rebuilt** for the
-project + cookie auth model; until then, exercise the API via curl or `make smoke`.
+Open <http://localhost:5173>, log in, and create a project. Upload a
+few documents (PDF, DOCX, MD…), wait for them to flip to **Ready**,
+then start a chat. `make smoke` runs end-to-end automated tests
+against the running stack.
 
-## End-to-end (via API for now)
+## Switching models (Bring your own)
 
-1. Register the first user (above) → admin
-2. Login: `POST /v1/auth/login` with `{email, password}` (sets a `rag_session` cookie)
-3. Create a project: `POST /v1/projects` with `{name}` (auto-creates a default store)
-4. Upload a file: `POST /v1/projects/{id}/files` (multipart: `file=@…`, optional `chunking_strategy`)
-5. Poll the file's `attachments[0].status` until it flips to `completed`
-6. Search: `POST /v1/projects/{id}/search` with `{query, top_k}`
-7. LLM summary: `POST /v1/projects/{id}/query` with `{query, hits, include_prompt}`
+The default stack uses Google Gemini. To run on any other model — local
+open-source via [Ollama](https://ollama.com/), self-hosted vLLM, or a
+commercial OpenAI-compatible provider (OpenRouter, Together, Groq,
+Anyscale, Fireworks, OpenAI itself) — set these env vars in `.env`:
 
-`make smoke` runs the same flow as automated tests against the running stack.
+```env
+LLM_PROVIDER=openai_compat
+EMBEDDING_PROVIDER=openai_compat
+
+# Point at any OpenAI-compatible endpoint:
+OPENAI_BASE_URL=http://localhost:11434/v1   # Ollama
+OPENAI_API_KEY=ollama                       # any non-empty string for local Ollama
+OPENAI_LLM_MODEL=qwen2.5:14b
+OPENAI_EMBED_MODEL=nomic-embed-text
+
+# Must match the embedding model's output dimension. Default 768
+# works for nomic-embed-text and Gemini's gemini-embedding-001.
+EMBEDDING_DIM=768
+```
+
+Restart the API and worker. You can mix providers (e.g. Gemini for
+chat, Ollama for embeddings) by setting `LLM_PROVIDER` and
+`EMBEDDING_PROVIDER` independently.
+
+**Recommended models for the agent** — it uses tool-calling, so not
+every small model copes well:
+
+- **Local laptop**: `qwen2.5:14b` or `llama3.1:8b` (Ollama)
+- **Local with GPU**: `qwen2.5:32b` or `mistral-small:24b`
+- **Cloud (commercial)**: most OpenRouter / Together / Groq SKUs;
+  Llama 3.3 70B and Qwen 2.5 72B are roughly Gemini-Flash class
+- **OpenAI Inc.**: `gpt-4o-mini` (default) or `gpt-4o`
+
+### Embedding dimensions — pick once, then leave alone
+
+Embeddings from different models live in incomparable vector spaces.
+pgvector's column type is fixed at first migrate, and switching models
+later requires re-embedding everything. Set `EMBEDDING_DIM` to match
+your embedding model **before** the first `make migrate`:
+
+| Model | Dimension |
+|---|---|
+| `gemini-embedding-001` (default) | 768 |
+| `nomic-embed-text` (Ollama) | 768 |
+| `bge-base-en-v1.5` | 768 |
+| `all-mpnet-base-v2` | 768 |
+| `mxbai-embed-large` | 1024 |
+| `bge-large-en-v1.5` | 1024 |
+| `bge-m3` | 1024 |
+| `multilingual-e5-large` | 1024 |
+| `text-embedding-3-small` (OpenAI) | 1536 |
+| `text-embedding-ada-002` (OpenAI) | 1536 |
+| `text-embedding-3-large` (OpenAI) | 3072 |
+| `all-minilm` | 384 |
+
+The app logs a loud error at startup if `EMBEDDING_DIM` doesn't match
+the configured `OPENAI_EMBED_MODEL`. For models not in this table,
+check the model's HuggingFace card or the
+[pgvector docs](https://github.com/pgvector/pgvector#vector-functions).
+
+**Changing your mind later?** Drop the DB and re-ingest. There is no
+safe way to migrate vectors between dimensions because the data itself
+becomes meaningless under a different model — embedding spaces don't
+align across models.
 
 ## Cloud deployment (GCP)
 
@@ -114,19 +192,22 @@ land in the image layer — no HuggingFace pull on first request.
 
 ## Production-readiness notes
 
-- API keys: only `prefix + bcrypt(hash)` stored; full key shown once
+- Browser sessions: HttpOnly cookie + JWT; project-membership scoping
+  enforced by a single FastAPI dep (`require_project_member`).
 - Worker `/_internal/jobs` requires Cloud Run IAM — Pub/Sub push uses an
-  OIDC token signed for the worker SA
-- Worker concurrency = 1 prevents OOM on parallel large PDFs
-- `MAX_FILE_BYTES` (default 50 MB) protects against pathological inputs
-- Gemini calls retry with exponential backoff (handles free-tier RPM caps)
+  OIDC token signed for the worker SA.
+- Worker concurrency = 1 prevents OOM on parallel large PDFs.
+- `MAX_FILE_BYTES` (default 50 MB) and `MAX_DOC_WORDS` (default 200K)
+  protect against pathological inputs.
+- LLM calls retry with exponential backoff (handles free-tier RPM caps).
+- File-type allowlist + clear 415 errors for unsupported uploads.
 
 ## Out of scope (today)
 
 - LICENSE, CI, CHANGELOG (deferred)
 - AWS/Azure infra modules (abstractions ready)
 - OIDC end-user auth (slot exists)
-- Reranking, streaming, multi-tenant UI
+- Reranking, multi-store-per-project
 
 ## Layout
 
@@ -136,13 +217,14 @@ apps/
 │   └── src/api/
 │       ├── main.py
 │       ├── routers/           # thin: parse req → service → DTO → schema
-│       ├── services/          # FileService, VectorStoreService, AttachmentService, SearchService
-│       ├── auth/              # FastAPI middleware (key crypto in engine.auth)
+│       ├── services/          # File / Folder / Project / Chat / Search services
+│       ├── agents/            # ChatAgent + tool registry (search, list, etc.)
+│       ├── auth/              # cookie session + project-membership dep
 │       ├── vectors/, filters/ # pgvector hybrid search + JSON filter compiler
 │       └── schemas.py         # HTTP wire types
 ├── worker/                    # Local Redis-queue worker
 │   └── src/worker/main.py
-├── cli/                       # Operator CLI (workspace + key admin)
+├── cli/                       # Operator CLI (stub)
 │   └── src/cli/main.py
 └── web/                       # Vite + React UI (@rag/web)
 
@@ -154,10 +236,10 @@ python-packages/
         ├── models/            # ORM (one file per aggregate)
         ├── repositories/      # data-access layer (returns ORM)
         ├── dto/               # Pydantic data carriers between layers
-        ├── services/          # IngestionService (shared by api+worker)
-        ├── auth/api_key.py    # pure crypto (generate/hash/verify)
+        ├── services/          # IngestionService + SummarizationService
+        ├── auth/              # passwords + JWT for browser sessions
         ├── ingestion/         # docling pipeline + queue handlers
-        └── providers/, queues/, secrets/, storage/
+        └── providers/, queues/, secrets/, storage/   # swappable backends
 
 packages/                      # JS/TS shared (stubs for now)
 ├── ui/  tsconfig/  eslint-config/

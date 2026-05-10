@@ -233,6 +233,7 @@ def _file_dto_to_out(dto) -> FileOut:
                 error=a.error,
                 summary=a.summary,
                 label=a.label,
+                summary_error=a.summary_error,
                 created_at=a.created_at,
                 completed_at=a.completed_at,
             )
