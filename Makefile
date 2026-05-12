@@ -1,4 +1,4 @@
-.PHONY: help install up down migrate reset-db seed-admin dev api worker web build typecheck skills smoke unit
+.PHONY: help install up down migrate reset-db seed-admin dev api worker web build typecheck skills smoke unit eval
 
 # Shared dev admin — used by `make seed-admin` AND by the smoke-test fixtures so
 # both can coexist on the same DB. Override via env or `make seed-admin EMAIL=… PASSWORD=…`.
@@ -29,6 +29,7 @@ help:
 	@echo "  make typecheck  pnpm turbo typecheck"
 	@echo "  make smoke      Run smoke tests against the running stack (needs make dev + make worker)"
 	@echo "  make unit       Run pure unit tests (no running stack required)"
+	@echo "  make eval       Run agent eval suite — see tests/eval/questions.yaml (needs make dev + a project)"
 
 install:
 	uv sync
@@ -100,3 +101,10 @@ smoke:
 
 unit:
 	uv run --group dev pytest tests/unit/ -v
+
+# End-to-end agent eval. Drives the live API with a curated question
+# set, scores answers via deterministic checks + LLM-as-judge, and
+# writes results to tests/eval/results-<ts>.json for diff/trend.
+# Edit tests/eval/questions.yaml to match your project corpus.
+eval:
+	uv run --group dev python tests/eval/run_eval.py

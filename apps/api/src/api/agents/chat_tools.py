@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 
 # Import services from their modules directly (not the package init) to
 # avoid a circular import: api.services.__init__ → chat_service →
-# chat_agent → chat_tools → api.services.
+# agents.graph.runner → graph.specialists → chat_tools → api.services.
 from api.services.file_service import FileService
 from api.services.folder_service import FolderService
 from api.services.search_service import SearchService

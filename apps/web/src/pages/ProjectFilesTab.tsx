@@ -256,7 +256,10 @@ export function ProjectFilesTab() {
                   currentFolder={currentFolder}
                 />
                 {canModify && (
-                  <div className="flex items-center gap-2">
+                  // Same size="sm" + min-w on both so the two actions
+                  // look visually balanced regardless of label length
+                  // ("New folder" vs "Upload files").
+                  <div className="flex items-center gap-2 [&>button]:min-w-[8rem] [&>:last-child>button]:min-w-[8rem]">
                     <Button
                       variant="outline"
                       size="sm"

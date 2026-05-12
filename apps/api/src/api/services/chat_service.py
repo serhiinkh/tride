@@ -203,14 +203,14 @@ class ChatService:
         yield StreamEvent("user", _message_dict(user_message))
 
         # 2. Run the agent loop. Map AgentEvent → SSE StreamEvent. Import
-        # is lazy because ChatAgent's transitive deps re-enter
+        # is lazy because GraphChatAgent's transitive deps re-enter
         # `api.services` (via FileService / FolderService used in tools),
         # which would otherwise cycle through this module's import.
-        from api.agents.chat_agent import ChatAgent
+        from api.agents.graph.runner import GraphChatAgent
 
         history = self._messages.list_by_chat(chat.id)
         prior = [m for m in history if m.id != user_message.id]
-        agent = ChatAgent(
+        agent = GraphChatAgent(
             project_id=chat.project_id,
             session=self._session,
             history_lines=_format_history_lines(prior),

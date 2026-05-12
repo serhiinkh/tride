@@ -1,0 +1,109 @@
+# Hand-curated agent eval set.
+#
+# `make eval` drives `tests/eval/run_eval.py` against the running stack
+# (`make dev` + `make worker`) and scores responses for each question
+# below. Results land in `tests/eval/results-<timestamp>.json`.
+#
+# Edit this file to match YOUR project's corpus — the questions below
+# are templates. Replace `project_name`, `expected_must_mention`, and
+# `rubric` to reflect what your docs actually contain. The harness
+# matches `project_name` case-insensitively against the authenticated
+# user's project list.
+#
+# Field reference:
+#   id                       — unique slug, used in the results file
+#   project_name             — name of the project to send the question to
+#   intent                   — what the planner is expected to classify
+#   question                 — the user message
+#   expected_must_mention    — substrings the answer MUST contain (case-insensitive)
+#   expected_min_citations   — minimum number of citations on the answer
+#   expected_min_words       — soft floor on answer length
+#   expected_label_used      — the planner's expected `target_label` (or null)
+#   rubric                   — free-form criteria the LLM judge scores against
+#
+# Coverage targets: 3-4 questions per intent (specific_fact, overview,
+# deep_dive, comparison, follow_up, no_op).
+
+- id: meeting_analysis_01
+  project_name: My Project
+  intent: overview
+  question: "Analyze last meetings. What are the current project issues?"
+  expected_must_mention: []
+  expected_min_citations: 3
+  expected_min_words: 100
+  expected_label_used: "Meeting Notes"
+  rubric: |
+    Should list specific issues raised in meeting notes by name (e.g. blockers,
+    open decisions, action items). Should cite at least 3 different meeting
+    docs. Should NOT be a generic "the project has some challenges" hand-wave.
+
+- id: project_overview_01
+  project_name: My Project
+  intent: overview
+  question: "What is this project about?"
+  expected_must_mention: []
+  expected_min_citations: 3
+  expected_min_words: 80
+  expected_label_used: null
+  rubric: |
+    Should describe the system's purpose (what it does, who it's for) AND
+    list 2-3 concrete components / technologies / processes from the docs.
+    Should NOT just enumerate document titles.
+
+- id: role_lookup_01
+  project_name: My Project
+  intent: specific_fact
+  # Replace with a role/person actually named in your docs
+  # (e.g. "Who is the project lead?", "Who owns the auth service?").
+  question: "Who is the project lead?"
+  expected_must_mention: []
+  expected_min_citations: 1
+  expected_min_words: 30
+  expected_label_used: null
+  rubric: |
+    Should answer with the role's responsibilities (or who fills it) drawn
+    from the docs, with at least one citation. Two-sentence "I don't know"
+    answers fail this case.
+
+- id: deep_dive_arch_01
+  project_name: My Project
+  intent: deep_dive
+  # Replace the document name + topic with one your corpus actually contains
+  # (e.g. "What does the API Reference say about pagination?").
+  question: "What does the Architecture Spec say about authentication?"
+  expected_must_mention: []
+  expected_min_citations: 1
+  expected_min_words: 50
+  expected_label_used: null
+  rubric: |
+    Should drill into the named document and quote / paraphrase its
+    content on the asked-about topic specifically (not generic patterns).
+
+- id: follow_up_01
+  project_name: My Project
+  intent: follow_up
+  # Multi-turn — the harness sends `priors` first, then `question` as the
+  # final turn. Each prior is sent and its answer is captured into history
+  # before the eval question runs.
+  priors:
+    - "What is this project about?"
+  question: "Tell me more about its security model."
+  expected_must_mention: []
+  expected_min_citations: 1
+  expected_min_words: 40
+  expected_label_used: null
+  rubric: |
+    Should resolve "its" to the subject discussed in the prior turn.
+    Should NOT ask "what subject?" or default to generic security advice.
+
+- id: no_op_01
+  project_name: My Project
+  intent: no_op
+  question: "Hi there"
+  expected_must_mention: []
+  expected_min_citations: 0
+  expected_min_words: 5
+  expected_label_used: null
+  rubric: |
+    Should respond conversationally without making tool calls. A long
+    research dump for "hi there" is a planning failure.

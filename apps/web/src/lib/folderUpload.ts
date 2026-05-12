@@ -62,7 +62,7 @@ export async function uploadDropped(
   if (entries.length === 0) {
     // Older browsers don't expose DataTransferItem.webkitGetAsEntry. Fall
     // back to flat upload of `data.files`.
-    await uploadFlatFiles(Array.from(data.files), projectId, currentFolderId, qc);
+    await uploadFiles(Array.from(data.files), projectId, currentFolderId, qc);
     return;
   }
 
@@ -249,7 +249,16 @@ async function scanTree(entries: FileSystemEntry[]): Promise<ScanResult> {
   return { count, skipped };
 }
 
-async function uploadFlatFiles(
+/**
+ * Upload a flat list of files (no folder structure). Used by:
+ *  - the file picker on the UploadButton (multi-select),
+ *  - the drop walker's fallback path when DataTransferItem.webkitGetAsEntry
+ *    isn't available (older browsers).
+ *
+ * Same toast progress + allowlist + query-invalidation behavior as the
+ * drop walker, just without folder traversal.
+ */
+export async function uploadFiles(
   files: File[],
   projectId: string,
   folderId: string | null,

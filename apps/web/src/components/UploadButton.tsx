@@ -1,18 +1,10 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { Upload } from "lucide-react";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
-import { useUploadFile } from "@/hooks/useFiles";
-import {
-  isAllowedFilename,
-  SUPPORTED_TYPES_SUMMARY,
-} from "@/lib/folderUpload";
-import { formatBytes } from "@/lib/utils";
-
-// Matches the backend's MAX_FILE_BYTES default (50 MB). If you change one,
-// change the other — they're not currently exchanged via API.
-const MAX_FILE_BYTES = 50 * 1024 * 1024;
+import { uploadFiles } from "@/lib/folderUpload";
 
 export function UploadButton({
   projectId,
@@ -23,35 +15,33 @@ export function UploadButton({
   folderId?: string;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
-  const upload = useUploadFile(projectId);
+  const qc = useQueryClient();
+  const [busy, setBusy] = useState(false);
 
-  const onPickFile = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    // Reset the input value so picking the same file twice still triggers onChange.
+  // Multi-select picker. Files run through the same shared
+  // `uploadFiles` helper that the drag-drop walker uses, so the
+  // allowlist filter, progress toast, error grouping, and query
+  // invalidation all behave identically — one source of truth for
+  // upload UX regardless of whether files arrived via drag or click.
+  const onPick = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    // CRITICAL: snapshot the FileList to a plain array BEFORE resetting
+    // the input value. e.target.files is live — `value=""` clears it,
+    // which would silently leave us with zero files to upload.
+    const files = e.target.files ? Array.from(e.target.files) : [];
+    // Reset so picking the same files twice still triggers onChange.
     e.target.value = "";
-    if (!file) return;
+    if (files.length === 0) return;
 
-    if (!isAllowedFilename(file.name)) {
-      toast.error(`Can't upload ${file.name}`, {
-        description: `This file type isn't supported. Supported: ${SUPPORTED_TYPES_SUMMARY}.`,
+    setBusy(true);
+    try {
+      await uploadFiles(files, projectId, folderId ?? null, qc);
+    } catch (err) {
+      toast.error("Upload failed", {
+        description: err instanceof Error ? err.message : String(err),
       });
-      return;
+    } finally {
+      setBusy(false);
     }
-
-    if (file.size > MAX_FILE_BYTES) {
-      toast.error(
-        `File too large (${formatBytes(file.size)}). Max ${formatBytes(MAX_FILE_BYTES)}.`,
-      );
-      return;
-    }
-
-    upload.mutate(
-      { file, folderId },
-      {
-        onSuccess: () => toast.success(`Uploaded ${file.name}`),
-        onError: (err) => toast.error(`Upload failed: ${err.detail()}`),
-      },
-    );
   };
 
   return (
@@ -59,17 +49,18 @@ export function UploadButton({
       <input
         ref={inputRef}
         type="file"
+        multiple
         className="hidden"
-        onChange={onPickFile}
-        disabled={upload.isPending}
+        onChange={onPick}
+        disabled={busy}
       />
       <Button
         size="sm"
         onClick={() => inputRef.current?.click()}
-        disabled={upload.isPending}
+        disabled={busy}
       >
         <Upload className="mr-1.5 size-3.5" />
-        {upload.isPending ? "Uploading…" : "Upload file"}
+        {busy ? "Uploading…" : "Upload files"}
       </Button>
     </>
   );

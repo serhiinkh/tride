@@ -1,0 +1,253 @@
+"""GraphChatAgent — the public surface chat_service.py instantiates.
+
+Drop-in replacement for the (deleted in Phase G) monolithic
+`ChatAgent`. Same constructor signature, same `run()` shape, same
+`AgentEvent` stream out — `chat_service.send_message_stream` doesn't
+care which agent produced the events.
+
+Translation strategy:
+
+The compiled graph is driven via `compiled.stream(state, config,
+stream_mode=["custom", "messages", "updates"])`. The runner consumes
+the resulting `(mode, payload)` tuples and yields:
+
+  - `mode == "custom"` (StreamWriter payloads from specialist nodes):
+      payload `{"event": "tool_call", ...}`   → AgentEvent("tool_call",  ...)
+      payload `{"event": "tool_result", ...}` → AgentEvent("tool_result", ...)
+      payload `{"event": "citations", ...}`   → AgentEvent("citations",  ...)
+
+  - `mode == "messages"` (LangChain chat-model streaming chunks):
+      filter to `metadata.langgraph_node == "synthesizer"` so only the
+      final-answer stream becomes AgentEvent("text_chunk", ...) — the
+      planner's JSON output is internal scaffolding the user shouldn't
+      see streamed.
+
+  - `mode == "updates"` (per-node state deltas):
+      track the synthesizer's `answer_text` so the terminal `done`
+      event carries the full answer + accumulated citations.
+
+After the iterator drains, the runner emits a final
+`AgentEvent("done", {full_text, citations, tool_events})`.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Iterator
+from typing import Any
+from uuid import UUID
+
+from langchain_core.messages import AIMessageChunk
+from sqlalchemy.orm import Session
+
+from api.agents.graph.graph import COMPILED_GRAPH
+from api.agents.graph.state import AgentState
+from api.agents.types import AgentEvent
+from engine.dto import CitationDTO
+from engine.providers.base import LlmMessage, LLMProvider
+
+log = logging.getLogger(__name__)
+
+
+class GraphChatAgent:
+    """Public surface: same constructor + run() shape as the deleted
+    monolithic ChatAgent. chat_service.py instantiates this directly."""
+
+    def __init__(
+        self,
+        *,
+        project_id: UUID,
+        session: Session,
+        history_lines: list[str],
+        thinking: bool = False,
+        llm: LLMProvider | None = None,
+    ) -> None:
+        # `llm` is accepted for signature parity with the monolithic
+        # agent (it threaded a custom provider through for tests).
+        # The graph nodes pull their providers from get_settings()
+        # directly, so this kwarg is currently ignored — kept on the
+        # signature so tests + chat_service don't have to change.
+        self._project_id = project_id
+        self._session = session
+        self._history_lines = history_lines
+        self._thinking = thinking
+        self._llm = llm  # noqa: F841 — see comment
+
+    def run(
+        self,
+        prior_messages: list[LlmMessage],
+        user_message: str,
+    ) -> Iterator[AgentEvent]:
+        """Drive one user message through the graph. Yields events as
+        they arrive from the compiled graph."""
+        initial_state = AgentState(
+            project_id=self._project_id,
+            user_message=user_message,
+            history_lines=self._history_lines,
+            prior_messages=_llm_messages_to_dicts(prior_messages),
+            thinking=self._thinking,
+        )
+
+        # `configurable` is how per-request data (DB session) flows
+        # through to nodes. RunnableConfig is the canonical mechanism;
+        # nodes fetch via `config["configurable"]["session"]`.
+        config: dict[str, Any] = {"configurable": {"session": self._session}}
+
+        # Track the running cumulative citation array across all nodes.
+        # Each `citations` event we emit is the latest snapshot; the
+        # final `done` event includes the same array for persistence.
+        cumulative_citations: list[dict[str, Any]] = []
+        full_text_parts: list[str] = []
+        # Persisted ToolEventDTOs come from the final state's tool_events.
+        # We reconstruct from custom-mode payloads as a fallback in case
+        # the graph terminates mid-flight.
+        live_tool_events: list[dict[str, Any]] = []
+        final_state: dict[str, Any] | None = None
+
+        try:
+            for mode, payload in COMPILED_GRAPH.stream(
+                initial_state,
+                config=config,
+                stream_mode=["custom", "messages", "updates", "values"],
+            ):
+                if mode == "custom":
+                    event = _from_custom(payload)
+                    if event is None:
+                        continue
+                    if event.kind == "tool_call":
+                        live_tool_events.append({
+                            "id": event.data["id"],
+                            "name": event.data["name"],
+                            "arguments": event.data.get("arguments", {}),
+                            "summary": "",  # filled by tool_result
+                        })
+                    elif event.kind == "tool_result":
+                        # Patch the matching tool_call entry's summary
+                        # so the persisted log mirrors what we streamed.
+                        for te in live_tool_events:
+                            if te["id"] == event.data["id"]:
+                                te["summary"] = event.data["summary"]
+                                break
+                    elif event.kind == "citations":
+                        cumulative_citations = event.data["citations"]
+                    yield event
+
+                elif mode == "messages":
+                    # payload is (chunk, metadata)
+                    chunk, metadata = payload
+                    if metadata.get("langgraph_node") != "synthesizer":
+                        # Skip planner chunks etc. — not user-facing.
+                        continue
+                    text = _extract_text(chunk)
+                    if text:
+                        full_text_parts.append(text)
+                        yield AgentEvent("text_chunk", {"text": text})
+
+                elif mode == "values":
+                    # End-of-graph snapshot — full state we can use for
+                    # the `done` event's payload.
+                    final_state = payload
+
+                # mode == "updates" intentionally ignored — we use
+                # values for the terminal snapshot and messages for
+                # per-token streaming.
+        except Exception as e:  # noqa: BLE001 — surface as terminal error
+            log.exception("graph: agent run failed")
+            yield AgentEvent("error", {"message": str(e)})
+            return
+
+        # Build the terminal `done` event. Prefer state-derived data
+        # when available (it's authoritative); fall back to streamed
+        # accumulators if the graph ended without a final values frame.
+        full_text = ""
+        tool_events_payload: list[dict[str, Any]] = live_tool_events
+        if final_state is not None:
+            answer = final_state.get("answer_text", "")
+            if answer:
+                full_text = answer
+            persisted = final_state.get("tool_events")
+            if persisted:
+                tool_events_payload = [
+                    te.model_dump(mode="json")
+                    if hasattr(te, "model_dump")
+                    else te
+                    for te in persisted
+                ]
+            # Final cumulative citations come from concatenating the
+            # evidence's citations in node-execution order.
+            ev_list = final_state.get("evidence") or []
+            final_citations: list[dict[str, Any]] = []
+            for ev in ev_list:
+                cits = ev.citations if hasattr(ev, "citations") else ev.get("citations", [])
+                for c in cits:
+                    final_citations.append(
+                        c.model_dump(mode="json")
+                        if isinstance(c, CitationDTO)
+                        else c
+                    )
+            if final_citations:
+                cumulative_citations = final_citations
+
+        if not full_text:
+            full_text = "".join(full_text_parts)
+
+        yield AgentEvent(
+            "done",
+            {
+                "full_text": full_text,
+                "citations": cumulative_citations,
+                "tool_events": tool_events_payload,
+            },
+        )
+
+
+# --- module-level helpers --------------------------------------------
+
+
+def _from_custom(payload: Any) -> AgentEvent | None:
+    """Map a `stream_mode='custom'` payload to an AgentEvent.
+
+    All payloads carry an `event` key naming the kind (set by
+    `tools.run_tool`). Anything without that key is ignored — keeps
+    the runner robust to nodes adding ad-hoc custom events later that
+    we don't yet know how to surface."""
+    if not isinstance(payload, dict):
+        return None
+    kind = payload.get("event")
+    if kind not in ("tool_call", "tool_result", "citations"):
+        return None
+    data = {k: v for k, v in payload.items() if k != "event"}
+    return AgentEvent(kind, data)
+
+
+def _extract_text(chunk: Any) -> str:
+    """Pull text out of a LangChain message chunk. AIMessageChunk's
+    `content` can be a string OR a list of content blocks (Gemini's
+    multi-part responses). For our streaming, we just want the text
+    parts joined."""
+    if isinstance(chunk, AIMessageChunk):
+        content = chunk.content
+        if isinstance(content, str):
+            return content
+        if isinstance(content, list):
+            return "".join(
+                p.get("text", "")
+                for p in content
+                if isinstance(p, dict) and p.get("type") == "text"
+            )
+    # Other chunk shapes (e.g. system reminders) — ignore.
+    return ""
+
+
+def _llm_messages_to_dicts(messages: list[LlmMessage]) -> list[dict[str, str]]:
+    """Convert engine.providers LlmMessage list to plain {role,content}
+    dicts for AgentState (which keeps the state Pydantic-friendly
+    without depending on the dataclass)."""
+    out: list[dict[str, str]] = []
+    for m in messages:
+        # Skip tool-role messages — the synthesizer doesn't need to
+        # replay tool fan-out from prior turns.
+        if m.role == "tool":
+            continue
+        out.append({"role": m.role, "content": m.content or ""})
+    return out

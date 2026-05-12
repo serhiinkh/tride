@@ -14,6 +14,7 @@ make dev                  # API on :8000 with autoreload (depends on: up, migrat
 make worker               # Redis-queue worker
 make web                  # Vite dev server on :5173 (proxies /v1, /healthz, /_internal to :8000)
 make smoke                # Run smoke tests against the running stack (needs make dev + make worker)
+make eval                 # Run agent eval suite (curated questions + LLM-judge; needs make dev + a project)
 make typecheck            # turbo typecheck across JS workspace
 make skills               # Restore agent skills from skills-lock.json
 ```
@@ -153,6 +154,32 @@ grep -rn "from engine.models\|from engine.repositories\|from sqlalchemy" apps/ap
 Both stages are idempotent (row lock + `pending_chunk_count IS NULL` guard for stage 1; `embedding IS NOT NULL` skip for stage 2). Pub/Sub at-least-once redelivery cannot double-write.
 
 The handlers in `engine/ingestion/handlers.py` are thin shims — they open a session, construct `IngestionService`, and call a method. **`IngestionService` is imported lazily inside each handler** to avoid an import cycle (`engine.services` → `IngestionService` → `engine.ingestion` → `__init__` → `handlers` → `engine.services`).
+
+## Chat: multi-agent graph
+
+Chat is a **LangGraph state graph**, not a single tool-using agent. The split is the load-bearing decision: each specialist owns one shape of work + one tool subset, so adding a new question type adds a node + edge instead of editing a giant system prompt.
+
+The topology lives in `apps/api/src/api/agents/graph/`:
+
+```
+planner ─┬─→ searcher ──────────────→ synthesizer        (specific_fact, follow_up)
+         ├─→ walker → searcher → deep_diver → synthesizer (overview, comparison)
+         ├─→ searcher → deep_diver → synthesizer          (deep_dive)
+         └─→ synthesizer                                  (no_op)
+```
+
+- **`planner.py`** — Gemini Flash JSON call that emits a typed `Plan` (intent + target_label + budget). Routing is deterministic on `Plan.intent`; specialists never re-judge intent. Tolerant JSON parser falls back to `intent=specific_fact` on any parse failure so the graph still runs.
+- **`specialists.py`** — `searcher_node` / `walker_node` / `deep_diver_node`. Each has a fixed tool pattern (no model-driven tool loop). Tools are invoked via `tools.run_tool` which writes `tool_call` / `tool_result` / `citations` events to LangGraph's `StreamWriter` so the runner can map them to SSE.
+- **`synthesizer.py`** — streams the final answer via `ChatGoogleGenerativeAI.stream()` (or `ChatOpenAI` for openai_compat). Honors the request's `thinking` flag via Gemini's native `thinking_budget` constructor kwarg.
+- **`runner.py`** — `GraphChatAgent` is the public surface `chat_service.py` instantiates. Drives `compiled.stream(state, config, stream_mode=["custom", "messages", "values"])` and translates each stream event into the existing `AgentEvent` (defined in `agents/types.py`) the SSE endpoint already speaks. Frontend doesn't care that there are multiple specialists under the hood.
+- **`state.py`** — `Plan`, `Evidence`, and `AgentState` Pydantic models. `evidence` and `tool_events` use `Annotated[list, operator.add]` so updates from sequential nodes append instead of overwriting.
+- **`tools.py`** — thin runner around the existing `chat_tools.py` handlers (`tool_search` etc., still the canonical implementations). Adds the per-tool `StreamWriter` events + ToolEventDTO accumulation. NOT wrapped as LangChain `@tool` — our specialists each call a fixed small set, and stateless `@tool` doesn't fit our per-request DB session needs.
+
+The DB session reaches nodes via LangGraph's `RunnableConfig.configurable["session"]` (set by the runner). Nodes pull it via the `config` arg LangGraph injects.
+
+Citation indexing: only the searcher emits `Evidence.citations` (CitationDTOs). Walker is structural scaffolding, deep_diver chunks are background reading. The runner's terminal `done` event concatenates `evidence[i].citations` in node-execution order to form the cumulative `[N]` array the synthesizer's prompt referenced and the UI renders.
+
+`make eval` drives `tests/eval/run_eval.py` against the live stack with curated questions in `tests/eval/questions.yaml`. Scores deterministic checks (must-mention, citation count, word count) plus an LLM-as-judge rubric pass; per-question + per-intent results land in `tests/eval/results-<timestamp>.json`. Edit `questions.yaml` to your project corpus before running.
 
 ## Data shape (non-obvious bits)
 

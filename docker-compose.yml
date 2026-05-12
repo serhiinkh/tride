@@ -6,7 +6,7 @@ services:
       POSTGRES_PASSWORD: rag
       POSTGRES_DB: rag
     ports:
-      - "5433:5432"
+      - "5444:5432"
     volumes:
       - pg_data:/var/lib/postgresql/data
     healthcheck:

@@ -8,9 +8,11 @@ Google Docs.
 
 ## What it does
 
-- **Chat with your project** — agentic RAG over your files. The agent
-  plans (search · list folders · list files · read chunks), cites
-  sources inline as numbered badges, and streams answers token-by-token.
+- **Chat with your project** — multi-agent RAG over your files. A
+  planner classifies the question, dedicated specialists gather
+  evidence (search · folder/file scan · deep-dive reading), and a
+  synthesizer composes the answer with inline numbered citations,
+  streamed token-by-token. See [Multi-agent architecture](#multi-agent-architecture).
 - **Optional thinking mode** — flip a dropdown to enable extended
   reasoning for hard synthesis questions; pills show the model's
   thoughts as it works.
@@ -105,6 +107,55 @@ every small model copes well:
 - **Cloud (commercial)**: most OpenRouter / Together / Groq SKUs;
   Llama 3.3 70B and Qwen 2.5 72B are roughly Gemini-Flash class
 - **OpenAI Inc.**: `gpt-4o-mini` (default) or `gpt-4o`
+
+## Multi-agent architecture
+
+Chat is built on a [LangGraph](https://github.com/langchain-ai/langgraph)
+state graph with one job per node, instead of one giant prompt that
+has to handle every question shape. Each specialist gets a focused
+system prompt and a small tool surface; adding a new question type is
+a new node + a new edge, not a paragraph appended to a monolith.
+
+![Agent graph](docs/agent-graph.png)
+
+The flow:
+
+  - **Planner** (Gemini Flash, JSON output) classifies the user's
+    question into a typed `Plan` with one of six intents:
+    `specific_fact`, `overview`, `deep_dive`, `comparison`,
+    `follow_up`, `no_op`. Routing is purely on `Plan.intent` — no
+    LLM-driven hops downstream.
+
+  - **Walker** lists folders + files (optionally filtered by the
+    planner's guessed `target_label` like "Meeting Notes"). Used for
+    `overview` and `comparison` to give the synthesizer corpus shape.
+
+  - **Searcher** runs hybrid (BM25 + vector) search via the existing
+    `SearchService.smart_search` (which already does query rewriting
+    + history-aware reformulation). Produces the citable `[N]` chunks.
+
+  - **DeepDiver** reads top files in full via `get_file_chunks`. Used
+    for `overview`/`comparison` (read what walker surfaced) and
+    `deep_dive` (read the file searcher landed on).
+
+  - **Synthesizer** (Gemini Flash, streaming) composes the final
+    answer from accumulated evidence with inline `[N]` citations.
+    Honors the request's `thinking` flag via Gemini 2.x's
+    `thinking_budget` parameter.
+
+The runner translates LangGraph's stream into the same `AgentEvent`
+contract the SSE endpoint already speaks, so the frontend doesn't
+care that there are multiple specialists under the hood.
+
+### Evaluating the agent
+
+`make eval` runs `tests/eval/run_eval.py` against the live stack:
+sends each curated question in `tests/eval/questions.yaml`, scores
+answers on must-mention substrings + minimum citations + LLM-as-judge
+rubric, and writes per-question + per-intent results to
+`tests/eval/results-<timestamp>.json`. Edit `questions.yaml` to match
+your project corpus before running. Diff successive results files to
+catch regressions when you tweak specialist prompts.
 
 ### Embedding dimensions — pick once, then leave alone
 
@@ -310,7 +361,10 @@ apps/
 │       ├── main.py
 │       ├── routers/           # thin: parse req → service → DTO → schema
 │       ├── services/          # File / Folder / Project / Chat / Search services
-│       ├── agents/            # ChatAgent + tool registry (search, list, etc.)
+│       ├── agents/            # multi-agent graph (planner → specialists → synthesizer)
+│       │   ├── chat_tools.py  # tool handlers (search, list, read) reused by graph
+│       │   ├── types.py       # AgentEvent — shared with chat_service
+│       │   └── graph/         # LangGraph nodes + state + runner
 │       ├── auth/              # cookie session + project-membership dep
 │       ├── vectors/, filters/ # pgvector hybrid search + JSON filter compiler
 │       └── schemas.py         # HTTP wire types

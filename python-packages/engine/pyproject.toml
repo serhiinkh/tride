@@ -25,6 +25,10 @@ dependencies = [
     "google-cloud-secret-manager>=2.21",
     "google-auth>=2.36",
     "tenacity>=9.0",
+    "langgraph>=1.2",
+    "langchain-core>=1.4",
+    "langchain-google-genai>=4.2",
+    "langchain-openai>=1.2",
 ]
 
 [build-system]
