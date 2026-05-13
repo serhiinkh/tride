@@ -25,6 +25,10 @@ type Props = {
    *  in-flight streaming bubble. The "message" is synthetic since the
    *  assistant turn isn't persisted yet. */
   onStreamingCiteClick?: (citationIndex: number) => void;
+  /** Edit-and-resend on a user message. Receives the edited message id
+   *  + the new content; the parent truncates the chat from that
+   *  message and streams the new content as a fresh user turn. */
+  onEditMessage?: (messageId: string, newContent: string) => void;
 };
 
 export function MessageList({
@@ -35,6 +39,7 @@ export function MessageList({
   streamingCitations,
   onCiteClick,
   onStreamingCiteClick,
+  onEditMessage,
 }: Props) {
   const bottomRef = useRef<HTMLDivElement>(null);
 
@@ -61,12 +66,20 @@ export function MessageList({
 
   return (
     <div className="scrollbar-thin flex-1 overflow-y-auto px-6 py-4">
-      <div className="mx-auto flex max-w-3xl flex-col gap-4">
+      <div className="mx-auto flex max-w-prose flex-col gap-4">
         {messages.map((m) => (
           <MessageBubble
             key={m.id}
             message={m}
             onCiteClick={onCiteClick ? (i) => onCiteClick(m, i) : undefined}
+            // Only user-role messages get the edit affordance; the
+            // MessageBubble itself short-circuits if the message is
+            // assistant-role even when onEdit is provided.
+            onEdit={
+              onEditMessage && !isStreaming && m.role === "user"
+                ? onEditMessage
+                : undefined
+            }
           />
         ))}
         {isStreaming && (

@@ -33,6 +33,7 @@ After the iterator drains, the runner emits a final
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Iterator
 from typing import Any
 from uuid import UUID
@@ -191,6 +192,16 @@ class GraphChatAgent:
         if not full_text:
             full_text = "".join(full_text_parts)
 
+        # Defensive: strip [N] markers that don't correspond to a real
+        # citation. The synthesizer's prompt forbids inventing numbers,
+        # but Gemini Flash will occasionally still emit phantom [N]
+        # markers (especially when no citable evidence was gathered, or
+        # when the planner mis-classified to no_op and the synthesizer
+        # ran with no specialist evidence at all). A phantom marker
+        # renders as a broken badge; better to delete it before the
+        # answer reaches the UI + DB.
+        full_text = _strip_phantom_citations(full_text, len(cumulative_citations))
+
         yield AgentEvent(
             "done",
             {
@@ -218,6 +229,29 @@ def _from_custom(payload: Any) -> AgentEvent | None:
         return None
     data = {k: v for k, v in payload.items() if k != "event"}
     return AgentEvent(kind, data)
+
+
+_CITATION_RE = re.compile(r"\[(\d+)\]")
+_PUNCT_TIDY_RE = re.compile(r"\s+([.,;:!?])")
+_DOUBLE_SPACE_RE = re.compile(r"  +")
+
+
+def _strip_phantom_citations(text: str, valid_count: int) -> str:
+    """Remove `[N]` markers where N is outside the valid citation range
+    [1, valid_count]. Tidies up the whitespace artifacts left behind
+    (space before punctuation, double spaces). Conservative — touches
+    only obvious cases."""
+    if not text:
+        return text
+
+    def _replace(m: re.Match[str]) -> str:
+        n = int(m.group(1))
+        return m.group(0) if 1 <= n <= valid_count else ""
+
+    cleaned = _CITATION_RE.sub(_replace, text)
+    cleaned = _PUNCT_TIDY_RE.sub(r"\1", cleaned)
+    cleaned = _DOUBLE_SPACE_RE.sub(" ", cleaned)
+    return cleaned
 
 
 def _extract_text(chunk: Any) -> str:

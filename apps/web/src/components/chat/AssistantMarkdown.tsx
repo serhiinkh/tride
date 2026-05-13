@@ -49,7 +49,7 @@ export function AssistantMarkdown({ content, citations, onCiteClick }: Props) {
   };
 
   return (
-    <div className="prose prose-sm max-w-none px-1 py-1 text-foreground prose-p:my-2 prose-ul:my-2 prose-ol:my-2 prose-li:my-0.5 prose-headings:my-2 prose-pre:my-2 prose-code:before:hidden prose-code:after:hidden prose-strong:text-foreground prose-headings:text-foreground prose-em:text-foreground prose-code:text-foreground prose-blockquote:text-foreground first:[&>:first-child]:mt-0 last:[&>:last-child]:mb-0">
+    <div className="prose prose-base max-w-none px-1 py-1 text-foreground prose-p:my-2 prose-ul:my-2 prose-ol:my-2 prose-li:my-0.5 prose-headings:my-2 prose-pre:my-2 prose-code:before:hidden prose-code:after:hidden prose-strong:text-foreground prose-headings:text-foreground prose-em:text-foreground prose-code:text-foreground prose-blockquote:text-foreground first:[&>:first-child]:mt-0 last:[&>:last-child]:mb-0">
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         components={{

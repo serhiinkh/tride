@@ -184,6 +184,12 @@ class SendMessageRequest(BaseModel):
     # model's thoughts via streaming `thought` events. Default keeps
     # latency low for trivial questions.
     mode: Literal["standard", "thinking"] = "standard"
+    # Edit-and-resend: when set, the chat is truncated from this user
+    # message id (inclusive — the original turn AND its assistant reply
+    # are deleted) before `content` runs as a fresh user turn. Lets the
+    # UI implement "edit a prior message + regenerate the reply" in a
+    # single round trip. Must reference a user-role message in this chat.
+    replace_from_message_id: UUID | None = None
 
 
 class MessagePairOut(BaseModel):

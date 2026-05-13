@@ -1,21 +1,29 @@
+import { Pencil } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+
 import { AssistantMarkdown } from "@/components/chat/AssistantMarkdown";
 import {
   ToolCallStrip,
   type ToolStripItem,
 } from "@/components/chat/ToolCallStrip";
+import { Button } from "@/components/ui/button";
 import { type ChatMessage, type Citation } from "@/lib/api";
-import { cn } from "@/lib/utils";
 
 type Props = {
   message: ChatMessage;
   /** Called when the user clicks an inline numbered citation badge.
    *  Index is 0-based into `message.citations`. */
   onCiteClick?: (index: number) => void;
+  /** Called when the user saves an edit on this user-role message. The
+   *  parent truncates the chat from this message and streams the new
+   *  content as a fresh turn. Undefined = no edit affordance shown. */
+  onEdit?: (messageId: string, newContent: string) => void;
 };
 
-export function MessageBubble({ message, onCiteClick }: Props) {
+export function MessageBubble({ message, onCiteClick, onEdit }: Props) {
   const isUser = message.role === "user";
   const citations = message.citations ?? [];
+  const [editing, setEditing] = useState(false);
   // Persisted agent activity from the assistant message. Already-completed
   // tool calls render as static pills (`summary` is filled in).
   const toolEvents: ToolStripItem[] =
@@ -31,34 +39,117 @@ export function MessageBubble({ message, onCiteClick }: Props) {
         }))
       : [];
 
-  return (
-    <div className={cn("flex gap-3", isUser ? "flex-row-reverse" : "flex-row")}>
-      <div
-        className={cn(
-          "flex size-8 flex-shrink-0 items-center justify-center rounded-full text-xs font-medium",
-          isUser
-            ? "bg-primary text-primary-foreground"
-            : "bg-muted text-foreground",
-        )}
-      >
-        {isUser ? "Y" : "T"}
+  if (isUser && editing && onEdit) {
+    return (
+      <UserMessageEditor
+        initialContent={message.content}
+        onCancel={() => setEditing(false)}
+        onSave={(newContent) => {
+          setEditing(false);
+          onEdit(message.id, newContent);
+        }}
+      />
+    );
+  }
+
+  if (!isUser) {
+    return (
+      <div className="flex flex-col gap-2">
+        {toolEvents.length > 0 && <ToolCallStrip items={toolEvents} />}
+        <AssistantMarkdown
+          content={message.content}
+          citations={citations}
+          onCiteClick={onCiteClick}
+        />
       </div>
-      <div className={cn("min-w-0 flex-1", isUser && "flex justify-end")}>
-        <div className="inline-block max-w-full">
-          {isUser ? (
-            <div className="whitespace-pre-wrap break-words rounded-lg bg-muted px-3.5 py-2 text-sm text-foreground">
-              {message.content}
-            </div>
-          ) : (
-            <div className="flex flex-col gap-2">
-              {toolEvents.length > 0 && <ToolCallStrip items={toolEvents} />}
-              <AssistantMarkdown
-                content={message.content}
-                citations={citations}
-                onCiteClick={onCiteClick}
-              />
-            </div>
-          )}
+    );
+  }
+
+  // User message: bubble right-aligned, with the edit affordance on
+  // its LEFT side (icon-only, hover-only). Centred vertically with
+  // the bubble so it doesn't sit awkwardly at top/bottom.
+  return (
+    <div className="group flex items-center justify-end gap-2">
+      {onEdit && (
+        <button
+          type="button"
+          onClick={() => setEditing(true)}
+          className="inline-flex size-7 flex-shrink-0 items-center justify-center rounded text-muted-foreground opacity-0 transition-opacity hover:bg-muted hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover:opacity-100"
+          aria-label="Edit message"
+          title="Edit message"
+        >
+          <Pencil className="size-3.5" />
+        </button>
+      )}
+      <div className="inline-block max-w-full whitespace-pre-wrap break-words rounded-lg bg-muted px-3.5 py-2 text-base text-foreground">
+        {message.content}
+      </div>
+    </div>
+  );
+}
+
+function UserMessageEditor({
+  initialContent,
+  onCancel,
+  onSave,
+}: {
+  initialContent: string;
+  onCancel: () => void;
+  onSave: (newContent: string) => void;
+}) {
+  const [text, setText] = useState(initialContent);
+  const ref = useRef<HTMLTextAreaElement>(null);
+
+  // Autofocus + put caret at end when entering edit mode.
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.focus();
+    el.setSelectionRange(el.value.length, el.value.length);
+    // Auto-grow to fit the prefilled content.
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  }, []);
+
+  const trimmed = text.trim();
+  const dirty = trimmed.length > 0 && trimmed !== initialContent.trim();
+
+  return (
+    <div className="flex flex-row-reverse">
+      <div className="flex w-full flex-col gap-2">
+        <textarea
+          ref={ref}
+          value={text}
+          onChange={(e) => {
+            setText(e.target.value);
+            // Auto-grow as the user types.
+            e.target.style.height = "auto";
+            e.target.style.height = `${e.target.scrollHeight}px`;
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              e.preventDefault();
+              onCancel();
+            } else if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && dirty) {
+              e.preventDefault();
+              onSave(trimmed);
+            }
+          }}
+          rows={2}
+          className="w-full resize-none rounded-lg border bg-background px-3.5 py-2 text-base text-foreground shadow-sm focus:outline-none focus:ring-2 focus:ring-ring"
+          aria-label="Edit message"
+        />
+        <div className="flex items-center justify-end gap-2">
+          <Button size="sm" variant="ghost" onClick={onCancel}>
+            Cancel
+          </Button>
+          <Button
+            size="sm"
+            onClick={() => onSave(trimmed)}
+            disabled={!dirty}
+          >
+            Update
+          </Button>
         </div>
       </div>
     </div>
@@ -67,15 +158,10 @@ export function MessageBubble({ message, onCiteClick }: Props) {
 
 export function ThinkingBubble() {
   return (
-    <div className="flex gap-3">
-      <div className="flex size-8 flex-shrink-0 items-center justify-center rounded-full bg-muted text-xs font-medium">
-        T
-      </div>
-      <div className="inline-flex items-center gap-1 rounded-lg bg-muted px-3.5 py-2.5">
-        <span className="size-1.5 animate-bounce rounded-full bg-foreground/50 [animation-delay:-0.3s]" />
-        <span className="size-1.5 animate-bounce rounded-full bg-foreground/50 [animation-delay:-0.15s]" />
-        <span className="size-1.5 animate-bounce rounded-full bg-foreground/50" />
-      </div>
+    <div className="inline-flex items-center gap-1 rounded-lg bg-muted px-3.5 py-2.5">
+      <span className="size-1.5 animate-bounce rounded-full bg-foreground/50 [animation-delay:-0.3s]" />
+      <span className="size-1.5 animate-bounce rounded-full bg-foreground/50 [animation-delay:-0.15s]" />
+      <span className="size-1.5 animate-bounce rounded-full bg-foreground/50" />
     </div>
   );
 }
@@ -111,22 +197,15 @@ export function StreamingBubble({
   const hasText = text.length > 0;
   if (!hasText && !hasTools) return <ThinkingBubble />;
   return (
-    <div className="flex gap-3">
-      <div className="flex size-8 flex-shrink-0 items-center justify-center rounded-full bg-muted text-xs font-medium">
-        T
-      </div>
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-col gap-2">
-          {hasTools && <ToolCallStrip items={toolEvents!} />}
-          {hasText && (
-            <AssistantMarkdown
-              content={text}
-              citations={citations ?? []}
-              onCiteClick={onCiteClick}
-            />
-          )}
-        </div>
-      </div>
+    <div className="flex flex-col gap-2">
+      {hasTools && <ToolCallStrip items={toolEvents!} />}
+      {hasText && (
+        <AssistantMarkdown
+          content={text}
+          citations={citations ?? []}
+          onCiteClick={onCiteClick}
+        />
+      )}
     </div>
   );
 }

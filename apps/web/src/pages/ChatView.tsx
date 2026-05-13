@@ -36,6 +36,12 @@ export function ChatView() {
     void stream.send(content, mode);
   };
 
+  // Edit-and-resend on a prior user turn. The hook truncates the local
+  // cache + the server truncates the DB before streaming the new turn.
+  const onEditMessage = (messageId: string, newContent: string) => {
+    void stream.send(newContent, "standard", messageId);
+  };
+
   if (chat.isLoading) {
     return (
       <main className="flex min-w-0 flex-1 animate-pulse flex-col gap-4 p-6">
@@ -94,6 +100,7 @@ export function ChatView() {
           streamingCitations={stream.streamingCitations}
           onCiteClick={onCiteClick}
           onStreamingCiteClick={onStreamingCiteClick}
+          onEditMessage={onEditMessage}
         />
         <Composer onSend={onSend} disabled={stream.isStreaming} />
       </main>

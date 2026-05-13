@@ -175,6 +175,7 @@ class ChatService:
         requester_user_id: UUID,
         content: str,
         mode: str = "standard",
+        replace_from_message_id: UUID | None = None,
     ) -> Iterator[StreamEvent]:
         """Streaming variant of `send_message`, driven by the chat agent. Yields:
 
@@ -184,11 +185,35 @@ class ChatService:
         - zero or more `token` events as the final answer streams
         - exactly one terminal event: `assistant` (success) or `error` (failure)
 
+        ``replace_from_message_id`` powers the edit-and-resend flow: when
+        set, the message with that id AND every message after it are
+        deleted before the new content is appended. Used when the user
+        edits a prior user turn — the original turn + the assistant
+        answer it produced are wiped, and the edited content runs as if
+        for the first time.
+
         On success the assistant message + its tool_events + citations are
         committed to the DB. The generator drains even if the HTTP client
         disconnects mid-stream so the user's answer always persists.
         """
         chat = self._load_owned(chat_id, requester_user_id)
+
+        # 0. Edit-and-resend: clear the message we're replacing + everything
+        # that came after it. Done in the SAME transaction as the new
+        # user-turn insert, so a mid-flight crash leaves no orphaned
+        # half-truncated history.
+        if replace_from_message_id is not None:
+            anchor = self._messages.find_by_id(replace_from_message_id)
+            if anchor is None or anchor.chat_id != chat.id:
+                raise ChatNotFoundError(
+                    f"replace_from_message_id {replace_from_message_id} not in chat"
+                )
+            if anchor.role != "user":
+                # Editing an assistant turn doesn't make sense — the user
+                # owns user turns; assistant turns are model output.
+                raise ValueError("can only replace_from a user message")
+            self._messages.delete_from(chat.id, replace_from_message_id)
+            # No commit yet — the next `add` + `flush` carries it through.
 
         # 1. Persist user turn first; emit immediately so the UI can render it
         # while the agent works.

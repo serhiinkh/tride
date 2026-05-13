@@ -160,6 +160,7 @@ def send_message_stream(
                     requester_user_id=ctx.user.id,
                     content=body.content,
                     mode=body.mode,
+                    replace_from_message_id=body.replace_from_message_id,
                 ):
                     events.put(ev)
         finally:

@@ -65,7 +65,7 @@ export function Composer({ onSend, disabled }: Props) {
 
   return (
     <div className="px-6 pb-4 pt-2">
-      <div className="mx-auto max-w-3xl">
+      <div className="mx-auto max-w-prose">
         <div className="relative rounded-2xl border border-border bg-muted/30 transition-colors focus-within:border-ring/50 focus-within:bg-background">
           <textarea
             ref={ref}
@@ -91,7 +91,7 @@ export function Composer({ onSend, disabled }: Props) {
             rows={1}
             // pb-12 reserves room for the absolutely-positioned controls
             // so text never sits underneath them.
-            className="block max-h-48 w-full resize-none bg-transparent px-4 pb-12 pt-3 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
+            className="block max-h-48 w-full resize-none bg-transparent px-4 pb-12 pt-3 text-base text-foreground placeholder:text-muted-foreground focus:outline-none"
           />
 
           {/* Mode picker — sticky per composer instance. */}

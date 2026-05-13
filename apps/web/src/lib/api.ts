@@ -230,7 +230,14 @@ export type RenameChatInput = { title: string };
  *  Gemini's extended-reasoning mode (visible thoughts, slightly higher
  *  latency, better answers on hard synthesis questions). */
 export type ChatMode = "standard" | "thinking";
-export type SendMessageInput = { content: string; mode?: ChatMode };
+export type SendMessageInput = {
+  content: string;
+  mode?: ChatMode;
+  /** Edit-and-resend: when set, the chat is truncated from this user
+   *  message id (inclusive) before `content` runs as a fresh user
+   *  turn. The original message + its assistant reply are deleted. */
+  replace_from_message_id?: string;
+};
 export type MessagePair = { user: ChatMessage; assistant: ChatMessage };
 
 export type StreamEvent =

@@ -139,13 +139,29 @@ export function useStreamMessage(projectId: string, chatId: string) {
 
   const streamingText = streamingChunks.join("");
 
-  const send = async (content: string, mode: ChatMode = "standard") => {
+  const send = async (
+    content: string,
+    mode: ChatMode = "standard",
+    /** When set, the chat is truncated from this user message id
+     *  (inclusive — original turn AND its assistant reply) before
+     *  `content` runs as a fresh user turn. Powers edit-and-resend. */
+    replaceFromMessageId?: string,
+  ) => {
     if (isStreaming) return;
     setError(null);
     setStreamingChunks([]);
     setStreamingTools([]);
     setStreamingCitations([]);
     setIsStreaming(true);
+
+    // Optimistic truncation: drop the message we're replacing + every
+    // later message from the local cache so the UI shows the new
+    // history immediately. The `user` event for the new turn will land
+    // back into the (now-truncated) list when the stream starts.
+    if (replaceFromMessageId) {
+      truncateMessagesFrom(qc, projectId, chatId, replaceFromMessageId);
+    }
+
     const controller = new AbortController();
     abortRef.current = controller;
 
@@ -153,7 +169,11 @@ export function useStreamMessage(projectId: string, chatId: string) {
       for await (const ev of api.chats.streamMessage(
         projectId,
         chatId,
-        { content, mode },
+        {
+          content,
+          mode,
+          replace_from_message_id: replaceFromMessageId,
+        },
         controller.signal,
       )) {
         // Any non-thought event means the model has stopped emitting
@@ -292,4 +312,25 @@ function appendMessage(
   } else {
     qc.invalidateQueries({ queryKey: key });
   }
+}
+
+/** Optimistic counterpart to the server's `replace_from_message_id`
+ *  truncation. Drops the message + every later one from the cache so
+ *  the edit-and-resend UX feels immediate; the new user turn lands on
+ *  the truncated tail when the stream's `user` event arrives. */
+function truncateMessagesFrom(
+  qc: QueryClient,
+  projectId: string,
+  chatId: string,
+  fromMessageId: string,
+) {
+  const key = chatKey(projectId, chatId);
+  const cached = qc.getQueryData<ChatWithMessages>(key);
+  if (!cached) return;
+  const idx = cached.messages.findIndex((m) => m.id === fromMessageId);
+  if (idx < 0) return;
+  qc.setQueryData<ChatWithMessages>(key, {
+    ...cached,
+    messages: cached.messages.slice(0, idx),
+  });
 }

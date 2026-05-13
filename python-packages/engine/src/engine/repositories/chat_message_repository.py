@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from engine.models import ChatMessage
@@ -19,6 +19,9 @@ class ChatMessageRepository:
             ).scalars()
         )
 
+    def find_by_id(self, message_id: UUID) -> ChatMessage | None:
+        return self._s.get(ChatMessage, message_id)
+
     def count_in_chat(self, chat_id: UUID) -> int:
         return self._s.execute(
             select(func.count())
@@ -28,3 +31,27 @@ class ChatMessageRepository:
 
     def add(self, message: ChatMessage) -> None:
         self._s.add(message)
+
+    def delete_from(self, chat_id: UUID, message_id: UUID) -> int:
+        """Delete the message with `message_id` plus every message after it
+        (by created_at, id tuple) within the chat. Returns the row count.
+
+        Used by the edit-and-resend flow: the user edits a prior turn, so
+        that turn AND everything generated in response to it are wiped
+        before the new content streams. Caller commits."""
+        anchor = self._s.get(ChatMessage, message_id)
+        if anchor is None or anchor.chat_id != chat_id:
+            return 0
+        result = self._s.execute(
+            delete(ChatMessage)
+            .where(ChatMessage.chat_id == chat_id)
+            .where(
+                # >= (created_at, id) — same composite ordering used by list_by_chat
+                (ChatMessage.created_at > anchor.created_at)
+                | (
+                    (ChatMessage.created_at == anchor.created_at)
+                    & (ChatMessage.id >= anchor.id)
+                )
+            )
+        )
+        return result.rowcount or 0
