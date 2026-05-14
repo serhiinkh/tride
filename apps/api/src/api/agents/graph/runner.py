@@ -232,23 +232,35 @@ def _from_custom(payload: Any) -> AgentEvent | None:
 
 
 _CITATION_RE = re.compile(r"\[(\d+)\]")
+# Matches leaked source-node annotations like `[walker: AI Pipeline.docx]`,
+# `[deep_diver: ...]`, `[searcher: ...]`. The synthesizer's prompt
+# explicitly forbids these, but Gemini will occasionally still emit them
+# by mirroring the section-header pattern in the evidence. Strip
+# defensively. Anchored on the known node names to avoid eating
+# legitimate user prose like `[note: ...]`.
+_LEAKED_LABEL_RE = re.compile(
+    r"\s*\[(?:walker|searcher|deep_diver)\b[^\]]*\]",
+    re.IGNORECASE,
+)
 _PUNCT_TIDY_RE = re.compile(r"\s+([.,;:!?])")
 _DOUBLE_SPACE_RE = re.compile(r"  +")
 
 
 def _strip_phantom_citations(text: str, valid_count: int) -> str:
     """Remove `[N]` markers where N is outside the valid citation range
-    [1, valid_count]. Tidies up the whitespace artifacts left behind
-    (space before punctuation, double spaces). Conservative — touches
-    only obvious cases."""
+    [1, valid_count] AND any `[walker: ...]` / `[deep_diver: ...]` /
+    `[searcher: ...]` source-node labels the model leaked from the
+    evidence section headers. Tidies up the whitespace artifacts left
+    behind (space before punctuation, double spaces)."""
     if not text:
         return text
 
-    def _replace(m: re.Match[str]) -> str:
+    def _replace_phantom(m: re.Match[str]) -> str:
         n = int(m.group(1))
         return m.group(0) if 1 <= n <= valid_count else ""
 
-    cleaned = _CITATION_RE.sub(_replace, text)
+    cleaned = _CITATION_RE.sub(_replace_phantom, text)
+    cleaned = _LEAKED_LABEL_RE.sub("", cleaned)
     cleaned = _PUNCT_TIDY_RE.sub(r"\1", cleaned)
     cleaned = _DOUBLE_SPACE_RE.sub(" ", cleaned)
     return cleaned

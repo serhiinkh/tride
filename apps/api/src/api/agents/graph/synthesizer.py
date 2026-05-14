@@ -50,14 +50,22 @@ _SYSTEM_PROMPT = (
     "carries `[N]` labels), write the ENTIRE answer with NO `[N]` "
     "markers at all. Inventing numbers is the worst possible failure "
     "mode — they render as broken badges in the UI.\n"
-    "- Evidence labeled `walker:` is corpus structure (folder tree, "
-    "file lists with summaries). Use it to give shape to the answer "
-    "but DO NOT cite walker entries with `[N]`. Walker entries have "
-    "no `[N]` label.\n"
-    "- Evidence labeled `searcher:` carries the citable chunks "
-    "(those have `[N]` labels). Evidence labeled `deep_diver:` is "
-    "background reading you may quote / paraphrase — but it has no "
-    "`[N]` labels, so do not cite it with `[N]` either.\n\n"
+    "- Evidence sections are separated by `--- WALKER — ... ---` / "
+    "`--- SEARCHER — ... ---` / `--- DEEP_DIVER — ... ---` headers. "
+    "Those headers and the section names (walker / searcher / deep_diver) "
+    "are INTERNAL scaffolding for you to reason with — NEVER reproduce "
+    "them in your answer. In particular, do NOT write `[walker: X]`, "
+    "`[deep_diver: Y]`, `[searcher: Z]`, or any other bracketed "
+    "label that names a source node or a filename. The ONLY square-"
+    "bracket pattern you may emit is `[N]` for a citation digit you "
+    "actually see in the evidence.\n"
+    "- WALKER evidence is corpus structure (folder tree, file lists "
+    "with summaries). Use it to give shape to the answer but it has "
+    "no `[N]` labels and is NOT citable.\n"
+    "- SEARCHER evidence carries the citable chunks (those have `[N]` "
+    "labels). DEEP_DIVER evidence is background reading you may quote "
+    "or paraphrase — but it also has no `[N]` labels, so do not cite "
+    "it with `[N]` either.\n\n"
     "Answer style:\n"
     "- Match length to question complexity. Specific factual "
     "questions stay concise (2-4 sentences).\n"
@@ -151,8 +159,13 @@ def _build_user_prompt(state: AgentState) -> str:
     citation_index = 0  # cumulative across SEARCHER evidence only
     total_chars = 0
     for ev in state.evidence:
-        header = f"[{ev.source_node}] {ev.summary}".strip()
-        blocks.append(f"### {header}")
+        # Section header uses a non-bracket separator so the model can't
+        # confuse the source-node label for a citation pattern. Earlier
+        # answers leaked `[walker: file.docx]` markers because the
+        # bracketed section labels looked too much like the [N] citation
+        # syntax — even the system-prompt rule wasn't enough on its own.
+        header = f"{ev.source_node.upper()} — {ev.summary}".strip()
+        blocks.append(f"--- {header} ---")
 
         if ev.source_node == "walker":
             walker_block = _render_walker(ev)
