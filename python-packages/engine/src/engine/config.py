@@ -1,6 +1,7 @@
 from functools import lru_cache
 from typing import Literal
 
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -8,7 +9,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     # core
-    database_url: str = "postgresql+psycopg://rag:rag@localhost:5432/rag"
+    database_url: str = "postgresql+psycopg://rag:rag@localhost:15432/rag"
     embedding_dim: int = 768
     max_file_bytes: int = 50 * 1024 * 1024
     # Hard cap on the parsed text size of a single document. Bytes-on-disk
@@ -75,13 +76,21 @@ class Settings(BaseSettings):
     jwt_cookie_secure: bool = False  # flip to True behind HTTPS
 
     # Base URL of the web UI (used for invitation links). In dev the Vite
-    # server lives at :5173 and proxies /v1 to the API; in prod set this to
-    # the public app origin.
-    web_base_url: str = "http://localhost:5173"
+    # server lives at :15173 and proxies /v1 to the API; in prod set this to
+    # the public app origin. (Tride uses the `1xxxx` port scheme — see
+    # docs/PORTS.md.)
+    #
+    # Accepts BOTH `WEB_URL` (the local-dev convention shared with the
+    # Vite config) and `WEB_BASE_URL` (the cloud-deploy convention used
+    # by Terraform). First match wins; default is the dev URL.
+    web_base_url: str = Field(
+        default="http://localhost:15173",
+        validation_alias=AliasChoices("WEB_BASE_URL", "WEB_URL"),
+    )
 
     # local backends
     local_storage_dir: str = "./data/files"
-    redis_url: str = "redis://localhost:6379/0"
+    redis_url: str = "redis://localhost:16379/0"
 
     # gcp backends
     gcs_bucket: str = ""

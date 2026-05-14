@@ -58,20 +58,27 @@ make install                           # uv sync + pnpm install + restore agent 
 make migrate                           # apply alembic schema
 
 # in three separate terminals:
-make dev                               # FastAPI on :8000 (also brings up postgres+redis)
+make dev                               # FastAPI on :18000 (also brings up postgres+redis)
 make worker                            # local Redis-queue worker
-make web                               # Vite dev server on :5173 (proxies API to :8000)
+make web                               # Vite dev server on :15173 (proxies API to :18000)
 
 # bootstrap the first user (becomes admin):
-curl -X POST localhost:8000/v1/auth/register \
+curl -X POST localhost:18000/v1/auth/register \
      -H "Content-Type: application/json" \
      -d '{"email":"you@example.com","password":"some-password-12345","name":"You"}'
 ```
 
-Open <http://localhost:5173>, log in, and create a project. Upload a
+Open <http://localhost:15173>, log in, and create a project. Upload a
 few documents (PDF, DOCX, MD…), wait for them to flip to **Ready**,
 then start a chat. `make smoke` runs end-to-end automated tests
 against the running stack.
+
+> **Why 5-digit ports?** Tride uses the `1xxxx` scheme so it doesn't
+> collide with other side projects on your laptop (3000, 8000, 5173 are
+> typically taken). Leading digit = project (1 here), last 4 preserve
+> the canonical port (8000 → 18000, 5173 → 15173, 5432 → 15432, 6379
+> → 16379). Full table + how to apply the scheme to other projects:
+> [docs/PORTS.md](docs/PORTS.md).
 
 ## Switching models (Bring your own)
 

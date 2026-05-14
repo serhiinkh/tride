@@ -4,13 +4,35 @@
 # both can coexist on the same DB. Override via env or `make seed-admin EMAIL=… PASSWORD=…`.
 TRIDE_ADMIN_EMAIL    ?= admin@example.com
 TRIDE_ADMIN_PASSWORD ?= tride-admin-password-12345
-TRIDE_API_URL        ?= http://127.0.0.1:8000
 
 # Auto-load .env so targets that cd into a subdir still see DATABASE_URL etc.
+# This is the SINGLE source of truth for ports — see docs/PORTS.md. To switch
+# Tride's port digit, edit .env's four URLs and nothing else.
 ifneq (,$(wildcard .env))
 include .env
 export
 endif
+
+# Sensible fallbacks if .env is missing (fresh clone before `cp .env.example .env`).
+DATABASE_URL ?= postgresql+psycopg://rag:rag@localhost:15432/rag
+REDIS_URL    ?= redis://localhost:16379/0
+API_URL      ?= http://localhost:18000
+WEB_URL      ?= http://localhost:15173
+
+# Derive the bare ports the dev servers + compose port mappings need.
+# `lastword + subst` parses `proto://host:port[/path]` by splitting on `:` and
+# taking the trailing chunk, then strips any `/...` suffix. No shell call —
+# pure Make functions, fast and quotable.
+API_PORT      := $(firstword $(subst /, ,$(lastword $(subst :, ,$(API_URL)))))
+WEB_PORT      := $(firstword $(subst /, ,$(lastword $(subst :, ,$(WEB_URL)))))
+POSTGRES_PORT := $(firstword $(subst /, ,$(lastword $(subst :, ,$(DATABASE_URL)))))
+REDIS_PORT    := $(firstword $(subst /, ,$(lastword $(subst :, ,$(REDIS_URL)))))
+# Re-export the derived ports so docker compose's `${POSTGRES_PORT}` /
+# `${REDIS_PORT}` interpolations in docker-compose.yml see them.
+export POSTGRES_PORT REDIS_PORT API_PORT WEB_PORT
+
+# `seed-admin` curls the API; honor whatever .env said the API URL is.
+TRIDE_API_URL ?= $(API_URL)
 
 help:
 	@echo "Targets:"
@@ -24,7 +46,7 @@ help:
 	@echo "  make dev        Start API with autoreload (depends on: up, migrate)"
 	@echo "  make api        Alias for make dev"
 	@echo "  make worker     Start the worker"
-	@echo "  make web        Start Vite dev server on :5173"
+	@echo "  make web        Start Vite dev server on $(WEB_URL)"
 	@echo "  make build      pnpm turbo build"
 	@echo "  make typecheck  pnpm turbo typecheck"
 	@echo "  make smoke      Run smoke tests against the running stack (needs make dev + make worker)"
@@ -80,7 +102,7 @@ seed-admin:
 	esac
 
 dev: up migrate
-	uv run --package api uvicorn api.main:app --reload --host 0.0.0.0 --port 8000
+	uv run --package api uvicorn api.main:app --reload --host 0.0.0.0 --port $(API_PORT)
 
 api: dev
 

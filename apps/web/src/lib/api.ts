@@ -3,7 +3,7 @@
  *
  * Auth is cookie-based — `credentials: "include"` sends the HttpOnly session
  * cookie set by /v1/auth/login. The Vite dev server proxies /v1, /healthz,
- * and /_internal to the API on :8000 so the browser sees both as same-origin
+ * and /_internal to the API on :18000 so the browser sees both as same-origin
  * (no CORS config required for dev).
  *
  * Namespaces land alongside the UI increments that consume them:

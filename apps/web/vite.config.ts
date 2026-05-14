@@ -1,24 +1,37 @@
 import path from "node:path";
-import { defineConfig } from "vite";
+import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react";
 
-export default defineConfig({
-  plugins: [react()],
-  resolve: {
-    alias: {
-      "@": path.resolve(__dirname, "./src"),
+// .env lives at the repo root, not in apps/web. The empty third arg
+// to loadEnv loads ALL keys (the default `VITE_` prefix filter would
+// hide our shared API_URL / WEB_URL). See docs/PORTS.md for the
+// single-source-of-truth rationale.
+const REPO_ROOT = path.resolve(__dirname, "../..");
+
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, REPO_ROOT, "");
+  const apiUrl = env.API_URL || "http://localhost:18000";
+  const webUrl = env.WEB_URL || "http://localhost:15173";
+  const webPort = Number(new URL(webUrl).port) || 15173;
+
+  return {
+    plugins: [react()],
+    resolve: {
+      alias: {
+        "@": path.resolve(__dirname, "./src"),
+      },
     },
-  },
-  server: {
-    port: 5173,
-    proxy: {
-      "/v1": "http://localhost:8000",
-      "/_internal": "http://localhost:8000",
-      "/healthz": "http://localhost:8000",
+    server: {
+      port: webPort,
+      proxy: {
+        "/v1": apiUrl,
+        "/_internal": apiUrl,
+        "/healthz": apiUrl,
+      },
     },
-  },
-  build: {
-    outDir: "dist",
-    emptyOutDir: true,
-  },
+    build: {
+      outDir: "dist",
+      emptyOutDir: true,
+    },
+  };
 });

@@ -2,7 +2,8 @@
 
 These tests run against a *live* stack — start `make dev` and `make worker` in
 two terminals before invoking `make smoke`. The API URL defaults to
-http://127.0.0.1:8000 and can be overridden via SMOKE_API_URL.
+http://127.0.0.1:18000 (Tride's 5-digit `1xxxx` port scheme — see
+docs/PORTS.md) and can be overridden via SMOKE_API_URL.
 
 Auth is cookie-based. The session-scoped `admin_session` fixture logs in (or
 bootstraps if needed) using the **shared dev admin** credentials. Manual UI
@@ -28,7 +29,13 @@ ADMIN_PASSWORD = os.environ.get("TRIDE_ADMIN_PASSWORD", "tride-admin-password-12
 
 @pytest.fixture(scope="session")
 def api_url() -> str:
-    url = os.environ.get("SMOKE_API_URL", "http://127.0.0.1:8000")
+    # Resolution order: explicit SMOKE_API_URL → shared API_URL from
+    # .env → hardcoded fallback for fresh-clone safety. Lets you point
+    # smoke at a non-default port by editing .env once.
+    url = os.environ.get(
+        "SMOKE_API_URL",
+        os.environ.get("API_URL", "http://127.0.0.1:18000"),
+    )
     try:
         httpx.get(f"{url}/healthz", timeout=2.0).raise_for_status()
     except (httpx.HTTPError, httpx.ConnectError) as e:

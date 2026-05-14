@@ -6,7 +6,11 @@ services:
       POSTGRES_PASSWORD: rag
       POSTGRES_DB: rag
     ports:
-      - "5444:5432"
+      # Host port comes from `POSTGRES_PORT` (Makefile derives it from
+      # DATABASE_URL in .env — single source of truth, see docs/PORTS.md).
+      # Default 15432 if .env / Makefile aren't in play (e.g. someone
+      # running `docker compose up` directly).
+      - "${POSTGRES_PORT:-15432}:5432"
     volumes:
       - pg_data:/var/lib/postgresql/data
     healthcheck:
@@ -18,7 +22,8 @@ services:
   redis:
     image: redis:7-alpine
     ports:
-      - "6380:6379"
+      # Host port from REDIS_PORT (derived from REDIS_URL by Makefile).
+      - "${REDIS_PORT:-16379}:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s

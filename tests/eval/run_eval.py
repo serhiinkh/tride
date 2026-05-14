@@ -49,7 +49,16 @@ log = logging.getLogger("eval")
 logging.basicConfig(level=logging.INFO, format="%(message)s")
 
 
-API_URL = os.environ.get("EVAL_API_URL", os.environ.get("SMOKE_API_URL", "http://127.0.0.1:8000"))
+# Resolution order: explicit EVAL_API_URL / SMOKE_API_URL overrides → shared
+# API_URL from .env → hardcoded fallback. Single .env edit retargets all of
+# smoke / eval / Makefile.
+API_URL = os.environ.get(
+    "EVAL_API_URL",
+    os.environ.get(
+        "SMOKE_API_URL",
+        os.environ.get("API_URL", "http://127.0.0.1:18000"),
+    ),
+)
 ADMIN_EMAIL = os.environ.get("TRIDE_ADMIN_EMAIL", "admin@example.com")
 ADMIN_PASSWORD = os.environ.get("TRIDE_ADMIN_PASSWORD", "tride-admin-password-12345")
 QUESTIONS_PATH = Path(__file__).parent / "questions.yaml"

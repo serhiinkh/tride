@@ -10,9 +10,9 @@ All operator workflows go through the root `Makefile`. The Makefile auto-loads `
 make install              # uv sync + pnpm install + restore agent skills
 make up / make down       # Postgres + Redis (docker compose)
 make migrate              # alembic upgrade head (run from python-packages/engine/)
-make dev                  # API on :8000 with autoreload (depends on: up, migrate)
+make dev                  # API on :18000 with autoreload (depends on: up, migrate)
 make worker               # Redis-queue worker
-make web                  # Vite dev server on :5173 (proxies /v1, /healthz, /_internal to :8000)
+make web                  # Vite dev server on :15173 (proxies /v1, /healthz, /_internal to :18000)
 make smoke                # Run smoke tests against the running stack (needs make dev + make worker)
 make eval                 # Run agent eval suite (curated questions + LLM-judge; needs make dev + a project)
 make typecheck            # turbo typecheck across JS workspace
@@ -204,7 +204,7 @@ Citation indexing: only the searcher emits `Evidence.citations` (CitationDTOs). 
 - Service files (`apps/api/src/api/services/*.py`) start with `from __future__ import annotations`. Without it, methods named `list()` would shadow `list[T]` in type annotations and break at class definition time.
 - Single `uv.lock` at repo root covers all four Python packages. Per-app Dockerfiles use `uv sync --package <name> --frozen` to install only that app's deps.
 - Per-app Dockerfiles (`apps/api/Dockerfile`, `apps/worker/Dockerfile`) build with **repo root as build context** so they can copy `python-packages/engine/` and the workspace lock. Web has no Dockerfile yet (deploy as static).
-- The api does not serve the Vite bundle. Run `make web` for the UI; Vite dev server proxies `/v1`, `/healthz`, `/_internal` to `:8000`.
+- The api does not serve the Vite bundle. Run `make web` for the UI; Vite dev server proxies `/v1`, `/healthz`, `/_internal` to `:18000`. Tride lives on the `1xxxx` port range so it doesn't collide with other side projects (8000/5173/5432/6379 are typically taken). See `docs/PORTS.md` for the full table.
 - `WORKER_MODE=true` on the api process exposes only `/_internal/jobs` (Pub/Sub push handler) — used in cloud where api and worker are separate Cloud Run services pointing at the same image. Locally, the api always exposes both.
 - Backends behind protocols: storage (`local | gcs`), queue (`redis | pubsub`), secrets (`env | gcp`). Selected by `*_BACKEND` env vars in `engine/config.py`. Adding a third backend means implementing the protocol in `engine/<area>/<name>.py` and wiring it in `engine/<area>/__init__.py`.
 - **Bring your own model**: `LLM_PROVIDER` and `EMBEDDING_PROVIDER` switch between `gemini` (default) and `openai_compat` (anything OpenAI-API-shaped — Ollama, vLLM, OpenRouter, OpenAI Inc.). See README "Switching models" for the env block + the embedding-dim lookup table.
