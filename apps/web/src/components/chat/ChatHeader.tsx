@@ -2,11 +2,10 @@ import {
   Check,
   ChevronDown,
   MessageSquarePlus,
-  MoreVertical,
   Pencil,
   Trash2,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 
@@ -14,8 +13,6 @@ import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import {
@@ -33,111 +30,56 @@ type Props = {
 };
 
 /**
- * Slim header above the chat messages. A 3-dots actions menu (Rename /
- * Delete) sits to the left of the chat title; the title itself is a
- * dropdown trigger that opens the chat-switcher list. The two are split so
- * the title only carries one purpose (switching chats), and the title's
- * hover background only covers the title text.
+ * Slim header above the chat messages: a "new chat" icon + the chat-title
+ * dropdown. The dropdown doubles as the chat-management surface — each
+ * row shows a checkmark, the title, and rename / delete icons that
+ * appear on hover.
  */
 export function ChatHeader({ projectId, chat }: Props) {
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(chat.title);
-
   return (
     <header className="flex h-12 items-center gap-1 border-b border-border px-3">
-      {editing ? (
-        <RenameInput
-          projectId={projectId}
-          chat={chat}
-          draft={draft}
-          setDraft={setDraft}
-          onDone={() => setEditing(false)}
-        />
-      ) : (
-        <>
-          <ChatActionsMenu
-            projectId={projectId}
-            chat={chat}
-            onRename={() => {
-              setDraft(chat.title);
-              setEditing(true);
-            }}
-          />
-          <ChatTitleDropdown projectId={projectId} chat={chat} />
-        </>
-      )}
+      <NewChatButton projectId={projectId} />
+      <ChatTitleDropdown projectId={projectId} chat={chat} />
     </header>
   );
 }
 
-function ChatActionsMenu({
-  projectId,
-  chat,
-  onRename,
-}: {
-  projectId: string;
-  chat: Chat;
-  onRename: () => void;
-}) {
-  const navigate = useNavigate();
-  const deleteChat = useDeleteChat(projectId);
-
-  const onDelete = () => {
-    // Navigate FIRST so ChatView unmounts cleanly. Otherwise the cache
-    // invalidation triggers `useChat` to refetch the now-deleted chat and
-    // briefly renders a "Chat not found" error before the navigate lands.
-    // ChatEmptyState picks the next-most-recent on landing.
-    navigate(`/projects/${projectId}/chat`, { replace: true });
-    deleteChat.mutate(chat.id, {
-      onSuccess: () => toast.success("Chat deleted"),
-      onError: (err) =>
-        toast.error("Delete failed", { description: err.message }),
-    });
-  };
-
+function NewChatButton({ projectId }: { projectId: string }) {
+  const createChat = useCreateChat(projectId);
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="size-8"
-          aria-label="Chat actions"
-          title="Chat actions"
-        >
-          <MoreVertical className="size-4" />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-44">
-        <DropdownMenuItem onSelect={onRename} className="gap-2">
-          <Pencil className="size-3.5" /> Rename
-        </DropdownMenuItem>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem
-          onSelect={onDelete}
-          disabled={deleteChat.isPending}
-          className="gap-2 text-destructive focus:text-destructive"
-        >
-          <Trash2 className="size-3.5" /> Delete
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <Button
+      variant="ghost"
+      size="icon"
+      className="size-8"
+      aria-label="New chat"
+      title="New chat"
+      disabled={createChat.isPending}
+      onClick={() =>
+        createChat.mutate(undefined, {
+          onError: (err) =>
+            toast.error("Could not start chat", { description: err.message }),
+        })
+      }
+    >
+      <MessageSquarePlus className="size-4" />
+    </Button>
   );
 }
 
 function ChatTitleDropdown({ projectId, chat }: { projectId: string; chat: Chat }) {
-  const navigate = useNavigate();
   const chats = useChats(projectId);
-  const createChat = useCreateChat(projectId);
-
-  const onNewChat = () =>
-    createChat.mutate(undefined, {
-      onError: (err) =>
-        toast.error("Could not start chat", { description: err.message }),
-    });
+  // Track which row (if any) is currently in inline-rename mode. One at a
+  // time — clicking pencil on another row cancels the previous edit.
+  const [renamingId, setRenamingId] = useState<string | null>(null);
 
   return (
-    <DropdownMenu>
+    <DropdownMenu
+      onOpenChange={(open) => {
+        // Always exit rename mode when the dropdown closes so the next
+        // open starts clean (no stale draft).
+        if (!open) setRenamingId(null);
+      }}
+    >
       <DropdownMenuTrigger asChild>
         {/* `inline-flex` + `max-w-md` so the hover background hugs the title
             text instead of stretching across the whole header row. */}
@@ -149,85 +91,205 @@ function ChatTitleDropdown({ projectId, chat }: { projectId: string; chat: Chat 
           <ChevronDown className="size-4 flex-shrink-0 text-muted-foreground" />
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-72">
+      <DropdownMenuContent align="start" className="w-80 p-1">
         <div className="max-h-72 overflow-y-auto">
           {chats.data?.map((c) => (
-            <DropdownMenuItem
+            <ChatRow
               key={c.id}
-              onSelect={() => navigate(`/projects/${projectId}/chat/${c.id}`)}
-              className="gap-2"
-            >
-              <Check
-                className={cn(
-                  "size-3.5 flex-shrink-0",
-                  c.id === chat.id ? "opacity-100" : "opacity-0",
-                )}
-              />
-              <span className="truncate">{c.title}</span>
-            </DropdownMenuItem>
+              projectId={projectId}
+              chat={c}
+              isCurrent={c.id === chat.id}
+              isRenaming={renamingId === c.id}
+              onStartRename={() => setRenamingId(c.id)}
+              onEndRename={() => setRenamingId(null)}
+            />
           ))}
         </div>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem
-          onSelect={onNewChat}
-          disabled={createChat.isPending}
-          className="gap-2"
-        >
-          <MessageSquarePlus className="size-3.5" />
-          New chat
-        </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );
 }
 
-function RenameInput({
+function ChatRow({
   projectId,
   chat,
-  draft,
-  setDraft,
+  isCurrent,
+  isRenaming,
+  onStartRename,
+  onEndRename,
+}: {
+  projectId: string;
+  chat: Chat;
+  isCurrent: boolean;
+  isRenaming: boolean;
+  onStartRename: () => void;
+  onEndRename: () => void;
+}) {
+  const navigate = useNavigate();
+  const deleteChat = useDeleteChat(projectId);
+
+  const onDelete = () => {
+    // Navigate FIRST when deleting the current chat so ChatView unmounts
+    // cleanly. Otherwise the cache invalidation triggers `useChat` to
+    // refetch the now-deleted chat and briefly renders a "Chat not
+    // found" error before the navigate lands. ChatEmptyState picks the
+    // next-most-recent on landing.
+    if (isCurrent) {
+      navigate(`/projects/${projectId}/chat`, { replace: true });
+    }
+    deleteChat.mutate(chat.id, {
+      onSuccess: () => toast.success("Chat deleted"),
+      onError: (err) =>
+        toast.error("Delete failed", { description: err.message }),
+    });
+  };
+
+  if (isRenaming) {
+    return (
+      <RowRenameInput
+        projectId={projectId}
+        chat={chat}
+        onDone={onEndRename}
+      />
+    );
+  }
+
+  return (
+    // `group` so the action icons can fade in on row hover. Using a div
+    // (not DropdownMenuItem) so the icons can have their own click
+    // handlers without triggering row navigation.
+    <div
+      className={cn(
+        "group flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-accent",
+        isCurrent && "bg-accent/40",
+      )}
+      onClick={() => navigate(`/projects/${projectId}/chat/${chat.id}`)}
+    >
+      <Check
+        className={cn(
+          "size-3.5 flex-shrink-0",
+          isCurrent ? "opacity-100" : "opacity-0",
+        )}
+      />
+      <span className="flex-1 truncate">{chat.title}</span>
+      <div className="ml-auto flex flex-shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+        <RowIconButton
+          label="Rename"
+          onClick={(e) => {
+            e.stopPropagation();
+            onStartRename();
+          }}
+        >
+          <Pencil className="size-3.5" />
+        </RowIconButton>
+        <RowIconButton
+          label="Delete"
+          destructive
+          disabled={deleteChat.isPending}
+          onClick={(e) => {
+            e.stopPropagation();
+            onDelete();
+          }}
+        >
+          <Trash2 className="size-3.5" />
+        </RowIconButton>
+      </div>
+    </div>
+  );
+}
+
+function RowIconButton({
+  label,
+  onClick,
+  children,
+  destructive,
+  disabled,
+}: {
+  label: string;
+  onClick: (e: React.MouseEvent) => void;
+  children: React.ReactNode;
+  destructive?: boolean;
+  disabled?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      disabled={disabled}
+      onClick={onClick}
+      className={cn(
+        "inline-flex size-6 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        destructive
+          ? "hover:text-destructive"
+          : "hover:text-foreground",
+        disabled && "pointer-events-none opacity-50",
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
+function RowRenameInput({
+  projectId,
+  chat,
   onDone,
 }: {
   projectId: string;
   chat: Chat;
-  draft: string;
-  setDraft: (v: string) => void;
   onDone: () => void;
 }) {
+  const [draft, setDraft] = useState(chat.title);
   const rename = useRenameChat(projectId);
+  const ref = useRef<HTMLInputElement>(null);
+
+  // Autofocus + select-all on enter so the user can immediately overwrite
+  // or position the caret with one keystroke.
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.focus();
+    el.select();
+  }, []);
 
   const commit = () => {
     const next = draft.trim();
     onDone();
-    if (!next || next === chat.title) {
-      setDraft(chat.title);
-      return;
-    }
+    if (!next || next === chat.title) return;
     rename.mutate(
       { chatId: chat.id, input: { title: next } },
       {
-        onError: (err) => {
-          setDraft(chat.title);
-          toast.error("Rename failed", { description: err.message });
-        },
+        onError: (err) =>
+          toast.error("Rename failed", { description: err.message }),
       },
     );
   };
 
   return (
-    <input
-      autoFocus
-      value={draft}
-      onChange={(e) => setDraft(e.target.value)}
-      onBlur={commit}
-      onKeyDown={(e) => {
-        if (e.key === "Enter") commit();
-        if (e.key === "Escape") {
-          setDraft(chat.title);
-          onDone();
-        }
-      }}
-      className="ml-2 w-full max-w-md rounded bg-background px-2 py-1 text-base font-medium outline-none ring-1 ring-ring"
-    />
+    <div
+      // Eat clicks so clicking inside the input doesn't bubble to a
+      // parent row navigation handler (and so the dropdown doesn't
+      // close on outside-click misfires).
+      onClick={(e) => e.stopPropagation()}
+      className="px-2 py-1.5"
+    >
+      <input
+        ref={ref}
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            commit();
+          } else if (e.key === "Escape") {
+            e.preventDefault();
+            onDone();
+          }
+        }}
+        className="w-full rounded bg-background px-2 py-1 text-sm outline-none ring-1 ring-ring"
+      />
+    </div>
   );
 }
