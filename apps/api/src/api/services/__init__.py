@@ -24,6 +24,11 @@ from api.services.project_service import (
     ProjectNotFoundError,
     ProjectService,
 )
+from api.services.project_token_service import (
+    InvalidProjectTokenScopesError,
+    ProjectTokenNotFoundError,
+    ProjectTokenService,
+)
 from api.services.search_service import (
     PromptDebugDTO,
     SearchService,
@@ -47,7 +52,10 @@ __all__ = [
     "FolderNotFoundError",
     "FolderService",
     "MemberAlreadyExistsError",
+    "InvalidProjectTokenScopesError",
     "ProjectNotFoundError",
+    "ProjectTokenNotFoundError",
+    "ProjectTokenService",
     "ProjectService",
     "PromptDebugDTO",
     "SearchService",

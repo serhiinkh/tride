@@ -6,7 +6,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
-from api.auth.membership import require_project_member
+from api.auth.project_token import ProjectAccessContext, require_project_read_access
 from api.dependencies import get_search_service
 from api.schemas import (
     HitOut,
@@ -25,7 +25,6 @@ from api.services import (
 router = APIRouter(
     prefix="/v1/projects/{project_id}",
     tags=["search"],
-    dependencies=[Depends(require_project_member())],
 )
 
 
@@ -34,6 +33,7 @@ def search(
     project_id: UUID,
     body: SearchRequest,
     store_id: UUID | None = Query(default=None),
+    _: ProjectAccessContext = Depends(require_project_read_access("search:read")),
     svc: SearchService = Depends(get_search_service),
 ) -> SearchResponse:
     try:
@@ -54,8 +54,9 @@ def search(
 
 @router.post("/query", response_model=QueryResponse)
 def query(
-    project_id: UUID,  # noqa: ARG001 -- path param needed for membership dep
+    project_id: UUID,  # noqa: ARG001 -- path param needed for auth dep
     body: QueryRequest,
+    _: ProjectAccessContext = Depends(require_project_read_access("search:read")),
     svc: SearchService = Depends(get_search_service),
 ) -> QueryResponse:
     result = svc.summarize(

@@ -14,6 +14,7 @@ from fastapi.responses import Response
 from urllib.parse import quote
 
 from api.auth.membership import require_project_member
+from api.auth.project_token import ProjectAccessContext, require_project_read_access
 from api.dependencies import get_file_service
 from api.schemas import (
     AttachmentOut,
@@ -34,13 +35,13 @@ from api.services.file_service import FolderNotFoundError
 router = APIRouter(
     prefix="/v1/projects/{project_id}/files",
     tags=["files"],
-    dependencies=[Depends(require_project_member())],
 )
 
 
 @router.post("", response_model=FileOut, status_code=status.HTTP_201_CREATED)
 async def upload_file(
     project_id: UUID,
+    _: object = Depends(require_project_member()),
     file: UploadFile = File(...),
     chunking_strategy: str | None = Form(default=None),
     attributes: str | None = Form(default=None),
@@ -76,6 +77,7 @@ def list_files(
     project_id: UUID,
     folder_id: UUID | None = Query(default=None),
     root_only: bool = Query(default=False),
+    _: ProjectAccessContext = Depends(require_project_read_access("files:read")),
     files: FileService = Depends(get_file_service),
 ) -> list[FileOut]:
     """List files in the project. By default returns every file (used by the
@@ -91,6 +93,7 @@ def list_files(
 def get_file(
     project_id: UUID,
     file_id: UUID,
+    _: ProjectAccessContext = Depends(require_project_read_access("files:read")),
     files: FileService = Depends(get_file_service),
 ) -> FileOut:
     try:
@@ -104,6 +107,7 @@ def update_file_attributes(
     project_id: UUID,
     file_id: UUID,
     body: FileAttributesUpdate,
+    _: object = Depends(require_project_member()),
     files: FileService = Depends(get_file_service),
 ) -> FileOut:
     try:
@@ -120,6 +124,7 @@ def update_file_attributes(
 def download_file(
     project_id: UUID,
     file_id: UUID,
+    _: object = Depends(require_project_member()),
     files: FileService = Depends(get_file_service),
 ) -> Response:
     """Stream the original uploaded bytes back. Used by the citation panel's
@@ -142,6 +147,7 @@ def download_file(
 def delete_file(
     project_id: UUID,
     file_id: UUID,
+    _: object = Depends(require_project_member()),
     files: FileService = Depends(get_file_service),
 ):
     try:
@@ -159,6 +165,7 @@ def list_chunks(
     offset: int = Query(default=0, ge=0),
     around_chunk_id: UUID | None = Query(default=None),
     window: int = Query(default=1, ge=0, le=10),
+    _: ProjectAccessContext = Depends(require_project_read_access("files:read")),
     files: FileService = Depends(get_file_service),
 ) -> list[ChunkOut]:
     """List chunks for a file. Two modes:

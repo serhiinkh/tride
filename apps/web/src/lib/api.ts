@@ -87,6 +87,29 @@ export type Project = {
 export type ProjectCreateInput = { name: string; description?: string };
 export type ProjectUpdateInput = { name?: string; description?: string };
 
+export type ProjectTokenScope = "search:read" | "files:read";
+
+export type ProjectToken = {
+  id: string;
+  project_id: string;
+  created_by_user_id: string;
+  name: string;
+  token_prefix: string;
+  scopes: ProjectTokenScope[];
+  created_at: string;
+  expires_at: string | null;
+  revoked_at: string | null;
+  last_used_at: string | null;
+};
+
+export type ProjectTokenCreateInput = {
+  name: string;
+  scopes: ProjectTokenScope[];
+  expires_at?: string | null;
+};
+
+export type ProjectTokenCreated = ProjectToken & { token: string };
+
 export type AttachmentStatus = "in_progress" | "completed" | "failed";
 
 export type Attachment = {
@@ -412,6 +435,22 @@ export const api = {
     ): Promise<{ activation_url: string }> =>
       apiFetch(`/v1/projects/${projectId}/members/${userId}/resend-invite`, {
         method: "POST",
+      }),
+  },
+  projectTokens: {
+    list: (projectId: string): Promise<ProjectToken[]> =>
+      apiFetch(`/v1/projects/${projectId}/tokens`),
+    create: (
+      projectId: string,
+      input: ProjectTokenCreateInput,
+    ): Promise<ProjectTokenCreated> =>
+      apiFetch(`/v1/projects/${projectId}/tokens`, {
+        method: "POST",
+        body: JSON.stringify(input),
+      }),
+    revoke: (projectId: string, tokenId: string): Promise<void> =>
+      apiFetch(`/v1/projects/${projectId}/tokens/${tokenId}`, {
+        method: "DELETE",
       }),
   },
 };

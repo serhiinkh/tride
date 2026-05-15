@@ -10,6 +10,7 @@ from api.routers.projects import (
     folders_router,
     members_router,
     search_router,
+    tokens_router,
 )
 from engine.config import get_settings
 from engine import ingestion  # noqa: F401  -- registers task handlers (worker mode needs them)
@@ -39,4 +40,5 @@ else:
     app.include_router(folders_router)
     app.include_router(search_router)
     app.include_router(chats_router)
+    app.include_router(tokens_router)
     app.include_router(internal.router)

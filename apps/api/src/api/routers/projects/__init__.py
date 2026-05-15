@@ -4,6 +4,7 @@ from api.routers.projects.files import router as files_router
 from api.routers.projects.folders import router as folders_router
 from api.routers.projects.members import router as members_router
 from api.routers.projects.search import router as search_router
+from api.routers.projects.tokens import router as tokens_router
 
 __all__ = [
     "chats_router",
@@ -12,4 +13,5 @@ __all__ = [
     "folders_router",
     "members_router",
     "search_router",
+    "tokens_router",
 ]

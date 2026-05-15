@@ -73,6 +73,38 @@ class ProjectOut(BaseModel):
     your_role: str | None = None  # populated for routes that know the requester's role
 
 
+# --- Project tokens ---
+
+
+ProjectTokenScope = Literal["search:read", "files:read"]
+
+
+class ProjectTokenCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=255)
+    scopes: list[ProjectTokenScope] = Field(
+        default_factory=lambda: ["search:read", "files:read"],
+        min_length=1,
+    )
+    expires_at: datetime | None = None
+
+
+class ProjectTokenOut(BaseModel):
+    id: UUID
+    project_id: UUID
+    created_by_user_id: UUID
+    name: str
+    token_prefix: str
+    scopes: list[str]
+    created_at: datetime
+    expires_at: datetime | None
+    revoked_at: datetime | None
+    last_used_at: datetime | None
+
+
+class ProjectTokenCreatedOut(ProjectTokenOut):
+    token: str
+
+
 # --- Members ---
 
 
