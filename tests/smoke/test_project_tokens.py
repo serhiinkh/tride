@@ -116,15 +116,30 @@ def test_files_read_token_can_list_files_and_chunks(
 def test_search_read_token_can_query_without_cookie(
     admin_session: httpx.Client, admin_project: str
 ) -> None:
+    project_slug = admin_session.get(f"/v1/projects/{admin_project}").json()["slug"]
     token = _create_token(admin_session, admin_project, scopes=["search:read"])["token"]
     r = httpx.post(
-        f"{admin_session.base_url}/v1/projects/{admin_project}/query",
+        f"{admin_session.base_url}/v1/projects/{project_slug}/query",
         headers=_bearer(token),
         json={"query": "anything", "hits": []},
         timeout=10.0,
     )
     assert r.status_code == 200, r.text
     assert "answer" in r.json()
+
+
+def test_project_token_management_accepts_project_slug(
+    admin_session: httpx.Client, admin_project: str
+) -> None:
+    project_slug = admin_session.get(f"/v1/projects/{admin_project}").json()["slug"]
+    created = _create_token(admin_session, project_slug, scopes=["files:read"])
+
+    listed = admin_session.get(f"/v1/projects/{project_slug}/tokens")
+    assert listed.status_code == 200, listed.text
+    assert any(t["id"] == created["id"] for t in listed.json())
+
+    revoked = admin_session.delete(f"/v1/projects/{project_slug}/tokens/{created['id']}")
+    assert revoked.status_code == 204, revoked.text
 
 
 def test_revoked_and_expired_tokens_are_rejected(

@@ -8,6 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from api.repositories import StoreRepository
+from api.slug import is_valid_project_slug, slugify_project_name
 from api.services.auth_service import AuthService
 from engine.config import get_settings
 from engine.dto import ProjectDTO, ProjectMemberDTO
@@ -31,6 +32,14 @@ class CannotRemoveLastOwnerError(RuntimeError):
     """Raised when a removal/demotion would leave a project with zero owners."""
 
 
+class ProjectSlugConflictError(ValueError):
+    """Raised when a project slug is already in use."""
+
+
+class InvalidProjectSlugError(ValueError):
+    """Raised when a generated or explicit slug is invalid."""
+
+
 class ProjectService:
     def __init__(self, session: Session) -> None:
         self._session = session
@@ -40,28 +49,43 @@ class ProjectService:
         self._stores = StoreRepository(session)
 
     def create(
-        self, *, owner_user_id: UUID, name: str, description: str | None = None
+        self,
+        *,
+        owner_user_id: UUID,
+        name: str,
+        slug: str | None = None,
+        description: str | None = None,
     ) -> ProjectDTO:
         """Creates project + owner membership + default store atomically."""
+        project_slug = slug or slugify_project_name(name)
+        if not is_valid_project_slug(project_slug):
+            raise InvalidProjectSlugError(project_slug)
         project = Project(
-            name=name, description=description, created_by_user_id=owner_user_id
+            name=name,
+            slug=project_slug,
+            description=description,
+            created_by_user_id=owner_user_id,
         )
-        self._projects.add(project)
-        self._session.flush()  # populate project.id for FK use below
+        try:
+            self._projects.add(project)
+            self._session.flush()  # populate project.id for FK use below
 
-        self._members.add(
-            ProjectMember(project_id=project.id, user_id=owner_user_id, role="owner")
-        )
+            self._members.add(
+                ProjectMember(project_id=project.id, user_id=owner_user_id, role="owner")
+            )
 
-        default_store = Store(
-            project_id=project.id,
-            name="Default",
-            embedding_dim=get_settings().embedding_dim,
-            is_default=True,
-        )
-        self._stores.add(default_store)
+            default_store = Store(
+                project_id=project.id,
+                name="Default",
+                embedding_dim=get_settings().embedding_dim,
+                is_default=True,
+            )
+            self._stores.add(default_store)
 
-        self._session.commit()
+            self._session.commit()
+        except IntegrityError as e:
+            self._session.rollback()
+            raise ProjectSlugConflictError(project_slug) from e
         return self._to_dto(project, role="owner")
 
     def list_for_user(self, user_id: UUID) -> list[ProjectDTO]:
@@ -74,6 +98,14 @@ class ProjectService:
         row = self._projects.get(project_id)
         if row is None:
             raise ProjectNotFoundError(str(project_id))
+        return self._to_dto(row, role=requester_role)
+
+    def get_by_ref(
+        self, project_ref: str, *, requester_role: str | None = None
+    ) -> ProjectDTO:
+        row = self._projects.get_by_ref(project_ref)
+        if row is None:
+            raise ProjectNotFoundError(project_ref)
         return self._to_dto(row, role=requester_role)
 
     def update(

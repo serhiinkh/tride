@@ -4,6 +4,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, EmailStr, Field
 
+from api.slug import PROJECT_SLUG_PATTERN
+
 
 # --- Auth (browser sessions) ---
 
@@ -56,6 +58,12 @@ class ActivateRequest(BaseModel):
 
 class ProjectCreate(BaseModel):
     name: str = Field(min_length=1, max_length=255)
+    slug: str | None = Field(
+        default=None,
+        min_length=3,
+        max_length=64,
+        pattern=PROJECT_SLUG_PATTERN,
+    )
     description: str | None = None
 
 
@@ -67,6 +75,7 @@ class ProjectUpdate(BaseModel):
 class ProjectOut(BaseModel):
     id: UUID
     name: str
+    slug: str
     description: str | None
     created_by_user_id: UUID
     created_at: datetime

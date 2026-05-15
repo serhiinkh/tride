@@ -24,7 +24,7 @@ export function ProjectCard({ project }: { project: Project }) {
       <Card className="flex flex-col p-5 hover:border-primary/50 transition-colors">
         <div className="flex items-start justify-between gap-2">
           <Link
-            to={`/projects/${project.id}`}
+            to={`/projects/${project.slug}`}
             className="flex-1 min-w-0 group"
           >
             <h3 className="text-base font-semibold tracking-tight group-hover:text-primary transition-colors truncate">
@@ -62,7 +62,11 @@ export function ProjectCard({ project }: { project: Project }) {
           )}
         </p>
 
-        <div className="mt-4 flex items-center justify-between">
+        <p className="mt-2 truncate font-mono text-xs text-muted-foreground">
+          {project.slug}
+        </p>
+
+        <div className="mt-3 flex items-center justify-between">
           <span className="text-xs text-muted-foreground">
             Created {formatRelative(project.created_at)}
           </span>

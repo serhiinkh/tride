@@ -77,6 +77,7 @@ export type ProjectRole = "owner" | "member";
 export type Project = {
   id: string;
   name: string;
+  slug: string;
   description: string | null;
   created_by_user_id: string;
   created_at: string;
@@ -84,7 +85,7 @@ export type Project = {
   your_role: ProjectRole | null;
 };
 
-export type ProjectCreateInput = { name: string; description?: string };
+export type ProjectCreateInput = { name: string; slug?: string; description?: string };
 export type ProjectUpdateInput = { name?: string; description?: string };
 
 export type ProjectTokenScope = "search:read" | "files:read";

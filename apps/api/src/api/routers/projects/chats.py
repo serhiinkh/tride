@@ -43,22 +43,20 @@ router = APIRouter(
 
 @router.get("", response_model=list[ChatOut])
 def list_chats(
-    project_id: UUID,
     ctx: MemberContext = Depends(require_project_member()),
     svc: ChatService = Depends(get_chat_service),
 ) -> list[ChatOut]:
-    return [_chat_to_out(c) for c in svc.list(project_id=project_id, user_id=ctx.user.id)]
+    return [_chat_to_out(c) for c in svc.list(project_id=ctx.project_id, user_id=ctx.user.id)]
 
 
 @router.post("", response_model=ChatOut, status_code=status.HTTP_201_CREATED)
 def create_chat(
-    project_id: UUID,
     body: ChatCreate,
     ctx: MemberContext = Depends(require_project_member()),
     svc: ChatService = Depends(get_chat_service),
 ) -> ChatOut:
     try:
-        dto = svc.create(project_id=project_id, user_id=ctx.user.id, title=body.title)
+        dto = svc.create(project_id=ctx.project_id, user_id=ctx.user.id, title=body.title)
     except ChatTitleTooLongError as e:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(e))
     return _chat_to_out(dto)
@@ -66,7 +64,6 @@ def create_chat(
 
 @router.get("/{chat_id}", response_model=ChatWithMessagesOut)
 def get_chat(
-    project_id: UUID,  # noqa: ARG001 -- path param needed for membership dep
     chat_id: UUID,
     ctx: MemberContext = Depends(require_project_member()),
     svc: ChatService = Depends(get_chat_service),
@@ -85,7 +82,6 @@ def get_chat(
 
 @router.delete("/{chat_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_chat(
-    project_id: UUID,  # noqa: ARG001
     chat_id: UUID,
     ctx: MemberContext = Depends(require_project_member()),
     svc: ChatService = Depends(get_chat_service),
@@ -98,7 +94,6 @@ def delete_chat(
 
 @router.post("/{chat_id}/messages", response_model=MessagePairOut, status_code=status.HTTP_201_CREATED)
 def send_message(
-    project_id: UUID,  # noqa: ARG001
     chat_id: UUID,
     body: SendMessageRequest,
     ctx: MemberContext = Depends(require_project_member()),
@@ -121,7 +116,6 @@ def send_message(
 
 @router.post("/{chat_id}/messages/stream")
 def send_message_stream(
-    project_id: UUID,  # noqa: ARG001
     chat_id: UUID,
     body: SendMessageRequest,
     ctx: MemberContext = Depends(require_project_member()),
@@ -186,7 +180,6 @@ def send_message_stream(
 
 @router.patch("/{chat_id}", response_model=ChatOut)
 def rename_chat(
-    project_id: UUID,  # noqa: ARG001
     chat_id: UUID,
     body: ChatRename,
     ctx: MemberContext = Depends(require_project_member()),

@@ -9,6 +9,7 @@ class ProjectDTO(BaseModel):
 
     id: UUID
     name: str
+    slug: str
     description: str | None
     created_by_user_id: UUID
     created_at: datetime

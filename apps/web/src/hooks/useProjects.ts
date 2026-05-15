@@ -33,6 +33,7 @@ export function useCreateProject() {
     onSuccess: (project) => {
       qc.invalidateQueries({ queryKey: LIST_KEY });
       qc.setQueryData(detailKey(project.id), project);
+      qc.setQueryData(detailKey(project.slug), project);
     },
   });
 }
@@ -44,6 +45,8 @@ export function useUpdateProject(id: string) {
     onSuccess: (project) => {
       qc.invalidateQueries({ queryKey: LIST_KEY });
       qc.setQueryData(detailKey(id), project);
+      qc.setQueryData(detailKey(project.id), project);
+      qc.setQueryData(detailKey(project.slug), project);
     },
   });
 }

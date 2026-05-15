@@ -81,6 +81,13 @@ export function ProjectSettingsTab() {
             {...form.register("name")}
             error={form.formState.errors.name?.message}
           />
+          <FieldRow
+            id="settings-slug"
+            label="Slug"
+            value={project.data.slug}
+            disabled
+            readOnly
+          />
           <div className="space-y-1.5">
             <Label htmlFor="settings-description">Description</Label>
             <Textarea
@@ -109,7 +116,9 @@ export function ProjectSettingsTab() {
         </form>
       </Card>
 
-      {isOwner && projectId && <ProjectTokensCard projectId={projectId} />}
+      {isOwner && projectId && (
+        <ProjectTokensCard projectId={projectId} projectSlug={project.data.slug} />
+      )}
 
       {isOwner && (
         <Card className="border-destructive/50 p-6">
@@ -148,7 +157,13 @@ export function ProjectSettingsTab() {
 
 const DEFAULT_SCOPES: ProjectTokenScope[] = ["search:read", "files:read"];
 
-function ProjectTokensCard({ projectId }: { projectId: string }) {
+function ProjectTokensCard({
+  projectId,
+  projectSlug,
+}: {
+  projectId: string;
+  projectSlug: string;
+}) {
   const tokens = useProjectTokens(projectId);
   const createToken = useCreateProjectToken(projectId);
   const revokeToken = useRevokeProjectToken(projectId);
@@ -211,6 +226,9 @@ function ProjectTokensCard({ projectId }: { projectId: string }) {
           <h2 className="text-base font-semibold">Project tokens</h2>
           <p className="mt-0.5 text-xs text-muted-foreground">
             Read-only service credentials for MCP and API clients.
+          </p>
+          <p className="mt-2 font-mono text-xs text-muted-foreground">
+            Project ref: {projectSlug}
           </p>
         </div>
       </div>

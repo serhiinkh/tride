@@ -30,15 +30,14 @@ router = APIRouter(
 
 @router.post("/search", response_model=SearchResponse)
 def search(
-    project_id: UUID,
     body: SearchRequest,
     store_id: UUID | None = Query(default=None),
-    _: ProjectAccessContext = Depends(require_project_read_access("search:read")),
+    ctx: ProjectAccessContext = Depends(require_project_read_access("search:read")),
     svc: SearchService = Depends(get_search_service),
 ) -> SearchResponse:
     try:
         hits = svc.search(
-            project_id=project_id,
+            project_id=ctx.project_id,
             query=body.query,
             top_k=body.top_k,
             score_threshold=body.score_threshold,
@@ -54,7 +53,6 @@ def search(
 
 @router.post("/query", response_model=QueryResponse)
 def query(
-    project_id: UUID,  # noqa: ARG001 -- path param needed for auth dep
     body: QueryRequest,
     _: ProjectAccessContext = Depends(require_project_read_access("search:read")),
     svc: SearchService = Depends(get_search_service),

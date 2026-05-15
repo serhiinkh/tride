@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Upload
 from fastapi.responses import Response
 from urllib.parse import quote
 
-from api.auth.membership import require_project_member
+from api.auth.membership import MemberContext, require_project_member
 from api.auth.project_token import ProjectAccessContext, require_project_read_access
 from api.dependencies import get_file_service
 from api.schemas import (
@@ -40,8 +40,7 @@ router = APIRouter(
 
 @router.post("", response_model=FileOut, status_code=status.HTTP_201_CREATED)
 async def upload_file(
-    project_id: UUID,
-    _: object = Depends(require_project_member()),
+    member: MemberContext = Depends(require_project_member()),
     file: UploadFile = File(...),
     chunking_strategy: str | None = Form(default=None),
     attributes: str | None = Form(default=None),
@@ -52,8 +51,8 @@ async def upload_file(
     data = await file.read()
     try:
         dto = files.upload(
-            project_id=project_id,
-            filename=file.filename or f"upload-{project_id}",
+            project_id=member.project_id,
+            filename=file.filename or f"upload-{member.project_id}",
             mime_type=file.content_type or "application/octet-stream",
             data=data,
             attributes=_parse_json(attributes),
@@ -74,10 +73,9 @@ async def upload_file(
 
 @router.get("", response_model=list[FileOut])
 def list_files(
-    project_id: UUID,
     folder_id: UUID | None = Query(default=None),
     root_only: bool = Query(default=False),
-    _: ProjectAccessContext = Depends(require_project_read_access("files:read")),
+    ctx: ProjectAccessContext = Depends(require_project_read_access("files:read")),
     files: FileService = Depends(get_file_service),
 ) -> list[FileOut]:
     """List files in the project. By default returns every file (used by the
@@ -85,35 +83,33 @@ def list_files(
     specific folder, or ``root_only=true`` to return only files at the root."""
     return [
         _file_dto_to_out(d)
-        for d in files.list(project_id, folder_id=folder_id, root_only=root_only)
+        for d in files.list(ctx.project_id, folder_id=folder_id, root_only=root_only)
     ]
 
 
 @router.get("/{file_id}", response_model=FileOut)
 def get_file(
-    project_id: UUID,
     file_id: UUID,
-    _: ProjectAccessContext = Depends(require_project_read_access("files:read")),
+    ctx: ProjectAccessContext = Depends(require_project_read_access("files:read")),
     files: FileService = Depends(get_file_service),
 ) -> FileOut:
     try:
-        return _file_dto_to_out(files.get(project_id, file_id))
+        return _file_dto_to_out(files.get(ctx.project_id, file_id))
     except FileNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "file not found")
 
 
 @router.patch("/{file_id}", response_model=FileOut)
 def update_file_attributes(
-    project_id: UUID,
     file_id: UUID,
     body: FileAttributesUpdate,
-    _: object = Depends(require_project_member()),
+    member: MemberContext = Depends(require_project_member()),
     files: FileService = Depends(get_file_service),
 ) -> FileOut:
     try:
         return _file_dto_to_out(
             files.update_attributes(
-                project_id=project_id, file_id=file_id, attributes=body.attributes
+                project_id=member.project_id, file_id=file_id, attributes=body.attributes
             )
         )
     except FileNotFoundError:
@@ -122,16 +118,15 @@ def update_file_attributes(
 
 @router.get("/{file_id}/download")
 def download_file(
-    project_id: UUID,
     file_id: UUID,
-    _: object = Depends(require_project_member()),
+    member: MemberContext = Depends(require_project_member()),
     files: FileService = Depends(get_file_service),
 ) -> Response:
     """Stream the original uploaded bytes back. Used by the citation panel's
     'Open file' link. The browser handles the download via the
     `Content-Disposition: attachment` header."""
     try:
-        data, filename, mime_type = files.read(project_id, file_id)
+        data, filename, mime_type = files.read(member.project_id, file_id)
     except FileNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "file not found")
     # RFC 5987 quoting so filenames with spaces / unicode survive the header.
@@ -145,27 +140,25 @@ def download_file(
 
 @router.delete("/{file_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_file(
-    project_id: UUID,
     file_id: UUID,
-    _: object = Depends(require_project_member()),
+    member: MemberContext = Depends(require_project_member()),
     files: FileService = Depends(get_file_service),
 ):
     try:
-        files.delete(project_id, file_id)
+        files.delete(member.project_id, file_id)
     except FileNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "file not found")
 
 
 @router.get("/{file_id}/chunks", response_model=list[ChunkOut])
 def list_chunks(
-    project_id: UUID,
     file_id: UUID,
     store_id: UUID | None = Query(default=None),
     limit: int = Query(default=200, ge=1, le=1000),
     offset: int = Query(default=0, ge=0),
     around_chunk_id: UUID | None = Query(default=None),
     window: int = Query(default=1, ge=0, le=10),
-    _: ProjectAccessContext = Depends(require_project_read_access("files:read")),
+    ctx: ProjectAccessContext = Depends(require_project_read_access("files:read")),
     files: FileService = Depends(get_file_service),
 ) -> list[ChunkOut]:
     """List chunks for a file. Two modes:
@@ -178,11 +171,11 @@ def list_chunks(
     try:
         if around_chunk_id is not None:
             chunks = files.get_chunk_context(
-                project_id=project_id, chunk_id=around_chunk_id, window=window
+                project_id=ctx.project_id, chunk_id=around_chunk_id, window=window
             )
         else:
             chunks = files.list_chunks(
-                project_id=project_id,
+                project_id=ctx.project_id,
                 file_id=file_id,
                 store_id=store_id,
                 limit=limit,

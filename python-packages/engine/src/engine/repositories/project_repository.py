@@ -13,6 +13,18 @@ class ProjectRepository:
     def get(self, project_id: UUID) -> Project | None:
         return self._s.get(Project, project_id)
 
+    def get_by_slug(self, slug: str) -> Project | None:
+        return self._s.execute(
+            select(Project).where(Project.slug == slug)
+        ).scalar_one_or_none()
+
+    def get_by_ref(self, project_ref: str) -> Project | None:
+        try:
+            project_id = UUID(project_ref)
+        except ValueError:
+            return self.get_by_slug(project_ref)
+        return self.get(project_id) or self.get_by_slug(project_ref)
+
     def list_for_user(self, user_id: UUID) -> list[tuple[Project, str]]:
         """Projects the user is a member of, newest first.
 

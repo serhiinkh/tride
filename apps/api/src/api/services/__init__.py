@@ -20,8 +20,10 @@ from api.services.folder_service import (
 )
 from api.services.project_service import (
     CannotRemoveLastOwnerError,
+    InvalidProjectSlugError,
     MemberAlreadyExistsError,
     ProjectNotFoundError,
+    ProjectSlugConflictError,
     ProjectService,
 )
 from api.services.project_token_service import (
@@ -51,9 +53,11 @@ __all__ = [
     "FolderNameInvalidError",
     "FolderNotFoundError",
     "FolderService",
-    "MemberAlreadyExistsError",
+    "InvalidProjectSlugError",
     "InvalidProjectTokenScopesError",
+    "MemberAlreadyExistsError",
     "ProjectNotFoundError",
+    "ProjectSlugConflictError",
     "ProjectTokenNotFoundError",
     "ProjectTokenService",
     "ProjectService",

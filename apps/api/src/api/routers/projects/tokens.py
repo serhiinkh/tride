@@ -23,23 +23,21 @@ router = APIRouter(
 
 @router.get("", response_model=list[ProjectTokenOut])
 def list_tokens(
-    project_id: UUID,
-    _: MemberContext = Depends(require_project_member(Role.owner)),
+    member: MemberContext = Depends(require_project_member(Role.owner)),
     svc: ProjectTokenService = Depends(get_project_token_service),
 ) -> list[ProjectTokenOut]:
-    return [_to_out(t) for t in svc.list(project_id)]
+    return [_to_out(t) for t in svc.list(member.project_id)]
 
 
 @router.post("", response_model=ProjectTokenCreatedOut, status_code=status.HTTP_201_CREATED)
 def create_token(
-    project_id: UUID,
     body: ProjectTokenCreate,
     member: MemberContext = Depends(require_project_member(Role.owner)),
     svc: ProjectTokenService = Depends(get_project_token_service),
 ) -> ProjectTokenCreatedOut:
     try:
         token = svc.create(
-            project_id=project_id,
+            project_id=member.project_id,
             created_by_user_id=member.user.id,
             name=body.name,
             scopes=body.scopes,
@@ -52,13 +50,12 @@ def create_token(
 
 @router.delete("/{token_id}", status_code=status.HTTP_204_NO_CONTENT)
 def revoke_token(
-    project_id: UUID,
     token_id: UUID,
-    _: MemberContext = Depends(require_project_member(Role.owner)),
+    member: MemberContext = Depends(require_project_member(Role.owner)),
     svc: ProjectTokenService = Depends(get_project_token_service),
 ) -> None:
     try:
-        svc.revoke(project_id=project_id, token_id=token_id)
+        svc.revoke(project_id=member.project_id, token_id=token_id)
     except ProjectTokenNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "token not found")
 

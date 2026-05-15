@@ -7,7 +7,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
-from api.auth.membership import Role, require_project_member
+from api.auth.membership import MemberContext, Role, require_project_member
 from api.dependencies import get_auth_service, get_project_service
 from api.schemas import MemberInvite, MemberOut, ResendInviteOut
 from api.services import (
@@ -29,13 +29,14 @@ log = logging.getLogger(__name__)
 
 @router.post("", response_model=MemberOut, status_code=status.HTTP_201_CREATED)
 def invite_member(
-    project_id: UUID,
     body: MemberInvite,
-    _: object = Depends(require_project_member(Role.owner)),
+    member: MemberContext = Depends(require_project_member(Role.owner)),
     svc: ProjectService = Depends(get_project_service),
 ) -> MemberOut:
     try:
-        dto, activation_token = svc.add_member(project_id=project_id, email=body.email)
+        dto, activation_token = svc.add_member(
+            project_id=member.project_id, email=body.email
+        )
     except MemberAlreadyExistsError:
         raise HTTPException(status.HTTP_409_CONFLICT, "user is already a member")
 
@@ -44,32 +45,30 @@ def invite_member(
         activation_url = f"{get_settings().web_base_url}/register?token={activation_token}"
         log.info(
             "invitation: project=%s email=%s activation_url=%s",
-            project_id, body.email, activation_url,
+            member.project_id, body.email, activation_url,
         )
     return _to_out(dto, activation_url=activation_url)
 
 
 @router.get("", response_model=list[MemberOut])
 def list_members(
-    project_id: UUID,
-    _: object = Depends(require_project_member()),
+    member: MemberContext = Depends(require_project_member()),
     svc: ProjectService = Depends(get_project_service),
 ) -> list[MemberOut]:
-    return [_to_out(m) for m in svc.list_members(project_id)]
+    return [_to_out(m) for m in svc.list_members(member.project_id)]
 
 
 @router.post("/{member_user_id}/resend-invite", response_model=ResendInviteOut)
 def resend_invite(
-    project_id: UUID,
     member_user_id: UUID,
-    _: object = Depends(require_project_member(Role.owner)),
+    project_member: MemberContext = Depends(require_project_member(Role.owner)),
     svc: ProjectService = Depends(get_project_service),
     auth: AuthService = Depends(get_auth_service),
 ) -> ResendInviteOut:
     """Issue a fresh activation token for a still-pending member and return
     the new URL. Use case: admin closed the original invite toast and needs
     the link again."""
-    members = svc.list_members(project_id)
+    members = svc.list_members(project_member.project_id)
     member = next((m for m in members if m.user_id == member_user_id), None)
     if member is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "no such member")
@@ -86,20 +85,19 @@ def resend_invite(
     activation_url = f"{get_settings().web_base_url}/register?token={token}"
     log.info(
         "invitation resent: project=%s email=%s activation_url=%s",
-        project_id, member.email, activation_url,
+        project_member.project_id, member.email, activation_url,
     )
     return ResendInviteOut(activation_url=activation_url)
 
 
 @router.delete("/{member_user_id}", status_code=status.HTTP_204_NO_CONTENT)
 def remove_member(
-    project_id: UUID,
     member_user_id: UUID,
-    _: object = Depends(require_project_member(Role.owner)),
+    member: MemberContext = Depends(require_project_member(Role.owner)),
     svc: ProjectService = Depends(get_project_service),
 ):
     try:
-        svc.remove_member(project_id=project_id, user_id=member_user_id)
+        svc.remove_member(project_id=member.project_id, user_id=member_user_id)
     except CannotRemoveLastOwnerError:
         raise HTTPException(
             status.HTTP_409_CONFLICT, "cannot remove the last owner of a project"

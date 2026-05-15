@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
-from uuid import UUID
-
 from fastapi import APIRouter, Depends, HTTPException, status
 
 from api.auth.cookie import current_user
 from api.auth.membership import MemberContext, Role, require_project_member
 from api.dependencies import get_project_service
 from api.schemas import ProjectCreate, ProjectOut, ProjectUpdate
-from api.services import ProjectNotFoundError, ProjectService
+from api.services import (
+    InvalidProjectSlugError,
+    ProjectNotFoundError,
+    ProjectService,
+    ProjectSlugConflictError,
+)
 from engine.dto import ProjectDTO, UserDTO
 
 router = APIRouter(prefix="/v1/projects", tags=["projects"])
@@ -22,7 +25,17 @@ def create_project(
     user: UserDTO = Depends(current_user),
     svc: ProjectService = Depends(get_project_service),
 ) -> ProjectOut:
-    dto = svc.create(owner_user_id=user.id, name=body.name, description=body.description)
+    try:
+        dto = svc.create(
+            owner_user_id=user.id,
+            name=body.name,
+            slug=body.slug,
+            description=body.description,
+        )
+    except ProjectSlugConflictError:
+        raise HTTPException(status.HTTP_409_CONFLICT, "project slug is already in use")
+    except InvalidProjectSlugError:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "invalid project slug")
     return _to_out(dto)
 
 
@@ -36,19 +49,17 @@ def list_projects(
 
 @router.get("/{project_id}", response_model=ProjectOut)
 def get_project(
-    project_id: UUID,
     member: MemberContext = Depends(require_project_member()),
     svc: ProjectService = Depends(get_project_service),
 ) -> ProjectOut:
     try:
-        return _to_out(svc.get(project_id, requester_role=member.role.value))
+        return _to_out(svc.get(member.project_id, requester_role=member.role.value))
     except ProjectNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "project not found")
 
 
 @router.patch("/{project_id}", response_model=ProjectOut)
 def update_project(
-    project_id: UUID,
     body: ProjectUpdate,
     member: MemberContext = Depends(require_project_member(Role.owner)),
     svc: ProjectService = Depends(get_project_service),
@@ -56,7 +67,7 @@ def update_project(
     try:
         return _to_out(
             svc.update(
-                project_id=project_id,
+                project_id=member.project_id,
                 name=body.name,
                 description=body.description,
                 requester_role=member.role.value,
@@ -68,12 +79,11 @@ def update_project(
 
 @router.delete("/{project_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_project(
-    project_id: UUID,
-    _: MemberContext = Depends(require_project_member(Role.owner)),
+    member: MemberContext = Depends(require_project_member(Role.owner)),
     svc: ProjectService = Depends(get_project_service),
 ):
     try:
-        svc.delete(project_id)
+        svc.delete(member.project_id)
     except ProjectNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "project not found")
 
@@ -82,6 +92,7 @@ def _to_out(dto: ProjectDTO) -> ProjectOut:
     return ProjectOut(
         id=dto.id,
         name=dto.name,
+        slug=dto.slug,
         description=dto.description,
         created_by_user_id=dto.created_by_user_id,
         created_at=dto.created_at,

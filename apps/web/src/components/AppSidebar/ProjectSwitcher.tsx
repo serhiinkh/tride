@@ -58,13 +58,15 @@ export function ProjectSwitcher() {
             projects.data.map((p) => (
               <DropdownMenuItem
                 key={p.id}
-                onSelect={() => navigate(`/projects/${p.id}`)}
+                onSelect={() => navigate(`/projects/${p.slug}`)}
                 className="gap-2"
               >
                 <Check
                   className={cn(
                     "h-3.5 w-3.5 flex-shrink-0",
-                    p.id === projectId ? "opacity-100" : "opacity-0",
+                    p.id === projectId || p.slug === projectId
+                      ? "opacity-100"
+                      : "opacity-0",
                   )}
                 />
                 <span className="truncate">{p.name}</span>

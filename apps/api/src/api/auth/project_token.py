@@ -11,15 +11,21 @@ from fastapi import Depends, HTTPException, Request, status
 from api.dependencies import (
     get_auth_service,
     get_project_member_repository,
+    get_project_repository,
     get_project_token_repository,
 )
+from api.auth.project_ref import resolve_project_ref_or_404
 from api.services.auth_service import AuthService, UserNotFoundError
 from engine.auth.project_tokens import hash_project_token
 from engine.auth.tokens import InvalidTokenError, verify_jwt
 from engine.config import get_settings
 from engine.dto import UserDTO
 from engine.models import ProjectToken
-from engine.repositories import ProjectMemberRepository, ProjectTokenRepository
+from engine.repositories import (
+    ProjectMemberRepository,
+    ProjectRepository,
+    ProjectTokenRepository,
+)
 
 
 @dataclass(frozen=True)
@@ -35,31 +41,33 @@ def require_project_read_access(required_scope: str):
     """Allow either cookie-authenticated project members or scoped bearer tokens."""
 
     def _dep(
-        project_id: UUID,
+        project_id: str,
         request: Request,
         auth: AuthService = Depends(get_auth_service),
         members: ProjectMemberRepository = Depends(get_project_member_repository),
+        projects: ProjectRepository = Depends(get_project_repository),
         tokens: ProjectTokenRepository = Depends(get_project_token_repository),
     ) -> ProjectAccessContext:
+        project = resolve_project_ref_or_404(project_id, projects)
         bearer = _bearer_token(request)
         if bearer is not None:
             token = _validate_project_token(
                 bearer,
-                project_id=project_id,
+                project_id=project.id,
                 required_scope=required_scope,
                 tokens=tokens,
             )
             return ProjectAccessContext(
-                project_id=project_id,
+                project_id=project.id,
                 kind="token",
                 token_id=token.id,
                 scopes=tuple(token.scopes),
             )
         user = _current_cookie_user(request, auth)
-        membership = members.find(project_id, user.id)
+        membership = members.find(project.id, user.id)
         if membership is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "project not found")
-        return ProjectAccessContext(project_id=project_id, kind="user", user=user)
+        return ProjectAccessContext(project_id=project.id, kind="user", user=user)
 
     return _dep
 

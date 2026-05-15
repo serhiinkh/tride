@@ -6,7 +6,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
-from api.auth.membership import require_project_member
+from api.auth.membership import MemberContext, require_project_member
 from api.dependencies import get_folder_service
 from api.schemas import FolderCreate, FolderOut, FolderRename
 from api.services import (
@@ -20,27 +20,26 @@ from engine.dto import FolderDTO
 router = APIRouter(
     prefix="/v1/projects/{project_id}/folders",
     tags=["folders"],
-    dependencies=[Depends(require_project_member())],
 )
 
 
 @router.get("", response_model=list[FolderOut])
 def list_folders(
-    project_id: UUID,
+    ctx: MemberContext = Depends(require_project_member()),
     svc: FolderService = Depends(get_folder_service),
 ) -> list[FolderOut]:
-    return [_to_out(f) for f in svc.list(project_id=project_id)]
+    return [_to_out(f) for f in svc.list(project_id=ctx.project_id)]
 
 
 @router.post("", response_model=FolderOut, status_code=status.HTTP_201_CREATED)
 def create_folder(
-    project_id: UUID,
     body: FolderCreate,
+    ctx: MemberContext = Depends(require_project_member()),
     svc: FolderService = Depends(get_folder_service),
 ) -> FolderOut:
     try:
         dto = svc.create(
-            project_id=project_id,
+            project_id=ctx.project_id,
             parent_folder_id=body.parent_folder_id,
             name=body.name,
         )
@@ -58,14 +57,14 @@ def create_folder(
 
 @router.patch("/{folder_id}", response_model=FolderOut)
 def rename_folder(
-    project_id: UUID,
     folder_id: UUID,
     body: FolderRename,
+    ctx: MemberContext = Depends(require_project_member()),
     svc: FolderService = Depends(get_folder_service),
 ) -> FolderOut:
     try:
         dto = svc.rename(
-            project_id=project_id, folder_id=folder_id, new_name=body.name
+            project_id=ctx.project_id, folder_id=folder_id, new_name=body.name
         )
     except FolderNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "folder not found")
@@ -81,12 +80,12 @@ def rename_folder(
 
 @router.delete("/{folder_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_folder(
-    project_id: UUID,
     folder_id: UUID,
+    ctx: MemberContext = Depends(require_project_member()),
     svc: FolderService = Depends(get_folder_service),
 ):
     try:
-        svc.delete(project_id=project_id, folder_id=folder_id)
+        svc.delete(project_id=ctx.project_id, folder_id=folder_id)
     except FolderNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "folder not found")
 

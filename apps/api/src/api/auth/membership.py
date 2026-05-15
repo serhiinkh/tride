@@ -23,9 +23,10 @@ from uuid import UUID
 from fastapi import Depends, HTTPException, status
 
 from api.auth.cookie import current_user
-from api.dependencies import get_project_member_repository
+from api.auth.project_ref import resolve_project_ref_or_404
+from api.dependencies import get_project_member_repository, get_project_repository
 from engine.dto import UserDTO
-from engine.repositories import ProjectMemberRepository
+from engine.repositories import ProjectMemberRepository, ProjectRepository
 
 
 class Role(str, Enum):
@@ -47,11 +48,13 @@ def require_project_member(*allowed_roles: Role):
         allowed_roles = (Role.owner, Role.member)
 
     def _dep(
-        project_id: UUID,
+        project_id: str,
         user: UserDTO = Depends(current_user),
         members: ProjectMemberRepository = Depends(get_project_member_repository),
+        projects: ProjectRepository = Depends(get_project_repository),
     ) -> MemberContext:
-        membership = members.find(project_id, user.id)
+        project = resolve_project_ref_or_404(project_id, projects)
+        membership = members.find(project.id, user.id)
         if membership is None:
             # 404 (not 403) so we don't leak whether the project exists at all
             raise HTTPException(status.HTTP_404_NOT_FOUND, "project not found")
@@ -65,6 +68,6 @@ def require_project_member(*allowed_roles: Role):
                 status.HTTP_403_FORBIDDEN,
                 f"requires role: {[r.value for r in allowed_roles]}",
             )
-        return MemberContext(user=user, project_id=project_id, role=role)
+        return MemberContext(user=user, project_id=project.id, role=role)
 
     return _dep

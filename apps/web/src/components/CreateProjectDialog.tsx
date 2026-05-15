@@ -1,5 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { forwardRef } from "react";
+import { forwardRef, useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
@@ -18,9 +18,18 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useCreateProject } from "@/hooks/useProjects";
+import { ApiError } from "@/lib/api";
 
 const schema = z.object({
   name: z.string().min(1, "name is required").max(255),
+  slug: z
+    .string()
+    .min(3, "slug must be at least 3 characters")
+    .max(64, "slug must be 64 characters or less")
+    .regex(
+      /^[a-z0-9](?:[a-z0-9-]{1,62}[a-z0-9])$/,
+      "use lowercase letters, numbers, and hyphens",
+    ),
   description: z.string().max(2000).optional(),
 });
 type FormData = z.infer<typeof schema>;
@@ -33,21 +42,38 @@ type Props = {
 export function CreateProjectDialog({ open, onOpenChange }: Props) {
   const navigate = useNavigate();
   const createProject = useCreateProject();
+  const [slugTouched, setSlugTouched] = useState(false);
   const form = useForm<FormData>({
     resolver: zodResolver(schema),
-    defaultValues: { name: "", description: "" },
+    defaultValues: { name: "", slug: "", description: "" },
   });
+  const name = form.watch("name");
+
+  useEffect(() => {
+    if (!slugTouched) {
+      form.setValue("slug", slugifyProjectName(name), { shouldValidate: !!name });
+    }
+  }, [form, name, slugTouched]);
 
   const onSubmit = (data: FormData) =>
     createProject.mutate(
-      { name: data.name, description: data.description || undefined },
+      {
+        name: data.name,
+        slug: data.slug,
+        description: data.description || undefined,
+      },
       {
         onSuccess: (project) => {
           form.reset();
+          setSlugTouched(false);
           onOpenChange(false);
-          navigate(`/projects/${project.id}`);
+          navigate(`/projects/${project.slug}`);
         },
         onError: (err) => {
+          if (err instanceof ApiError && err.status === 409) {
+            form.setError("slug", { message: "slug is already in use" });
+            return;
+          }
           toast.error("Failed to create project", { description: err.message });
         },
       },
@@ -71,6 +97,16 @@ export function CreateProjectDialog({ open, onOpenChange }: Props) {
             autoFocus
             {...form.register("name")}
             error={form.formState.errors.name?.message}
+          />
+          <FieldRow
+            id="project-slug"
+            label="Slug"
+            placeholder="acme-onboarding-docs"
+            autoComplete="off"
+            {...form.register("slug", {
+              onChange: () => setSlugTouched(true),
+            })}
+            error={form.formState.errors.slug?.message}
           />
           <div className="space-y-1.5">
             <Label htmlFor="project-description">Description (optional)</Label>
@@ -122,3 +158,12 @@ const FieldRow = forwardRef<HTMLInputElement, FieldRowProps>(
   ),
 );
 FieldRow.displayName = "FieldRow";
+
+function slugifyProjectName(name: string): string {
+  let slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  slug = slug.replace(/-+/g, "-");
+  if (slug.length < 3) {
+    slug = slug ? `project-${slug}` : "";
+  }
+  return slug.slice(0, 64).replace(/-+$/g, "");
+}
