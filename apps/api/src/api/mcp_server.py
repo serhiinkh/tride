@@ -26,7 +26,7 @@ def create_mcp_app() -> Starlette:
     api_base = settings.api_base_url.rstrip("/")
     provider = TrideOAuthProvider()
     mcp = FastMCP(
-        "Tride Project Context",
+        "Project Context",
         auth_server_provider=provider,
         stateless_http=True,
         auth=AuthSettings(
@@ -44,7 +44,7 @@ def create_mcp_app() -> Starlette:
 
     @mcp.tool(name="search")
     async def search(query: str, top_k: int = 5) -> CallToolResult:
-        """Search the authorized Tride project and return ranked source chunks."""
+        """Search the authorized project and return ranked source chunks."""
         project_id = _current_project_id()
         with get_sessionmaker()() as session:
             hits = SearchService(session).search(
@@ -62,7 +62,7 @@ def create_mcp_app() -> Starlette:
 
     @mcp.tool(name="query")
     async def query(question: str, top_k: int = 5) -> CallToolResult:
-        """Search first, then ask Tride to answer using the retrieved chunks."""
+        """Answer a natural-language question using the authorized project's context."""
         project_id = _current_project_id()
         with get_sessionmaker()() as session:
             service = SearchService(session)

@@ -198,6 +198,26 @@ Citation indexing: only the searcher emits `Evidence.citations` (CitationDTOs). 
 - The HNSW vector index, GIN index on `chunks.content_tsv`, and GIN index on `store_files.attributes` are created by hand in the migrations (not declared on the ORM). `alembic check` will always report them as "should remove" — that's expected noise; do not "fix" it by removing the indexes.
 - Migration `0003_projects.py` is destructive — drops `workspaces`, `api_keys`, `vector_stores`, etc. and recreates the schema around projects + store. To apply on an existing dev DB: `docker compose exec postgres psql -U rag -d rag -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public;"` then `make migrate`.
 
+## Project MCP dogfooding
+
+When project MCP tools are available, use them first for questions about:
+- what this project is about
+- product/domain framing
+- architecture at a conceptual level
+- uploaded document contents
+- prior project decisions captured in project knowledge
+
+Prefer direct filesystem/code inspection for:
+- exact implementation details
+- line-level code references
+- uncommitted local changes
+- tests, migrations, and current source behavior
+
+For project MCP tools, prefer:
+- `query` for natural-language questions
+- `search` for retrieving matching source chunks
+- `context` to expand around a chunk returned by search
+
 ## Conventions worth knowing before editing
 
 - **Imports go at the top of the file.** Function-scoped (lazy) imports are noisy to read, hide dependencies from tooling (Pylance can't resolve them in some scopes), and make refactors harder. Two narrow exceptions, both of which need a `# lazy: <reason>` comment so future-you knows why:
