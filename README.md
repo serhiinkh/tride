@@ -80,6 +80,41 @@ against the running stack.
 > → 16379). Full table + how to apply the scheme to other projects:
 > [docs/PORTS.md](docs/PORTS.md).
 
+## MCP server
+
+Tride exposes a Streamable HTTP MCP endpoint at `/mcp`, protected by
+OAuth. MCP clients dynamically register, open a browser consent flow,
+and receive read-only access to exactly one project selected during
+consent.
+
+The server exposes exactly three tools:
+
+- `search(query, top_k = 5)` returns ranked chunks from
+  the selected project.
+- `query(question, top_k = 5)` searches first, then asks Tride to answer
+  with the returned hits.
+- `context(file_id, chunk_id, window = 2)` returns neighboring chunks
+  around a hit. Use the `file_id` and `chunk_id` from a prior `search`
+  result.
+
+With Codex:
+
+```bash
+codex mcp add tride --url http://localhost:18000/mcp
+codex mcp login tride --scopes search:read,files:read
+```
+
+With Claude Code:
+
+```bash
+claude mcp add --transport http tride http://localhost:18000/mcp
+```
+
+Then run `/mcp` in Claude Code and authenticate. The browser flow uses
+your Tride session; if you are not signed in, log in and approve one
+project on the consent page. Active grants appear under the project's
+Settings → Connected apps card, where you can revoke access.
+
 ## Switching models (Bring your own)
 
 The default stack uses Google Gemini. To run on any other model — local

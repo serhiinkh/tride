@@ -6,6 +6,7 @@ import { RequireAuth } from "@/components/RequireAuth";
 import { ChatEmptyState } from "@/components/chat/ChatEmptyState";
 import { ChatView } from "@/pages/ChatView";
 import { LoginPage } from "@/pages/LoginPage";
+import { OAuthConsentPage } from "@/pages/OAuthConsentPage";
 import { ProjectChatTab } from "@/pages/ProjectChatTab";
 import { ProjectFilesTab } from "@/pages/ProjectFilesTab";
 import { ProjectLayout } from "@/pages/ProjectLayout";
@@ -29,6 +30,7 @@ export function App() {
 
       {/* App pages: require a session. */}
       <Route element={<RequireAuth />}>
+        <Route path="/oauth/consent/:requestId" element={<OAuthConsentPage />} />
         <Route element={<AppShell />}>
           <Route path="/projects" element={<ProjectsPage />} />
 

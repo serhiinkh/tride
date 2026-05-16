@@ -37,3 +37,7 @@ class Chunk(Base):
     created_at: Mapped[datetime] = now_column()
 
     store_file: Mapped[StoreFile] = relationship(back_populates="chunks")
+
+    @property
+    def file_id(self) -> UUID:
+        return self.store_file.file_id

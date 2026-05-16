@@ -14,7 +14,6 @@ from fastapi.responses import Response
 from urllib.parse import quote
 
 from api.auth.membership import MemberContext, require_project_member
-from api.auth.project_token import ProjectAccessContext, require_project_read_access
 from api.dependencies import get_file_service
 from api.schemas import (
     AttachmentOut,
@@ -75,7 +74,7 @@ async def upload_file(
 def list_files(
     folder_id: UUID | None = Query(default=None),
     root_only: bool = Query(default=False),
-    ctx: ProjectAccessContext = Depends(require_project_read_access("files:read")),
+    member: MemberContext = Depends(require_project_member()),
     files: FileService = Depends(get_file_service),
 ) -> list[FileOut]:
     """List files in the project. By default returns every file (used by the
@@ -83,18 +82,18 @@ def list_files(
     specific folder, or ``root_only=true`` to return only files at the root."""
     return [
         _file_dto_to_out(d)
-        for d in files.list(ctx.project_id, folder_id=folder_id, root_only=root_only)
+        for d in files.list(member.project_id, folder_id=folder_id, root_only=root_only)
     ]
 
 
 @router.get("/{file_id}", response_model=FileOut)
 def get_file(
     file_id: UUID,
-    ctx: ProjectAccessContext = Depends(require_project_read_access("files:read")),
+    member: MemberContext = Depends(require_project_member()),
     files: FileService = Depends(get_file_service),
 ) -> FileOut:
     try:
-        return _file_dto_to_out(files.get(ctx.project_id, file_id))
+        return _file_dto_to_out(files.get(member.project_id, file_id))
     except FileNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "file not found")
 
@@ -158,7 +157,7 @@ def list_chunks(
     offset: int = Query(default=0, ge=0),
     around_chunk_id: UUID | None = Query(default=None),
     window: int = Query(default=1, ge=0, le=10),
-    ctx: ProjectAccessContext = Depends(require_project_read_access("files:read")),
+    member: MemberContext = Depends(require_project_member()),
     files: FileService = Depends(get_file_service),
 ) -> list[ChunkOut]:
     """List chunks for a file. Two modes:
@@ -171,11 +170,13 @@ def list_chunks(
     try:
         if around_chunk_id is not None:
             chunks = files.get_chunk_context(
-                project_id=ctx.project_id, chunk_id=around_chunk_id, window=window
+                project_id=member.project_id, chunk_id=around_chunk_id, window=window
             )
+            if any(c.file_id != file_id for c in chunks):
+                raise ChunkNotFoundError(str(around_chunk_id))
         else:
             chunks = files.list_chunks(
-                project_id=ctx.project_id,
+                project_id=member.project_id,
                 file_id=file_id,
                 store_id=store_id,
                 limit=limit,
@@ -190,7 +191,7 @@ def list_chunks(
             id=c.id,
             store_file_id=c.store_file_id,
             store_id=c.store_id,
-            file_id=file_id,
+            file_id=c.file_id,
             ordinal=c.ordinal,
             page_no=c.page_no,
             content=c.content,

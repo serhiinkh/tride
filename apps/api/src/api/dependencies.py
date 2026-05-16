@@ -23,7 +23,6 @@ from api.services import (
     FileService,
     FolderService,
     ProjectService,
-    ProjectTokenService,
     SearchService,
 )
 from engine.db import get_session
@@ -32,7 +31,6 @@ from engine.repositories import (
     FileRepository,
     ProjectMemberRepository,
     ProjectRepository,
-    ProjectTokenRepository,
     StoreFileRepository,
     UserRepository,
 )
@@ -55,12 +53,6 @@ def get_project_member_repository(
     session: Session = Depends(get_session),
 ) -> ProjectMemberRepository:
     return ProjectMemberRepository(session)
-
-
-def get_project_token_repository(
-    session: Session = Depends(get_session),
-) -> ProjectTokenRepository:
-    return ProjectTokenRepository(session)
 
 
 def get_file_repository(session: Session = Depends(get_session)) -> FileRepository:
@@ -90,12 +82,6 @@ def get_auth_service(session: Session = Depends(get_session)) -> AuthService:
 
 def get_project_service(session: Session = Depends(get_session)) -> ProjectService:
     return ProjectService(session)
-
-
-def get_project_token_service(
-    session: Session = Depends(get_session),
-) -> ProjectTokenService:
-    return ProjectTokenService(session)
 
 
 def get_file_service(session: Session = Depends(get_session)) -> FileService:

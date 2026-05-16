@@ -6,7 +6,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
-from api.auth.project_token import ProjectAccessContext, require_project_read_access
+from api.auth.membership import MemberContext, require_project_member
 from api.dependencies import get_search_service
 from api.schemas import (
     HitOut,
@@ -32,12 +32,12 @@ router = APIRouter(
 def search(
     body: SearchRequest,
     store_id: UUID | None = Query(default=None),
-    ctx: ProjectAccessContext = Depends(require_project_read_access("search:read")),
+    member: MemberContext = Depends(require_project_member()),
     svc: SearchService = Depends(get_search_service),
 ) -> SearchResponse:
     try:
         hits = svc.search(
-            project_id=ctx.project_id,
+            project_id=member.project_id,
             query=body.query,
             top_k=body.top_k,
             score_threshold=body.score_threshold,
@@ -54,7 +54,7 @@ def search(
 @router.post("/query", response_model=QueryResponse)
 def query(
     body: QueryRequest,
-    _: ProjectAccessContext = Depends(require_project_read_access("search:read")),
+    _: MemberContext = Depends(require_project_member()),
     svc: SearchService = Depends(get_search_service),
 ) -> QueryResponse:
     result = svc.summarize(

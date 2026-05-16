@@ -1,9 +1,17 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 
 import { api, ApiError, type User } from "@/lib/api";
 
 const ME_KEY = ["auth", "me"] as const;
+
+type RedirectState = {
+  from?: {
+    pathname?: string;
+    search?: string;
+    hash?: string;
+  };
+};
 
 /**
  * Returns the current authenticated user, or null if not logged in.
@@ -33,11 +41,15 @@ export function useAuth() {
 export function useLogin() {
   const qc = useQueryClient();
   const navigate = useNavigate();
+  const location = useLocation();
   return useMutation<User, ApiError, { email: string; password: string }>({
     mutationFn: api.auth.login,
     onSuccess: (user) => {
       qc.setQueryData(ME_KEY, user);
-      navigate("/projects", { replace: true });
+      const from = (location.state as RedirectState | null)?.from;
+      navigate(from?.pathname ? `${from.pathname}${from.search ?? ""}${from.hash ?? ""}` : "/projects", {
+        replace: true,
+      });
     },
   });
 }

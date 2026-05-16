@@ -1,6 +1,14 @@
-import { Navigate, Outlet } from "react-router-dom";
+import { Navigate, Outlet, useLocation } from "react-router-dom";
 
 import { useAuth } from "@/hooks/useAuth";
+
+type RedirectState = {
+  from?: {
+    pathname?: string;
+    search?: string;
+    hash?: string;
+  };
+};
 
 /**
  * Inverse of RequireAuth: keeps already-logged-in users out of /login and
@@ -8,7 +16,12 @@ import { useAuth } from "@/hooks/useAuth";
  */
 export function RedirectIfAuthed() {
   const { isAuthenticated, isLoading } = useAuth();
+  const location = useLocation();
   if (isLoading) return null;
-  if (isAuthenticated) return <Navigate to="/projects" replace />;
+  if (isAuthenticated) {
+    const from = (location.state as RedirectState | null)?.from;
+    const target = from?.pathname ? `${from.pathname}${from.search ?? ""}${from.hash ?? ""}` : "/projects";
+    return <Navigate to={target} replace />;
+  }
   return <Outlet />;
 }

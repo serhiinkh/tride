@@ -6,6 +6,7 @@ requires-python = ">=3.12"
 dependencies = [
     "engine",
     "fastapi>=0.115",
+    "mcp>=1.10",
     "uvicorn[standard]>=0.32",
     "python-multipart>=0.0.20",
 ]

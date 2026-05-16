@@ -88,29 +88,6 @@ export type Project = {
 export type ProjectCreateInput = { name: string; slug?: string; description?: string };
 export type ProjectUpdateInput = { name?: string; description?: string };
 
-export type ProjectTokenScope = "search:read" | "files:read";
-
-export type ProjectToken = {
-  id: string;
-  project_id: string;
-  created_by_user_id: string;
-  name: string;
-  token_prefix: string;
-  scopes: ProjectTokenScope[];
-  created_at: string;
-  expires_at: string | null;
-  revoked_at: string | null;
-  last_used_at: string | null;
-};
-
-export type ProjectTokenCreateInput = {
-  name: string;
-  scopes: ProjectTokenScope[];
-  expires_at?: string | null;
-};
-
-export type ProjectTokenCreated = ProjectToken & { token: string };
-
 export type AttachmentStatus = "in_progress" | "completed" | "failed";
 
 export type Attachment = {
@@ -197,6 +174,36 @@ export type Member = {
 };
 
 export type AddMemberInput = { email: string };
+
+export type OAuthConsentRequest = {
+  id: string;
+  client: {
+    client_id: string;
+    client_name: string;
+  };
+  scopes: string[];
+  projects: Array<{
+    id: string;
+    slug: string;
+    name: string;
+    role: ProjectRole;
+  }>;
+  expires_at: string;
+};
+
+export type OAuthRedirect = { redirect_url: string };
+
+export type OAuthConnectedApp = {
+  client_id: string;
+  client_name: string;
+  project_id: string;
+  project_slug: string;
+  project_name: string;
+  scopes: string[];
+  granted_at: string;
+  expires_at: string;
+  last_used_at: string | null;
+};
 
 // --- Chat ---
 
@@ -438,21 +445,26 @@ export const api = {
         method: "POST",
       }),
   },
-  projectTokens: {
-    list: (projectId: string): Promise<ProjectToken[]> =>
-      apiFetch(`/v1/projects/${projectId}/tokens`),
-    create: (
+  oauth: {
+    getConsentRequest: (requestId: string): Promise<OAuthConsentRequest> =>
+      apiFetch(`/v1/oauth/requests/${requestId}`),
+    approveConsentRequest: (
+      requestId: string,
       projectId: string,
-      input: ProjectTokenCreateInput,
-    ): Promise<ProjectTokenCreated> =>
-      apiFetch(`/v1/projects/${projectId}/tokens`, {
+    ): Promise<OAuthRedirect> =>
+      apiFetch(`/v1/oauth/requests/${requestId}/approve`, {
         method: "POST",
-        body: JSON.stringify(input),
+        body: JSON.stringify({ project_id: projectId }),
       }),
-    revoke: (projectId: string, tokenId: string): Promise<void> =>
-      apiFetch(`/v1/projects/${projectId}/tokens/${tokenId}`, {
-        method: "DELETE",
-      }),
+    denyConsentRequest: (requestId: string): Promise<OAuthRedirect> =>
+      apiFetch(`/v1/oauth/requests/${requestId}/deny`, { method: "POST" }),
+    connectedApps: (): Promise<OAuthConnectedApp[]> =>
+      apiFetch("/v1/oauth/connected-apps"),
+    revokeConnectedApp: (clientId: string, projectId: string): Promise<void> =>
+      apiFetch(
+        `/v1/oauth/connected-apps/${encodeURIComponent(clientId)}/projects/${projectId}`,
+        { method: "DELETE" },
+      ),
   },
 };
 

@@ -1,0 +1,43 @@
+from __future__ import annotations
+
+from starlette.testclient import TestClient
+
+from api.main import create_app
+from api.mcp_server import create_mcp_app
+
+
+def test_mcp_oauth_metadata_routes() -> None:
+    with TestClient(create_mcp_app()) as client:
+        auth = client.get("/.well-known/oauth-authorization-server")
+        assert auth.status_code == 200
+        auth_body = auth.json()
+        assert auth_body["authorization_endpoint"] == "http://localhost:18000/authorize"
+        assert auth_body["token_endpoint"] == "http://localhost:18000/token"
+        assert auth_body["registration_endpoint"] == "http://localhost:18000/register"
+        assert auth_body["scopes_supported"] == ["search:read", "files:read"]
+
+        resource = client.get("/.well-known/oauth-protected-resource/mcp")
+        assert resource.status_code == 200
+        resource_body = resource.json()
+        assert resource_body["resource"] == "http://localhost:18000/mcp"
+        assert resource_body["authorization_servers"] == ["http://localhost:18000/"]
+        assert resource_body["scopes_supported"] == ["search:read", "files:read"]
+
+
+def test_mcp_endpoint_requires_oauth_bearer_token() -> None:
+    with TestClient(create_mcp_app()) as client:
+        response = client.post("/mcp", json={})
+
+    assert response.status_code == 401
+    assert response.json()["error"] == "invalid_token"
+    assert "oauth-protected-resource/mcp" in response.headers["www-authenticate"]
+
+
+def test_main_app_mounts_mcp_without_shadowing_api_routes() -> None:
+    with TestClient(create_app()) as client:
+        assert client.get("/healthz").json() == {"status": "ok"}
+        assert client.get("/.well-known/oauth-authorization-server").status_code == 200
+        response = client.post("/mcp", json={})
+
+    assert response.status_code == 401
+    assert "oauth-protected-resource/mcp" in response.headers["www-authenticate"]

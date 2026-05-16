@@ -1,0 +1,538 @@
+from __future__ import annotations
+
+import hashlib
+import secrets
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from typing import Any
+from uuid import UUID
+
+from mcp.server.auth.provider import (
+    AccessToken,
+    AuthorizationCode,
+    AuthorizationParams,
+    OAuthAuthorizationServerProvider,
+    RefreshToken,
+    TokenError,
+    construct_redirect_uri,
+)
+from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
+from pydantic import AnyUrl
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from engine.config import get_settings
+from engine.db import get_sessionmaker
+from engine.models import (
+    OAuthAccessToken,
+    OAuthAuthorizationCode,
+    OAuthAuthorizationRequest,
+    OAuthClient,
+    OAuthRefreshToken,
+    Project,
+)
+from engine.repositories import ProjectMemberRepository, ProjectRepository
+
+MCP_SCOPES = ["search:read", "files:read"]
+ACCESS_TOKEN_SECONDS = 60 * 60
+AUTH_CODE_SECONDS = 5 * 60
+AUTH_REQUEST_SECONDS = 10 * 60
+REFRESH_TOKEN_SECONDS = 60 * 60 * 24 * 30
+
+
+class TrideAuthorizationCode(AuthorizationCode):
+    user_id: UUID
+    project_id: UUID
+
+
+class TrideRefreshToken(RefreshToken):
+    user_id: UUID
+    project_id: UUID
+    resource: str | None = None
+
+
+class TrideAccessToken(AccessToken):
+    user_id: UUID
+    project_id: UUID
+
+
+@dataclass(frozen=True)
+class OAuthClientDTO:
+    client_id: str
+    client_name: str
+
+
+@dataclass(frozen=True)
+class OAuthProjectDTO:
+    id: UUID
+    slug: str
+    name: str
+    role: str
+
+
+@dataclass(frozen=True)
+class OAuthConsentRequestDTO:
+    id: UUID
+    client: OAuthClientDTO
+    scopes: list[str]
+    projects: list[OAuthProjectDTO]
+    expires_at: datetime
+
+
+@dataclass(frozen=True)
+class OAuthRedirectDTO:
+    redirect_url: str
+
+
+@dataclass(frozen=True)
+class OAuthConnectedAppDTO:
+    client_id: str
+    client_name: str
+    project_id: UUID
+    project_slug: str
+    project_name: str
+    scopes: list[str]
+    granted_at: datetime
+    expires_at: datetime
+    last_used_at: datetime | None
+
+
+class OAuthRequestNotFoundError(LookupError):
+    pass
+
+
+class OAuthProjectNotAllowedError(PermissionError):
+    pass
+
+
+class TrideOAuthProvider(
+    OAuthAuthorizationServerProvider[
+        TrideAuthorizationCode,
+        TrideRefreshToken,
+        TrideAccessToken,
+    ]
+):
+    async def get_client(self, client_id: str) -> OAuthClientInformationFull | None:
+        with get_sessionmaker()() as session:
+            row = session.get(OAuthClient, client_id)
+            if row is None:
+                return None
+            data = dict(row.client_metadata)
+            data["client_id"] = row.client_id
+            data["client_secret"] = row.client_secret
+            data["client_secret_expires_at"] = row.client_secret_expires_at
+            return OAuthClientInformationFull.model_validate(data)
+
+    async def register_client(self, client_info: OAuthClientInformationFull) -> None:
+        if client_info.client_id is None:
+            raise ValueError("client_id is required")
+        with get_sessionmaker()() as session:
+            row = OAuthClient(
+                client_id=client_info.client_id,
+                client_secret=client_info.client_secret,
+                client_secret_expires_at=client_info.client_secret_expires_at,
+                client_metadata=client_info.model_dump(mode="json"),
+            )
+            session.merge(row)
+            session.commit()
+
+    async def authorize(
+        self,
+        client: OAuthClientInformationFull,
+        params: AuthorizationParams,
+    ) -> str:
+        if client.client_id is None:
+            raise ValueError("client_id is required")
+        now = _now()
+        with get_sessionmaker()() as session:
+            request = OAuthAuthorizationRequest(
+                client_id=client.client_id,
+                scopes=params.scopes or MCP_SCOPES,
+                code_challenge=params.code_challenge,
+                redirect_uri=str(params.redirect_uri),
+                redirect_uri_provided_explicitly=params.redirect_uri_provided_explicitly,
+                state=params.state,
+                resource=params.resource,
+                expires_at=now + timedelta(seconds=AUTH_REQUEST_SECONDS),
+            )
+            session.add(request)
+            session.commit()
+            request_id = request.id
+        return f"{get_settings().web_base_url.rstrip('/')}/oauth/consent/{request_id}"
+
+    async def load_authorization_code(
+        self,
+        client: OAuthClientInformationFull,
+        authorization_code: str,
+    ) -> TrideAuthorizationCode | None:
+        if client.client_id is None:
+            return None
+        with get_sessionmaker()() as session:
+            row = session.scalars(
+                select(OAuthAuthorizationCode).where(
+                    OAuthAuthorizationCode.code_hash == _hash(authorization_code),
+                    OAuthAuthorizationCode.client_id == client.client_id,
+                    OAuthAuthorizationCode.consumed_at.is_(None),
+                )
+            ).first()
+            if row is None or _as_aware(row.expires_at) <= _now():
+                return None
+            return _code_model(row, authorization_code)
+
+    async def exchange_authorization_code(
+        self,
+        client: OAuthClientInformationFull,
+        authorization_code: TrideAuthorizationCode,
+    ) -> OAuthToken:
+        with get_sessionmaker()() as session:
+            row = session.scalars(
+                select(OAuthAuthorizationCode).where(
+                    OAuthAuthorizationCode.code_hash == _hash(authorization_code.code),
+                    OAuthAuthorizationCode.client_id == client.client_id,
+                    OAuthAuthorizationCode.consumed_at.is_(None),
+                )
+            ).first()
+            if row is None or _as_aware(row.expires_at) <= _now():
+                raise TokenError("invalid_grant", "authorization code is invalid or expired")
+            row.consumed_at = _now()
+            token = _issue_token_pair(
+                session,
+                client_id=authorization_code.client_id,
+                user_id=authorization_code.user_id,
+                project_id=authorization_code.project_id,
+                scopes=authorization_code.scopes,
+                resource=authorization_code.resource,
+            )
+            session.commit()
+            return token
+
+    async def load_refresh_token(
+        self,
+        client: OAuthClientInformationFull,
+        refresh_token: str,
+    ) -> TrideRefreshToken | None:
+        if client.client_id is None:
+            return None
+        with get_sessionmaker()() as session:
+            row = session.scalars(
+                select(OAuthRefreshToken).where(
+                    OAuthRefreshToken.token_hash == _hash(refresh_token),
+                    OAuthRefreshToken.client_id == client.client_id,
+                    OAuthRefreshToken.revoked_at.is_(None),
+                )
+            ).first()
+            if row is None or _as_aware(row.expires_at) <= _now():
+                return None
+            return TrideRefreshToken(
+                token=refresh_token,
+                client_id=row.client_id,
+                scopes=row.scopes,
+                expires_at=int(_as_aware(row.expires_at).timestamp()),
+                user_id=row.user_id,
+                project_id=row.project_id,
+                resource=row.resource,
+            )
+
+    async def exchange_refresh_token(
+        self,
+        client: OAuthClientInformationFull,
+        refresh_token: TrideRefreshToken,
+        scopes: list[str],
+    ) -> OAuthToken:
+        with get_sessionmaker()() as session:
+            row = session.scalars(
+                select(OAuthRefreshToken).where(
+                    OAuthRefreshToken.token_hash == _hash(refresh_token.token),
+                    OAuthRefreshToken.client_id == client.client_id,
+                    OAuthRefreshToken.revoked_at.is_(None),
+                )
+            ).first()
+            if row is None or _as_aware(row.expires_at) <= _now():
+                raise TokenError("invalid_grant", "refresh token is invalid or expired")
+            row.revoked_at = _now()
+            token = _issue_token_pair(
+                session,
+                client_id=refresh_token.client_id,
+                user_id=refresh_token.user_id,
+                project_id=refresh_token.project_id,
+                scopes=scopes,
+                resource=refresh_token.resource,
+            )
+            row.replaced_by_hash = _hash(token.refresh_token or "")
+            session.commit()
+            return token
+
+    async def load_access_token(self, token: str) -> TrideAccessToken | None:
+        with get_sessionmaker()() as session:
+            row = session.scalars(
+                select(OAuthAccessToken).where(
+                    OAuthAccessToken.token_hash == _hash(token),
+                    OAuthAccessToken.revoked_at.is_(None),
+                )
+            ).first()
+            if row is None or _as_aware(row.expires_at) <= _now():
+                return None
+            row.last_used_at = _now()
+            session.commit()
+            return TrideAccessToken(
+                token=token,
+                client_id=row.client_id,
+                scopes=row.scopes,
+                expires_at=int(_as_aware(row.expires_at).timestamp()),
+                resource=row.resource,
+                user_id=row.user_id,
+                project_id=row.project_id,
+            )
+
+    async def revoke_token(self, token: AccessToken | RefreshToken) -> None:
+        table: type[OAuthAccessToken] | type[OAuthRefreshToken]
+        table = OAuthRefreshToken if isinstance(token, RefreshToken) else OAuthAccessToken
+        with get_sessionmaker()() as session:
+            row = session.scalars(
+                select(table).where(table.token_hash == _hash(token.token))
+            ).first()
+            if row is not None and row.revoked_at is None:
+                row.revoked_at = _now()
+                session.commit()
+
+
+class OAuthConnectedAppService:
+    def __init__(self, session: Session) -> None:
+        self._session = session
+
+    def list(self, user_id: UUID) -> list[OAuthConnectedAppDTO]:
+        now = _now()
+        refresh_rows = self._session.execute(
+            select(OAuthRefreshToken, OAuthClient, Project)
+            .join(OAuthClient, OAuthClient.client_id == OAuthRefreshToken.client_id)
+            .join(Project, Project.id == OAuthRefreshToken.project_id)
+            .where(
+                OAuthRefreshToken.user_id == user_id,
+                OAuthRefreshToken.revoked_at.is_(None),
+                OAuthRefreshToken.expires_at > now,
+            )
+            .order_by(OAuthRefreshToken.created_at.desc())
+        ).all()
+
+        last_used: dict[tuple[str, UUID], datetime] = {}
+        for row in self._session.scalars(
+            select(OAuthAccessToken).where(
+                OAuthAccessToken.user_id == user_id,
+                OAuthAccessToken.last_used_at.is_not(None),
+            )
+        ):
+            key = (row.client_id, row.project_id)
+            used_at = _as_aware(row.last_used_at)
+            if key not in last_used or used_at > last_used[key]:
+                last_used[key] = used_at
+
+        grants: dict[tuple[str, UUID], OAuthConnectedAppDTO] = {}
+        for refresh, client, project in refresh_rows:
+            key = (refresh.client_id, refresh.project_id)
+            data = client.client_metadata
+            existing = grants.get(key)
+            granted_at = _as_aware(refresh.created_at)
+            expires_at = _as_aware(refresh.expires_at)
+            if existing is not None:
+                grants[key] = OAuthConnectedAppDTO(
+                    client_id=existing.client_id,
+                    client_name=existing.client_name,
+                    project_id=existing.project_id,
+                    project_slug=existing.project_slug,
+                    project_name=existing.project_name,
+                    scopes=sorted(set(existing.scopes) | set(refresh.scopes)),
+                    granted_at=min(existing.granted_at, granted_at),
+                    expires_at=max(existing.expires_at, expires_at),
+                    last_used_at=existing.last_used_at,
+                )
+                continue
+            grants[key] = OAuthConnectedAppDTO(
+                client_id=client.client_id,
+                client_name=data.get("client_name") or client.client_id,
+                project_id=project.id,
+                project_slug=project.slug,
+                project_name=project.name,
+                scopes=refresh.scopes,
+                granted_at=granted_at,
+                expires_at=expires_at,
+                last_used_at=last_used.get(key),
+            )
+
+        return sorted(grants.values(), key=lambda app: app.granted_at, reverse=True)
+
+    def revoke(self, user_id: UUID, client_id: str, project_id: UUID) -> None:
+        now = _now()
+        refresh_rows = self._session.scalars(
+            select(OAuthRefreshToken).where(
+                OAuthRefreshToken.user_id == user_id,
+                OAuthRefreshToken.client_id == client_id,
+                OAuthRefreshToken.project_id == project_id,
+                OAuthRefreshToken.revoked_at.is_(None),
+            )
+        ).all()
+        access_rows = self._session.scalars(
+            select(OAuthAccessToken).where(
+                OAuthAccessToken.user_id == user_id,
+                OAuthAccessToken.client_id == client_id,
+                OAuthAccessToken.project_id == project_id,
+                OAuthAccessToken.revoked_at.is_(None),
+            )
+        ).all()
+        if not refresh_rows and not access_rows:
+            raise OAuthRequestNotFoundError(client_id)
+        for row in [*refresh_rows, *access_rows]:
+            row.revoked_at = now
+        self._session.commit()
+
+
+class OAuthConsentService:
+    def __init__(self, session: Session) -> None:
+        self._session = session
+
+    def get_request(self, request_id: UUID, user_id: UUID) -> OAuthConsentRequestDTO:
+        request = self._load_request(request_id)
+        client = self._session.get(OAuthClient, request.client_id)
+        if client is None:
+            raise OAuthRequestNotFoundError(str(request_id))
+        projects = [
+            OAuthProjectDTO(id=p.id, slug=p.slug, name=p.name, role=role)
+            for p, role in ProjectRepository(self._session).list_for_user(user_id)
+        ]
+        data = client.client_metadata
+        return OAuthConsentRequestDTO(
+            id=request.id,
+            client=OAuthClientDTO(
+                client_id=client.client_id,
+                client_name=data.get("client_name") or client.client_id,
+            ),
+            scopes=request.scopes,
+            projects=projects,
+            expires_at=request.expires_at,
+        )
+
+    def approve(self, request_id: UUID, user_id: UUID, project_id: UUID) -> OAuthRedirectDTO:
+        request = self._load_request(request_id, for_update=True)
+        membership = ProjectMemberRepository(self._session).find(project_id, user_id)
+        if membership is None:
+            raise OAuthProjectNotAllowedError(str(project_id))
+        code = secrets.token_urlsafe(32)
+        request.completed_at = _now()
+        self._session.add(
+            OAuthAuthorizationCode(
+                code_hash=_hash(code),
+                client_id=request.client_id,
+                user_id=user_id,
+                project_id=project_id,
+                scopes=request.scopes,
+                code_challenge=request.code_challenge,
+                redirect_uri=request.redirect_uri,
+                redirect_uri_provided_explicitly=request.redirect_uri_provided_explicitly,
+                resource=request.resource,
+                expires_at=_now() + timedelta(seconds=AUTH_CODE_SECONDS),
+            )
+        )
+        self._session.commit()
+        return OAuthRedirectDTO(
+            construct_redirect_uri(request.redirect_uri, code=code, state=request.state)
+        )
+
+    def deny(self, request_id: UUID) -> OAuthRedirectDTO:
+        request = self._load_request(request_id, for_update=True)
+        request.completed_at = _now()
+        self._session.commit()
+        return OAuthRedirectDTO(
+            construct_redirect_uri(
+                request.redirect_uri,
+                error="access_denied",
+                error_description="User denied MCP access",
+                state=request.state,
+            )
+        )
+
+    def _load_request(
+        self,
+        request_id: UUID,
+        *,
+        for_update: bool = False,
+    ) -> OAuthAuthorizationRequest:
+        stmt = select(OAuthAuthorizationRequest).where(
+            OAuthAuthorizationRequest.id == request_id,
+            OAuthAuthorizationRequest.completed_at.is_(None),
+        )
+        if for_update:
+            stmt = stmt.with_for_update()
+        request = self._session.scalars(stmt).first()
+        if request is None or _as_aware(request.expires_at) <= _now():
+            raise OAuthRequestNotFoundError(str(request_id))
+        return request
+
+
+def _issue_token_pair(
+    session: Session,
+    *,
+    client_id: str,
+    user_id: UUID,
+    project_id: UUID,
+    scopes: list[str],
+    resource: str | None,
+) -> OAuthToken:
+    now = _now()
+    access_token = secrets.token_urlsafe(32)
+    refresh_token = secrets.token_urlsafe(32)
+    session.add(
+        OAuthAccessToken(
+            token_hash=_hash(access_token),
+            client_id=client_id,
+            user_id=user_id,
+            project_id=project_id,
+            scopes=scopes,
+            resource=resource,
+            expires_at=now + timedelta(seconds=ACCESS_TOKEN_SECONDS),
+        )
+    )
+    session.add(
+        OAuthRefreshToken(
+            token_hash=_hash(refresh_token),
+            client_id=client_id,
+            user_id=user_id,
+            project_id=project_id,
+            scopes=scopes,
+            resource=resource,
+            expires_at=now + timedelta(seconds=REFRESH_TOKEN_SECONDS),
+        )
+    )
+    return OAuthToken(
+        access_token=access_token,
+        expires_in=ACCESS_TOKEN_SECONDS,
+        scope=" ".join(scopes),
+        refresh_token=refresh_token,
+    )
+
+
+def _code_model(row: OAuthAuthorizationCode, raw_code: str) -> TrideAuthorizationCode:
+    return TrideAuthorizationCode(
+        code=raw_code,
+        scopes=row.scopes,
+        expires_at=_as_aware(row.expires_at).timestamp(),
+        client_id=row.client_id,
+        code_challenge=row.code_challenge,
+        redirect_uri=AnyUrl(row.redirect_uri),
+        redirect_uri_provided_explicitly=row.redirect_uri_provided_explicitly,
+        resource=row.resource,
+        user_id=row.user_id,
+        project_id=row.project_id,
+    )
+
+
+def _hash(value: str) -> str:
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _as_aware(value: datetime) -> datetime:
+    if value.tzinfo is not None:
+        return value
+    return value.replace(tzinfo=timezone.utc)

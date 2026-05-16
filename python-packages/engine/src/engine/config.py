@@ -67,8 +67,6 @@ class Settings(BaseSettings):
     storage_backend: Literal["local", "gcs"] = "local"
     queue_backend: Literal["redis", "pubsub"] = "redis"
     secrets_backend: Literal["env", "gcp"] = "env"
-    auth_backend: Literal["api_key"] = "api_key"
-
     # browser session JWT (set JWT_SECRET in env for stable sessions across restarts)
     jwt_secret: str = ""
     jwt_expiry_minutes: int = 60 * 24 * 7  # one week
@@ -86,6 +84,10 @@ class Settings(BaseSettings):
     web_base_url: str = Field(
         default="http://localhost:15173",
         validation_alias=AliasChoices("WEB_BASE_URL", "WEB_URL"),
+    )
+    api_base_url: str = Field(
+        default="http://localhost:18000",
+        validation_alias=AliasChoices("API_BASE_URL", "API_URL"),
     )
 
     # local backends

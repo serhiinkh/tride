@@ -27,6 +27,7 @@ class ChunkPreviewDTO(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: UUID
+    file_id: UUID
     store_file_id: UUID
     store_id: UUID
     ordinal: int
