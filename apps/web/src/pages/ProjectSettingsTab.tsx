@@ -1,5 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { PlugZap } from "lucide-react";
+import { PlugZap, Settings2 } from "lucide-react";
 import { forwardRef, useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { useNavigate, useParams } from "react-router-dom";
@@ -8,6 +8,7 @@ import { z } from "zod";
 
 import { DeleteProjectDialog } from "@/components/DeleteProjectDialog";
 import { PageContainer } from "@/components/PageContainer";
+import { PageHeader } from "@/components/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -23,6 +24,7 @@ const schema = z.object({
   description: z.string().max(2000).optional(),
 });
 type FormData = z.infer<typeof schema>;
+type SettingsSection = "general" | "mcp-apps";
 
 export function ProjectSettingsTab() {
   const { projectId } = useParams<{ projectId: string }>();
@@ -32,6 +34,7 @@ export function ProjectSettingsTab() {
   const connectedApps = useConnectedApps();
   const revokeConnectedApp = useRevokeConnectedApp();
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [activeSection, setActiveSection] = useState<SettingsSection>("general");
 
   const form = useForm<FormData>({
     resolver: zodResolver(schema),
@@ -68,107 +71,167 @@ export function ProjectSettingsTab() {
 
   return (
     <PageContainer>
-      <div className="max-w-4xl space-y-8">
-        <Card className="p-6">
-          <h2 className="text-base font-semibold">General</h2>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            Basic project information visible to all members.
-          </p>
-
-          <form onSubmit={form.handleSubmit(onSubmit)} className="mt-4 space-y-4">
-            <FieldRow
-              id="settings-name"
-              label="Name"
-              disabled={!isOwner}
-              {...form.register("name")}
-              error={form.formState.errors.name?.message}
-            />
-            <FieldRow
-              id="settings-slug"
-              label="Slug"
-              value={project.data.slug}
-              disabled
-              readOnly
-            />
-            <div className="space-y-1.5">
-              <Label htmlFor="settings-description">Description</Label>
-              <Textarea
-                id="settings-description"
-                rows={3}
-                disabled={!isOwner}
-                {...form.register("description")}
-              />
-              {form.formState.errors.description && (
-                <p className="text-xs text-destructive">
-                  {form.formState.errors.description.message}
-                </p>
-              )}
-            </div>
-
-            {isOwner && (
-              <div className="flex justify-end">
-                <Button
-                  type="submit"
-                  disabled={update.isPending || !form.formState.isDirty}
-                >
-                  {update.isPending ? "Saving…" : "Save changes"}
-                </Button>
-              </div>
-            )}
-          </form>
-        </Card>
-
-        <ConnectedAppsCard
-          apps={projectApps}
-          isLoading={connectedApps.isLoading}
-          isError={connectedApps.isError}
-          errorMessage={connectedApps.error?.message}
-          revokingClientId={revokeConnectedApp.variables?.clientId}
-          isRevoking={revokeConnectedApp.isPending}
-          onRevoke={(app) =>
-            revokeConnectedApp.mutate(
-              { clientId: app.client_id, projectId: app.project_id },
-              {
-                onSuccess: () => toast.success("Connected app revoked"),
-                onError: (err) =>
-                  toast.error("Could not revoke app", { description: err.message }),
-              },
-            )
-          }
+      <div className="max-w-5xl space-y-4">
+        <PageHeader
+          title="Settings"
+          description="Project configuration and connected MCP application access."
         />
 
-        {isOwner && (
-          <Card className="border-destructive/50 p-6">
-            <h2 className="text-base font-semibold text-destructive">Danger zone</h2>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              Deleting a project removes all its files, attachments, and chunks.
-              This cannot be undone.
-            </p>
-            <div className="mt-4">
-              <Button
-                variant="destructive"
-                onClick={() => setDeleteOpen(true)}
-              >
-                Delete this project
-              </Button>
-            </div>
-
-            <DeleteProjectDialog
-              project={project.data}
-              open={deleteOpen}
-              onOpenChange={setDeleteOpen}
-              onDeleted={() => navigate("/projects", { replace: true })}
+        <div className="grid gap-6 md:grid-cols-[12rem_1fr]">
+          <nav className="flex gap-1 md:flex-col" aria-label="Settings sections">
+            <SettingsNavButton
+              active={activeSection === "general"}
+              onClick={() => setActiveSection("general")}
+              icon={<Settings2 className="size-4" />}
+              label="General"
             />
-          </Card>
-        )}
+            <SettingsNavButton
+              active={activeSection === "mcp-apps"}
+              onClick={() => setActiveSection("mcp-apps")}
+              icon={<PlugZap className="size-4" />}
+              label="MCP Apps"
+            />
+          </nav>
 
-        {!isOwner && (
-          <p className="text-xs text-muted-foreground">
-            Only project owners can edit settings or delete the project.
-          </p>
-        )}
+          <div className="min-w-0 space-y-6">
+            {activeSection === "general" && (
+              <>
+                <Card className="p-6">
+                  <h2 className="text-base font-semibold">General</h2>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    Basic project information visible to all members.
+                  </p>
+
+                  <form onSubmit={form.handleSubmit(onSubmit)} className="mt-4 space-y-4">
+                    <FieldRow
+                      id="settings-name"
+                      label="Name"
+                      disabled={!isOwner}
+                      {...form.register("name")}
+                      error={form.formState.errors.name?.message}
+                    />
+                    <FieldRow
+                      id="settings-slug"
+                      label="Slug"
+                      value={project.data.slug}
+                      disabled
+                      readOnly
+                    />
+                    <div className="space-y-1.5">
+                      <Label htmlFor="settings-description">Description</Label>
+                      <Textarea
+                        id="settings-description"
+                        rows={3}
+                        disabled={!isOwner}
+                        {...form.register("description")}
+                      />
+                      {form.formState.errors.description && (
+                        <p className="text-xs text-destructive">
+                          {form.formState.errors.description.message}
+                        </p>
+                      )}
+                    </div>
+
+                    {isOwner && (
+                      <div className="flex justify-end">
+                        <Button
+                          type="submit"
+                          size="sm"
+                          disabled={update.isPending || !form.formState.isDirty}
+                        >
+                          {update.isPending ? "Saving…" : "Save changes"}
+                        </Button>
+                      </div>
+                    )}
+                  </form>
+                </Card>
+
+                {isOwner && (
+                  <Card className="border-destructive/50 p-6">
+                    <h2 className="text-base font-semibold text-destructive">Danger zone</h2>
+                    <p className="mt-0.5 text-xs text-muted-foreground">
+                      Deleting a project removes all its files, attachments, and chunks.
+                      This cannot be undone.
+                    </p>
+                    <div className="mt-4">
+                      <Button
+                        variant="destructive"
+                        size="sm"
+                        onClick={() => setDeleteOpen(true)}
+                      >
+                        Delete this project
+                      </Button>
+                    </div>
+
+                    <DeleteProjectDialog
+                      project={project.data}
+                      open={deleteOpen}
+                      onOpenChange={setDeleteOpen}
+                      onDeleted={() => navigate("/projects", { replace: true })}
+                    />
+                  </Card>
+                )}
+
+                {!isOwner && (
+                  <p className="text-xs text-muted-foreground">
+                    Only project owners can edit settings or delete the project.
+                  </p>
+                )}
+              </>
+            )}
+
+            {activeSection === "mcp-apps" && (
+              <ConnectedAppsCard
+                apps={projectApps}
+                isLoading={connectedApps.isLoading}
+                isError={connectedApps.isError}
+                errorMessage={connectedApps.error?.message}
+                revokingClientId={revokeConnectedApp.variables?.clientId}
+                isRevoking={revokeConnectedApp.isPending}
+                onRevoke={(app) =>
+                  revokeConnectedApp.mutate(
+                    { clientId: app.client_id, projectId: app.project_id },
+                    {
+                      onSuccess: () => toast.success("Connected app revoked"),
+                      onError: (err) =>
+                        toast.error("Could not revoke app", { description: err.message }),
+                    },
+                  )
+                }
+              />
+            )}
+          </div>
+        </div>
       </div>
     </PageContainer>
+  );
+}
+
+function SettingsNavButton({
+  active,
+  icon,
+  label,
+  onClick,
+}: {
+  active: boolean;
+  icon: React.ReactNode;
+  label: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={[
+        "flex h-9 items-center gap-2 rounded-md px-3 text-sm font-medium transition-colors",
+        active
+          ? "bg-accent text-accent-foreground"
+          : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
+      ].join(" ")}
+    >
+      {icon}
+      <span>{label}</span>
+    </button>
   );
 }
 

@@ -5,6 +5,7 @@ import { useParams } from "react-router-dom";
 import { AddMemberDialog } from "@/components/AddMemberDialog";
 import { MemberRow } from "@/components/MemberRow";
 import { PageContainer } from "@/components/PageContainer";
+import { PageHeader } from "@/components/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { useAuth } from "@/hooks/useAuth";
@@ -22,55 +23,52 @@ export function ProjectMembersTab() {
 
   return (
     <PageContainer>
-    <section className="space-y-3">
-      <div className="flex items-end justify-between gap-2">
-        <div>
-          <h2 className="text-lg font-semibold tracking-tight">Members</h2>
-          <p className="text-xs text-muted-foreground">
-            People who can access this project. Owners can invite and remove
-            members; members can upload files and search.
-          </p>
-        </div>
-        {canManage && (
-          <Button onClick={() => setAddOpen(true)}>
-            <UserPlus className="mr-1.5 h-4 w-4" />
-            Add member
-          </Button>
-        )}
-      </div>
-
-      {members.isLoading ? (
-        <Card className="h-32 animate-pulse bg-muted/20" />
-      ) : members.isError ? (
-        <Card className="p-6">
-          <p className="text-sm text-destructive">
-            Failed to load members: {members.error?.message}
-          </p>
-        </Card>
-      ) : !members.data || members.data.length === 0 ? (
-        <EmptyMembers />
-      ) : (
-        <Card className="overflow-hidden p-0">
-          {members.data.map((member) => (
-            <MemberRow
-              key={member.user_id}
-              projectId={projectId!}
-              member={member}
-              currentUserId={user?.id}
-              canRemove={canManage}
-            />
-          ))}
-        </Card>
-      )}
-
-      {projectId && (
-        <AddMemberDialog
-          projectId={projectId}
-          open={addOpen}
-          onOpenChange={setAddOpen}
+      <section className="space-y-3">
+        <PageHeader
+          title="Members"
+          description="People who can access this project. Owners can invite and remove members; members can upload files and search."
+          actions={
+            canManage && (
+              <Button size="sm" onClick={() => setAddOpen(true)}>
+                <UserPlus className="mr-1.5 size-3.5" />
+                Add member
+              </Button>
+            )
+          }
         />
-      )}
-    </section>
+
+        {members.isLoading ? (
+          <Card className="h-32 animate-pulse bg-muted/20" />
+        ) : members.isError ? (
+          <Card className="p-6">
+            <p className="text-sm text-destructive">
+              Failed to load members: {members.error?.message}
+            </p>
+          </Card>
+        ) : !members.data || members.data.length === 0 ? (
+          <EmptyMembers />
+        ) : (
+          <Card className="overflow-hidden p-0">
+            {members.data.map((member) => (
+              <MemberRow
+                key={member.user_id}
+                projectId={projectId!}
+                member={member}
+                currentUserId={user?.id}
+                canRemove={canManage}
+              />
+            ))}
+          </Card>
+        )}
+
+        {projectId && (
+          <AddMemberDialog
+            projectId={projectId}
+            open={addOpen}
+            onOpenChange={setAddOpen}
+          />
+        )}
+      </section>
     </PageContainer>
   );
 }

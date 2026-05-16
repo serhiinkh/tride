@@ -23,6 +23,7 @@ import { NewFolderDialog } from "@/components/files/NewFolderDialog";
 import { RenameFolderDialog } from "@/components/files/RenameFolderDialog";
 import { FileRow } from "@/components/FileRow";
 import { PageContainer } from "@/components/PageContainer";
+import { PageHeader } from "@/components/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { UploadButton } from "@/components/UploadButton";
@@ -207,9 +208,30 @@ export function ProjectFilesTab() {
     <PageContainer>
       <DropZone onDrop={onDrop} disabled={!canModify}>
         <section className="flex flex-col gap-3">
-          {/* Single toolbar: breadcrumb + create/upload by default; flips
-              into the bulk-action panel when anything is selected. Same
-              height in both states so the list below doesn't jump. */}
+          <PageHeader
+            title="Files"
+            description="Sources and folders available to this project's chat and search."
+            actions={
+              canModify && (
+                <>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setNewFolderOpen(true)}
+                  >
+                    <FolderPlus className="mr-1.5 size-3.5" />
+                    New folder
+                  </Button>
+                  {projectId && (
+                    <UploadButton projectId={projectId} folderId={folderId} />
+                  )}
+                </>
+              )
+            }
+          />
+
+          {/* Selection toolbar keeps the same height in both states so the
+              list below doesn't jump. */}
           <div className="flex min-h-9 items-center justify-between gap-2">
             {sel.count > 0 ? (
               <div className="flex items-center gap-2">
@@ -255,24 +277,6 @@ export function ProjectFilesTab() {
                   folders={folders.data ?? []}
                   currentFolder={currentFolder}
                 />
-                {canModify && (
-                  // Same size="sm" + min-w on both so the two actions
-                  // look visually balanced regardless of label length
-                  // ("New folder" vs "Upload files").
-                  <div className="flex items-center gap-2 [&>button]:min-w-[8rem] [&>:last-child>button]:min-w-[8rem]">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setNewFolderOpen(true)}
-                    >
-                      <FolderPlus className="mr-1.5 size-3.5" />
-                      New folder
-                    </Button>
-                    {projectId && (
-                      <UploadButton projectId={projectId} folderId={folderId} />
-                    )}
-                  </div>
-                )}
               </>
             )}
           </div>
