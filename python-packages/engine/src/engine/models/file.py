@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import BigInteger, ForeignKey, String, Text, UniqueConstraint
+from sqlalchemy import BigInteger, ForeignKey, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from engine.models.base import Base, now_column
@@ -20,15 +20,17 @@ class File(Base):
     folder_id: Mapped[UUID | None] = mapped_column(
         ForeignKey("folders.id", ondelete="CASCADE"), nullable=True, index=True
     )
-    # Denormalized folder path so chat citations (and any other read-side
-    # consumer) carry folder context without a join. Always leading + trailing
-    # slash; root is "/". Updated transactionally on folder rename.
+    # Internal id-based folder subtree key. Root is "/". Human display paths
+    # are computed from the folder parent/name chain at API boundaries.
     folder_path: Mapped[str] = mapped_column(Text, nullable=False, default="/")
     filename: Mapped[str] = mapped_column(String(512), nullable=False)
     mime_type: Mapped[str] = mapped_column(String(255), nullable=False)
     byte_size: Mapped[int] = mapped_column(BigInteger, nullable=False)
     sha256: Mapped[str] = mapped_column(String(64), nullable=False)
     storage_key: Mapped[str] = mapped_column(String(512), nullable=False)
+    source_type: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="direct_upload"
+    )
+    source_provider: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    external_id: Mapped[str | None] = mapped_column(String(512), nullable=True)
     created_at: Mapped[datetime] = now_column()
-
-    __table_args__ = (UniqueConstraint("project_id", "sha256", name="uq_files_project_sha"),)

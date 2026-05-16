@@ -129,6 +129,7 @@ class FolderOut(BaseModel):
     parent_folder_id: UUID | None
     name: str
     path: str
+    display_path: str = "/"
     created_at: datetime
     updated_at: datetime
 
@@ -235,16 +236,35 @@ class FileOut(BaseModel):
     project_id: UUID
     folder_id: UUID | None = None
     folder_path: str = "/"
+    folder_display_path: str = "/"
     filename: str
     mime_type: str
     byte_size: int
     sha256: str
+    source_type: str = "direct_upload"
+    source_provider: str | None = None
+    external_id: str | None = None
     created_at: datetime
     attachments: list[AttachmentOut]
 
 
 class FileAttributesUpdate(BaseModel):
     attributes: dict[str, Any]
+
+
+class FileMetadataUpdate(BaseModel):
+    filename: str | None = Field(default=None, min_length=1, max_length=512)
+    folder_id: UUID | None = None
+
+
+class EditableTextOut(BaseModel):
+    content: str
+    sha256: str
+
+
+class EditableTextUpdate(BaseModel):
+    content: str
+    expected_sha256: str = Field(min_length=64, max_length=64)
 
 
 # --- Search / Query ---

@@ -1,20 +1,20 @@
 """Folder lifecycle: create / list / get / rename / delete.
 
 Folders are project-scoped, hierarchical, and inherit project membership for
-auth (the router-level `require_project_member()` dep is enough). Path
-denormalization is the only twist: rename rewrites the prefix on the renamed
-folder, every descendant folder, and every file inside the subtree, in one
-transaction. Delete cascades via the FK chain — deleting a folder removes
-its files (which removes their attachments + chunks).
+auth (the router-level `require_project_member()` dep is enough). Folder
+names are not unique; identity is the folder UUID. The denormalized `path`
+is therefore an internal id-based subtree key used for prefix operations,
+while API responses also carry a human display path.
 """
 
 from __future__ import annotations
 
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from api.folder_paths import display_path_for_folder, internal_folder_path
 from engine.dto import FolderDTO
 from engine.models import File, Folder
 from engine.repositories import FolderRepository
@@ -26,10 +26,6 @@ _FORBIDDEN_NAME_CHARS = {"/", "\\", "\x00"}
 
 class FolderNotFoundError(LookupError):
     """Raised when a folder doesn't exist (or doesn't belong to the project)."""
-
-
-class FolderNameConflictError(ValueError):
-    """Raised when create/rename would collide with a sibling folder."""
 
 
 class FolderNameInvalidError(ValueError):
@@ -58,30 +54,28 @@ class FolderService:
                 raise FolderNotFoundError(str(parent_folder_id))
             parent_path = parent.path
 
-        if self._folders.find_by_parent_and_name(project_id, parent_folder_id, name):
-            raise FolderNameConflictError(name)
+        folder_id = uuid4()
 
         folder = Folder(
+            id=folder_id,
             project_id=project_id,
             parent_folder_id=parent_folder_id,
             name=name,
-            path=f"{parent_path}{name}/",
+            path=internal_folder_path(parent_path, folder_id),
         )
         self._folders.add(folder)
         self._session.commit()
-        return FolderDTO.model_validate(folder)
+        return self._to_dto(folder)
 
     def list(self, *, project_id: UUID) -> list[FolderDTO]:
-        return [
-            FolderDTO.model_validate(f)
-            for f in self._folders.list_by_project(project_id)
-        ]
+        folders = self._folders.list_by_project(project_id)
+        return [self._to_dto(f, folders) for f in folders]
 
     def get(self, *, project_id: UUID, folder_id: UUID) -> FolderDTO:
         folder = self._folders.find_by_id(folder_id)
         if folder is None or folder.project_id != project_id:
             raise FolderNotFoundError(str(folder_id))
-        return FolderDTO.model_validate(folder)
+        return self._to_dto(folder)
 
     def rename(
         self, *, project_id: UUID, folder_id: UUID, new_name: str
@@ -91,30 +85,12 @@ class FolderService:
         if folder is None or folder.project_id != project_id:
             raise FolderNotFoundError(str(folder_id))
         if new_name == folder.name:
-            return FolderDTO.model_validate(folder)
-
-        if self._folders.find_by_parent_and_name(
-            project_id, folder.parent_folder_id, new_name
-        ):
-            raise FolderNameConflictError(new_name)
-
-        # Compute new path prefix. Every row whose path starts with the old
-        # prefix gets the prefix swapped — covers the renamed folder itself,
-        # every nested subfolder, and every file in any of them.
-        old_prefix = folder.path
-        # Old prefix ends in `<name>/`; strip that to get the parent's path.
-        parent_path = old_prefix[: -len(folder.name) - 1]
-        new_prefix = f"{parent_path}{new_name}/"
+            return self._to_dto(folder)
 
         folder.name = new_name
-        # Flush so the renamed folder's name lands before the bulk UPDATE
-        # rewrites paths (the UPDATE matches on path-prefix, not name).
-        self._session.flush()
-        self._folders.rewrite_path_prefix(project_id, old_prefix, new_prefix)
         self._session.commit()
-        # Reload because rewrite_path_prefix bypassed the ORM.
         self._session.refresh(folder)
-        return FolderDTO.model_validate(folder)
+        return self._to_dto(folder)
 
     def delete(self, *, project_id: UUID, folder_id: UUID) -> None:
         """Delete a folder and everything beneath it.
@@ -160,3 +136,16 @@ class FolderService:
             raise FolderNameInvalidError(
                 "name cannot contain '/', '\\\\' or NUL characters"
             )
+
+    def _to_dto(
+        self,
+        folder: Folder,
+        project_folders: list[Folder] | None = None,
+    ) -> FolderDTO:
+        folders = project_folders or self._folders.list_by_project(folder.project_id)
+        by_id = {f.id: f for f in folders}
+        by_id[folder.id] = folder
+        dto = FolderDTO.model_validate(folder)
+        return dto.model_copy(
+            update={"display_path": display_path_for_folder(folder, by_id)}
+        )

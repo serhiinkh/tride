@@ -10,11 +10,6 @@ class FileRepository:
     def __init__(self, session: Session) -> None:
         self._s = session
 
-    def find_by_sha(self, project_id: UUID, sha256: str) -> File | None:
-        return self._s.execute(
-            select(File).where(File.project_id == project_id, File.sha256 == sha256)
-        ).scalar_one_or_none()
-
     def list_by_project(self, project_id: UUID) -> list[File]:
         return list(
             self._s.execute(
@@ -45,6 +40,22 @@ class FileRepository:
 
     def add(self, file: File) -> None:
         self._s.add(file)
+
+    def update_content_metadata(self, file: File, *, sha256: str, byte_size: int) -> None:
+        file.sha256 = sha256
+        file.byte_size = byte_size
+
+    def update_location_metadata(
+        self,
+        file: File,
+        *,
+        filename: str,
+        folder_id: UUID | None,
+        folder_path: str,
+    ) -> None:
+        file.filename = filename
+        file.folder_id = folder_id
+        file.folder_path = folder_path
 
     def delete(self, file: File) -> None:
         self._s.delete(file)

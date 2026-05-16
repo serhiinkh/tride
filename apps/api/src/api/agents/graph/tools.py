@@ -38,9 +38,10 @@ from langgraph.types import StreamWriter
 from sqlalchemy.orm import Session
 
 from api.agents.chat_tools import TOOL_HANDLERS, ToolContext
+from api.folder_paths import display_path_for_folder_id
 from api.repositories import StoreRepository  # noqa: F401  (kept for future filter use)
 from engine.dto import CitationDTO, ToolEventDTO
-from engine.repositories import FileRepository
+from engine.repositories import FileRepository, FolderRepository
 
 log = logging.getLogger(__name__)
 
@@ -138,9 +139,17 @@ def build_citations(session: Session, hits: list) -> list[CitationDTO]:
     `_build_citations` (which this replaces)."""
     if not hits:
         return []
-    files_repo = FileRepository(session)
     file_ids = list({h.file_id for h in hits})
-    files = {f.id: f for f in files_repo.find_many_by_ids(file_ids)}
+    file_rows = FileRepository(session).find_many_by_ids(file_ids)
+    files = {f.id: f for f in file_rows}
+    folder_display_paths: dict[UUID, str] = {}
+    if file_rows:
+        folders = FolderRepository(session).list_by_project(file_rows[0].project_id)
+        by_folder_id = {folder.id: folder for folder in folders}
+        folder_display_paths = {
+            folder.id: display_path_for_folder_id(folder.id, by_folder_id)
+            for folder in folders
+        }
     out: list[CitationDTO] = []
     for h in hits:
         f = files.get(h.file_id)
@@ -150,7 +159,11 @@ def build_citations(session: Session, hits: list) -> list[CitationDTO]:
                 file_id=h.file_id,
                 store_file_id=h.store_file_id,
                 filename=f.filename if f else "",
-                folder_path=f.folder_path if f else "/",
+                folder_path=(
+                    folder_display_paths.get(f.folder_id, "/")
+                    if f and f.folder_id is not None
+                    else "/"
+                ),
                 page_no=h.page_no,
                 content=h.content,
                 score=h.score,

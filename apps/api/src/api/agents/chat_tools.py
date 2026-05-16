@@ -165,7 +165,7 @@ def tool_search(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
             # across all `search` calls in this turn.
             "id": len(ctx.citations),
             "filename": f.filename if f else "",
-            "folder_path": f.folder_path if f else "/",
+            "folder_path": f.folder_display_path if f else "/",
             "label": _attachment_label(f),
             "page_no": h.page_no,
             "score": round(h.score, 4),
@@ -187,11 +187,11 @@ def tool_list_folders(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
         "folders": [
             {
                 "id": str(fld.id),
-                "path": fld.path,
+                "path": fld.display_path,
                 "name": fld.name,
                 "file_count": counts.get(fld.id, 0),
             }
-            for fld in sorted(folders, key=lambda x: x.path)
+            for fld in sorted(folders, key=lambda x: x.display_path)
         ],
     }
 
@@ -217,7 +217,7 @@ def tool_list_files(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
         out.append({
             "id": str(f.id),
             "filename": f.filename,
-            "folder_path": f.folder_path,
+            "folder_path": f.folder_display_path,
             "label": att.label if att else None,
             "summary": att.summary if att else None,
             "status": att.status if att else "unknown",

@@ -17,10 +17,14 @@ class FileDTO(BaseModel):
     project_id: UUID
     folder_id: UUID | None = None
     folder_path: str = "/"
+    folder_display_path: str = "/"
     filename: str
     mime_type: str
     byte_size: int
     sha256: str
     storage_key: str
+    source_type: str = "direct_upload"
+    source_provider: str | None = None
+    external_id: str | None = None
     created_at: datetime
     attachments: list[StoreFileDTO] = []

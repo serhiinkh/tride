@@ -10,7 +10,6 @@ from api.auth.membership import MemberContext, require_project_member
 from api.dependencies import get_folder_service
 from api.schemas import FolderCreate, FolderOut, FolderRename
 from api.services import (
-    FolderNameConflictError,
     FolderNameInvalidError,
     FolderNotFoundError,
     FolderService,
@@ -45,11 +44,6 @@ def create_folder(
         )
     except FolderNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "parent folder not found")
-    except FolderNameConflictError:
-        raise HTTPException(
-            status.HTTP_409_CONFLICT,
-            "a folder with that name already exists here",
-        )
     except FolderNameInvalidError as e:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(e))
     return _to_out(dto)
@@ -68,11 +62,6 @@ def rename_folder(
         )
     except FolderNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "folder not found")
-    except FolderNameConflictError:
-        raise HTTPException(
-            status.HTTP_409_CONFLICT,
-            "a folder with that name already exists here",
-        )
     except FolderNameInvalidError as e:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(e))
     return _to_out(dto)
@@ -97,6 +86,7 @@ def _to_out(dto: FolderDTO) -> FolderOut:
         parent_folder_id=dto.parent_folder_id,
         name=dto.name,
         path=dto.path,
+        display_path=dto.display_path,
         created_at=dto.created_at,
         updated_at=dto.updated_at,
     )

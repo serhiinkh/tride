@@ -1,4 +1,11 @@
-import { FileText, MoreVertical, Trash2 } from "lucide-react";
+import {
+  FileText,
+  FilePenLine,
+  FolderInput,
+  MoreVertical,
+  Pencil,
+  Trash2,
+} from "lucide-react";
 import { useState } from "react";
 import type { MouseEvent as ReactMouseEvent } from "react";
 
@@ -12,6 +19,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { TRIDE_FILE_DRAG_TYPE } from "@/lib/dragTypes";
 import { cn } from "@/lib/utils";
 import type { ProjectFile } from "@/lib/api";
 import { formatBytes, formatRelative } from "@/lib/utils";
@@ -26,6 +34,9 @@ type Props = {
   selected?: boolean;
   /** Drive-style row click — receives the event for shift/meta inspection. */
   onRowClick?: (event: ReactMouseEvent) => void;
+  onEdit?: (file: ProjectFile) => void;
+  onRename?: (file: ProjectFile) => void;
+  onMove?: (file: ProjectFile) => void;
 };
 
 export function FileRow({
@@ -34,6 +45,9 @@ export function FileRow({
   canDelete,
   selected = false,
   onRowClick,
+  onEdit,
+  onRename,
+  onMove,
 }: Props) {
   const [deleteOpen, setDeleteOpen] = useState(false);
   // For UI-3 we always have exactly one attachment per file (the default-store
@@ -41,6 +55,9 @@ export function FileRow({
   const attachment = file.attachments[0];
 
   const interactive = Boolean(onRowClick);
+  const directUpload = file.source_type === "direct_upload";
+  const editable = Boolean(onEdit) && isEditableDirectUpload(file);
+  const showMenu = canDelete && directUpload;
 
   return (
     <>
@@ -48,6 +65,12 @@ export function FileRow({
         role={interactive ? "button" : undefined}
         tabIndex={interactive ? 0 : undefined}
         aria-pressed={interactive ? selected : undefined}
+        draggable={directUpload && Boolean(onMove)}
+        onDragStart={(e) => {
+          if (!directUpload || !onMove) return;
+          e.dataTransfer.effectAllowed = "move";
+          e.dataTransfer.setData(TRIDE_FILE_DRAG_TYPE, file.id);
+        }}
         onClick={onRowClick}
         onKeyDown={(e) => {
           if (!onRowClick) return;
@@ -87,7 +110,7 @@ export function FileRow({
           </div>
         )}
 
-        {canDelete && (
+        {showMenu && (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button
@@ -101,6 +124,29 @@ export function FileRow({
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-40">
+              <DropdownMenuItem
+                onSelect={() => onRename?.(file)}
+                className="gap-2"
+              >
+                <Pencil className="h-4 w-4" />
+                Rename
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onSelect={() => onMove?.(file)}
+                className="gap-2"
+              >
+                <FolderInput className="h-4 w-4" />
+                Move to
+              </DropdownMenuItem>
+              {editable && (
+                <DropdownMenuItem
+                  onSelect={() => onEdit?.(file)}
+                  className="gap-2"
+                >
+                  <FilePenLine className="h-4 w-4" />
+                  Edit
+                </DropdownMenuItem>
+              )}
               <DropdownMenuItem
                 onSelect={() => setDeleteOpen(true)}
                 className="gap-2 text-destructive focus:text-destructive"
@@ -121,4 +167,10 @@ export function FileRow({
       />
     </>
   );
+}
+
+function isEditableDirectUpload(file: ProjectFile): boolean {
+  if (file.source_type !== "direct_upload") return false;
+  const name = file.filename.toLowerCase();
+  return name.endsWith(".md") || name.endsWith(".txt");
 }

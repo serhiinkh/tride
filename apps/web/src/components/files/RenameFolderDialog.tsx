@@ -51,10 +51,6 @@ export function RenameFolderDialog({ projectId, folder, onOpenChange }: Props) {
       {
         onSuccess: () => onOpenChange(false),
         onError: (err) => {
-          if (err instanceof ApiError && err.status === 409) {
-            setError("A folder with that name already exists here");
-            return;
-          }
           if (err instanceof ApiError && err.status === 422) {
             setError(err.detail());
             return;

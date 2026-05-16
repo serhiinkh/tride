@@ -20,10 +20,9 @@ class Folder(Base):
         ForeignKey("folders.id", ondelete="CASCADE"), nullable=True
     )
     name: Mapped[str] = mapped_column(String(255), nullable=False)
-    # Denormalized full path like "/Acme/q1/" — kept in sync with the parent
-    # chain via FolderService on create + rename. Always leading/trailing
-    # slash; the root project has no Folder row, so the smallest non-trivial
-    # path is "/<name>/".
+    # Internal denormalized subtree key like "/<folder-id>/<child-id>/".
+    # It is intentionally id-based so sibling folders may share a name while
+    # prefix operations (delete/count/move) stay unambiguous.
     path: Mapped[str] = mapped_column(Text, nullable=False)
     created_at: Mapped[datetime] = now_column()
     updated_at: Mapped[datetime] = mapped_column(

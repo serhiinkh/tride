@@ -37,6 +37,30 @@ Reciprocal Rank Fusion (BM25 + vector), backends behind protocols
 Manager) — same code locally and in production. Browser auth is a
 HttpOnly cookie session (project-membership scoping).
 
+## Core principles
+
+- **Data privacy first** — Tride should be deployable where sensitive
+  project data already lives: on a laptop, inside a company cloud
+  account, or in a tightly controlled private environment.
+- **Bring your own infrastructure** — storage, queueing, secrets,
+  models, embeddings, and external integrations should be configurable
+  by the deployment owner rather than tied to a Tride-hosted SaaS
+  control plane.
+- **Do not reinvent the data source** — teams should keep editing
+  connector-backed documents in the tools they already trust, such as
+  Google Drive, Notion, GitHub, or internal systems. Tride indexes and
+  connects that context; it should not become the primary editor for
+  external sources.
+- **Direct upload stays as the private fallback** — uploading files
+  directly to a project remains useful for local/offline use, highly
+  sensitive data, quick experiments, and teams that do not want to
+  connect an external source. Minimal local editing is acceptable for
+  direct-uploaded text/Markdown because Tride is then the source of
+  truth.
+- **One project-scoped context layer** — files, synced sources, chat,
+  search, and MCP access should all resolve through the same project
+  boundary so agents see the intended corpus and nothing else.
+
 ## Get a free Gemini API key
 
 1. Go to <https://aistudio.google.com/apikey>

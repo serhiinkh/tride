@@ -118,12 +118,31 @@ export type ProjectFile = {
   project_id: string;
   folder_id: string | null;
   folder_path: string;
+  folder_display_path: string;
   filename: string;
   mime_type: string;
   byte_size: number;
   sha256: string;
+  source_type: "direct_upload" | "connector" | string;
+  source_provider: string | null;
+  external_id: string | null;
   created_at: string;
   attachments: Attachment[];
+};
+
+export type EditableText = {
+  content: string;
+  sha256: string;
+};
+
+export type EditableTextUpdate = {
+  content: string;
+  expected_sha256: string;
+};
+
+export type FileMetadataUpdate = {
+  filename?: string;
+  folder_id?: string | null;
 };
 
 export type Folder = {
@@ -132,6 +151,7 @@ export type Folder = {
   parent_folder_id: string | null;
   name: string;
   path: string;
+  display_path: string;
   created_at: string;
   updated_at: string;
 };
@@ -340,6 +360,26 @@ export const api = {
     },
     get: (projectId: string, fileId: string): Promise<ProjectFile> =>
       apiFetch(`/v1/projects/${projectId}/files/${fileId}`),
+    text: (projectId: string, fileId: string): Promise<EditableText> =>
+      apiFetch(`/v1/projects/${projectId}/files/${fileId}/text`),
+    updateText: (
+      projectId: string,
+      fileId: string,
+      input: EditableTextUpdate,
+    ): Promise<ProjectFile> =>
+      apiFetch(`/v1/projects/${projectId}/files/${fileId}/text`, {
+        method: "PUT",
+        body: JSON.stringify(input),
+      }),
+    updateMetadata: (
+      projectId: string,
+      fileId: string,
+      input: FileMetadataUpdate,
+    ): Promise<ProjectFile> =>
+      apiFetch(`/v1/projects/${projectId}/files/${fileId}/metadata`, {
+        method: "PATCH",
+        body: JSON.stringify(input),
+      }),
     upload: (projectId: string, input: FileUploadInput): Promise<ProjectFile> => {
       const fd = new FormData();
       fd.append("file", input.file);

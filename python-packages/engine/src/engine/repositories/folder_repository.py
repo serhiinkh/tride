@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from sqlalchemy import and_, select, text
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from engine.models import Folder
@@ -21,26 +21,6 @@ class FolderRepository:
                 .order_by(Folder.path.asc())
             ).scalars()
         )
-
-    def find_by_parent_and_name(
-        self, project_id: UUID, parent_folder_id: UUID | None, name: str
-    ) -> Folder | None:
-        """Look up a folder by its (project, parent, name) coordinates. Used by
-        the drop-merge path so a re-uploaded `Acme/` folds into the existing
-        one instead of failing on the unique constraint."""
-        if parent_folder_id is None:
-            cond = and_(
-                Folder.project_id == project_id,
-                Folder.parent_folder_id.is_(None),
-                Folder.name == name,
-            )
-        else:
-            cond = and_(
-                Folder.project_id == project_id,
-                Folder.parent_folder_id == parent_folder_id,
-                Folder.name == name,
-            )
-        return self._s.execute(select(Folder).where(cond)).scalar_one_or_none()
 
     def add(self, folder: Folder) -> None:
         self._s.add(folder)

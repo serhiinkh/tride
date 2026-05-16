@@ -20,6 +20,7 @@ export type RowSelectionApi = {
   /** Additive single-key toggle — used by the row's explicit checkbox so
    *  ticking a box never clears unrelated selections. */
   toggle: (key: string) => void;
+  deselect: (key: string) => void;
   selectAll: (keys: string[]) => void;
   clear: () => void;
 };
@@ -85,6 +86,16 @@ export function useRowSelection(orderedKeys: string[]): RowSelectionApi {
     setAnchor(key);
   }, []);
 
+  const deselect = useCallback((key: string) => {
+    setSelected((prev) => {
+      if (!prev.has(key)) return prev;
+      const next = new Set(prev);
+      next.delete(key);
+      return next;
+    });
+    setAnchor((prev) => (prev === key ? null : prev));
+  }, []);
+
   const selectAll = useCallback((keys: string[]) => {
     setSelected(new Set(keys));
     setAnchor(keys[keys.length - 1] ?? null);
@@ -103,6 +114,7 @@ export function useRowSelection(orderedKeys: string[]): RowSelectionApi {
     isSelected,
     handleClick,
     toggle,
+    deselect,
     selectAll,
     clear,
   };

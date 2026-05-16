@@ -23,7 +23,7 @@ export function Toaster(props: ToasterProps) {
         unstyled: false,
         classNames: {
           toast:
-            "group toast group-[.toaster]:bg-popover group-[.toaster]:text-popover-foreground group-[.toaster]:border group-[.toaster]:border-border group-[.toaster]:shadow-lg group-[.toaster]:rounded-md",
+            "group toast !bg-secondary !text-secondary-foreground !border-border !shadow-md !rounded-md",
           title: "text-sm font-medium",
           description: "group-[.toast]:text-muted-foreground text-xs",
           actionButton:
@@ -31,7 +31,7 @@ export function Toaster(props: ToasterProps) {
           cancelButton:
             "group-[.toast]:bg-muted group-[.toast]:text-muted-foreground",
           closeButton:
-            "group-[.toast]:bg-popover group-[.toast]:border group-[.toast]:border-border group-[.toast]:text-muted-foreground hover:group-[.toast]:text-foreground",
+            "!bg-secondary !border-border !text-muted-foreground hover:!text-foreground",
           success: "group-[.toaster]:text-foreground",
           error:
             "group-[.toaster]:text-destructive group-[.toaster]:border-destructive/30",

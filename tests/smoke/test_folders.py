@@ -1,4 +1,4 @@
-"""Folders smoke tests: CRUD + path denormalization on rename."""
+"""Folders smoke tests: CRUD + id-based subtree paths."""
 
 from __future__ import annotations
 
@@ -19,7 +19,8 @@ def test_create_root_folder(
     body = r.json()
     assert body["name"] == "Acme"
     assert body["parent_folder_id"] is None
-    assert body["path"] == "/Acme/"
+    assert body["path"] == f"/{body['id']}/"
+    assert body["display_path"] == "/Acme/"
 
 
 def test_nested_folder_inherits_parent_path(
@@ -34,20 +35,23 @@ def test_nested_folder_inherits_parent_path(
     )
     assert child.status_code == 201, child.text
     body = child.json()
-    assert body["path"] == "/Acme/q1/"
+    assert body["path"] == f"/{parent['id']}/{body['id']}/"
+    assert body["display_path"] == "/Acme/q1/"
     assert body["parent_folder_id"] == parent["id"]
 
 
-def test_duplicate_root_folder_returns_409(
+def test_duplicate_root_folder_names_are_allowed(
     admin_session: httpx.Client, admin_project: str
 ) -> None:
-    admin_session.post(
-        f"/v1/projects/{admin_project}/folders", json={"name": "Beta"}
-    ).raise_for_status()
-    r = admin_session.post(
+    first = admin_session.post(
         f"/v1/projects/{admin_project}/folders", json={"name": "Beta"}
     )
-    assert r.status_code == 409
+    first.raise_for_status()
+    second = admin_session.post(
+        f"/v1/projects/{admin_project}/folders", json={"name": "Beta"}
+    )
+    assert second.status_code == 201, second.text
+    assert second.json()["id"] != first.json()["id"]
 
 
 def test_invalid_name_with_slash_rejected(
@@ -72,16 +76,14 @@ def test_list_folders_returns_all(
     r = admin_session.get(f"/v1/projects/{admin_project}/folders")
     assert r.status_code == 200
     body = r.json()
-    paths = {f["path"] for f in body}
-    assert "/A/" in paths
-    assert "/A/nested/" in paths
+    display_paths = {f["display_path"] for f in body}
+    assert "/A/" in display_paths
+    assert "/A/nested/" in display_paths
 
 
-def test_rename_updates_descendant_paths(
+def test_rename_updates_display_paths_without_changing_internal_paths(
     admin_session: httpx.Client, admin_project: str
 ) -> None:
-    """Renaming a folder must rewrite ``path`` for descendant folders AND
-    `folder_path` for files inside the subtree."""
     a = admin_session.post(
         f"/v1/projects/{admin_project}/folders", json={"name": "A"}
     ).json()
@@ -99,15 +101,18 @@ def test_rename_updates_descendant_paths(
     )
     up.raise_for_status()
     file_id = up.json()["id"]
-    assert up.json()["folder_path"] == "/A/nested/"
+    assert up.json()["folder_path"] == f"/{a['id']}/{nested['id']}/"
+    assert up.json()["folder_display_path"] == "/A/nested/"
 
-    # Rename the parent → both descendant folder and the file should update.
+    # Rename the parent. Internal id-based paths stay stable; display paths
+    # reflect the latest names.
     r = admin_session.patch(
         f"/v1/projects/{admin_project}/folders/{a['id']}",
         json={"name": "Alpha"},
     )
     assert r.status_code == 200, r.text
-    assert r.json()["path"] == "/Alpha/"
+    assert r.json()["path"] == f"/{a['id']}/"
+    assert r.json()["display_path"] == "/Alpha/"
 
     folders = {
         f["id"]: f
@@ -115,12 +120,14 @@ def test_rename_updates_descendant_paths(
             f"/v1/projects/{admin_project}/folders"
         ).json()
     }
-    assert folders[nested["id"]]["path"] == "/Alpha/nested/"
+    assert folders[nested["id"]]["path"] == f"/{a['id']}/{nested['id']}/"
+    assert folders[nested["id"]]["display_path"] == "/Alpha/nested/"
 
     file_after = admin_session.get(
         f"/v1/projects/{admin_project}/files/{file_id}"
     ).json()
-    assert file_after["folder_path"] == "/Alpha/nested/"
+    assert file_after["folder_path"] == f"/{a['id']}/{nested['id']}/"
+    assert file_after["folder_display_path"] == "/Alpha/nested/"
 
 
 def test_delete_cascades_to_files(

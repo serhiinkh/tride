@@ -2,7 +2,6 @@ import { useQueryClient } from "@tanstack/react-query";
 import {
   CheckSquare,
   FileText,
-  FolderPlus,
   Loader2,
   Trash2,
   X,
@@ -16,23 +15,32 @@ import {
   type SelectionTarget,
 } from "@/components/files/BulkDeleteDialog";
 import { DeleteFolderDialog } from "@/components/files/DeleteFolderDialog";
+import { DataNewMenu } from "@/components/files/DataNewMenu";
 import { DropZone } from "@/components/files/DropZone";
 import { FilesBreadcrumb } from "@/components/files/FilesBreadcrumb";
 import { FolderRow } from "@/components/files/FolderRow";
+import { MoveFileDialog } from "@/components/files/MoveFileDialog";
 import { NewFolderDialog } from "@/components/files/NewFolderDialog";
+import { RenameFileDialog } from "@/components/files/RenameFileDialog";
 import { RenameFolderDialog } from "@/components/files/RenameFolderDialog";
 import { FileRow } from "@/components/FileRow";
 import { PageContainer } from "@/components/PageContainer";
 import { PageHeader } from "@/components/PageHeader";
+import { SimpleTextFileEditor } from "@/components/SimpleTextFileEditor";
+import {
+  Accordion,
+  AccordionContent,
+  AccordionItem,
+  AccordionTrigger,
+} from "@/components/ui/accordion";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { UploadButton } from "@/components/UploadButton";
-import { useFiles } from "@/hooks/useFiles";
+import { useFiles, useUpdateFileMetadata } from "@/hooks/useFiles";
 import { useFolders } from "@/hooks/useFolders";
 import { useProject } from "@/hooks/useProjects";
 import { useRowSelection } from "@/hooks/useRowSelection";
 import { uploadDropped } from "@/lib/folderUpload";
-import { type Folder } from "@/lib/api";
+import { type Folder, type ProjectFile } from "@/lib/api";
 
 // Selection keys are prefixed by kind so a folder and a file with the same
 // UUID (impossible in practice, but cheap insurance) can't collide.
@@ -45,6 +53,7 @@ export function ProjectFilesTab() {
   const navigate = useNavigate();
   const project = useProject(projectId);
   const folders = useFolders(projectId);
+  const moveFile = useUpdateFileMetadata(projectId ?? "");
 
   // Files scope: when a folderId is in the URL we filter to that folder; at
   // root we explicitly request "files with no folder" so the listing matches
@@ -130,6 +139,18 @@ export function ProjectFilesTab() {
   const [renameTarget, setRenameTarget] = useState<Folder | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Folder | null>(null);
   const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
+  const [editTarget, setEditTarget] = useState<ProjectFile | null>(null);
+  const [renameFileTarget, setRenameFileTarget] = useState<ProjectFile | null>(null);
+  const [moveFileTarget, setMoveFileTarget] = useState<ProjectFile | null>(null);
+
+  const directFiles = useMemo(
+    () => (files.data ?? []).filter((file) => file.source_type === "direct_upload"),
+    [files.data],
+  );
+  const connectedFiles = useMemo(
+    () => (files.data ?? []).filter((file) => file.source_type !== "direct_upload"),
+    [files.data],
+  );
 
   // Ordered key list — folders first (sort alpha), then files in API order.
   // Drives shift-click range selection, so the order must match what the
@@ -137,9 +158,9 @@ export function ProjectFilesTab() {
   const orderedKeys = useMemo(
     () => [
       ...childFolders.map((f) => folderKey(f.id)),
-      ...(files.data ?? []).map((f) => fileKey(f.id)),
+      ...directFiles.map((f) => fileKey(f.id)),
     ],
-    [childFolders, files.data],
+    [childFolders, directFiles],
   );
   const sel = useRowSelection(orderedKeys);
   // Reset selection when navigating between folders so it doesn't carry
@@ -181,13 +202,13 @@ export function ProjectFilesTab() {
         out.push({ kind: "folder", id: f.id, name: f.name });
       }
     }
-    for (const f of files.data ?? []) {
+    for (const f of directFiles) {
       if (sel.isSelected(fileKey(f.id))) {
         out.push({ kind: "file", id: f.id, name: f.filename });
       }
     }
     return out;
-  }, [sel, childFolders, files.data]);
+  }, [sel, childFolders, directFiles]);
 
   const onDrop = (data: DataTransfer) => {
     if (!canModify) return;
@@ -198,34 +219,61 @@ export function ProjectFilesTab() {
     });
   };
 
+  const moveDirectFileToFolder = (fileId: string, targetFolder: Folder) => {
+    if (!projectId) return;
+    const file = directFiles.find((item) => item.id === fileId);
+    if (!file || file.folder_id === targetFolder.id) return;
+
+    moveFile.mutate(
+      { fileId, input: { folder_id: targetFolder.id } },
+      {
+        onSuccess: () => {
+          sel.deselect(fileKey(fileId));
+          toast.success(`Moved "${file.filename}"`);
+        },
+        onError: (err) => {
+          toast.error("Move failed", {
+            description: err instanceof Error ? err.message : String(err),
+          });
+        },
+      },
+    );
+  };
+
   const isLoading = folders.isLoading || files.isLoading;
   const isError = folders.isError || files.isError;
   const error = folders.error ?? files.error;
   const hasContent = childFolders.length > 0 || (files.data?.length ?? 0) > 0;
+  const hasDirectContent = childFolders.length > 0 || directFiles.length > 0;
   const allSelected = sel.count > 0 && sel.count === orderedKeys.length;
 
+  if (projectId && editTarget) {
+    return (
+      <PageContainer className="scrollbar-thin scrollbar-stable">
+        <SimpleTextFileEditor
+          projectId={projectId}
+          file={editTarget}
+          onBack={() => setEditTarget(null)}
+        />
+      </PageContainer>
+    );
+  }
+
   return (
-    <PageContainer>
+    <PageContainer className="scrollbar-thin scrollbar-stable">
       <DropZone onDrop={onDrop} disabled={!canModify}>
         <section className="flex flex-col gap-3">
           <PageHeader
-            title="Files"
-            description="Sources and folders available to this project's chat and search."
+            title="Data"
+            description="Project sources, folders, and synced context."
             actions={
-              canModify && (
-                <>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setNewFolderOpen(true)}
-                  >
-                    <FolderPlus className="mr-1.5 size-3.5" />
-                    New folder
-                  </Button>
-                  {projectId && (
-                    <UploadButton projectId={projectId} folderId={folderId} />
-                  )}
-                </>
+              canModify && projectId && (
+                <DataNewMenu
+                  projectId={projectId}
+                  folderId={folderId}
+                  onNewFolder={() => setNewFolderOpen(true)}
+                  onCreatedTextFile={setEditTarget}
+                />
               )
             }
           />
@@ -317,42 +365,59 @@ export function ProjectFilesTab() {
           ) : !hasContent ? (
             <EmptyFolder canUpload={canModify} />
           ) : (
-            <Card className="overflow-hidden p-0">
-              {childFolders.map((f) => {
-                const key = folderKey(f.id);
-                return (
-                  <FolderRow
-                    key={f.id}
-                    folder={f}
-                    childCount={fileCountByFolder[f.id] ?? 0}
-                    canModify={canModify}
-                    selected={sel.isSelected(key)}
-                    onRowClick={(e) =>
-                      sel.handleClick(key, e, () =>
-                        navigate(`/projects/${projectId}/files/f/${f.id}`),
-                      )
-                    }
-                    onRename={() => setRenameTarget(f)}
-                    onDelete={() => setDeleteTarget(f)}
-                  />
-                );
-              })}
-              {(files.data ?? []).map((file) => {
-                const key = fileKey(file.id);
-                return (
-                  <FileRow
-                    key={file.id}
-                    projectId={projectId!}
-                    file={file}
-                    canDelete={canModify}
-                    selected={sel.isSelected(key)}
-                    onRowClick={
-                      canModify ? (e) => sel.handleClick(key, e) : undefined
-                    }
-                  />
-                );
-              })}
-            </Card>
+            <div className="flex flex-col gap-3">
+              {hasDirectContent && (
+                <Card className="overflow-hidden p-0">
+                  {childFolders.map((f) => {
+                    const key = folderKey(f.id);
+                    return (
+                      <FolderRow
+                        key={f.id}
+                        folder={f}
+                        childCount={fileCountByFolder[f.id] ?? 0}
+                        canModify={canModify}
+                        selected={sel.isSelected(key)}
+                        onRowClick={(e) =>
+                          sel.handleClick(key, e, () =>
+                            navigate(`/projects/${projectId}/files/f/${f.id}`),
+                          )
+                        }
+                        onRename={() => setRenameTarget(f)}
+                        onDelete={() => setDeleteTarget(f)}
+                        onFileDrop={
+                          canModify ? moveDirectFileToFolder : undefined
+                        }
+                      />
+                    );
+                  })}
+                  {directFiles.map((file) => {
+                    const key = fileKey(file.id);
+                    return (
+                      <FileRow
+                        key={file.id}
+                        projectId={projectId!}
+                        file={file}
+                        canDelete={canModify}
+                        selected={sel.isSelected(key)}
+                        onRowClick={
+                          canModify ? (e) => sel.handleClick(key, e) : undefined
+                        }
+                        onEdit={canModify ? setEditTarget : undefined}
+                        onRename={canModify ? setRenameFileTarget : undefined}
+                        onMove={canModify ? setMoveFileTarget : undefined}
+                      />
+                    );
+                  })}
+                </Card>
+              )}
+
+              {connectedFiles.length > 0 && (
+                <ConnectedFilesSection
+                  projectId={projectId!}
+                  files={connectedFiles}
+                />
+              )}
+            </div>
           )}
         </section>
       </DropZone>
@@ -370,6 +435,22 @@ export function ProjectFilesTab() {
           projectId={projectId}
           folder={renameTarget}
           onOpenChange={(o) => !o && setRenameTarget(null)}
+        />
+      )}
+      {projectId && (
+        <RenameFileDialog
+          projectId={projectId}
+          file={renameFileTarget}
+          onOpenChange={(o) => !o && setRenameFileTarget(null)}
+        />
+      )}
+      {projectId && (
+        <MoveFileDialog
+          projectId={projectId}
+          file={moveFileTarget}
+          folders={folders.data ?? []}
+          onMoved={(file) => sel.deselect(fileKey(file.id))}
+          onOpenChange={(o) => !o && setMoveFileTarget(null)}
         />
       )}
       {projectId && (
@@ -400,13 +481,45 @@ function EmptyFolder({ canUpload }: { canUpload: boolean }) {
         <FileText className="size-6" />
       </div>
       <div>
-        <h3 className="text-base font-semibold">This folder is empty</h3>
+        <h3 className="text-base font-semibold">No data here yet</h3>
         <p className="mt-1 text-sm text-muted-foreground">
           {canUpload
             ? "Drop files or folders anywhere here to upload."
             : "Ask a project owner to add some files."}
         </p>
       </div>
+    </Card>
+  );
+}
+
+function ConnectedFilesSection({
+  projectId,
+  files,
+}: {
+  projectId: string;
+  files: ProjectFile[];
+}) {
+  return (
+    <Card className="overflow-hidden p-0">
+      <Accordion type="single" collapsible defaultValue="connected">
+        <AccordionItem value="connected" className="border-b-0">
+          <AccordionTrigger className="px-4">
+            Connected data ({files.length})
+          </AccordionTrigger>
+          <AccordionContent className="pb-0">
+            <div className="border-t border-border">
+              {files.map((file) => (
+                <FileRow
+                  key={file.id}
+                  projectId={projectId}
+                  file={file}
+                  canDelete={false}
+                />
+              ))}
+            </div>
+          </AccordionContent>
+        </AccordionItem>
+      </Accordion>
     </Card>
   );
 }

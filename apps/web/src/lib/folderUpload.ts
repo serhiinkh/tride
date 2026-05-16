@@ -177,32 +177,16 @@ async function uploadEntry(
   }
 }
 
-/**
- * Create a folder under `parentFolderId` with the given name. If the server
- * rejects with 409 (sibling exists), look it up and reuse — this is what
- * makes "drop Acme/ when Acme/ already exists" merge instead of fail.
- */
 async function ensureFolder(
   projectId: string,
   parentFolderId: string | null,
   name: string,
 ): Promise<string> {
-  try {
-    const created = await api.folders.create(projectId, {
-      name,
-      parent_folder_id: parentFolderId,
-    });
-    return created.id;
-  } catch (err) {
-    if (err instanceof ApiError && err.status === 409) {
-      const all = await api.folders.list(projectId);
-      const existing = all.find(
-        (f) => f.parent_folder_id === parentFolderId && f.name === name,
-      );
-      if (existing) return existing.id;
-    }
-    throw err;
-  }
+  const created = await api.folders.create(projectId, {
+    name,
+    parent_folder_id: parentFolderId,
+  });
+  return created.id;
 }
 
 function readDirectoryEntries(
@@ -251,7 +235,7 @@ async function scanTree(entries: FileSystemEntry[]): Promise<ScanResult> {
 
 /**
  * Upload a flat list of files (no folder structure). Used by:
- *  - the file picker on the UploadButton (multi-select),
+ *  - the file picker in the Data "New" menu,
  *  - the drop walker's fallback path when DataTransferItem.webkitGetAsEntry
  *    isn't available (older browsers).
  *
@@ -304,6 +288,101 @@ export async function uploadFiles(
   }
   finishToast(ctx);
   invalidateAll(ctx);
+}
+
+/**
+ * Upload files selected through a directory picker. Chromium/WebKit expose
+ * `webkitRelativePath`, which lets us recreate the selected folder tree under
+ * the current folder. If a browser omits relative paths, fall back to a flat
+ * multi-file upload.
+ */
+export async function uploadFolderFiles(
+  files: File[],
+  projectId: string,
+  currentFolderId: string | null,
+  qc: QueryClient,
+): Promise<void> {
+  if (!files.some((file) => file.webkitRelativePath)) {
+    await uploadFiles(files, projectId, currentFolderId, qc);
+    return;
+  }
+
+  const allowed = files.filter((f) => isAllowedFilename(f.name));
+  const skipped = files.filter((f) => !isAllowedFilename(f.name)).map((f) => f.name);
+  if (allowed.length === 0) {
+    if (skipped.length > 0) {
+      toast.error(
+        `Nothing uploaded — ${skipped.length} unsupported file${skipped.length === 1 ? "" : "s"}`,
+        { description: unsupportedSkipDescription(skipped) },
+      );
+    }
+    return;
+  }
+
+  const ctx: ProgressCtx = {
+    projectId,
+    qc,
+    total: allowed.length,
+    completed: 0,
+    failed: [],
+    skipped,
+    toastId: toast.loading(`Uploading 0 / ${allowed.length}…`),
+  };
+  const folderCache = new Map<string, string | null>([["", currentFolderId]]);
+
+  for (const file of allowed) {
+    if (file.size > MAX_FILE_BYTES) {
+      ctx.failed.push({ name: file.name, reason: "exceeds size limit" });
+      bumpToast(ctx);
+      continue;
+    }
+
+    try {
+      const targetFolderId = await ensureRelativeFolderPath(
+        file,
+        ctx,
+        folderCache,
+      );
+      await api.files.upload(projectId, {
+        file,
+        folderId: targetFolderId ?? undefined,
+      });
+    } catch (err) {
+      const reason = err instanceof ApiError ? err.detail() : String(err);
+      ctx.failed.push({ name: file.name, reason });
+    } finally {
+      bumpToast(ctx);
+    }
+  }
+
+  finishToast(ctx);
+  invalidateAll(ctx);
+}
+
+async function ensureRelativeFolderPath(
+  file: File,
+  ctx: ProgressCtx,
+  folderCache: Map<string, string | null>,
+): Promise<string | null> {
+  const parts = (file.webkitRelativePath || file.name).split("/").filter(Boolean);
+  const folderParts = parts.slice(0, -1);
+  let parentId = folderCache.get("") ?? null;
+  let cacheKey = "";
+
+  for (const part of folderParts) {
+    cacheKey = cacheKey ? `${cacheKey}/${part}` : part;
+    const cached = folderCache.get(cacheKey);
+    if (cached !== undefined) {
+      parentId = cached;
+      continue;
+    }
+
+    parentId = await ensureFolder(ctx.projectId, parentId, part);
+    folderCache.set(cacheKey, parentId);
+    invalidateFolders(ctx);
+  }
+
+  return parentId;
 }
 
 function bumpToast(ctx: ProgressCtx) {

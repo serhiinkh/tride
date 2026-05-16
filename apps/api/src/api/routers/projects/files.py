@@ -18,12 +18,20 @@ from api.dependencies import get_file_service
 from api.schemas import (
     AttachmentOut,
     ChunkOut,
+    EditableTextOut,
+    EditableTextUpdate,
     FileAttributesUpdate,
+    FileMetadataUpdate,
     FileOut,
 )
 from api.services import (
     ChunkNotFoundError,
     DefaultStoreMissingError,
+    EditableTextDecodeError,
+    EditableTextUnsupportedError,
+    FileConflictError,
+    FileMetadataUnsupportedError,
+    FileNameInvalidError,
     FileNotFoundError,
     FileService,
     FileTooLargeError,
@@ -113,6 +121,86 @@ def update_file_attributes(
         )
     except FileNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "file not found")
+
+
+@router.patch("/{file_id}/metadata", response_model=FileOut)
+def update_file_metadata(
+    file_id: UUID,
+    body: FileMetadataUpdate,
+    member: MemberContext = Depends(require_project_member()),
+    files: FileService = Depends(get_file_service),
+) -> FileOut:
+    try:
+        return _file_dto_to_out(
+            files.update_metadata(
+                project_id=member.project_id,
+                file_id=file_id,
+                filename=body.filename,
+                folder_id=body.folder_id,
+                folder_id_provided="folder_id" in body.model_fields_set,
+            )
+        )
+    except FileNotFoundError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "file not found")
+    except FolderNotFoundError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "folder not found")
+    except FileMetadataUnsupportedError:
+        raise HTTPException(
+            status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            "connector-backed files are read-only",
+        )
+    except FileNameInvalidError as e:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(e))
+
+@router.get("/{file_id}/text", response_model=EditableTextOut)
+def get_file_text(
+    file_id: UUID,
+    member: MemberContext = Depends(require_project_member()),
+    files: FileService = Depends(get_file_service),
+) -> EditableTextOut:
+    try:
+        content, sha256 = files.read_editable_text(member.project_id, file_id)
+    except FileNotFoundError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "file not found")
+    except EditableTextUnsupportedError:
+        raise HTTPException(
+            status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            "only direct-uploaded Markdown and text files are editable",
+        )
+    except EditableTextDecodeError:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "file is not valid UTF-8")
+    return EditableTextOut(content=content, sha256=sha256)
+
+
+@router.put("/{file_id}/text", response_model=FileOut)
+def update_file_text(
+    file_id: UUID,
+    body: EditableTextUpdate,
+    member: MemberContext = Depends(require_project_member()),
+    files: FileService = Depends(get_file_service),
+) -> FileOut:
+    try:
+        return _file_dto_to_out(
+            files.update_editable_text(
+                project_id=member.project_id,
+                file_id=file_id,
+                content=body.content,
+                expected_sha256=body.expected_sha256,
+            )
+        )
+    except FileNotFoundError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "file not found")
+    except EditableTextUnsupportedError:
+        raise HTTPException(
+            status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            "only direct-uploaded Markdown and text files are editable",
+        )
+    except FileTooLargeError as e:
+        raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, str(e))
+    except FileConflictError as e:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(e))
+    except DefaultStoreMissingError:
+        raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, "project default store missing")
 
 
 @router.get("/{file_id}/download")
@@ -218,10 +306,14 @@ def _file_dto_to_out(dto) -> FileOut:
         project_id=dto.project_id,
         folder_id=dto.folder_id,
         folder_path=dto.folder_path,
+        folder_display_path=dto.folder_display_path,
         filename=dto.filename,
         mime_type=dto.mime_type,
         byte_size=dto.byte_size,
         sha256=dto.sha256,
+        source_type=dto.source_type,
+        source_provider=dto.source_provider,
+        external_id=dto.external_id,
         created_at=dto.created_at,
         attachments=[
             AttachmentOut(
