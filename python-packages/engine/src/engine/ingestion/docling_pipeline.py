@@ -36,6 +36,10 @@ class ParsedChunk:
     token_count: int | None
 
 
+_PLAIN_TEXT_EXTENSIONS = frozenset({".md", ".markdown", ".txt"})
+_DEFAULT_TEXT_CHUNK_TOKENS = 450
+
+
 @lru_cache
 def _converter():
     from docling.document_converter import DocumentConverter
@@ -65,6 +69,13 @@ def parse_and_chunk(
     merge_peers = bool(strat.get("merge_peers", True)) if strat.get("type") == "hybrid" else True
 
     suffix = Path(filename).suffix or ".bin"
+    if suffix.lower() in _PLAIN_TEXT_EXTENSIONS:
+        return _parse_plain_text(
+            filename=filename,
+            data=data,
+            max_tokens=max_tokens or _DEFAULT_TEXT_CHUNK_TOKENS,
+        )
+
     with NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
         tmp.write(data)
         tmp_path = tmp.name
@@ -106,6 +117,153 @@ def _count_words(text: str) -> int:
     # Whitespace split is fine for a denial gate — we don't need linguistic
     # accuracy, just a fast cardinality bound.
     return len(text.split())
+
+
+def _parse_plain_text(
+    *, filename: str, data: bytes, max_tokens: int
+) -> list[ParsedChunk]:
+    """Chunk Markdown/plain-text directly.
+
+    Docling's document conversion is useful for PDFs and Office files, but its
+    Markdown conversion can duplicate nested list items before chunking. Text
+    sources are already structured and UTF-8 in Tride, so keep the raw text and
+    apply Docling's line-based token chunker directly.
+    """
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError as e:
+        raise ValueError("text document is not valid UTF-8") from e
+
+    word_limit = get_settings().max_doc_words
+    word_count = _count_words(text)
+    if word_count > word_limit:
+        raise DocumentTooLargeError(word_count, word_limit)
+
+    sections = _markdown_sections(filename, text)
+    raw_chunks: list[str] = []
+    for prefix, body in sections:
+        raw_chunks.extend(
+            _split_text_section(prefix=prefix, body=body, max_tokens=max_tokens)
+        )
+
+    return [
+        ParsedChunk(ordinal=i, content=chunk, page_no=None, token_count=None)
+        for i, chunk in enumerate(raw_chunks)
+        if chunk.strip()
+    ]
+
+
+def _markdown_sections(filename: str, text: str) -> list[tuple[list[str], str]]:
+    title = Path(filename).stem
+    section_title: str | None = None
+    code_fence: tuple[str, int] | None = None
+    body: list[str] = []
+    sections: list[tuple[list[str], str]] = []
+
+    def flush() -> None:
+        content = "\n".join(body).strip()
+        if not content:
+            body.clear()
+            return
+        prefix = [title]
+        if section_title and section_title != title:
+            prefix.append(section_title)
+        sections.append((prefix, content))
+        body.clear()
+
+    for raw_line in text.splitlines():
+        line = raw_line.rstrip()
+        fence = _markdown_code_fence(line)
+        if code_fence is not None:
+            body.append(line)
+            fence_char, fence_len = code_fence
+            if fence and fence[0] == fence_char and fence[1] >= fence_len:
+                code_fence = None
+            continue
+        if fence:
+            code_fence = fence
+            body.append(line)
+            continue
+
+        heading = _markdown_heading(line)
+        if heading is None:
+            body.append(line)
+            continue
+
+        level, text_content = heading
+        if level == 1:
+            flush()
+            title = text_content
+            section_title = None
+        elif level == 2:
+            flush()
+            section_title = text_content
+        else:
+            body.append(line)
+    flush()
+
+    if sections:
+        return sections
+
+    stripped = text.strip()
+    return [([title], stripped)] if stripped else []
+
+
+def _markdown_code_fence(line: str) -> tuple[str, int] | None:
+    stripped = line.lstrip()
+    if stripped.startswith("```"):
+        return ("`", len(stripped) - len(stripped.lstrip("`")))
+    if stripped.startswith("~~~"):
+        return ("~", len(stripped) - len(stripped.lstrip("~")))
+    return None
+
+
+def _markdown_heading(line: str) -> tuple[int, str] | None:
+    stripped = line.lstrip()
+    if not stripped.startswith("#"):
+        return None
+    marker = stripped.split(" ", 1)[0]
+    if not marker or set(marker) != {"#"} or len(marker) > 6:
+        return None
+    if len(stripped) == len(marker):
+        return None
+    return len(marker), stripped[len(marker) :].strip()
+
+
+def _split_text_section(
+    *, prefix: list[str], body: str, max_tokens: int
+) -> list[str]:
+    max_tokens = max(50, max_tokens)
+    prefix_text = "\n".join(prefix).strip()
+    if prefix_text:
+        prefix_text += "\n"
+
+    chunker = _line_text_chunker(max_tokens=max_tokens, prefix=prefix_text)
+    chunks = chunker.chunk_text(body.splitlines(keepends=True))
+    return [chunk.strip() for chunk in chunks if chunk.strip()]
+
+
+def _line_text_chunker(*, max_tokens: int, prefix: str):
+    # lazy: docling-core pulls tokenizer dependencies; avoid that at module import.
+    from docling_core.transforms.chunker.line_chunker import LineBasedTokenChunker
+
+    return LineBasedTokenChunker(
+        tokenizer=_line_text_tokenizer(max_tokens),
+        prefix=prefix,
+        omit_prefix_on_overflow=False,
+    )
+
+
+@lru_cache
+def _line_text_tokenizer(max_tokens: int):
+    # lazy: tokenizer construction may touch Hugging Face cache/network metadata.
+    from docling_core.transforms.chunker.tokenizer.huggingface import (
+        HuggingFaceTokenizer,
+        get_default_tokenizer,
+    )
+
+    default = get_default_tokenizer()
+    return HuggingFaceTokenizer(tokenizer=default.tokenizer, max_tokens=max_tokens)
 
 
 def _chunk_page_no(chunk) -> int | None:
