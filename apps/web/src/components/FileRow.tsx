@@ -1,9 +1,11 @@
 import {
+  Archive,
   FileText,
   FilePenLine,
   FolderInput,
   MoreVertical,
   Pencil,
+  RotateCcw,
   Trash2,
 } from "lucide-react";
 import { useState } from "react";
@@ -12,6 +14,7 @@ import type { MouseEvent as ReactMouseEvent } from "react";
 import { DeleteFileDialog } from "@/components/DeleteFileDialog";
 import { LabelChip } from "@/components/files/LabelChip";
 import { StatusBadge } from "@/components/StatusBadge";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -37,6 +40,7 @@ type Props = {
   onEdit?: (file: ProjectFile) => void;
   onRename?: (file: ProjectFile) => void;
   onMove?: (file: ProjectFile) => void;
+  onArchiveRestore?: (file: ProjectFile) => void;
 };
 
 export function FileRow({
@@ -48,6 +52,7 @@ export function FileRow({
   onEdit,
   onRename,
   onMove,
+  onArchiveRestore,
 }: Props) {
   const [deleteOpen, setDeleteOpen] = useState(false);
   // For UI-3 we always have exactly one attachment per file (the default-store
@@ -57,6 +62,7 @@ export function FileRow({
   const interactive = Boolean(onRowClick);
   const directUpload = file.source_type === "direct_upload";
   const editable = Boolean(onEdit) && isEditableDirectUpload(file);
+  const archived = Boolean(file.archived_at);
   const showMenu = canDelete && directUpload;
 
   return (
@@ -82,6 +88,7 @@ export function FileRow({
         className={cn(
           "group flex items-center gap-3 border-b border-border px-4 py-3 last:border-b-0 transition-colors",
           interactive && "cursor-pointer",
+          archived && "opacity-60",
           selected ? "bg-primary/10 hover:bg-primary/15" : "hover:bg-muted/30",
         )}
       >
@@ -102,6 +109,12 @@ export function FileRow({
           <div className="flex-shrink-0">
             <LabelChip label={attachment.label} summary={attachment.summary} />
           </div>
+        )}
+
+        {archived && (
+          <Badge variant="secondary" className="shrink-0">
+            Archived
+          </Badge>
         )}
 
         {attachment && (
@@ -147,6 +160,17 @@ export function FileRow({
                   Edit
                 </DropdownMenuItem>
               )}
+              <DropdownMenuItem
+                onSelect={() => onArchiveRestore?.(file)}
+                className="gap-2"
+              >
+                {archived ? (
+                  <RotateCcw className="h-4 w-4" />
+                ) : (
+                  <Archive className="h-4 w-4" />
+                )}
+                {archived ? "Restore" : "Archive"}
+              </DropdownMenuItem>
               <DropdownMenuItem
                 onSelect={() => setDeleteOpen(true)}
                 className="gap-2 text-destructive focus:text-destructive"

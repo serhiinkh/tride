@@ -14,6 +14,8 @@ import {
   BulkDeleteDialog,
   type SelectionTarget,
 } from "@/components/files/BulkDeleteDialog";
+import { ArchiveFileDialog } from "@/components/files/ArchiveFileDialog";
+import { ArchiveFolderDialog } from "@/components/files/ArchiveFolderDialog";
 import { DeleteFolderDialog } from "@/components/files/DeleteFolderDialog";
 import { DataNewMenu } from "@/components/files/DataNewMenu";
 import { DropZone } from "@/components/files/DropZone";
@@ -138,10 +140,12 @@ export function ProjectFilesTab() {
   const [newFolderOpen, setNewFolderOpen] = useState(false);
   const [renameTarget, setRenameTarget] = useState<Folder | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Folder | null>(null);
+  const [archiveFolderTarget, setArchiveFolderTarget] = useState<Folder | null>(null);
   const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<ProjectFile | null>(null);
   const [renameFileTarget, setRenameFileTarget] = useState<ProjectFile | null>(null);
   const [moveFileTarget, setMoveFileTarget] = useState<ProjectFile | null>(null);
+  const [archiveFileTarget, setArchiveFileTarget] = useState<ProjectFile | null>(null);
 
   const directFiles = useMemo(
     () => (files.data ?? []).filter((file) => file.source_type === "direct_upload"),
@@ -384,6 +388,7 @@ export function ProjectFilesTab() {
                         }
                         onRename={() => setRenameTarget(f)}
                         onDelete={() => setDeleteTarget(f)}
+                        onArchiveRestore={() => setArchiveFolderTarget(f)}
                         onFileDrop={
                           canModify ? moveDirectFileToFolder : undefined
                         }
@@ -405,6 +410,9 @@ export function ProjectFilesTab() {
                         onEdit={canModify ? setEditTarget : undefined}
                         onRename={canModify ? setRenameFileTarget : undefined}
                         onMove={canModify ? setMoveFileTarget : undefined}
+                        onArchiveRestore={
+                          canModify ? setArchiveFileTarget : undefined
+                        }
                       />
                     );
                   })}
@@ -459,6 +467,21 @@ export function ProjectFilesTab() {
           folder={deleteTarget}
           fileCount={deleteTarget ? subtreeFileCount(deleteTarget) : 0}
           onOpenChange={(o) => !o && setDeleteTarget(null)}
+        />
+      )}
+      {projectId && (
+        <ArchiveFolderDialog
+          projectId={projectId}
+          folder={archiveFolderTarget}
+          onOpenChange={(o) => !o && setArchiveFolderTarget(null)}
+        />
+      )}
+      {projectId && (
+        <ArchiveFileDialog
+          projectId={projectId}
+          file={archiveFileTarget}
+          open={!!archiveFileTarget}
+          onOpenChange={(o) => !o && setArchiveFileTarget(null)}
         />
       )}
       {projectId && (

@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from api.filters.compiler import compile_filter
 from api.vectors.base import Hit
-from engine.models import Chunk, StoreFile
+from engine.models import Chunk, File, StoreFile
 
 
 class PgVectorStore:
@@ -49,11 +49,13 @@ class PgVectorStore:
                 .label("rank"),
             )
             .join(StoreFile, StoreFile.id == Chunk.store_file_id)
+            .join(File, File.id == StoreFile.file_id)
             .where(
                 Chunk.project_id == project_id,
                 Chunk.store_id.in_(store_ids),
                 Chunk.embedding.is_not(None),
                 StoreFile.status == "completed",
+                File.archived_at.is_(None),
             )
             .order_by(Chunk.embedding.cosine_distance(query_embedding))
             .limit(candidates_per_ranker)
@@ -71,11 +73,13 @@ class PgVectorStore:
                 func.row_number().over(order_by=rank_expr.desc()).label("rank"),
             )
             .join(StoreFile, StoreFile.id == Chunk.store_file_id)
+            .join(File, File.id == StoreFile.file_id)
             .where(
                 Chunk.project_id == project_id,
                 Chunk.store_id.in_(store_ids),
                 Chunk.content_tsv.op("@@")(ts_query),
                 StoreFile.status == "completed",
+                File.archived_at.is_(None),
             )
             .order_by(rank_expr.desc())
             .limit(candidates_per_ranker)

@@ -94,6 +94,7 @@ def create_mcp_app() -> Starlette:
                     project_id=project_id,
                     chunk_id=UUID(chunk_id),
                     window=window,
+                    active_only=True,
                 )
         except (ValueError, ChunkNotFoundError, FileNotFoundError) as e:
             raise ValueError("chunk context not found for authorized project") from e

@@ -4,7 +4,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from engine.models import Chunk, StoreFile
+from engine.models import Chunk, File, StoreFile
 
 
 class ChunkRepository:
@@ -49,6 +49,7 @@ class ChunkRepository:
         store_id: UUID | None = None,
         limit: int = 200,
         offset: int = 0,
+        active_only: bool = False,
     ) -> list[Chunk]:
         stmt = (
             select(Chunk)
@@ -63,10 +64,19 @@ class ChunkRepository:
         )
         if store_id is not None:
             stmt = stmt.where(Chunk.store_id == store_id)
+        if active_only:
+            stmt = stmt.join(File, File.id == StoreFile.file_id).where(
+                File.archived_at.is_(None)
+            )
         return list(self._s.execute(stmt).scalars())
 
     def find_around(
-        self, project_id: UUID, chunk_id: UUID, window: int
+        self,
+        project_id: UUID,
+        chunk_id: UUID,
+        window: int,
+        *,
+        active_only: bool = False,
     ) -> list[Chunk]:
         """Return the chunk identified by `chunk_id` together with its
         neighbours (`±window` ordinals) from the same StoreFile, ordered by
@@ -76,11 +86,16 @@ class ChunkRepository:
         to the project. Anchor + neighbours come from the same StoreFile so
         we don't mix chunks from a re-ingested attachment.
         """
-        anchor = self._s.execute(
-            select(Chunk).where(
-                Chunk.id == chunk_id, Chunk.project_id == project_id
+        anchor_stmt = select(Chunk).where(
+            Chunk.id == chunk_id, Chunk.project_id == project_id
+        )
+        if active_only:
+            anchor_stmt = (
+                anchor_stmt.join(StoreFile, StoreFile.id == Chunk.store_file_id)
+                .join(File, File.id == StoreFile.file_id)
+                .where(File.archived_at.is_(None))
             )
-        ).scalar_one_or_none()
+        anchor = self._s.execute(anchor_stmt).scalar_one_or_none()
         if anchor is None:
             return []
         return list(

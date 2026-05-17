@@ -1,6 +1,7 @@
+from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import select, text
+from sqlalchemy import select, text, update
 from sqlalchemy.orm import Session
 
 from engine.models import Folder
@@ -13,20 +14,39 @@ class FolderRepository:
     def find_by_id(self, folder_id: UUID) -> Folder | None:
         return self._s.get(Folder, folder_id)
 
-    def list_by_project(self, project_id: UUID) -> list[Folder]:
-        return list(
-            self._s.execute(
-                select(Folder)
-                .where(Folder.project_id == project_id)
-                .order_by(Folder.path.asc())
-            ).scalars()
-        )
+    def list_by_project(
+        self, project_id: UUID, *, active_only: bool = False
+    ) -> list[Folder]:
+        stmt = select(Folder).where(Folder.project_id == project_id)
+        if active_only:
+            stmt = stmt.where(Folder.archived_at.is_(None))
+        return list(self._s.execute(stmt.order_by(Folder.path.asc())).scalars())
 
     def add(self, folder: Folder) -> None:
         self._s.add(folder)
 
     def delete(self, folder: Folder) -> None:
         self._s.delete(folder)
+
+    def set_archived_at_for_subtree(
+        self, *, project_id: UUID, folder_path: str, archived_at: datetime | None
+    ) -> None:
+        self._s.execute(
+            update(Folder)
+            .where(Folder.project_id == project_id, Folder.path.like(folder_path + "%"))
+            .values(archived_at=archived_at)
+        )
+        self._s.execute(
+            text(
+                "UPDATE files SET archived_at = :archived_at "
+                "WHERE project_id = :pid AND folder_path LIKE :path_prefix"
+            ),
+            {
+                "archived_at": archived_at,
+                "pid": project_id,
+                "path_prefix": folder_path + "%",
+            },
+        )
 
     def rewrite_path_prefix(
         self, project_id: UUID, old_prefix: str, new_prefix: str

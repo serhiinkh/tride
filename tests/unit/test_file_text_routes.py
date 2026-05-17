@@ -158,6 +158,52 @@ def test_update_file_metadata_returns_404_for_missing_folder() -> None:
     assert exc.value.status_code == 404
 
 
+def test_archive_file_returns_archived_file() -> None:
+    project_id = uuid4()
+    file_id = uuid4()
+    archived_at = datetime(2026, 5, 17, tzinfo=timezone.utc)
+    service = FakeFileService(
+        file=_file(project_id, file_id, sha="b" * 64, archived_at=archived_at)
+    )
+
+    response = files_router.archive_file(
+        file_id=file_id,
+        member=_member(project_id),
+        files=service,
+    )
+
+    assert response.archived_at == archived_at
+    assert service.archive_args == (project_id, file_id)
+
+
+def test_restore_file_returns_active_file() -> None:
+    project_id = uuid4()
+    file_id = uuid4()
+    service = FakeFileService(file=_file(project_id, file_id, sha="b" * 64))
+
+    response = files_router.restore_file(
+        file_id=file_id,
+        member=_member(project_id),
+        files=service,
+    )
+
+    assert response.archived_at is None
+    assert service.restore_args == (project_id, file_id)
+
+
+def test_archive_file_returns_404_for_missing_file() -> None:
+    service = FakeFileService(archive_error=FileNotFoundError("missing"))
+
+    with pytest.raises(HTTPException) as exc:
+        files_router.archive_file(
+            file_id=uuid4(),
+            member=_member(uuid4()),
+            files=service,
+        )
+
+    assert exc.value.status_code == 404
+
+
 class FakeFileService:
     def __init__(
         self,
@@ -167,15 +213,21 @@ class FakeFileService:
         read_error: Exception | None = None,
         update_error: Exception | None = None,
         metadata_error: Exception | None = None,
+        archive_error: Exception | None = None,
+        restore_error: Exception | None = None,
     ) -> None:
         self.text = text
         self.file = file
         self.read_error = read_error
         self.update_error = update_error
         self.metadata_error = metadata_error
+        self.archive_error = archive_error
+        self.restore_error = restore_error
         self.read_args: tuple[UUID, UUID] | None = None
         self.update_args: tuple[UUID, UUID, str, str] | None = None
         self.metadata_args: tuple[UUID, UUID, str | None, UUID | None, bool] | None = None
+        self.archive_args: tuple[UUID, UUID] | None = None
+        self.restore_args: tuple[UUID, UUID] | None = None
 
     def read_editable_text(self, project_id: UUID, file_id: UUID) -> tuple[str, str]:
         self.read_args = (project_id, file_id)
@@ -219,6 +271,20 @@ class FakeFileService:
         assert self.file is not None
         return self.file
 
+    def archive(self, project_id: UUID, file_id: UUID) -> FileDTO:
+        self.archive_args = (project_id, file_id)
+        if self.archive_error:
+            raise self.archive_error
+        assert self.file is not None
+        return self.file
+
+    def restore(self, project_id: UUID, file_id: UUID) -> FileDTO:
+        self.restore_args = (project_id, file_id)
+        if self.restore_error:
+            raise self.restore_error
+        assert self.file is not None
+        return self.file
+
 
 def _member(project_id: UUID) -> MemberContext:
     return MemberContext(
@@ -234,7 +300,13 @@ def _member(project_id: UUID) -> MemberContext:
     )
 
 
-def _file(project_id: UUID, file_id: UUID, *, sha: str) -> FileDTO:
+def _file(
+    project_id: UUID,
+    file_id: UUID,
+    *,
+    sha: str,
+    archived_at: datetime | None = None,
+) -> FileDTO:
     now = datetime(2026, 5, 16, tzinfo=timezone.utc)
     return FileDTO(
         id=file_id,
@@ -248,6 +320,7 @@ def _file(project_id: UUID, file_id: UUID, *, sha: str) -> FileDTO:
         source_provider=None,
         external_id=None,
         created_at=now,
+        archived_at=archived_at,
         attachments=[
             StoreFileDTO(
                 id=uuid4(),

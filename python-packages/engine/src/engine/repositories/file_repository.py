@@ -1,3 +1,4 @@
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import select
@@ -10,19 +11,21 @@ class FileRepository:
     def __init__(self, session: Session) -> None:
         self._s = session
 
-    def list_by_project(self, project_id: UUID) -> list[File]:
-        return list(
-            self._s.execute(
-                select(File)
-                .where(File.project_id == project_id)
-                .order_by(File.created_at.desc())
-            ).scalars()
-        )
+    def list_by_project(
+        self, project_id: UUID, *, active_only: bool = False
+    ) -> list[File]:
+        stmt = select(File).where(File.project_id == project_id)
+        if active_only:
+            stmt = stmt.where(File.archived_at.is_(None))
+        return list(self._s.execute(stmt.order_by(File.created_at.desc())).scalars())
 
-    def get(self, project_id: UUID, file_id: UUID) -> File | None:
-        return self._s.execute(
-            select(File).where(File.id == file_id, File.project_id == project_id)
-        ).scalar_one_or_none()
+    def get(
+        self, project_id: UUID, file_id: UUID, *, active_only: bool = False
+    ) -> File | None:
+        stmt = select(File).where(File.id == file_id, File.project_id == project_id)
+        if active_only:
+            stmt = stmt.where(File.archived_at.is_(None))
+        return self._s.execute(stmt).scalar_one_or_none()
 
     def get_by_id(self, file_id: UUID) -> File | None:
         """Project-agnostic lookup. Used by ingestion where the project was
@@ -56,6 +59,9 @@ class FileRepository:
         file.filename = filename
         file.folder_id = folder_id
         file.folder_path = folder_path
+
+    def set_archived_at(self, file: File, archived_at: datetime | None) -> None:
+        file.archived_at = archived_at
 
     def delete(self, file: File) -> None:
         self._s.delete(file)

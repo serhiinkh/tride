@@ -67,6 +67,32 @@ def rename_folder(
     return _to_out(dto)
 
 
+@router.post("/{folder_id}/archive", response_model=FolderOut)
+def archive_folder(
+    folder_id: UUID,
+    ctx: MemberContext = Depends(require_project_member()),
+    svc: FolderService = Depends(get_folder_service),
+) -> FolderOut:
+    try:
+        dto = svc.archive(project_id=ctx.project_id, folder_id=folder_id)
+    except FolderNotFoundError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "folder not found")
+    return _to_out(dto)
+
+
+@router.post("/{folder_id}/restore", response_model=FolderOut)
+def restore_folder(
+    folder_id: UUID,
+    ctx: MemberContext = Depends(require_project_member()),
+    svc: FolderService = Depends(get_folder_service),
+) -> FolderOut:
+    try:
+        dto = svc.restore(project_id=ctx.project_id, folder_id=folder_id)
+    except FolderNotFoundError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "folder not found")
+    return _to_out(dto)
+
+
 @router.delete("/{folder_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_folder(
     folder_id: UUID,
@@ -89,4 +115,5 @@ def _to_out(dto: FolderDTO) -> FolderOut:
         display_path=dto.display_path,
         created_at=dto.created_at,
         updated_at=dto.updated_at,
+        archived_at=dto.archived_at,
     )

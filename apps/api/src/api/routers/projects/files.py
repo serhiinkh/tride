@@ -152,6 +152,31 @@ def update_file_metadata(
     except FileNameInvalidError as e:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(e))
 
+
+@router.post("/{file_id}/archive", response_model=FileOut)
+def archive_file(
+    file_id: UUID,
+    member: MemberContext = Depends(require_project_member()),
+    files: FileService = Depends(get_file_service),
+) -> FileOut:
+    try:
+        return _file_dto_to_out(files.archive(member.project_id, file_id))
+    except FileNotFoundError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "file not found")
+
+
+@router.post("/{file_id}/restore", response_model=FileOut)
+def restore_file(
+    file_id: UUID,
+    member: MemberContext = Depends(require_project_member()),
+    files: FileService = Depends(get_file_service),
+) -> FileOut:
+    try:
+        return _file_dto_to_out(files.restore(member.project_id, file_id))
+    except FileNotFoundError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "file not found")
+
+
 @router.get("/{file_id}/text", response_model=EditableTextOut)
 def get_file_text(
     file_id: UUID,
@@ -315,6 +340,7 @@ def _file_dto_to_out(dto) -> FileOut:
         source_provider=dto.source_provider,
         external_id=dto.external_id,
         created_at=dto.created_at,
+        archived_at=dto.archived_at,
         attachments=[
             AttachmentOut(
                 id=a.id,

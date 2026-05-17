@@ -9,6 +9,7 @@ while API responses also carry a human display path.
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
 from sqlalchemy import select
@@ -48,11 +49,13 @@ class FolderService:
         self._validate_name(name)
 
         parent_path = "/"
+        parent_archived_at = None
         if parent_folder_id is not None:
             parent = self._folders.find_by_id(parent_folder_id)
             if parent is None or parent.project_id != project_id:
                 raise FolderNotFoundError(str(parent_folder_id))
             parent_path = parent.path
+            parent_archived_at = parent.archived_at
 
         folder_id = uuid4()
 
@@ -62,13 +65,14 @@ class FolderService:
             parent_folder_id=parent_folder_id,
             name=name,
             path=internal_folder_path(parent_path, folder_id),
+            archived_at=parent_archived_at,
         )
         self._folders.add(folder)
         self._session.commit()
         return self._to_dto(folder)
 
-    def list(self, *, project_id: UUID) -> list[FolderDTO]:
-        folders = self._folders.list_by_project(project_id)
+    def list(self, *, project_id: UUID, active_only: bool = False) -> list[FolderDTO]:
+        folders = self._folders.list_by_project(project_id, active_only=active_only)
         return [self._to_dto(f, folders) for f in folders]
 
     def get(self, *, project_id: UUID, folder_id: UUID) -> FolderDTO:
@@ -124,6 +128,33 @@ class FolderService:
         # FK cascade removes descendant folder rows.
         self._folders.delete(folder)
         self._session.commit()
+
+    def archive(self, *, project_id: UUID, folder_id: UUID) -> FolderDTO:
+        folder = self._folders.find_by_id(folder_id)
+        if folder is None or folder.project_id != project_id:
+            raise FolderNotFoundError(str(folder_id))
+        archived_at = datetime.now(timezone.utc)
+        self._folders.set_archived_at_for_subtree(
+            project_id=project_id,
+            folder_path=folder.path,
+            archived_at=archived_at,
+        )
+        self._session.commit()
+        self._session.refresh(folder)
+        return self._to_dto(folder)
+
+    def restore(self, *, project_id: UUID, folder_id: UUID) -> FolderDTO:
+        folder = self._folders.find_by_id(folder_id)
+        if folder is None or folder.project_id != project_id:
+            raise FolderNotFoundError(str(folder_id))
+        self._folders.set_archived_at_for_subtree(
+            project_id=project_id,
+            folder_path=folder.path,
+            archived_at=None,
+        )
+        self._session.commit()
+        self._session.refresh(folder)
+        return self._to_dto(folder)
 
     @staticmethod
     def _validate_name(name: str) -> None:

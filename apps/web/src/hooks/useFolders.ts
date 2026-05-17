@@ -60,3 +60,25 @@ export function useDeleteFolder(projectId: string) {
     },
   });
 }
+
+export function useArchiveFolder(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation<Folder, ApiError, string>({
+    mutationFn: (folderId) => api.folders.archive(projectId, folderId),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: foldersKey(projectId) });
+      qc.invalidateQueries({ queryKey: filesKey(projectId) });
+    },
+  });
+}
+
+export function useRestoreFolder(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation<Folder, ApiError, string>({
+    mutationFn: (folderId) => api.folders.restore(projectId, folderId),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: foldersKey(projectId) });
+      qc.invalidateQueries({ queryKey: filesKey(projectId) });
+    },
+  });
+}

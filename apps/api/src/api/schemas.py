@@ -132,6 +132,7 @@ class FolderOut(BaseModel):
     display_path: str = "/"
     created_at: datetime
     updated_at: datetime
+    archived_at: datetime | None = None
 
 
 # --- Chat ---
@@ -245,6 +246,7 @@ class FileOut(BaseModel):
     source_provider: str | None = None
     external_id: str | None = None
     created_at: datetime
+    archived_at: datetime | None = None
     attachments: list[AttachmentOut]
 
 

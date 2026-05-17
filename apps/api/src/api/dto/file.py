@@ -27,4 +27,5 @@ class FileDTO(BaseModel):
     source_provider: str | None = None
     external_id: str | None = None
     created_at: datetime
+    archived_at: datetime | None = None
     attachments: list[StoreFileDTO] = []

@@ -127,6 +127,7 @@ export type ProjectFile = {
   source_provider: string | null;
   external_id: string | null;
   created_at: string;
+  archived_at: string | null;
   attachments: Attachment[];
 };
 
@@ -154,6 +155,7 @@ export type Folder = {
   display_path: string;
   created_at: string;
   updated_at: string;
+  archived_at: string | null;
 };
 
 export type CreateFolderInput = { name: string; parent_folder_id?: string | null };
@@ -396,6 +398,14 @@ export const api = {
     },
     delete: (projectId: string, fileId: string): Promise<void> =>
       apiFetch(`/v1/projects/${projectId}/files/${fileId}`, { method: "DELETE" }),
+    archive: (projectId: string, fileId: string): Promise<ProjectFile> =>
+      apiFetch(`/v1/projects/${projectId}/files/${fileId}/archive`, {
+        method: "POST",
+      }),
+    restore: (projectId: string, fileId: string): Promise<ProjectFile> =>
+      apiFetch(`/v1/projects/${projectId}/files/${fileId}/restore`, {
+        method: "POST",
+      }),
     chunks: (
       projectId: string,
       fileId: string,
@@ -465,6 +475,14 @@ export const api = {
     delete: (projectId: string, folderId: string): Promise<void> =>
       apiFetch(`/v1/projects/${projectId}/folders/${folderId}`, {
         method: "DELETE",
+      }),
+    archive: (projectId: string, folderId: string): Promise<Folder> =>
+      apiFetch(`/v1/projects/${projectId}/folders/${folderId}/archive`, {
+        method: "POST",
+      }),
+    restore: (projectId: string, folderId: string): Promise<Folder> =>
+      apiFetch(`/v1/projects/${projectId}/folders/${folderId}/restore`, {
+        method: "POST",
       }),
   },
   members: {

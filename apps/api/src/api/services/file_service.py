@@ -8,6 +8,7 @@ This is the only way files enter a project.
 from __future__ import annotations
 
 import hashlib
+from datetime import datetime, timezone
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -159,11 +160,13 @@ class FileService:
 
         # resolve target folder for path denormalization
         folder_path = "/"
+        archived_at = None
         if folder_id is not None:
             folder = self._folders.find_by_id(folder_id)
             if folder is None or folder.project_id != project_id:
                 raise FolderNotFoundError(str(folder_id))
             folder_path = folder.path
+            archived_at = folder.archived_at
 
         sha = hashlib.sha256(data).hexdigest()
         file_id = uuid4()
@@ -180,6 +183,7 @@ class FileService:
             sha256=sha,
             storage_key=storage_key,
             source_type="direct_upload",
+            archived_at=archived_at,
         )
         self._files.add(file_row)
         self._session.flush()  # populate file_row.id
@@ -204,6 +208,7 @@ class FileService:
         *,
         folder_id: UUID | None = None,
         root_only: bool = False,
+        active_only: bool = False,
     ) -> list[FileDTO]:
         """List files in the project. Three modes:
 
@@ -213,7 +218,7 @@ class FileService:
         - ``root_only=True``: only files at project root (folder_id IS NULL).
           Mutually exclusive with ``folder_id``.
         """
-        all_files = self._files.list_by_project(project_id)
+        all_files = self._files.list_by_project(project_id, active_only=active_only)
         if folder_id is not None:
             files = [f for f in all_files if f.folder_id == folder_id]
         elif root_only:
@@ -233,6 +238,26 @@ class FileService:
             raise FileNotFoundError(str(file_id))
         attachments = self._store_files.list_by_file(project_id, file_id)
         return self._to_dto(row, attachments)
+
+    def archive(self, project_id: UUID, file_id: UUID) -> FileDTO:
+        row = self._files.get(project_id, file_id)
+        if row is None:
+            raise FileNotFoundError(str(file_id))
+        if row.archived_at is None:
+            self._files.set_archived_at(row, datetime.now(timezone.utc))
+            self._session.commit()
+            self._session.refresh(row)
+        return self.get(project_id, file_id)
+
+    def restore(self, project_id: UUID, file_id: UUID) -> FileDTO:
+        row = self._files.get(project_id, file_id)
+        if row is None:
+            raise FileNotFoundError(str(file_id))
+        if row.archived_at is not None:
+            self._files.set_archived_at(row, None)
+            self._session.commit()
+            self._session.refresh(row)
+        return self.get(project_id, file_id)
 
     def update_attributes(
         self, *, project_id: UUID, file_id: UUID, attributes: dict
@@ -284,6 +309,8 @@ class FileService:
                 if folder is None or folder.project_id != project_id:
                     raise FolderNotFoundError(str(folder_id))
                 target_folder_path = folder.path
+                if folder.archived_at is not None:
+                    self._files.set_archived_at(row, folder.archived_at)
 
         self._files.update_location_metadata(
             row,
@@ -383,20 +410,30 @@ class FileService:
         store_id: UUID | None = None,
         limit: int = 200,
         offset: int = 0,
+        active_only: bool = False,
     ) -> list[ChunkPreviewDTO]:
-        if self._files.get(project_id, file_id) is None:
+        if self._files.get(project_id, file_id, active_only=active_only) is None:
             raise FileNotFoundError(str(file_id))
-        rows = self._chunks.list_by_file(project_id, file_id, store_id, limit, offset)
+        rows = self._chunks.list_by_file(
+            project_id, file_id, store_id, limit, offset, active_only=active_only
+        )
         return [ChunkPreviewDTO.model_validate(r) for r in rows]
 
     def get_chunk_context(
-        self, *, project_id: UUID, chunk_id: UUID, window: int = 1
+        self,
+        *,
+        project_id: UUID,
+        chunk_id: UUID,
+        window: int = 1,
+        active_only: bool = False,
     ) -> list[ChunkPreviewDTO]:
         """Return the cited chunk plus its `±window` neighbours from the same
         StoreFile. Caller can identify the cited chunk by matching `chunk_id`
         in the returned list. Raises `ChunkNotFoundError` if the chunk is
         gone (file deleted or re-ingested under a new StoreFile)."""
-        rows = self._chunks.find_around(project_id, chunk_id, window)
+        rows = self._chunks.find_around(
+            project_id, chunk_id, window, active_only=active_only
+        )
         if not rows:
             raise ChunkNotFoundError(str(chunk_id))
         return [ChunkPreviewDTO.model_validate(r) for r in rows]
@@ -420,6 +457,7 @@ class FileService:
             source_provider=file_row.source_provider,
             external_id=file_row.external_id,
             created_at=file_row.created_at,
+            archived_at=file_row.archived_at,
             attachments=[StoreFileDTO.model_validate(a) for a in attachments],
         )
 

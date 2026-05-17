@@ -106,3 +106,23 @@ export function useDeleteFile(projectId: string) {
     },
   });
 }
+
+export function useArchiveFile(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation<ProjectFile, ApiError, string>({
+    mutationFn: (fileId) => api.files.archive(projectId, fileId),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: filesAllKey(projectId) });
+    },
+  });
+}
+
+export function useRestoreFile(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation<ProjectFile, ApiError, string>({
+    mutationFn: (fileId) => api.files.restore(projectId, fileId),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: filesAllKey(projectId) });
+    },
+  });
+}

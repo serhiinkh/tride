@@ -175,8 +175,10 @@ def tool_search(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
 
 
 def tool_list_folders(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
-    folders = FolderService(ctx.session).list(project_id=ctx.project_id)
-    files = FileService(ctx.session).list(ctx.project_id)
+    folders = FolderService(ctx.session).list(
+        project_id=ctx.project_id, active_only=True
+    )
+    files = FileService(ctx.session).list(ctx.project_id, active_only=True)
     counts: dict[UUID, int] = {}
     for f in files:
         if f.folder_id is not None:
@@ -204,7 +206,7 @@ def tool_list_files(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
 
     files_svc = FileService(ctx.session)
     folder_id = _safe_uuid(folder_id_raw) if folder_id_raw else None
-    files = files_svc.list(ctx.project_id, folder_id=folder_id)
+    files = files_svc.list(ctx.project_id, folder_id=folder_id, active_only=True)
 
     out: list[dict[str, Any]] = []
     for f in files:
@@ -237,7 +239,10 @@ def tool_get_file_chunks(ctx: ToolContext, args: dict[str, Any]) -> dict[str, An
     files_svc = FileService(ctx.session)
     try:
         chunks = files_svc.list_chunks(
-            project_id=ctx.project_id, file_id=file_id, limit=limit
+            project_id=ctx.project_id,
+            file_id=file_id,
+            limit=limit,
+            active_only=True,
         )
     except Exception as e:  # noqa: BLE001
         return {"error": f"could not load chunks: {e}"}
@@ -278,7 +283,7 @@ def _files_by_id(session: Session, project_id: UUID, file_ids: list[UUID]) -> di
     # Reuse FileService.list to keep DTO shape consistent (label lives on
     # the attachment). Filtering in Python is fine — projects have ~hundreds
     # of files at most.
-    all_files = FileService(session).list(project_id)
+    all_files = FileService(session).list(project_id, active_only=True)
     wanted = set(file_ids)
     return {f.id: f for f in all_files if f.id in wanted}
 

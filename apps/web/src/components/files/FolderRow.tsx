@@ -1,8 +1,16 @@
-import { Folder as FolderIcon, MoreVertical, Pencil, Trash2 } from "lucide-react";
+import {
+  Archive,
+  Folder as FolderIcon,
+  MoreVertical,
+  Pencil,
+  RotateCcw,
+  Trash2,
+} from "lucide-react";
 import { useState } from "react";
 import type { MouseEvent as ReactMouseEvent } from "react";
 
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -24,6 +32,7 @@ type Props = {
   onRowClick: (event: ReactMouseEvent) => void;
   onRename: () => void;
   onDelete: () => void;
+  onArchiveRestore: () => void;
   onFileDrop?: (fileId: string, folder: Folder) => void;
 };
 
@@ -35,9 +44,11 @@ export function FolderRow({
   onRowClick,
   onRename,
   onDelete,
+  onArchiveRestore,
   onFileDrop,
 }: Props) {
   const [dragOver, setDragOver] = useState(false);
+  const archived = Boolean(folder.archived_at);
 
   const hasInternalFileDrag = (data: DataTransfer) =>
     Array.from(data.types).includes(TRIDE_FILE_DRAG_TYPE);
@@ -72,6 +83,7 @@ export function FolderRow({
       }}
       className={cn(
         "group flex cursor-pointer items-center gap-3 border-b border-border px-4 py-3 last:border-b-0 transition-colors",
+        archived && "opacity-60",
         dragOver
           ? "bg-accent"
           : selected
@@ -95,6 +107,12 @@ export function FolderRow({
         </div>
       </div>
 
+      {archived && (
+        <Badge variant="secondary" className="shrink-0">
+          Archived
+        </Badge>
+      )}
+
       {canModify && (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -111,6 +129,14 @@ export function FolderRow({
           <DropdownMenuContent align="end" className="w-40">
             <DropdownMenuItem onSelect={onRename} className="gap-2">
               <Pencil className="size-3.5" /> Rename
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={onArchiveRestore} className="gap-2">
+              {archived ? (
+                <RotateCcw className="size-3.5" />
+              ) : (
+                <Archive className="size-3.5" />
+              )}
+              {archived ? "Restore" : "Archive"}
             </DropdownMenuItem>
             <DropdownMenuItem
               onSelect={onDelete}
