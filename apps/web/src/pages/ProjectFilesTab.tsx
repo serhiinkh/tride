@@ -25,7 +25,7 @@ import { MoveFileDialog } from "@/components/files/MoveFileDialog";
 import { NewFolderDialog } from "@/components/files/NewFolderDialog";
 import { RenameFileDialog } from "@/components/files/RenameFileDialog";
 import { RenameFolderDialog } from "@/components/files/RenameFolderDialog";
-import { FileRow } from "@/components/FileRow";
+import { FileRow, isEditableDirectUpload } from "@/components/FileRow";
 import { PageContainer } from "@/components/PageContainer";
 import { PageHeader } from "@/components/PageHeader";
 import { SimpleTextFileEditor } from "@/components/SimpleTextFileEditor";
@@ -386,6 +386,9 @@ export function ProjectFilesTab() {
                             navigate(`/projects/${projectId}/files/f/${f.id}`),
                           )
                         }
+                        onRowDoubleClick={() =>
+                          navigate(`/projects/${projectId}/files/f/${f.id}`)
+                        }
                         onRename={() => setRenameTarget(f)}
                         onDelete={() => setDeleteTarget(f)}
                         onArchiveRestore={() => setArchiveFolderTarget(f)}
@@ -407,6 +410,11 @@ export function ProjectFilesTab() {
                         onRowClick={
                           canModify ? (e) => sel.handleClick(key, e) : undefined
                         }
+                        onRowDoubleClick={() => {
+                          if (canModify && isEditableDirectUpload(file)) {
+                            setEditTarget(file);
+                          }
+                        }}
                         onEdit={canModify ? setEditTarget : undefined}
                         onRename={canModify ? setRenameFileTarget : undefined}
                         onMove={canModify ? setMoveFileTarget : undefined}

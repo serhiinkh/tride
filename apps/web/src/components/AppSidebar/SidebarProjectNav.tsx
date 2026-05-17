@@ -9,8 +9,8 @@ import { NavLink, useParams } from "react-router-dom";
 import { cn } from "@/lib/utils";
 
 const NAV = [
-  { to: "chat", label: "Chat", Icon: MessageSquare },
   { to: "files", label: "Data", Icon: FileText },
+  { to: "chat", label: "Chat", Icon: MessageSquare },
   { to: "members", label: "Members", Icon: Users },
   { to: "settings", label: "Settings", Icon: SettingsIcon },
 ] as const;

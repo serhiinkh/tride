@@ -30,6 +30,7 @@ type Props = {
   /** Drive-style click on the row body — receives the event for shift/meta
    *  inspection upstream. */
   onRowClick: (event: ReactMouseEvent) => void;
+  onRowDoubleClick?: (event: ReactMouseEvent) => void;
   onRename: () => void;
   onDelete: () => void;
   onArchiveRestore: () => void;
@@ -42,6 +43,7 @@ export function FolderRow({
   canModify,
   selected,
   onRowClick,
+  onRowDoubleClick,
   onRename,
   onDelete,
   onArchiveRestore,
@@ -75,6 +77,7 @@ export function FolderRow({
         if (fileId) onFileDrop(fileId, folder);
       }}
       onClick={onRowClick}
+      onDoubleClick={onRowDoubleClick}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();

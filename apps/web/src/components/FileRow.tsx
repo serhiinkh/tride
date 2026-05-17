@@ -37,6 +37,7 @@ type Props = {
   selected?: boolean;
   /** Drive-style row click — receives the event for shift/meta inspection. */
   onRowClick?: (event: ReactMouseEvent) => void;
+  onRowDoubleClick?: (event: ReactMouseEvent) => void;
   onEdit?: (file: ProjectFile) => void;
   onRename?: (file: ProjectFile) => void;
   onMove?: (file: ProjectFile) => void;
@@ -49,6 +50,7 @@ export function FileRow({
   canDelete,
   selected = false,
   onRowClick,
+  onRowDoubleClick,
   onEdit,
   onRename,
   onMove,
@@ -78,6 +80,7 @@ export function FileRow({
           e.dataTransfer.setData(TRIDE_FILE_DRAG_TYPE, file.id);
         }}
         onClick={onRowClick}
+        onDoubleClick={onRowDoubleClick}
         onKeyDown={(e) => {
           if (!onRowClick) return;
           if (e.key === "Enter" || e.key === " ") {
@@ -138,14 +141,20 @@ export function FileRow({
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-40">
               <DropdownMenuItem
-                onSelect={() => onRename?.(file)}
+                onSelect={(e) => {
+                  e.stopPropagation();
+                  onRename?.(file);
+                }}
                 className="gap-2"
               >
                 <Pencil className="h-4 w-4" />
                 Rename
               </DropdownMenuItem>
               <DropdownMenuItem
-                onSelect={() => onMove?.(file)}
+                onSelect={(e) => {
+                  e.stopPropagation();
+                  onMove?.(file);
+                }}
                 className="gap-2"
               >
                 <FolderInput className="h-4 w-4" />
@@ -153,7 +162,10 @@ export function FileRow({
               </DropdownMenuItem>
               {editable && (
                 <DropdownMenuItem
-                  onSelect={() => onEdit?.(file)}
+                  onSelect={(e) => {
+                    e.stopPropagation();
+                    onEdit?.(file);
+                  }}
                   className="gap-2"
                 >
                   <FilePenLine className="h-4 w-4" />
@@ -161,7 +173,10 @@ export function FileRow({
                 </DropdownMenuItem>
               )}
               <DropdownMenuItem
-                onSelect={() => onArchiveRestore?.(file)}
+                onSelect={(e) => {
+                  e.stopPropagation();
+                  onArchiveRestore?.(file);
+                }}
                 className="gap-2"
               >
                 {archived ? (
@@ -172,7 +187,10 @@ export function FileRow({
                 {archived ? "Restore" : "Archive"}
               </DropdownMenuItem>
               <DropdownMenuItem
-                onSelect={() => setDeleteOpen(true)}
+                onSelect={(e) => {
+                  e.stopPropagation();
+                  setDeleteOpen(true);
+                }}
                 className="gap-2 text-destructive focus:text-destructive"
               >
                 <Trash2 className="h-4 w-4" />
@@ -193,7 +211,7 @@ export function FileRow({
   );
 }
 
-function isEditableDirectUpload(file: ProjectFile): boolean {
+export function isEditableDirectUpload(file: ProjectFile): boolean {
   if (file.source_type !== "direct_upload") return false;
   const name = file.filename.toLowerCase();
   return name.endsWith(".md") || name.endsWith(".txt");
