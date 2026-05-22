@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from starlette.testclient import TestClient
 
+from api.auth.oauth_provider import _client_metadata_with_supported_scopes
 from api.main import create_app
 from api.mcp_server import create_mcp_app
 
@@ -30,6 +31,15 @@ def test_mcp_oauth_metadata_routes() -> None:
             "files:read",
             "files:write",
         ]
+
+
+def test_oauth_client_metadata_is_upgraded_with_supported_scopes() -> None:
+    metadata = _client_metadata_with_supported_scopes({
+        "client_name": "Codex",
+        "scope": "search:read files:read",
+    })
+
+    assert metadata["scope"] == "search:read files:read files:write"
 
 
 def test_mcp_endpoint_requires_oauth_bearer_token() -> None:

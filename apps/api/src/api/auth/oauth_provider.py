@@ -118,7 +118,7 @@ class TrideOAuthProvider(
             row = session.get(OAuthClient, client_id)
             if row is None:
                 return None
-            data = dict(row.client_metadata)
+            data = _client_metadata_with_supported_scopes(row.client_metadata)
             data["client_id"] = row.client_id
             data["client_secret"] = row.client_secret
             data["client_secret_expires_at"] = row.client_secret_expires_at
@@ -128,11 +128,14 @@ class TrideOAuthProvider(
         if client_info.client_id is None:
             raise ValueError("client_id is required")
         with get_sessionmaker()() as session:
+            metadata = _client_metadata_with_supported_scopes(
+                client_info.model_dump(mode="json")
+            )
             row = OAuthClient(
                 client_id=client_info.client_id,
                 client_secret=client_info.client_secret,
                 client_secret_expires_at=client_info.client_secret_expires_at,
-                client_metadata=client_info.model_dump(mode="json"),
+                client_metadata=metadata,
             )
             session.merge(row)
             session.commit()
@@ -527,6 +530,15 @@ def _code_model(row: OAuthAuthorizationCode, raw_code: str) -> TrideAuthorizatio
 
 def _hash(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def _client_metadata_with_supported_scopes(metadata: dict[str, Any]) -> dict[str, Any]:
+    data = dict(metadata)
+    registered = data.get("scope")
+    scopes = registered.split() if isinstance(registered, str) and registered else []
+    merged = [*scopes, *(scope for scope in MCP_SCOPES if scope not in scopes)]
+    data["scope"] = " ".join(merged)
+    return data
 
 
 def _now() -> datetime:

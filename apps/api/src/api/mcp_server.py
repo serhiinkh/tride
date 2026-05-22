@@ -51,7 +51,7 @@ def create_mcp_app() -> Starlette:
             client_registration_options=ClientRegistrationOptions(
                 enabled=True,
                 valid_scopes=MCP_SCOPES,
-                default_scopes=MCP_READ_SCOPES,
+                default_scopes=MCP_SCOPES,
             ),
             revocation_options=RevocationOptions(enabled=True),
             required_scopes=MCP_READ_SCOPES,
