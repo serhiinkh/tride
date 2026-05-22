@@ -30,6 +30,7 @@ from api.services.project_service import (
     ProjectSlugConflictError,
     ProjectService,
 )
+from api.services.project_snapshot_service import ProjectSnapshotService
 from api.services.search_service import (
     PromptDebugDTO,
     SearchService,
@@ -61,6 +62,7 @@ __all__ = [
     "ProjectNotFoundError",
     "ProjectSlugConflictError",
     "ProjectService",
+    "ProjectSnapshotService",
     "PromptDebugDTO",
     "SearchService",
     "StoreNotFoundError",

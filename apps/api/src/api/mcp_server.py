@@ -14,7 +14,13 @@ from mcp.types import CallToolResult, TextContent
 from starlette.applications import Starlette
 
 from api.auth.oauth_provider import MCP_SCOPES, TrideOAuthProvider
-from api.services import ChunkNotFoundError, FileNotFoundError, FileService, SearchService
+from api.services import (
+    ChunkNotFoundError,
+    FileNotFoundError,
+    FileService,
+    ProjectSnapshotService,
+    SearchService,
+)
 from engine.config import get_settings
 from engine.db import get_sessionmaker
 
@@ -107,6 +113,49 @@ def create_mcp_app() -> Starlette:
             "chunks": [_normalise_chunk(chunk) for chunk in chunks],
         }
         result["summary"] = _format_context_summary(result["chunks"])
+        return _tool_result(result)
+
+    @mcp.tool(name="snapshot")
+    async def snapshot() -> CallToolResult:
+        """Return a compact manifest of active files in the authorized project."""
+        project_id = _current_project_id()
+        with get_sessionmaker()() as session:
+            dto = ProjectSnapshotService(session).build(project_id)
+        result = {
+            "markdown": dto.markdown,
+            "files": [
+                {
+                    "file_id": str(file.file_id),
+                    "filename": file.filename,
+                    "folder_path": file.folder_path,
+                    "label": file.label,
+                    "summary": file.summary,
+                    "source_type": file.source_type,
+                    "source_provider": file.source_provider,
+                    "sha256": file.sha256,
+                }
+                for file in dto.files
+            ],
+            "warnings": [
+                {
+                    "kind": warning.kind,
+                    "message": warning.message,
+                    "target_file_id": (
+                        str(warning.target_file_id)
+                        if warning.target_file_id is not None
+                        else None
+                    ),
+                    "proposal_id": (
+                        str(warning.proposal_id)
+                        if warning.proposal_id is not None
+                        else None
+                    ),
+                }
+                for warning in dto.warnings
+            ],
+            "generated_at": dto.generated_at.isoformat(),
+            "summary": dto.markdown,
+        }
         return _tool_result(result)
 
     return mcp.streamable_http_app()
