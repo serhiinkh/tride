@@ -34,6 +34,10 @@ log = logging.getLogger(__name__)
 # How many top files the walker hands off to the deep_diver. Bounded so
 # we don't blow the budget reading every file in a label set.
 DEEP_DIVE_MAX_FILES = 5
+# Corpus mapping and deep reads are single-turn evidence only, but they
+# still need hard caps so one graph run cannot flood the synthesizer.
+WALKER_FILE_LIST_LIMIT = 50
+DEEP_DIVE_CHUNKS_PER_FILE = 30
 # Search top_k for searcher node + deep_diver's "find by name" fallback.
 SEARCHER_TOP_K = 8
 DEEP_DIVE_LOOKUP_TOP_K = 5
@@ -118,7 +122,7 @@ def walker_node(
         writer=writer,
     )
 
-    files_args: dict[str, Any] = {"limit": 50}
+    files_args: dict[str, Any] = {"limit": WALKER_FILE_LIST_LIMIT}
     label = state.plan.target_label if state.plan else None
     if label:
         files_args["label"] = label
@@ -144,7 +148,7 @@ def walker_node(
         files_result = run_tool(
             ctx,
             "list_files",
-            {"limit": 50},
+            {"limit": WALKER_FILE_LIST_LIMIT},
             call_id=f"walker_{uuid4().hex[:8]}",
             tool_events=tool_events,
             writer=writer,
@@ -206,7 +210,7 @@ def deep_diver_node(
         result = run_tool(
             ctx,
             "get_file_chunks",
-            {"file_id": fid, "limit": 30},
+            {"file_id": fid, "limit": DEEP_DIVE_CHUNKS_PER_FILE},
             call_id=f"deepdiver_{uuid4().hex[:8]}",
             tool_events=tool_events,
             writer=writer,

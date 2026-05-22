@@ -19,6 +19,15 @@ class Hit:
 
 
 class VectorStore(Protocol):
+    def count_eligible_chunks(
+        self,
+        session: Session,
+        *,
+        project_id: UUID,
+        store_ids: list[UUID],
+        filter: dict[str, Any] | None = None,
+    ) -> int: ...
+
     def search(
         self,
         session: Session,

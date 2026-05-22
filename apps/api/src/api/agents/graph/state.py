@@ -83,9 +83,11 @@ class AgentState(BaseModel):
 
     # --- set by specialists (one or more contribute) ---
     # Annotated with `operator.add` so a node returning {"evidence": [ev]}
-    # APPENDS to the running list instead of replacing it. Critical for
-    # the walker → deep_diver chain — without the reducer, the second
-    # node's update would wipe the first's contribution.
+    # APPENDS to the running list instead of replacing it. The runner
+    # creates a fresh AgentState for each user message, so this only
+    # accumulates within one graph run, not across an entire chat.
+    # Critical for the walker → deep_diver chain — without the reducer,
+    # the second node's update would wipe the first's contribution.
     evidence: Annotated[list[Evidence], operator.add] = Field(default_factory=list)
 
     # --- set by synthesizer ---
@@ -94,5 +96,6 @@ class AgentState(BaseModel):
     # Side-channel for the runner. Nodes append a ToolEventDTO each time
     # they invoke a tool; runner emits these as SSE `tool_call` /
     # `tool_result` events and persists the joined list on the assistant
-    # message so the UI's tool-call strip survives a reload.
+    # message so the UI's tool-call strip survives a reload. Like
+    # evidence, this is per-run state initialized fresh by the runner.
     tool_events: Annotated[list[ToolEventDTO], operator.add] = Field(default_factory=list)

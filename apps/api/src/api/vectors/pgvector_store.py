@@ -21,6 +21,34 @@ from engine.models import Chunk, File, StoreFile
 
 
 class PgVectorStore:
+    def count_eligible_chunks(
+        self,
+        session: Session,
+        *,
+        project_id: UUID,
+        store_ids: list[UUID],
+        filter: dict[str, Any] | None = None,
+    ) -> int:
+        if not store_ids:
+            return 0
+
+        attr_clause = compile_filter(filter, StoreFile.attributes) if filter else None
+        query = (
+            select(func.count(Chunk.id))
+            .join(StoreFile, StoreFile.id == Chunk.store_file_id)
+            .join(File, File.id == StoreFile.file_id)
+            .where(
+                Chunk.project_id == project_id,
+                Chunk.store_id.in_(store_ids),
+                Chunk.embedding.is_not(None),
+                StoreFile.status == "completed",
+                File.archived_at.is_(None),
+            )
+        )
+        if attr_clause is not None:
+            query = query.where(attr_clause)
+        return int(session.execute(query).scalar_one())
+
     def search(
         self,
         session: Session,

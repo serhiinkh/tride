@@ -406,6 +406,10 @@ land in the image layer — no HuggingFace pull on first request.
 - Worker `/_internal/jobs` requires Cloud Run IAM — Pub/Sub push uses an
   OIDC token signed for the worker SA.
 - Worker concurrency = 1 prevents OOM on parallel large PDFs.
+- Follow-up: route heavy `ingest_job` Docling parsing to a dedicated
+  compute worker/queue with a larger memory/CPU profile. Lighter
+  `embed_batch_job` and `summarize_job` work can stay on the standard
+  worker pool.
 - `MAX_FILE_BYTES` (default 50 MB) and `MAX_DOC_WORDS` (default 200K)
   protect against pathological inputs.
 - LLM calls retry with exponential backoff (handles free-tier RPM caps).

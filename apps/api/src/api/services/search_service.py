@@ -20,6 +20,11 @@ log = logging.getLogger(__name__)
 # more relevant chunks) and cost/latency (each variant is one extra
 # hybrid-search round-trip). Three including the original is the cap.
 _REWRITE_VARIANT_LIMIT = 3
+_SMALL_CORPUS_CHUNK_LIMIT = 200
+_MIN_CANDIDATES_PER_RANKER = 50
+_MAX_CANDIDATES_PER_RANKER = 500
+_CANDIDATES_PER_RESULT = 40
+_DEFAULT_MAX_RESULTS_PER_FILE = 2
 _REWRITE_SYSTEM = (
     "You help a knowledge-base search engine. Given the recent "
     "conversation and the user's latest message, produce 2-3 SHORT search "
@@ -74,6 +79,52 @@ def _parse_query_list(raw: str) -> list[str]:
     return [str(q) for q in items if isinstance(q, str) and q.strip()]
 
 
+def _adaptive_candidates_per_ranker(eligible_chunk_count: int, top_k: int) -> int:
+    if eligible_chunk_count <= 0 or top_k <= 0:
+        return 0
+    if eligible_chunk_count <= _SMALL_CORPUS_CHUNK_LIMIT:
+        return eligible_chunk_count
+    scaled = min(_MAX_CANDIDATES_PER_RANKER, top_k * _CANDIDATES_PER_RESULT)
+    return min(eligible_chunk_count, max(_MIN_CANDIDATES_PER_RANKER, scaled))
+
+
+def _select_diverse_hits(
+    hits: list[Hit],
+    *,
+    top_k: int,
+    max_results_per_file: int | None = _DEFAULT_MAX_RESULTS_PER_FILE,
+) -> list[Hit]:
+    if top_k <= 0:
+        return []
+    if max_results_per_file is None or max_results_per_file <= 0:
+        return hits[:top_k]
+
+    selected: list[Hit] = []
+    selected_chunk_ids: set[Any] = set()
+    per_file_counts: dict[Any, int] = {}
+
+    for hit in hits:
+        count = per_file_counts.get(hit.file_id, 0)
+        if count >= max_results_per_file:
+            continue
+        selected.append(hit)
+        selected_chunk_ids.add(hit.chunk_id)
+        per_file_counts[hit.file_id] = count + 1
+        if len(selected) >= top_k:
+            return sorted(selected, key=lambda h: h.score, reverse=True)
+
+    if len(selected) < top_k:
+        for hit in hits:
+            if hit.chunk_id in selected_chunk_ids:
+                continue
+            selected.append(hit)
+            selected_chunk_ids.add(hit.chunk_id)
+            if len(selected) >= top_k:
+                break
+
+    return sorted(selected, key=lambda h: h.score, reverse=True)
+
+
 class SearchService:
     def __init__(self, session: Session) -> None:
         self._session = session
@@ -91,19 +142,56 @@ class SearchService:
         score_threshold: float = 0.0,
         filter: dict[str, Any] | None = None,
         store_id: UUID | None = None,
+        max_results_per_file: int | None = _DEFAULT_MAX_RESULTS_PER_FILE,
     ) -> list[Hit]:
         target_store = self._resolve_store(project_id, store_id)
-        [embedding] = self._embedding.embed([query])
-        return self._vector_store.search(
-            self._session,
+        hits = self._search_pool(
             project_id=project_id,
-            store_ids=[target_store],
-            query_text=query,
-            query_embedding=embedding,
+            store_id=target_store,
+            query=query,
             top_k=top_k,
             score_threshold=score_threshold,
             filter=filter,
         )
+        return _select_diverse_hits(
+            hits,
+            top_k=top_k,
+            max_results_per_file=max_results_per_file,
+        )
+
+    def _search_pool(
+        self,
+        *,
+        project_id: UUID,
+        store_id: UUID,
+        query: str,
+        top_k: int,
+        score_threshold: float,
+        filter: dict[str, Any] | None,
+    ) -> list[Hit]:
+        eligible_count = self._vector_store.count_eligible_chunks(
+            self._session,
+            project_id=project_id,
+            store_ids=[store_id],
+            filter=filter,
+        )
+        candidates_per_ranker = _adaptive_candidates_per_ranker(eligible_count, top_k)
+        if candidates_per_ranker == 0:
+            return []
+
+        [embedding] = self._embedding.embed([query])
+        hits = self._vector_store.search(
+            self._session,
+            project_id=project_id,
+            store_ids=[store_id],
+            query_text=query,
+            query_embedding=embedding,
+            top_k=candidates_per_ranker,
+            score_threshold=score_threshold,
+            filter=filter,
+            candidates_per_ranker=candidates_per_ranker,
+        )
+        return hits
 
     def smart_search(
         self,
@@ -115,6 +203,7 @@ class SearchService:
         score_threshold: float = 0.0,
         filter: dict[str, Any] | None = None,
         store_id: UUID | None = None,
+        max_results_per_file: int | None = _DEFAULT_MAX_RESULTS_PER_FILE,
     ) -> list[Hit]:
         """Conversation-aware retrieval with query rewriting.
 
@@ -132,18 +221,19 @@ class SearchService:
         """
         variants = self._rewrite_queries(user_query, history_lines or [])
         log.info("smart_search: %d variants for %r", len(variants), user_query)
+        target_store = self._resolve_store(project_id, store_id)
 
         # Map chunk_id → (best score, hit) so we can dedupe with max-score.
         merged: dict[Any, tuple[float, Hit]] = {}
         for q in variants:
             try:
-                hits = self.search(
+                hits = self._search_pool(
                     project_id=project_id,
+                    store_id=target_store,
                     query=q,
                     top_k=top_k,
                     score_threshold=score_threshold,
                     filter=filter,
-                    store_id=store_id,
                 )
             except Exception:  # noqa: BLE001
                 log.exception("smart_search: variant %r failed, skipping", q)
@@ -153,7 +243,11 @@ class SearchService:
                 if prev is None or h.score > prev[0]:
                     merged[h.chunk_id] = (h.score, h)
         ordered = sorted(merged.values(), key=lambda t: t[0], reverse=True)
-        return [h for _, h in ordered[:top_k]]
+        return _select_diverse_hits(
+            [h for _, h in ordered],
+            top_k=top_k,
+            max_results_per_file=max_results_per_file,
+        )
 
     def _rewrite_queries(self, user_query: str, history_lines: list[str]) -> list[str]:
         """Returns the deduped variant list including the original. On

@@ -70,7 +70,9 @@ def get_chat(
 ) -> ChatWithMessagesOut:
     try:
         chat, messages = svc.get_with_messages(
-            chat_id=chat_id, requester_user_id=ctx.user.id
+            project_id=ctx.project_id,
+            chat_id=chat_id,
+            requester_user_id=ctx.user.id,
         )
     except ChatNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "chat not found")
@@ -87,7 +89,7 @@ def delete_chat(
     svc: ChatService = Depends(get_chat_service),
 ) -> None:
     try:
-        svc.delete(chat_id=chat_id, requester_user_id=ctx.user.id)
+        svc.delete(project_id=ctx.project_id, chat_id=chat_id, requester_user_id=ctx.user.id)
     except ChatNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "chat not found")
 
@@ -101,6 +103,7 @@ def send_message(
 ) -> MessagePairOut:
     try:
         user_msg, assistant_msg = svc.send_message(
+            project_id=ctx.project_id,
             chat_id=chat_id,
             requester_user_id=ctx.user.id,
             content=body.content,
@@ -135,7 +138,7 @@ def send_message_stream(
     # Validate ownership before opening the stream so a 404 stays a proper 404
     # response — once we return StreamingResponse, the status code is locked.
     try:
-        svc.get(chat_id=chat_id, requester_user_id=ctx.user.id)
+        svc.get(project_id=ctx.project_id, chat_id=chat_id, requester_user_id=ctx.user.id)
     except ChatNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "chat not found")
 
@@ -150,6 +153,7 @@ def send_message_stream(
             with get_sessionmaker()() as session:
                 worker_svc = ChatService(session)
                 for ev in worker_svc.send_message_stream(
+                    project_id=ctx.project_id,
                     chat_id=chat_id,
                     requester_user_id=ctx.user.id,
                     content=body.content,
@@ -187,7 +191,10 @@ def rename_chat(
 ) -> ChatOut:
     try:
         dto = svc.rename(
-            chat_id=chat_id, requester_user_id=ctx.user.id, title=body.title
+            project_id=ctx.project_id,
+            chat_id=chat_id,
+            requester_user_id=ctx.user.id,
+            title=body.title,
         )
     except ChatNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "chat not found")

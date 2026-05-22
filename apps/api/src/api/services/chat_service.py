@@ -104,30 +104,30 @@ class ChatService:
             for c in self._chats.list_for_user(project_id, user_id)
         ]
 
-    def get(self, *, chat_id: UUID, requester_user_id: UUID) -> ChatDTO:
-        chat = self._load_owned(chat_id, requester_user_id)
+    def get(self, *, project_id: UUID, chat_id: UUID, requester_user_id: UUID) -> ChatDTO:
+        chat = self._load_owned(project_id, chat_id, requester_user_id)
         return ChatDTO.model_validate(chat)
 
     def get_with_messages(
-        self, *, chat_id: UUID, requester_user_id: UUID
+        self, *, project_id: UUID, chat_id: UUID, requester_user_id: UUID
     ) -> tuple[ChatDTO, list[ChatMessageDTO]]:
-        chat = self._load_owned(chat_id, requester_user_id)
+        chat = self._load_owned(project_id, chat_id, requester_user_id)
         messages = self._messages.list_by_chat(chat_id)
         return (
             ChatDTO.model_validate(chat),
             [_message_to_dto(m) for m in messages],
         )
 
-    def delete(self, *, chat_id: UUID, requester_user_id: UUID) -> None:
-        chat = self._load_owned(chat_id, requester_user_id)
+    def delete(self, *, project_id: UUID, chat_id: UUID, requester_user_id: UUID) -> None:
+        chat = self._load_owned(project_id, chat_id, requester_user_id)
         self._chats.delete(chat)
         self._session.commit()
 
     def rename(
-        self, *, chat_id: UUID, requester_user_id: UUID, title: str
+        self, *, project_id: UUID, chat_id: UUID, requester_user_id: UUID, title: str
     ) -> ChatDTO:
         self._validate_title(title)
-        chat = self._load_owned(chat_id, requester_user_id)
+        chat = self._load_owned(project_id, chat_id, requester_user_id)
         chat.title = title
         self._session.commit()
         return ChatDTO.model_validate(chat)
@@ -137,6 +137,7 @@ class ChatService:
     def send_message(
         self,
         *,
+        project_id: UUID,
         chat_id: UUID,
         requester_user_id: UUID,
         content: str,
@@ -147,6 +148,7 @@ class ChatService:
         + tool_events record, then commits and returns. Used by callers
         that don't want SSE (the legacy non-streaming endpoint, tests)."""
         events = self.send_message_stream(
+            project_id=project_id,
             chat_id=chat_id,
             requester_user_id=requester_user_id,
             content=content,
@@ -171,6 +173,7 @@ class ChatService:
     def send_message_stream(
         self,
         *,
+        project_id: UUID,
         chat_id: UUID,
         requester_user_id: UUID,
         content: str,
@@ -196,7 +199,7 @@ class ChatService:
         committed to the DB. The generator drains even if the HTTP client
         disconnects mid-stream so the user's answer always persists.
         """
-        chat = self._load_owned(chat_id, requester_user_id)
+        chat = self._load_owned(project_id, chat_id, requester_user_id)
 
         # 0. Edit-and-resend: clear the message we're replacing + everything
         # that came after it. Done in the SAME transaction as the new
@@ -307,9 +310,9 @@ class ChatService:
 
     # --- helpers ---
 
-    def _load_owned(self, chat_id: UUID, requester_user_id: UUID) -> Chat:
+    def _load_owned(self, project_id: UUID, chat_id: UUID, requester_user_id: UUID) -> Chat:
         chat = self._chats.find_by_id(chat_id)
-        if chat is None or chat.user_id != requester_user_id:
+        if chat is None or chat.project_id != project_id or chat.user_id != requester_user_id:
             raise ChatNotFoundError(str(chat_id))
         return chat
 
