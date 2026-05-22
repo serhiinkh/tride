@@ -9,16 +9,16 @@ from sqlalchemy.orm import Mapped, mapped_column
 from engine.models.base import Base, now_column
 
 
-ProposedUpdateStatus = Enum(
+SuggestedUpdateStatus = Enum(
     "open",
     "resolved",
     "dismissed",
-    name="proposed_update_status",
+    name="suggested_update_status",
 )
 
 
-class ProposedUpdate(Base):
-    __tablename__ = "proposed_updates"
+class SuggestedUpdate(Base):
+    __tablename__ = "suggested_updates"
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     project_id: Mapped[UUID] = mapped_column(
@@ -27,12 +27,13 @@ class ProposedUpdate(Base):
     target_file_id: Mapped[UUID] = mapped_column(
         ForeignKey("files.id", ondelete="CASCADE"), nullable=False, index=True
     )
+    target_file_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
     status: Mapped[str] = mapped_column(
-        ProposedUpdateStatus, nullable=False, default="open", index=True
+        SuggestedUpdateStatus, nullable=False, default="open", index=True
     )
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     problem: Mapped[str] = mapped_column(Text, nullable=False)
-    proposed_content: Mapped[str | None] = mapped_column(Text, nullable=True)
+    suggested_content: Mapped[str | None] = mapped_column(Text, nullable=True)
     patch: Mapped[str | None] = mapped_column(Text, nullable=True)
     rationale: Mapped[str | None] = mapped_column(Text, nullable=True)
     citations: Mapped[list[dict[str, Any]]] = mapped_column(

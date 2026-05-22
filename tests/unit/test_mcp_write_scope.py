@@ -4,7 +4,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from api.mcp_server import _require_scope
+from api.mcp_server import (
+    _format_suggested_updates_summary,
+    _require_scope,
+    _suggested_update_status_filter,
+)
 
 
 def test_require_scope_accepts_write_scope() -> None:
@@ -14,3 +18,27 @@ def test_require_scope_accepts_write_scope() -> None:
 def test_require_scope_rejects_token_without_write_scope() -> None:
     with pytest.raises(PermissionError, match="files:write"):
         _require_scope(SimpleNamespace(scopes=["search:read", "files:read"]), "files:write")
+
+
+def test_suggested_update_status_filter_supports_all() -> None:
+    assert _suggested_update_status_filter("open") == "open"
+    assert _suggested_update_status_filter("all") is None
+    assert _suggested_update_status_filter("") is None
+    assert _suggested_update_status_filter(None) is None
+
+
+def test_format_suggested_updates_summary_includes_ids_and_targets() -> None:
+    summary = _format_suggested_updates_summary(
+        [
+            {
+                "suggested_update_id": "suggestion-1",
+                "status": "open",
+                "target_file_id": "file-1",
+                "title": "Update test file",
+            }
+        ],
+        status="open",
+    )
+
+    assert "Found 1 suggested updates with status open." in summary
+    assert "suggestion-1 status=open file=file-1: Update test file" in summary

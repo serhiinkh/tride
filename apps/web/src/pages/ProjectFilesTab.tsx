@@ -25,6 +25,7 @@ import { MoveFileDialog } from "@/components/files/MoveFileDialog";
 import { NewFolderDialog } from "@/components/files/NewFolderDialog";
 import { RenameFileDialog } from "@/components/files/RenameFileDialog";
 import { RenameFolderDialog } from "@/components/files/RenameFolderDialog";
+import { SuggestedUpdatesPanel } from "@/components/files/SuggestedUpdatesPanel";
 import { FileRow, isEditableDirectUpload } from "@/components/FileRow";
 import { PageContainer } from "@/components/PageContainer";
 import { PageHeader } from "@/components/PageHeader";
@@ -356,6 +357,13 @@ export function ProjectFilesTab() {
                 </>
               )}
             </div>
+          )}
+
+          {projectId && (
+            <SuggestedUpdatesPanel
+              projectId={projectId}
+              files={allFiles.data ?? []}
+            />
           )}
 
           {isLoading ? (

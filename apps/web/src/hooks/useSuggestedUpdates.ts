@@ -1,0 +1,56 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+
+import {
+  api,
+  type ApiError,
+  type SuggestedUpdate,
+  type SuggestedUpdateStatus,
+} from "@/lib/api";
+
+const suggestedUpdatesKey = (
+  projectId: string,
+  status?: SuggestedUpdateStatus,
+) => ["projects", projectId, "suggested-updates", status ?? "all"] as const;
+
+const suggestedUpdatesAllKey = (projectId: string) =>
+  ["projects", projectId, "suggested-updates"] as const;
+
+const filesAllKey = (projectId: string) => ["projects", projectId, "files"] as const;
+
+export function useSuggestedUpdates(
+  projectId: string | undefined,
+  status?: SuggestedUpdateStatus,
+) {
+  return useQuery<SuggestedUpdate[], ApiError>({
+    queryKey: suggestedUpdatesKey(projectId ?? "", status),
+    queryFn: () => api.suggestedUpdates.list(projectId!, { status }),
+    enabled: !!projectId,
+  });
+}
+
+export function useApplySuggestedUpdate(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation<SuggestedUpdate, ApiError, string>({
+    mutationFn: (suggestedUpdateId) =>
+      api.suggestedUpdates.apply(projectId, suggestedUpdateId),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: suggestedUpdatesAllKey(projectId) });
+      qc.invalidateQueries({ queryKey: filesAllKey(projectId) });
+    },
+  });
+}
+
+export function useSetSuggestedUpdateStatus(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation<
+    SuggestedUpdate,
+    ApiError,
+    { suggestedUpdateId: string; status: SuggestedUpdateStatus }
+  >({
+    mutationFn: ({ suggestedUpdateId, status }) =>
+      api.suggestedUpdates.updateStatus(projectId, suggestedUpdateId, { status }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: suggestedUpdatesAllKey(projectId) });
+    },
+  });
+}

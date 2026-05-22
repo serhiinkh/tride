@@ -14,7 +14,7 @@ from api.routers.projects import (
     files_router,
     folders_router,
     members_router,
-    proposals_router,
+    suggested_updates_router,
     search_router,
 )
 from engine.config import get_settings
@@ -57,7 +57,7 @@ def create_app() -> FastAPI:
         app.include_router(folders_router)
         app.include_router(search_router)
         app.include_router(chats_router)
-        app.include_router(proposals_router)
+        app.include_router(suggested_updates_router)
         app.include_router(oauth_router.router)
         app.include_router(internal.router)
         mcp_app = mcp_server.create_mcp_app()

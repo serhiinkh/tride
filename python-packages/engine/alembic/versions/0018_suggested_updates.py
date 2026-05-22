@@ -1,4 +1,4 @@
-"""proposed updates
+"""suggested updates
 
 Revision ID: 0018
 Revises: 0017
@@ -23,12 +23,12 @@ def upgrade() -> None:
         "open",
         "resolved",
         "dismissed",
-        name="proposed_update_status",
+        name="suggested_update_status",
         create_type=False,
     )
     status.create(op.get_bind(), checkfirst=True)
     op.create_table(
-        "proposed_updates",
+        "suggested_updates",
         sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True),
         sa.Column(
             "project_id",
@@ -42,10 +42,11 @@ def upgrade() -> None:
             sa.ForeignKey("files.id", ondelete="CASCADE"),
             nullable=False,
         ),
+        sa.Column("target_file_sha256", sa.String(64), nullable=False),
         sa.Column("status", status, nullable=False),
         sa.Column("title", sa.String(255), nullable=False),
         sa.Column("problem", sa.Text(), nullable=False),
-        sa.Column("proposed_content", sa.Text(), nullable=True),
+        sa.Column("suggested_content", sa.Text(), nullable=True),
         sa.Column("patch", sa.Text(), nullable=True),
         sa.Column("rationale", sa.Text(), nullable=True),
         sa.Column("citations", postgresql.JSONB(), nullable=False),
@@ -70,18 +71,18 @@ def upgrade() -> None:
         ),
         sa.Column("status_changed_at", sa.DateTime(timezone=True), nullable=True),
     )
-    op.create_index("ix_proposed_updates_project_id", "proposed_updates", ["project_id"])
+    op.create_index("ix_suggested_updates_project_id", "suggested_updates", ["project_id"])
     op.create_index(
-        "ix_proposed_updates_target_file_id",
-        "proposed_updates",
+        "ix_suggested_updates_target_file_id",
+        "suggested_updates",
         ["target_file_id"],
     )
-    op.create_index("ix_proposed_updates_status", "proposed_updates", ["status"])
+    op.create_index("ix_suggested_updates_status", "suggested_updates", ["status"])
 
 
 def downgrade() -> None:
-    op.drop_index("ix_proposed_updates_status", table_name="proposed_updates")
-    op.drop_index("ix_proposed_updates_target_file_id", table_name="proposed_updates")
-    op.drop_index("ix_proposed_updates_project_id", table_name="proposed_updates")
-    op.drop_table("proposed_updates")
-    postgresql.ENUM(name="proposed_update_status").drop(op.get_bind(), checkfirst=True)
+    op.drop_index("ix_suggested_updates_status", table_name="suggested_updates")
+    op.drop_index("ix_suggested_updates_target_file_id", table_name="suggested_updates")
+    op.drop_index("ix_suggested_updates_project_id", table_name="suggested_updates")
+    op.drop_table("suggested_updates")
+    postgresql.ENUM(name="suggested_update_status").drop(op.get_bind(), checkfirst=True)

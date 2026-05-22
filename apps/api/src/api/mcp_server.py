@@ -25,9 +25,9 @@ from api.services import (
     FileService,
     FileTooLargeError,
     ProjectSnapshotService,
-    ProposedUpdateInvalidError,
-    ProposedUpdateNotFoundError,
-    ProposedUpdateService,
+    SuggestedUpdateInvalidError,
+    SuggestedUpdateNotFoundError,
+    SuggestedUpdateService,
     SearchService,
 )
 from api.text_patch import PatchApplyError, apply_unified_diff
@@ -155,9 +155,9 @@ def create_mcp_app() -> Starlette:
                         if warning.target_file_id is not None
                         else None
                     ),
-                    "proposal_id": (
-                        str(warning.proposal_id)
-                        if warning.proposal_id is not None
+                    "suggested_update_id": (
+                        str(warning.suggested_update_id)
+                        if warning.suggested_update_id is not None
                         else None
                     ),
                 }
@@ -168,17 +168,17 @@ def create_mcp_app() -> Starlette:
         }
         return _tool_result(result)
 
-    @mcp.tool(name="propose_update")
-    async def propose_update(
+    @mcp.tool(name="suggest_update")
+    async def suggest_update(
         file_id: str,
         title: str,
         problem: str,
-        proposed_content: str | None = None,
+        suggested_content: str | None = None,
         patch: str | None = None,
         rationale: str | None = None,
         citations: list[dict[str, Any]] | None = None,
     ) -> CallToolResult:
-        """Record an agent-proposed resolution for a file in the authorized project."""
+        """Record an agent-suggested resolution for a file in the authorized project."""
         token = _current_access_token()
         project_id = _current_project_id()
         try:
@@ -187,27 +187,110 @@ def create_mcp_app() -> Starlette:
             raise ValueError("file_id must be a UUID") from e
         try:
             with get_sessionmaker()() as session:
-                dto = ProposedUpdateService(session).create(
+                dto = SuggestedUpdateService(session).create(
                     project_id=project_id,
                     target_file_id=target_file_id,
                     title=title,
                     problem=problem,
-                    proposed_content=proposed_content,
+                    suggested_content=suggested_content,
                     patch=patch,
                     rationale=rationale,
                     citations=citations,
                     source_client_id=token.client_id,
                     source_user_id=getattr(token, "user_id", None),
                 )
-        except ProposedUpdateNotFoundError as e:
+        except SuggestedUpdateNotFoundError as e:
             raise ValueError("target file not found for authorized project") from e
-        except ProposedUpdateInvalidError as e:
+        except SuggestedUpdateInvalidError as e:
             raise ValueError(str(e)) from e
-        result = _normalise_proposal(dto)
+        result = _normalise_suggested_update(dto)
         result["summary"] = (
-            f"Recorded proposed update {dto.id} for file {dto.target_file_id}. "
+            f"Recorded suggested update {dto.id} for file {dto.target_file_id}. "
             "A user can resolve or dismiss it in the project API."
         )
+        return _tool_result(result)
+
+    @mcp.tool(name="list_suggested_updates")
+    async def list_suggested_updates(status: str | None = "open") -> CallToolResult:
+        """List suggested updates in the authorized project."""
+        project_id = _current_project_id()
+        status_filter = _suggested_update_status_filter(status)
+        try:
+            with get_sessionmaker()() as session:
+                rows = SuggestedUpdateService(session).list(
+                    project_id,
+                    status=status_filter,
+                )
+        except SuggestedUpdateInvalidError as e:
+            raise ValueError(str(e)) from e
+        result = {
+            "status": status_filter,
+            "suggested_updates": [_normalise_suggested_update(row) for row in rows],
+        }
+        result["summary"] = _format_suggested_updates_summary(
+            result["suggested_updates"],
+            status=status_filter,
+        )
+        return _tool_result(result)
+
+    @mcp.tool(name="apply_suggested_update")
+    async def apply_suggested_update(suggested_update_id: str) -> CallToolResult:
+        """Apply a user-confirmed suggested update by ID. Requires files:write."""
+        token = _current_access_token()
+        _require_scope(token, "files:write")
+        project_id = _current_project_id()
+        requested_suggested_update_id = _parse_uuid(
+            suggested_update_id,
+            "suggested_update_id",
+        )
+        try:
+            with get_sessionmaker()() as session:
+                dto = SuggestedUpdateService(session).apply(
+                    project_id=project_id,
+                    suggested_update_id=requested_suggested_update_id,
+                )
+        except SuggestedUpdateNotFoundError as e:
+            raise ValueError("suggested update not found for authorized project") from e
+        except EditableTextUnsupportedError as e:
+            raise ValueError("suggested update target is not directly editable") from e
+        except EditableTextDecodeError as e:
+            raise ValueError("suggested update target is not valid UTF-8") from e
+        except FileTooLargeError as e:
+            raise ValueError(str(e)) from e
+        except FileConflictError as e:
+            raise ValueError(str(e)) from e
+        except SuggestedUpdateInvalidError as e:
+            raise ValueError(str(e)) from e
+        result = _normalise_suggested_update(dto)
+        result["summary"] = (
+            f"Applied suggested update {dto.id} to file {dto.target_file_id}. "
+            "The update is now resolved and re-ingestion has been queued."
+        )
+        return _tool_result(result)
+
+    @mcp.tool(name="dismiss_suggested_update")
+    async def dismiss_suggested_update(suggested_update_id: str) -> CallToolResult:
+        """Dismiss a user-confirmed suggested update by ID. Requires files:write."""
+        token = _current_access_token()
+        _require_scope(token, "files:write")
+        project_id = _current_project_id()
+        requested_suggested_update_id = _parse_uuid(
+            suggested_update_id,
+            "suggested_update_id",
+        )
+        try:
+            with get_sessionmaker()() as session:
+                dto = SuggestedUpdateService(session).set_status(
+                    project_id=project_id,
+                    suggested_update_id=requested_suggested_update_id,
+                    status="dismissed",
+                )
+        except SuggestedUpdateNotFoundError as e:
+            raise ValueError("suggested update not found for authorized project") from e
+        except SuggestedUpdateInvalidError as e:
+            raise ValueError(str(e)) from e
+        result = _normalise_suggested_update(dto)
+        result["summary"] = f"Dismissed suggested update {dto.id}."
         return _tool_result(result)
 
     @mcp.tool(name="read_text_file")
@@ -226,9 +309,9 @@ def create_mcp_app() -> Starlette:
         except FileNotFoundError as e:
             raise ValueError("file not found for authorized project") from e
         except EditableTextUnsupportedError as e:
-            raise ValueError(_proposal_guidance("file is not directly editable")) from e
+            raise ValueError(_suggested_update_guidance("file is not directly editable")) from e
         except EditableTextDecodeError as e:
-            raise ValueError(_proposal_guidance("file is not valid UTF-8")) from e
+            raise ValueError(_suggested_update_guidance("file is not valid UTF-8")) from e
         result = {
             "file_id": file_id,
             "content": content,
@@ -267,9 +350,9 @@ def create_mcp_app() -> Starlette:
         except FileNotFoundError as e:
             raise ValueError("file not found for authorized project") from e
         except EditableTextUnsupportedError as e:
-            raise ValueError(_proposal_guidance("file is not directly editable")) from e
+            raise ValueError(_suggested_update_guidance("file is not directly editable")) from e
         except EditableTextDecodeError as e:
-            raise ValueError(_proposal_guidance("file is not valid UTF-8")) from e
+            raise ValueError(_suggested_update_guidance("file is not valid UTF-8")) from e
         except FileTooLargeError as e:
             raise ValueError(str(e)) from e
         except FileConflictError as e:
@@ -315,6 +398,12 @@ def _parse_uuid(value: str, name: str) -> UUID:
         raise ValueError(f"{name} must be a UUID") from e
 
 
+def _suggested_update_status_filter(status: str | None) -> str | None:
+    if status in (None, "", "all"):
+        return None
+    return status
+
+
 def _tool_result(result: JsonObject) -> CallToolResult:
     summary = str(result.get("summary", ""))
     return CallToolResult(
@@ -350,29 +439,30 @@ def _normalise_chunk(chunk: Any) -> JsonObject:
     }
 
 
-def _normalise_proposal(proposal: Any) -> JsonObject:
+def _normalise_suggested_update(suggested_update: Any) -> JsonObject:
     return {
-        "proposal_id": str(proposal.id),
-        "project_id": str(proposal.project_id),
-        "target_file_id": str(proposal.target_file_id),
-        "status": proposal.status,
-        "title": proposal.title,
-        "problem": proposal.problem,
-        "proposed_content": proposal.proposed_content,
-        "patch": proposal.patch,
-        "rationale": proposal.rationale,
-        "citations": proposal.citations,
-        "source_client_id": proposal.source_client_id,
+        "suggested_update_id": str(suggested_update.id),
+        "project_id": str(suggested_update.project_id),
+        "target_file_id": str(suggested_update.target_file_id),
+        "target_file_sha256": suggested_update.target_file_sha256,
+        "status": suggested_update.status,
+        "title": suggested_update.title,
+        "problem": suggested_update.problem,
+        "suggested_content": suggested_update.suggested_content,
+        "patch": suggested_update.patch,
+        "rationale": suggested_update.rationale,
+        "citations": suggested_update.citations,
+        "source_client_id": suggested_update.source_client_id,
         "source_user_id": (
-            str(proposal.source_user_id)
-            if proposal.source_user_id is not None
+            str(suggested_update.source_user_id)
+            if suggested_update.source_user_id is not None
             else None
         ),
-        "created_at": proposal.created_at.isoformat(),
-        "updated_at": proposal.updated_at.isoformat(),
+        "created_at": suggested_update.created_at.isoformat(),
+        "updated_at": suggested_update.updated_at.isoformat(),
         "status_changed_at": (
-            proposal.status_changed_at.isoformat()
-            if proposal.status_changed_at is not None
+            suggested_update.status_changed_at.isoformat()
+            if suggested_update.status_changed_at is not None
             else None
         ),
     }
@@ -400,8 +490,8 @@ def _normalise_file(file: Any) -> JsonObject:
     }
 
 
-def _proposal_guidance(reason: str) -> str:
-    return f"{reason}; use propose_update instead of direct patching"
+def _suggested_update_guidance(reason: str) -> str:
+    return f"{reason}; use suggest_update instead of direct patching"
 
 
 def _add_supported_scope_metadata_route(app: Starlette, api_base: str) -> None:
@@ -447,6 +537,24 @@ def _format_context_summary(chunks: list[JsonObject]) -> str:
         lines.append(
             f"[ordinal {chunk.get('ordinal')}] chunk={chunk['chunk_id']}{page}\n"
             f"{_snippet(chunk['content'])}"
+        )
+    return "\n".join(lines)
+
+
+def _format_suggested_updates_summary(
+    suggested_updates: list[JsonObject],
+    *,
+    status: str | None,
+) -> str:
+    if not suggested_updates:
+        scope = f" with status {status}" if status is not None else ""
+        return f"No suggested updates{scope}."
+    scope = f" with status {status}" if status is not None else ""
+    lines = [f"Found {len(suggested_updates)} suggested updates{scope}."]
+    for item in suggested_updates:
+        lines.append(
+            f"- {item['suggested_update_id']} status={item['status']} "
+            f"file={item['target_file_id']}: {item['title']}"
         )
     return "\n".join(lines)
 

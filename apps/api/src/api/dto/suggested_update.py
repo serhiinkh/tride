@@ -5,16 +5,17 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict
 
 
-class ProposedUpdateDTO(BaseModel):
+class SuggestedUpdateDTO(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: UUID
     project_id: UUID
     target_file_id: UUID
+    target_file_sha256: str
     status: str
     title: str
     problem: str
-    proposed_content: str | None = None
+    suggested_content: str | None = None
     patch: str | None = None
     rationale: str | None = None
     citations: list[dict[str, Any]]

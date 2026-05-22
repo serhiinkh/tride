@@ -31,10 +31,10 @@ from api.services.project_service import (
     ProjectService,
 )
 from api.services.project_snapshot_service import ProjectSnapshotService
-from api.services.proposed_update_service import (
-    ProposedUpdateInvalidError,
-    ProposedUpdateNotFoundError,
-    ProposedUpdateService,
+from api.services.suggested_update_service import (
+    SuggestedUpdateInvalidError,
+    SuggestedUpdateNotFoundError,
+    SuggestedUpdateService,
 )
 from api.services.search_service import (
     PromptDebugDTO,
@@ -68,9 +68,9 @@ __all__ = [
     "ProjectSlugConflictError",
     "ProjectService",
     "ProjectSnapshotService",
-    "ProposedUpdateInvalidError",
-    "ProposedUpdateNotFoundError",
-    "ProposedUpdateService",
+    "SuggestedUpdateInvalidError",
+    "SuggestedUpdateNotFoundError",
+    "SuggestedUpdateService",
     "PromptDebugDTO",
     "SearchService",
     "StoreNotFoundError",

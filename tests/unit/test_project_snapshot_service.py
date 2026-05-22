@@ -32,7 +32,7 @@ def test_snapshot_lists_active_files_with_citations_and_summaries() -> None:
             archived_at=datetime(2026, 5, 17, tzinfo=timezone.utc),
         ),
     ])
-    service._proposals = FakeProposalRepository([])
+    service._suggested_updates = FakeSuggestedUpdateRepository([])
 
     snapshot = service.build(project_id)
 
@@ -47,10 +47,10 @@ def test_snapshot_lists_active_files_with_citations_and_summaries() -> None:
     assert "Summary: Current project plan. With extra whitespace." in snapshot.markdown
 
 
-def test_snapshot_includes_open_proposals_as_warnings() -> None:
+def test_snapshot_includes_open_suggested_updates_as_warnings() -> None:
     project_id = uuid4()
     file_id = uuid4()
-    proposal_id = uuid4()
+    suggested_update_id = uuid4()
     service = ProjectSnapshotService.__new__(ProjectSnapshotService)
     service._files = FakeFileService([
         _file(
@@ -61,9 +61,9 @@ def test_snapshot_includes_open_proposals_as_warnings() -> None:
             sha="a" * 64,
         )
     ])
-    service._proposals = FakeProposalRepository([
+    service._suggested_updates = FakeSuggestedUpdateRepository([
         SimpleNamespace(
-            id=proposal_id,
+            id=suggested_update_id,
             target_file_id=file_id,
             title="Resolve conflicting milestone dates",
         )
@@ -71,17 +71,17 @@ def test_snapshot_includes_open_proposals_as_warnings() -> None:
 
     snapshot = service.build(project_id)
 
-    assert service._proposals.list_args == (project_id, "open")
-    assert snapshot.warnings[0].proposal_id == proposal_id
+    assert service._suggested_updates.list_args == (project_id, "open")
+    assert snapshot.warnings[0].suggested_update_id == suggested_update_id
     assert snapshot.warnings[0].target_file_id == file_id
-    assert "Open proposed update: Resolve conflicting milestone dates" in snapshot.markdown
+    assert "Open suggested update: Resolve conflicting milestone dates" in snapshot.markdown
 
 
 def test_snapshot_reports_empty_active_project() -> None:
     project_id = uuid4()
     service = ProjectSnapshotService.__new__(ProjectSnapshotService)
     service._files = FakeFileService([])
-    service._proposals = FakeProposalRepository([])
+    service._suggested_updates = FakeSuggestedUpdateRepository([])
 
     snapshot = service.build(project_id)
 
@@ -99,9 +99,9 @@ class FakeFileService:
         return self._files
 
 
-class FakeProposalRepository:
-    def __init__(self, proposals: list[SimpleNamespace]) -> None:
-        self._proposals = proposals
+class FakeSuggestedUpdateRepository:
+    def __init__(self, suggested_updates: list[SimpleNamespace]) -> None:
+        self._suggested_updates = suggested_updates
         self.list_args: tuple[UUID, str | None] | None = None
 
     def list_by_project(
@@ -111,7 +111,7 @@ class FakeProposalRepository:
         status: str | None = None,
     ) -> list[SimpleNamespace]:
         self.list_args = (project_id, status)
-        return self._proposals
+        return self._suggested_updates
 
 
 def _file(

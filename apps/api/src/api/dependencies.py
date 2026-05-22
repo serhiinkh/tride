@@ -23,7 +23,7 @@ from api.services import (
     FileService,
     FolderService,
     ProjectService,
-    ProposedUpdateService,
+    SuggestedUpdateService,
     SearchService,
 )
 from engine.db import get_session
@@ -101,10 +101,10 @@ def get_chat_service(session: Session = Depends(get_session)) -> ChatService:
     return ChatService(session)
 
 
-def get_proposed_update_service(
+def get_suggested_update_service(
     session: Session = Depends(get_session),
-) -> ProposedUpdateService:
-    return ProposedUpdateService(session)
+) -> SuggestedUpdateService:
+    return SuggestedUpdateService(session)
 
 
 # --- Annotated aliases (use these in router signatures) ---

@@ -141,6 +141,31 @@ export type EditableTextUpdate = {
   expected_sha256: string;
 };
 
+export type SuggestedUpdateStatus = "open" | "resolved" | "dismissed";
+
+export type SuggestedUpdate = {
+  id: string;
+  project_id: string;
+  target_file_id: string;
+  target_file_sha256: string;
+  status: SuggestedUpdateStatus;
+  title: string;
+  problem: string;
+  suggested_content: string | null;
+  patch: string | null;
+  rationale: string | null;
+  citations: Array<Record<string, unknown>>;
+  source_client_id: string | null;
+  source_user_id: string | null;
+  created_at: string;
+  updated_at: string;
+  status_changed_at: string | null;
+};
+
+export type SuggestedUpdateStatusUpdate = {
+  status: SuggestedUpdateStatus;
+};
+
 export type FileMetadataUpdate = {
   filename?: string;
   folder_id?: string | null;
@@ -426,6 +451,33 @@ export const api = {
         `/v1/projects/${projectId}/files/${fileId}/chunks${qstr ? `?${qstr}` : ""}`,
       );
     },
+  },
+  suggestedUpdates: {
+    list: (
+      projectId: string,
+      opts: { status?: SuggestedUpdateStatus } = {},
+    ): Promise<SuggestedUpdate[]> => {
+      const qs = new URLSearchParams();
+      if (opts.status) qs.set("status", opts.status);
+      const qstr = qs.toString();
+      return apiFetch(
+        `/v1/projects/${projectId}/suggested-updates${qstr ? `?${qstr}` : ""}`,
+      );
+    },
+    updateStatus: (
+      projectId: string,
+      suggestedUpdateId: string,
+      input: SuggestedUpdateStatusUpdate,
+    ): Promise<SuggestedUpdate> =>
+      apiFetch(
+        `/v1/projects/${projectId}/suggested-updates/${suggestedUpdateId}`,
+        { method: "PATCH", body: JSON.stringify(input) },
+      ),
+    apply: (projectId: string, suggestedUpdateId: string): Promise<SuggestedUpdate> =>
+      apiFetch(
+        `/v1/projects/${projectId}/suggested-updates/${suggestedUpdateId}/apply`,
+        { method: "POST" },
+      ),
   },
   chats: {
     list: (projectId: string): Promise<Chat[]> =>

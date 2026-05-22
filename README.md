@@ -122,17 +122,25 @@ The server exposes these read tools:
   around a hit. Use the `file_id` and `chunk_id` from a prior `search`
   result.
 - `snapshot()` returns a compact, cited manifest of active project files.
-- `propose_update(...)` records an agent-reported proposed resolution for
-  a file; use it for PDFs, Office docs, Google Drive sources, or any case
+- `suggest_update(...)` records an agent-reported suggested update for a
+  file; use it for PDFs, Office docs, Google Drive sources, or any case
   where direct editing is not appropriate.
+- `list_suggested_updates(status = "open")` lists suggested updates for
+  the selected project. Use `status = "all"` to include resolved and
+  dismissed items.
 
 When `files:write` is granted, the server also exposes:
 
+- `apply_suggested_update(suggested_update_id)` applies a reviewed
+  suggested update by ID, marks it resolved, and queues re-ingestion.
+- `dismiss_suggested_update(suggested_update_id)` dismisses a reviewed
+  suggested update by ID.
 - `read_text_file(file_id)` returns editable direct-upload Markdown/plain
   text content plus its current `sha256`.
 - `apply_text_patch(file_id, expected_sha256, patch)` applies a unified
-  diff to editable direct-upload Markdown/plain text only, then queues
-  re-ingestion. Unsupported sources should use `propose_update`.
+  diff to editable direct-upload Markdown/plain text only. This is the
+  lower-level direct write path for trusted automation; normal agents
+  should prefer `suggest_update` and `apply_suggested_update`.
 
 With Codex:
 

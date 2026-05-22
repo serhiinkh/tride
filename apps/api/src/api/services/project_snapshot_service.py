@@ -7,7 +7,7 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from api.dto import FileDTO, StoreFileDTO
-from api.repositories import ProposedUpdateRepository
+from api.repositories import SuggestedUpdateRepository
 from api.services.file_service import FileService
 
 
@@ -28,7 +28,7 @@ class SnapshotWarningDTO:
     kind: str
     message: str
     target_file_id: UUID | None = None
-    proposal_id: UUID | None = None
+    suggested_update_id: UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -42,7 +42,7 @@ class ProjectSnapshotDTO:
 class ProjectSnapshotService:
     def __init__(self, session: Session) -> None:
         self._files = FileService(session)
-        self._proposals = ProposedUpdateRepository(session)
+        self._suggested_updates = SuggestedUpdateRepository(session)
 
     def build(self, project_id: UUID) -> ProjectSnapshotDTO:
         generated_at = datetime.now(timezone.utc)
@@ -54,12 +54,15 @@ class ProjectSnapshotService:
         files.sort(key=lambda item: (item.folder_path.lower(), item.filename.lower()))
         warnings = [
             SnapshotWarningDTO(
-                kind="open_proposal",
-                message=f"Open proposed update: {proposal.title}",
-                target_file_id=proposal.target_file_id,
-                proposal_id=proposal.id,
+                kind="open_suggested_update",
+                message=f"Open suggested update: {suggested_update.title}",
+                target_file_id=suggested_update.target_file_id,
+                suggested_update_id=suggested_update.id,
             )
-            for proposal in self._proposals.list_by_project(project_id, status="open")
+            for suggested_update in self._suggested_updates.list_by_project(
+                project_id,
+                status="open",
+            )
         ]
         return ProjectSnapshotDTO(
             markdown=_render_markdown(files, warnings, generated_at),
