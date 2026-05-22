@@ -12,18 +12,25 @@ from mcp.server.auth.settings import (
 from mcp.server.fastmcp import FastMCP
 from mcp.types import CallToolResult, TextContent
 from starlette.applications import Starlette
+from starlette.responses import JSONResponse
+from starlette.routing import Route
 
-from api.auth.oauth_provider import MCP_SCOPES, TrideOAuthProvider
+from api.auth.oauth_provider import MCP_READ_SCOPES, MCP_SCOPES, TrideOAuthProvider
 from api.services import (
     ChunkNotFoundError,
+    EditableTextDecodeError,
+    EditableTextUnsupportedError,
+    FileConflictError,
     FileNotFoundError,
     FileService,
+    FileTooLargeError,
     ProjectSnapshotService,
     ProposedUpdateInvalidError,
     ProposedUpdateNotFoundError,
     ProposedUpdateService,
     SearchService,
 )
+from api.text_patch import PatchApplyError, apply_unified_diff
 from engine.config import get_settings
 from engine.db import get_sessionmaker
 
@@ -44,10 +51,10 @@ def create_mcp_app() -> Starlette:
             client_registration_options=ClientRegistrationOptions(
                 enabled=True,
                 valid_scopes=MCP_SCOPES,
-                default_scopes=MCP_SCOPES,
+                default_scopes=MCP_READ_SCOPES,
             ),
             revocation_options=RevocationOptions(enabled=True),
-            required_scopes=MCP_SCOPES,
+            required_scopes=MCP_READ_SCOPES,
         ),
     )
 
@@ -203,7 +210,82 @@ def create_mcp_app() -> Starlette:
         )
         return _tool_result(result)
 
-    return mcp.streamable_http_app()
+    @mcp.tool(name="read_text_file")
+    async def read_text_file(file_id: str) -> CallToolResult:
+        """Read editable text for a direct-upload Markdown or text file."""
+        token = _current_access_token()
+        _require_scope(token, "files:write")
+        project_id = _current_project_id()
+        requested_file_id = _parse_uuid(file_id, "file_id")
+        try:
+            with get_sessionmaker()() as session:
+                content, sha256 = FileService(session).read_editable_text(
+                    project_id,
+                    requested_file_id,
+                )
+        except FileNotFoundError as e:
+            raise ValueError("file not found for authorized project") from e
+        except EditableTextUnsupportedError as e:
+            raise ValueError(_proposal_guidance("file is not directly editable")) from e
+        except EditableTextDecodeError as e:
+            raise ValueError(_proposal_guidance("file is not valid UTF-8")) from e
+        result = {
+            "file_id": file_id,
+            "content": content,
+            "sha256": sha256,
+            "summary": f"Loaded editable text for file {file_id} at sha256 {sha256}.",
+        }
+        return _tool_result(result)
+
+    @mcp.tool(name="apply_text_patch")
+    async def apply_text_patch(
+        file_id: str,
+        expected_sha256: str,
+        patch: str,
+    ) -> CallToolResult:
+        """Apply a unified diff to an editable direct-upload Markdown or text file."""
+        token = _current_access_token()
+        _require_scope(token, "files:write")
+        project_id = _current_project_id()
+        requested_file_id = _parse_uuid(file_id, "file_id")
+        try:
+            with get_sessionmaker()() as session:
+                files = FileService(session)
+                content, current_sha256 = files.read_editable_text(
+                    project_id,
+                    requested_file_id,
+                )
+                if current_sha256 != expected_sha256:
+                    raise FileConflictError("file changed since it was loaded")
+                patched = apply_unified_diff(content, patch)
+                dto = files.update_editable_text(
+                    project_id=project_id,
+                    file_id=requested_file_id,
+                    content=patched,
+                    expected_sha256=expected_sha256,
+                )
+        except FileNotFoundError as e:
+            raise ValueError("file not found for authorized project") from e
+        except EditableTextUnsupportedError as e:
+            raise ValueError(_proposal_guidance("file is not directly editable")) from e
+        except EditableTextDecodeError as e:
+            raise ValueError(_proposal_guidance("file is not valid UTF-8")) from e
+        except FileTooLargeError as e:
+            raise ValueError(str(e)) from e
+        except FileConflictError as e:
+            raise ValueError(str(e)) from e
+        except PatchApplyError as e:
+            raise ValueError(f"patch did not apply cleanly: {e}") from e
+        result = _normalise_file(dto)
+        result["summary"] = (
+            f"Applied patch to file {dto.id}. New sha256 is {dto.sha256}; "
+            "re-ingestion has been queued."
+        )
+        return _tool_result(result)
+
+    app = mcp.streamable_http_app()
+    _add_supported_scope_metadata_route(app, api_base)
+    return app
 
 
 def _current_project_id() -> UUID:
@@ -219,6 +301,18 @@ def _current_access_token() -> Any:
     if token is None:
         raise ValueError("OAuth token is missing")
     return token
+
+
+def _require_scope(token: Any, scope: str) -> None:
+    if scope not in set(getattr(token, "scopes", [])):
+        raise PermissionError(f"OAuth scope required: {scope}")
+
+
+def _parse_uuid(value: str, name: str) -> UUID:
+    try:
+        return UUID(value)
+    except ValueError as e:
+        raise ValueError(f"{name} must be a UUID") from e
 
 
 def _tool_result(result: JsonObject) -> CallToolResult:
@@ -282,6 +376,53 @@ def _normalise_proposal(proposal: Any) -> JsonObject:
             else None
         ),
     }
+
+
+def _normalise_file(file: Any) -> JsonObject:
+    return {
+        "file_id": str(file.id),
+        "project_id": str(file.project_id),
+        "filename": file.filename,
+        "mime_type": file.mime_type,
+        "byte_size": file.byte_size,
+        "sha256": file.sha256,
+        "source_type": file.source_type,
+        "source_provider": file.source_provider,
+        "archived_at": file.archived_at.isoformat() if file.archived_at else None,
+        "attachments": [
+            {
+                "store_file_id": str(attachment.id),
+                "store_id": str(attachment.store_id),
+                "status": attachment.status,
+            }
+            for attachment in file.attachments
+        ],
+    }
+
+
+def _proposal_guidance(reason: str) -> str:
+    return f"{reason}; use propose_update instead of direct patching"
+
+
+def _add_supported_scope_metadata_route(app: Starlette, api_base: str) -> None:
+    async def metadata(_) -> JSONResponse:
+        return JSONResponse(
+            {
+                "resource": f"{api_base}/mcp",
+                "authorization_servers": [f"{api_base}/"],
+                "scopes_supported": MCP_SCOPES,
+            }
+        )
+
+    app.router.routes.insert(
+        0,
+        Route(
+            "/.well-known/oauth-protected-resource/mcp",
+            endpoint=metadata,
+            methods=["GET"],
+            include_in_schema=False,
+        ),
+    )
 
 
 def _format_search_summary(query: str, hits: list[JsonObject]) -> str:

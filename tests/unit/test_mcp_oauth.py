@@ -14,14 +14,22 @@ def test_mcp_oauth_metadata_routes() -> None:
         assert auth_body["authorization_endpoint"] == "http://localhost:18000/authorize"
         assert auth_body["token_endpoint"] == "http://localhost:18000/token"
         assert auth_body["registration_endpoint"] == "http://localhost:18000/register"
-        assert auth_body["scopes_supported"] == ["search:read", "files:read"]
+        assert auth_body["scopes_supported"] == [
+            "search:read",
+            "files:read",
+            "files:write",
+        ]
 
         resource = client.get("/.well-known/oauth-protected-resource/mcp")
         assert resource.status_code == 200
         resource_body = resource.json()
         assert resource_body["resource"] == "http://localhost:18000/mcp"
         assert resource_body["authorization_servers"] == ["http://localhost:18000/"]
-        assert resource_body["scopes_supported"] == ["search:read", "files:read"]
+        assert resource_body["scopes_supported"] == [
+            "search:read",
+            "files:read",
+            "files:write",
+        ]
 
 
 def test_mcp_endpoint_requires_oauth_bearer_token() -> None:

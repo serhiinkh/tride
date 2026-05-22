@@ -33,7 +33,8 @@ from engine.models import (
 )
 from engine.repositories import ProjectMemberRepository, ProjectRepository
 
-MCP_SCOPES = ["search:read", "files:read"]
+MCP_READ_SCOPES = ["search:read", "files:read"]
+MCP_SCOPES = [*MCP_READ_SCOPES, "files:write"]
 ACCESS_TOKEN_SECONDS = 60 * 60
 AUTH_CODE_SECONDS = 5 * 60
 AUTH_REQUEST_SECONDS = 10 * 60
@@ -147,7 +148,7 @@ class TrideOAuthProvider(
         with get_sessionmaker()() as session:
             request = OAuthAuthorizationRequest(
                 client_id=client.client_id,
-                scopes=params.scopes or MCP_SCOPES,
+                scopes=params.scopes or MCP_READ_SCOPES,
                 code_challenge=params.code_challenge,
                 redirect_uri=str(params.redirect_uri),
                 redirect_uri_provided_explicitly=params.redirect_uri_provided_explicitly,

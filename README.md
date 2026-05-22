@@ -108,10 +108,11 @@ against the running stack.
 
 Tride exposes a Streamable HTTP MCP endpoint at `/mcp`, protected by
 OAuth. MCP clients dynamically register, open a browser consent flow,
-and receive read-only access to exactly one project selected during
-consent.
+and receive access to exactly one project selected during consent. The
+default scope set is read-only; direct text edits require clients to
+request `files:write` explicitly.
 
-The server exposes exactly three tools:
+The server exposes these read tools:
 
 - `search(query, top_k = 5)` returns ranked chunks from
   the selected project.
@@ -120,12 +121,26 @@ The server exposes exactly three tools:
 - `context(file_id, chunk_id, window = 2)` returns neighboring chunks
   around a hit. Use the `file_id` and `chunk_id` from a prior `search`
   result.
+- `snapshot()` returns a compact, cited manifest of active project files.
+- `propose_update(...)` records an agent-reported proposed resolution for
+  a file; use it for PDFs, Office docs, Google Drive sources, or any case
+  where direct editing is not appropriate.
+
+When `files:write` is granted, the server also exposes:
+
+- `read_text_file(file_id)` returns editable direct-upload Markdown/plain
+  text content plus its current `sha256`.
+- `apply_text_patch(file_id, expected_sha256, patch)` applies a unified
+  diff to editable direct-upload Markdown/plain text only, then queues
+  re-ingestion. Unsupported sources should use `propose_update`.
 
 With Codex:
 
 ```bash
 codex mcp add tride --url http://localhost:18000/mcp
 codex mcp login tride --scopes search:read,files:read
+# For direct text patching:
+codex mcp login tride --scopes search:read,files:read,files:write
 ```
 
 With Claude Code:
