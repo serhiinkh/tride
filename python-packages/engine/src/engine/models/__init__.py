@@ -18,6 +18,7 @@ from engine.models.oauth import (
     OAuthClient,
     OAuthRefreshToken,
 )
+from engine.models.proposed_update import ProposedUpdate, ProposedUpdateStatus
 from engine.models.project import Project
 from engine.models.project_member import ProjectMember, ProjectRole
 from engine.models.store import Store
@@ -37,6 +38,8 @@ __all__ = [
     "OAuthAuthorizationRequest",
     "OAuthClient",
     "OAuthRefreshToken",
+    "ProposedUpdate",
+    "ProposedUpdateStatus",
     "Project",
     "ProjectMember",
     "ProjectRole",

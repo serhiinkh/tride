@@ -269,6 +269,44 @@ class EditableTextUpdate(BaseModel):
     expected_sha256: str = Field(min_length=64, max_length=64)
 
 
+# --- Proposed Updates ---
+
+
+ProposalStatus = Literal["open", "resolved", "dismissed"]
+
+
+class ProposedUpdateCreate(BaseModel):
+    target_file_id: UUID
+    title: str = Field(min_length=1, max_length=255)
+    problem: str = Field(min_length=1, max_length=10_000)
+    proposed_content: str | None = None
+    patch: str | None = None
+    rationale: str | None = None
+    citations: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class ProposedUpdateStatusUpdate(BaseModel):
+    status: ProposalStatus
+
+
+class ProposedUpdateOut(BaseModel):
+    id: UUID
+    project_id: UUID
+    target_file_id: UUID
+    status: ProposalStatus
+    title: str
+    problem: str
+    proposed_content: str | None = None
+    patch: str | None = None
+    rationale: str | None = None
+    citations: list[dict[str, Any]]
+    source_client_id: str | None = None
+    source_user_id: UUID | None = None
+    created_at: datetime
+    updated_at: datetime
+    status_changed_at: datetime | None = None
+
+
 # --- Search / Query ---
 
 

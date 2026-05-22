@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 from api.dto import FileDTO, StoreFileDTO
@@ -31,6 +32,7 @@ def test_snapshot_lists_active_files_with_citations_and_summaries() -> None:
             archived_at=datetime(2026, 5, 17, tzinfo=timezone.utc),
         ),
     ])
+    service._proposals = FakeProposalRepository([])
 
     snapshot = service.build(project_id)
 
@@ -45,10 +47,41 @@ def test_snapshot_lists_active_files_with_citations_and_summaries() -> None:
     assert "Summary: Current project plan. With extra whitespace." in snapshot.markdown
 
 
+def test_snapshot_includes_open_proposals_as_warnings() -> None:
+    project_id = uuid4()
+    file_id = uuid4()
+    proposal_id = uuid4()
+    service = ProjectSnapshotService.__new__(ProjectSnapshotService)
+    service._files = FakeFileService([
+        _file(
+            project_id,
+            file_id,
+            filename="goals.md",
+            folder_display_path="/",
+            sha="a" * 64,
+        )
+    ])
+    service._proposals = FakeProposalRepository([
+        SimpleNamespace(
+            id=proposal_id,
+            target_file_id=file_id,
+            title="Resolve conflicting milestone dates",
+        )
+    ])
+
+    snapshot = service.build(project_id)
+
+    assert service._proposals.list_args == (project_id, "open")
+    assert snapshot.warnings[0].proposal_id == proposal_id
+    assert snapshot.warnings[0].target_file_id == file_id
+    assert "Open proposed update: Resolve conflicting milestone dates" in snapshot.markdown
+
+
 def test_snapshot_reports_empty_active_project() -> None:
     project_id = uuid4()
     service = ProjectSnapshotService.__new__(ProjectSnapshotService)
     service._files = FakeFileService([])
+    service._proposals = FakeProposalRepository([])
 
     snapshot = service.build(project_id)
 
@@ -64,6 +97,21 @@ class FakeFileService:
     def list(self, project_id: UUID, *, active_only: bool = False) -> list[FileDTO]:
         self.list_args = (project_id, active_only)
         return self._files
+
+
+class FakeProposalRepository:
+    def __init__(self, proposals: list[SimpleNamespace]) -> None:
+        self._proposals = proposals
+        self.list_args: tuple[UUID, str | None] | None = None
+
+    def list_by_project(
+        self,
+        project_id: UUID,
+        *,
+        status: str | None = None,
+    ) -> list[SimpleNamespace]:
+        self.list_args = (project_id, status)
+        return self._proposals
 
 
 def _file(

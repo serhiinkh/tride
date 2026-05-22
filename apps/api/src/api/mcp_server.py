@@ -19,6 +19,9 @@ from api.services import (
     FileNotFoundError,
     FileService,
     ProjectSnapshotService,
+    ProposedUpdateInvalidError,
+    ProposedUpdateNotFoundError,
+    ProposedUpdateService,
     SearchService,
 )
 from engine.config import get_settings
@@ -158,15 +161,64 @@ def create_mcp_app() -> Starlette:
         }
         return _tool_result(result)
 
+    @mcp.tool(name="propose_update")
+    async def propose_update(
+        file_id: str,
+        title: str,
+        problem: str,
+        proposed_content: str | None = None,
+        patch: str | None = None,
+        rationale: str | None = None,
+        citations: list[dict[str, Any]] | None = None,
+    ) -> CallToolResult:
+        """Record an agent-proposed resolution for a file in the authorized project."""
+        token = _current_access_token()
+        project_id = _current_project_id()
+        try:
+            target_file_id = UUID(file_id)
+        except ValueError as e:
+            raise ValueError("file_id must be a UUID") from e
+        try:
+            with get_sessionmaker()() as session:
+                dto = ProposedUpdateService(session).create(
+                    project_id=project_id,
+                    target_file_id=target_file_id,
+                    title=title,
+                    problem=problem,
+                    proposed_content=proposed_content,
+                    patch=patch,
+                    rationale=rationale,
+                    citations=citations,
+                    source_client_id=token.client_id,
+                    source_user_id=getattr(token, "user_id", None),
+                )
+        except ProposedUpdateNotFoundError as e:
+            raise ValueError("target file not found for authorized project") from e
+        except ProposedUpdateInvalidError as e:
+            raise ValueError(str(e)) from e
+        result = _normalise_proposal(dto)
+        result["summary"] = (
+            f"Recorded proposed update {dto.id} for file {dto.target_file_id}. "
+            "A user can resolve or dismiss it in the project API."
+        )
+        return _tool_result(result)
+
     return mcp.streamable_http_app()
 
 
 def _current_project_id() -> UUID:
-    token = get_access_token()
+    token = _current_access_token()
     project_id = getattr(token, "project_id", None)
     if project_id is None:
         raise ValueError("OAuth token is missing project binding")
     return project_id
+
+
+def _current_access_token() -> Any:
+    token = get_access_token()
+    if token is None:
+        raise ValueError("OAuth token is missing")
+    return token
 
 
 def _tool_result(result: JsonObject) -> CallToolResult:
@@ -201,6 +253,34 @@ def _normalise_chunk(chunk: Any) -> JsonObject:
         "ordinal": chunk.ordinal,
         "page_no": chunk.page_no,
         "content": chunk.content,
+    }
+
+
+def _normalise_proposal(proposal: Any) -> JsonObject:
+    return {
+        "proposal_id": str(proposal.id),
+        "project_id": str(proposal.project_id),
+        "target_file_id": str(proposal.target_file_id),
+        "status": proposal.status,
+        "title": proposal.title,
+        "problem": proposal.problem,
+        "proposed_content": proposal.proposed_content,
+        "patch": proposal.patch,
+        "rationale": proposal.rationale,
+        "citations": proposal.citations,
+        "source_client_id": proposal.source_client_id,
+        "source_user_id": (
+            str(proposal.source_user_id)
+            if proposal.source_user_id is not None
+            else None
+        ),
+        "created_at": proposal.created_at.isoformat(),
+        "updated_at": proposal.updated_at.isoformat(),
+        "status_changed_at": (
+            proposal.status_changed_at.isoformat()
+            if proposal.status_changed_at is not None
+            else None
+        ),
     }
 
 
