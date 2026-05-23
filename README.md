@@ -17,7 +17,8 @@ Google Docs.
   reasoning for hard synthesis questions; pills show the model's
   thoughts as it works.
 - **Folder organization** — Google-Drive-style folders with
-  drag-and-drop uploads, multi-select, recursive delete.
+  drag-and-drop uploads, multi-select, archive/restore, and permanent
+  delete when needed.
 - **Auto-summary + labels** — every ingested file gets a 3-sentence
   summary and a categorical label (System Architecture, Meeting Notes,
   User Stories, …) generated automatically by the worker.

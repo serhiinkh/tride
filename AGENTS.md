@@ -71,7 +71,7 @@ This is the load-bearing architectural decision. When adding new code, ask: whic
 
 ## The data model
 
-Top-level container is **Project**. Users authenticate (cookie session) → become members of zero or more projects via `project_members` (roles: `owner`, `member`). Files, attachments, and chunks are all `project_id`-scoped.
+Top-level container is **Project**. Users authenticate (cookie session) → become members of zero or more projects via `project_members` (roles: `owner`, `member`). Files, folders, attachments, chunks, chats, OAuth grants, and suggested updates are all `project_id`-scoped.
 
 ```
 users  ─────────────────────────────┐
@@ -85,7 +85,9 @@ projects  ←─ project_members ─→  user_id
    │           │
    │           └─→ chunks  (parsed text + embedding)
    │
-   └─→ files               (uploaded source files, deduped by sha256 within project)
+   ├─→ folders             (Drive-like organization, archived/restored by subtree)
+   ├─→ files               (uploaded or synced source files, deduped by sha256 within project)
+   └─→ suggested_updates   (agent-suggested file changes for user review)
 ```
 
 Key invariants:
@@ -214,16 +216,20 @@ Prefer direct filesystem/code inspection for:
 - tests, migrations, and current source behavior
 
 For project MCP tools, prefer:
+- `snapshot` for a compact manifest of active project files and open suggested updates
 - `query` for natural-language questions
 - `search` for retrieving matching source chunks
 - `context` to expand around a chunk returned by search
+- `suggest_update` when an agent should propose a reviewable file change
+- `list_suggested_updates` to inspect pending suggested updates
+- `apply_suggested_update` / `dismiss_suggested_update` only when the MCP client has `files:write` and the user intentionally confirmed the action
 
 ## Conventions worth knowing before editing
 
 - **Imports go at the top of the file.** Function-scoped (lazy) imports are noisy to read, hide dependencies from tooling (Pylance can't resolve them in some scopes), and make refactors harder. Two narrow exceptions, both of which need a `# lazy: <reason>` comment so future-you knows why:
   - **Optional backend deps** — `from google.cloud import storage` inside `GCSStorage._client` etc. The library isn't installed for local-only dev; importing at module load would crash the worker.
   - **Breaking a real import cycle** — e.g. `engine.ingestion.handlers` deferring `engine.services.IngestionService` (the cycle is documented above). Prefer restructuring over a lazy import; only use one if the restructure isn't worth it.
-- **Consult installed skills before non-trivial implementation.** Skills under `.claude/skills/` (also listed in `skills-lock.json`) capture project-relevant best practices: `fastapi-templates`, `python-design-patterns`, `python-testing-patterns`, `monorepo-management` for the API/worker side; `vercel-react-best-practices`, `shadcn`, `tailwind-design-system`, `typescript-advanced-types` for the web side. Open the relevant SKILL.md before designing a new endpoint, hook, schema migration, or UI surface; their guidance overrides default habits.
+- **Consult installed skills before non-trivial implementation.** Skills under `.agents/skills/` (also listed in `skills-lock.json`) capture project-relevant best practices: `fastapi-templates`, `python-design-patterns`, `python-testing-patterns`, `monorepo-management` for the API/worker side; `vercel-react-best-practices`, `shadcn`, `tailwind-design-system`, `typescript-advanced-types` for the web side. Open the relevant SKILL.md before designing a new endpoint, hook, schema migration, or UI surface; their guidance overrides default habits.
 - Service files (`apps/api/src/api/services/*.py`) start with `from __future__ import annotations`. Without it, methods named `list()` would shadow `list[T]` in type annotations and break at class definition time.
 - Single `uv.lock` at repo root covers all four Python packages. Per-app Dockerfiles use `uv sync --package <name> --frozen` to install only that app's deps.
 - Per-app Dockerfiles (`apps/api/Dockerfile`, `apps/worker/Dockerfile`) build with **repo root as build context** so they can copy `python-packages/engine/` and the workspace lock. Web has no Dockerfile yet (deploy as static).
@@ -244,10 +250,10 @@ For project MCP tools, prefer:
 
 ## Things deliberately not done yet
 
-- **No tests outside smoke + the new `tests/unit/`.** Architecture is testable (services + repos with explicit constructor deps), but coverage is sparse; unit tests cover only the openai_compat helpers.
+- **No CI.** No `.github/workflows/`.
+- **Coverage is still sparse outside smoke + `tests/unit/`.** The unit suite now covers several backend services, MCP/OAuth helpers, retrieval policy, text patching, and route boundaries, but there is still no broad integration test matrix.
 - **No CI.** No `.github/workflows/`.
 - **No password reset / email verification / 2FA / SSO at the app level.** In cloud deploy, IAP handles identity at the LB; in-app cookie auth still operates on top.
-- **No password reset / email verification / 2FA / SSO.** Add when needed.
 - **Membership invite-by-email requires the invitee to already exist** (returns 404 if not). No pending-invitation flow.
 - **Single store per project.** `is_default` flag and `store_id` query parameter are reserved for multi-store-per-project; the routes don't expose multi-store yet.
 
