@@ -42,6 +42,7 @@ type Props = {
   onRename?: (file: ProjectFile) => void;
   onMove?: (file: ProjectFile) => void;
   onArchiveRestore?: (file: ProjectFile) => void;
+  onDeleted?: (file: ProjectFile) => void;
 };
 
 export function FileRow({
@@ -55,6 +56,7 @@ export function FileRow({
   onRename,
   onMove,
   onArchiveRestore,
+  onDeleted,
 }: Props) {
   const [deleteOpen, setDeleteOpen] = useState(false);
   // For UI-3 we always have exactly one attachment per file (the default-store
@@ -206,6 +208,7 @@ export function FileRow({
         file={file}
         open={deleteOpen}
         onOpenChange={setDeleteOpen}
+        onDeleted={() => onDeleted?.(file)}
       />
     </>
   );

@@ -18,9 +18,15 @@ type Props = {
   projectId: string;
   folder: Folder | null;
   onOpenChange: (open: boolean) => void;
+  onRenamed?: () => void;
 };
 
-export function RenameFolderDialog({ projectId, folder, onOpenChange }: Props) {
+export function RenameFolderDialog({
+  projectId,
+  folder,
+  onOpenChange,
+  onRenamed,
+}: Props) {
   const rename = useRenameFolder(projectId);
   const [name, setName] = useState(folder?.name ?? "");
   const [error, setError] = useState<string | null>(null);
@@ -49,7 +55,10 @@ export function RenameFolderDialog({ projectId, folder, onOpenChange }: Props) {
     rename.mutate(
       { folderId: folder.id, input: { name: trimmed } },
       {
-        onSuccess: () => onOpenChange(false),
+        onSuccess: () => {
+          onOpenChange(false);
+          onRenamed?.();
+        },
         onError: (err) => {
           if (err instanceof ApiError && err.status === 422) {
             setError(err.detail());

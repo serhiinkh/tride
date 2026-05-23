@@ -18,9 +18,15 @@ type Props = {
   projectId: string;
   file: ProjectFile | null;
   onOpenChange: (open: boolean) => void;
+  onRenamed?: () => void;
 };
 
-export function RenameFileDialog({ projectId, file, onOpenChange }: Props) {
+export function RenameFileDialog({
+  projectId,
+  file,
+  onOpenChange,
+  onRenamed,
+}: Props) {
   const update = useUpdateFileMetadata(projectId);
   const [name, setName] = useState(baseNameFor(file?.filename ?? ""));
   const [error, setError] = useState<string | null>(null);
@@ -56,7 +62,10 @@ export function RenameFileDialog({ projectId, file, onOpenChange }: Props) {
     update.mutate(
       { fileId: file.id, input: { filename } },
       {
-        onSuccess: () => onOpenChange(false),
+        onSuccess: () => {
+          onOpenChange(false);
+          onRenamed?.();
+        },
         onError: (err) => {
           if (err instanceof ApiError && err.status === 422) {
             setError(err.detail());

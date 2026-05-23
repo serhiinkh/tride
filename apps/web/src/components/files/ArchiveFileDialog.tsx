@@ -17,6 +17,7 @@ type Props = {
   file: ProjectFile | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onChanged?: () => void;
 };
 
 export function ArchiveFileDialog({
@@ -24,6 +25,7 @@ export function ArchiveFileDialog({
   file,
   open,
   onOpenChange,
+  onChanged,
 }: Props) {
   const archiveFile = useArchiveFile(projectId);
   const restoreFile = useRestoreFile(projectId);
@@ -36,6 +38,7 @@ export function ArchiveFileDialog({
       onSuccess: () => {
         toast.success(`${archived ? "Restored" : "Archived"} "${file.filename}"`);
         onOpenChange(false);
+        onChanged?.();
       },
       onError: (err) => {
         toast.error(archived ? "Restore failed" : "Archive failed", {

@@ -17,9 +17,16 @@ type Props = {
   file: ProjectFile;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onDeleted?: () => void;
 };
 
-export function DeleteFileDialog({ projectId, file, open, onOpenChange }: Props) {
+export function DeleteFileDialog({
+  projectId,
+  file,
+  open,
+  onOpenChange,
+  onDeleted,
+}: Props) {
   const deleteFile = useDeleteFile(projectId);
 
   const onConfirm = () =>
@@ -27,6 +34,7 @@ export function DeleteFileDialog({ projectId, file, open, onOpenChange }: Props)
       onSuccess: () => {
         toast.success(`Deleted "${file.filename}"`);
         onOpenChange(false);
+        onDeleted?.();
       },
       onError: (err) => {
         toast.error("Failed to delete file", { description: err.message });

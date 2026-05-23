@@ -16,12 +16,14 @@ type Props = {
   projectId: string;
   folder: Folder | null;
   onOpenChange: (open: boolean) => void;
+  onChanged?: () => void;
 };
 
 export function ArchiveFolderDialog({
   projectId,
   folder,
   onOpenChange,
+  onChanged,
 }: Props) {
   const archiveFolder = useArchiveFolder(projectId);
   const restoreFolder = useRestoreFolder(projectId);
@@ -34,6 +36,7 @@ export function ArchiveFolderDialog({
       onSuccess: () => {
         toast.success(`${archived ? "Restored" : "Archived"} folder "${folder.name}"`);
         onOpenChange(false);
+        onChanged?.();
       },
       onError: (err) =>
         toast.error(archived ? "Restore failed" : "Archive failed", {

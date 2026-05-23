@@ -233,7 +233,7 @@ export function ProjectFilesTab() {
       { fileId, input: { folder_id: targetFolder.id } },
       {
         onSuccess: () => {
-          sel.deselect(fileKey(fileId));
+          sel.clear();
           toast.success(`Moved "${file.filename}"`);
         },
         onError: (err) => {
@@ -429,6 +429,7 @@ export function ProjectFilesTab() {
                         onArchiveRestore={
                           canModify ? setArchiveFileTarget : undefined
                         }
+                        onDeleted={() => sel.clear()}
                       />
                     );
                   })}
@@ -459,6 +460,7 @@ export function ProjectFilesTab() {
           projectId={projectId}
           folder={renameTarget}
           onOpenChange={(o) => !o && setRenameTarget(null)}
+          onRenamed={() => sel.clear()}
         />
       )}
       {projectId && (
@@ -466,6 +468,7 @@ export function ProjectFilesTab() {
           projectId={projectId}
           file={renameFileTarget}
           onOpenChange={(o) => !o && setRenameFileTarget(null)}
+          onRenamed={() => sel.clear()}
         />
       )}
       {projectId && (
@@ -473,7 +476,7 @@ export function ProjectFilesTab() {
           projectId={projectId}
           file={moveFileTarget}
           folders={folders.data ?? []}
-          onMoved={(file) => sel.deselect(fileKey(file.id))}
+          onMoved={() => sel.clear()}
           onOpenChange={(o) => !o && setMoveFileTarget(null)}
         />
       )}
@@ -483,6 +486,7 @@ export function ProjectFilesTab() {
           folder={deleteTarget}
           fileCount={deleteTarget ? subtreeFileCount(deleteTarget) : 0}
           onOpenChange={(o) => !o && setDeleteTarget(null)}
+          onDeleted={() => sel.clear()}
         />
       )}
       {projectId && (
@@ -490,6 +494,7 @@ export function ProjectFilesTab() {
           projectId={projectId}
           folder={archiveFolderTarget}
           onOpenChange={(o) => !o && setArchiveFolderTarget(null)}
+          onChanged={() => sel.clear()}
         />
       )}
       {projectId && (
@@ -498,6 +503,7 @@ export function ProjectFilesTab() {
           file={archiveFileTarget}
           open={!!archiveFileTarget}
           onOpenChange={(o) => !o && setArchiveFileTarget(null)}
+          onChanged={() => sel.clear()}
         />
       )}
       {projectId && (
