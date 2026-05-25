@@ -43,8 +43,16 @@ export function App() {
             </Route>
             <Route path="files" element={<ProjectFilesTab />} />
             <Route path="files/f/:folderId" element={<ProjectFilesTab />} />
+            <Route path="files/c/:sourceId" element={<ProjectFilesTab />} />
+            <Route
+              path="files/c/:sourceId/f/:connectedFolderItemId"
+              element={<ProjectFilesTab />}
+            />
             <Route path="members" element={<ProjectMembersTab />} />
-            <Route path="settings" element={<ProjectSettingsTab />} />
+            <Route path="settings">
+              <Route index element={<Navigate to="general" replace />} />
+              <Route path=":settingsSection" element={<ProjectSettingsTab />} />
+            </Route>
           </Route>
         </Route>
       </Route>

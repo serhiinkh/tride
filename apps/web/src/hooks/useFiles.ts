@@ -21,7 +21,7 @@ const filesKey = (projectId: string, scope: FilesScope = {}) =>
     scope.rootOnly ? "root" : null,
   ] as const;
 
-const filesAllKey = (projectId: string) =>
+export const filesAllKey = (projectId: string) =>
   ["projects", projectId, "files"] as const;
 
 const fileTextKey = (projectId: string, fileId: string) =>

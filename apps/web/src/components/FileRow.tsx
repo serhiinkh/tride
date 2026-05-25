@@ -68,6 +68,10 @@ export function FileRow({
   const editable = Boolean(onEdit) && isEditableDirectUpload(file);
   const archived = Boolean(file.archived_at);
   const showMenu = canDelete && directUpload;
+  const connectorPath =
+    !directUpload && file.folder_display_path && file.folder_display_path !== "/"
+      ? file.folder_display_path
+      : null;
 
   return (
     <>
@@ -107,6 +111,14 @@ export function FileRow({
             <span>{formatBytes(file.byte_size)}</span>
             <span aria-hidden="true">·</span>
             <span>Added {formatRelative(file.created_at)}</span>
+            {connectorPath && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="truncate" title={connectorPath}>
+                  {connectorPath}
+                </span>
+              </>
+            )}
           </div>
         </div>
 

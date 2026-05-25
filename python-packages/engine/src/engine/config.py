@@ -101,6 +101,14 @@ class Settings(BaseSettings):
     pubsub_oidc_audience: str = ""
     gcp_project_id: str = ""
 
+    # connectors
+    connector_token_secret: str = ""
+    google_drive_client_id: str = ""
+    google_drive_client_secret: str = ""
+    google_drive_picker_api_key: str = ""
+    google_drive_redirect_uri: str = ""
+    google_drive_sync_interval_minutes: int = 6 * 60
+
     # worker mode
     worker_mode: bool = False
 

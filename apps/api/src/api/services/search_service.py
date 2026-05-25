@@ -10,9 +10,9 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from api.repositories import StoreRepository
 from api.vectors import Hit, get_vector_store
 from engine.providers import get_embedding_provider, get_llm_provider
+from engine.repositories import StoreRepository
 
 log = logging.getLogger(__name__)
 

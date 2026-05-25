@@ -22,6 +22,10 @@ def register(name: str) -> Callable[[Callable[[dict[str, Any]], None]], Callable
 def dispatch(name: str, payload: dict[str, Any]) -> None:
     handler = TASKS.get(name)
     if handler is None:
+        import engine.ingestion  # noqa: F401  -- loads built-in task handlers on demand
+
+        handler = TASKS.get(name)
+    if handler is None:
         raise KeyError(f"no handler registered for task {name!r}")
     handler(payload)
 

@@ -269,6 +269,99 @@ class EditableTextUpdate(BaseModel):
     expected_sha256: str = Field(min_length=64, max_length=64)
 
 
+# --- Connected Sources ---
+
+
+class GoogleDrivePickerConfigOut(BaseModel):
+    client_id: str
+    api_key: str
+    app_id: str
+    scope: str
+
+
+class GoogleDriveExchangeCodeRequest(BaseModel):
+    code: str = Field(min_length=1)
+
+
+class GoogleDriveExchangeCodeOut(BaseModel):
+    access_token: str
+    expires_at: float | None = None
+    credential_token: str
+
+
+class GoogleDriveFolderSelection(BaseModel):
+    id: str = Field(min_length=1, max_length=512)
+    name: str | None = Field(default=None, max_length=512)
+
+
+class GoogleDriveCreateSourcesRequest(BaseModel):
+    credential_token: str = Field(min_length=1)
+    folders: list[GoogleDriveFolderSelection] = Field(min_length=1, max_length=25)
+
+
+class GoogleDriveAuthorizeRequest(BaseModel):
+    folder_id: str = Field(min_length=1, max_length=512)
+    folder_name: str | None = Field(default=None, max_length=512)
+
+
+class ConnectorAuthorizeOut(BaseModel):
+    authorization_url: str
+
+
+class ConnectedSourceOut(BaseModel):
+    id: UUID
+    project_id: UUID
+    provider: str
+    display_name: str
+    status: str
+    root_external_id: str | None = None
+    root_name: str | None = None
+    scopes: list[str]
+    last_sync_at: datetime | None = None
+    next_sync_at: datetime | None = None
+    last_error: str | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class ConnectedSourceItemOut(BaseModel):
+    id: UUID
+    connected_source_id: UUID
+    project_id: UUID
+    file_id: UUID | None = None
+    item_type: Literal["folder", "file"] | str
+    external_id: str
+    parent_external_id: str | None = None
+    name: str
+    display_path: str
+    provider_mime_type: str | None = None
+    content_mime_type: str | None = None
+    sync_status: str
+    last_error: str | None = None
+    trashed: bool
+    ignored_at: datetime | None = None
+    ignored_by_user_id: UUID | None = None
+    provider_metadata: dict[str, Any]
+    last_seen_at: datetime | None = None
+    last_synced_at: datetime | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class ConnectedSourceFileEntryOut(BaseModel):
+    item: ConnectedSourceItemOut
+    file: FileOut
+
+
+class ConnectedSourceBrowserOut(BaseModel):
+    source: ConnectedSourceOut
+    current_folder: ConnectedSourceItemOut | None = None
+    breadcrumbs: list[ConnectedSourceItemOut]
+    folders: list[ConnectedSourceItemOut]
+    file_entries: list[ConnectedSourceFileEntryOut] = []
+    files: list[FileOut]
+
+
 # --- Suggested Updates ---
 
 

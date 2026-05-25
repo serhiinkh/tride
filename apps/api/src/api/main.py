@@ -10,6 +10,8 @@ from api.routers import auth, internal
 from api.routers import oauth as oauth_router
 from api.routers.projects import (
     chats_router,
+    connected_sources_callback_router,
+    connected_sources_router,
     crud_router,
     files_router,
     folders_router,
@@ -57,6 +59,8 @@ def create_app() -> FastAPI:
         app.include_router(folders_router)
         app.include_router(search_router)
         app.include_router(chats_router)
+        app.include_router(connected_sources_router)
+        app.include_router(connected_sources_callback_router)
         app.include_router(suggested_updates_router)
         app.include_router(oauth_router.router)
         app.include_router(internal.router)

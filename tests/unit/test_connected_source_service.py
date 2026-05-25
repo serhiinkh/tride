@@ -1,0 +1,352 @@
+from __future__ import annotations
+
+import json
+from datetime import datetime, timezone
+from types import SimpleNamespace
+from uuid import UUID, uuid4
+
+from engine.connectors.base import ConnectorFile, ConnectorFolder, DownloadedConnectorFile
+from engine.connectors.crypto import encrypt_text
+from engine.services.connected_source_service import ConnectedSourceService
+
+
+def test_sync_source_creates_connector_file_and_queues_ingestion() -> None:
+    project_id = uuid4()
+    source_id = uuid4()
+    now = datetime(2026, 5, 24, tzinfo=timezone.utc)
+    source = SimpleNamespace(
+        id=source_id,
+        project_id=project_id,
+        owner_user_id=uuid4(),
+        provider="google_drive",
+        display_name="Drive docs",
+        status="active",
+        root_external_id="folder-1",
+        root_name="Drive docs",
+        scopes=["https://www.googleapis.com/auth/drive.readonly"],
+        encrypted_credentials=encrypt_text(json.dumps({"access_token": "old"})),
+        credential_metadata={},
+        provider_metadata={},
+        last_sync_at=None,
+        next_sync_at=None,
+        last_error=None,
+        created_at=now,
+        updated_at=now,
+    )
+    queue = FakeQueue()
+    files = FakeFileRepository()
+    store_files = FakeStoreFileRepository()
+    items = FakeConnectedSourceItemRepository()
+    service = ConnectedSourceService(
+        FakeSession(),
+        providers={"google_drive": FakeProvider()},
+    )
+    service._sources = FakeConnectedSourceRepository(source)  # noqa: SLF001
+    service._items = items  # noqa: SLF001
+    service._files = files  # noqa: SLF001
+    service._stores = FakeStoreRepository()  # noqa: SLF001
+    service._store_files = store_files  # noqa: SLF001
+    service._storage = FakeStorage()  # noqa: SLF001
+    service._queue = queue  # noqa: SLF001
+
+    dto = service.sync_source(source_id)
+
+    assert dto.status == "active"
+    assert dto.last_error is None
+    assert len(files.added) == 1
+    file_row = files.added[0]
+    assert file_row.source_type == "connector"
+    assert file_row.source_provider == "google_drive"
+    assert file_row.external_id == "doc-1"
+    assert file_row.filename == "Plan.md"
+    assert len(store_files.added) == 1
+    assert items.added[0].item_type == "folder"
+    assert items.added[0].sync_status == "synced"
+    assert items.added[1].item_type == "file"
+    assert items.added[1].sync_status == "synced"
+    assert queue.enqueued == [
+        ("ingest_job", {"store_file_id": str(store_files.added[0].id)})
+    ]
+
+
+def _source(project_id: UUID) -> SimpleNamespace:
+    now = datetime(2026, 5, 24, tzinfo=timezone.utc)
+    return SimpleNamespace(
+        id=uuid4(),
+        project_id=project_id,
+        owner_user_id=uuid4(),
+        provider="google_drive",
+        display_name="Drive docs",
+        status="active",
+        root_external_id="folder-1",
+        root_name="Drive docs",
+        scopes=["https://www.googleapis.com/auth/drive.readonly"],
+        encrypted_credentials=encrypt_text(json.dumps({"access_token": "old"})),
+        credential_metadata={},
+        provider_metadata={},
+        last_sync_at=None,
+        next_sync_at=None,
+        last_error=None,
+        created_at=now,
+        updated_at=now,
+    )
+
+
+def test_ignore_folder_marks_descendants_and_archives_linked_files() -> None:
+    project_id = uuid4()
+    source = _source(project_id=project_id)
+    user_id = uuid4()
+    file_id = uuid4()
+    folder = SimpleNamespace(
+        id=uuid4(),
+        connected_source_id=source.id,
+        project_id=project_id,
+        file_id=None,
+        item_type="folder",
+        external_id="folder-2",
+        parent_external_id=source.root_external_id,
+        sync_status="synced",
+        last_error=None,
+        trashed=False,
+        ignored_at=None,
+        ignored_by_user_id=None,
+    )
+    child = SimpleNamespace(
+        id=uuid4(),
+        connected_source_id=source.id,
+        project_id=project_id,
+        file_id=file_id,
+        item_type="file",
+        external_id="doc-1",
+        parent_external_id="folder-2",
+        sync_status="synced",
+        last_error="old error",
+        trashed=False,
+        ignored_at=None,
+        ignored_by_user_id=None,
+    )
+    file_row = SimpleNamespace(id=file_id, archived_at=None)
+    service = ConnectedSourceService(FakeSession(), providers={"google_drive": FakeProvider()})
+    service._sources = FakeConnectedSourceRepository(source)  # noqa: SLF001
+    service._items = FakeConnectedSourceItemRepository([folder, child])  # noqa: SLF001
+    service._files = FakeFileRepository([file_row])  # noqa: SLF001
+
+    service.ignore_item(
+        project_id=project_id,
+        source_id=source.id,
+        item_id=folder.id,
+        ignored_by_user_id=user_id,
+    )
+
+    assert folder.sync_status == "ignored"
+    assert child.sync_status == "ignored"
+    assert folder.ignored_by_user_id == user_id
+    assert child.ignored_by_user_id == user_id
+    assert folder.ignored_at is not None
+    assert child.ignored_at is not None
+    assert child.last_error is None
+    assert file_row.archived_at is not None
+
+
+def test_sync_source_skips_files_inside_ignored_folder() -> None:
+    project_id = uuid4()
+    source = _source(project_id=project_id)
+    ignored_folder = SimpleNamespace(
+        id=uuid4(),
+        connected_source_id=source.id,
+        project_id=project_id,
+        file_id=None,
+        item_type="folder",
+        external_id="folder-2",
+        parent_external_id=source.root_external_id,
+        name="Specs",
+        display_path="/Drive docs/Specs",
+        provider_mime_type="application/vnd.google-apps.folder",
+        content_mime_type=None,
+        version=None,
+        checksum=None,
+        external_modified_at=None,
+        sync_status="ignored",
+        last_error=None,
+        trashed=False,
+        ignored_at=datetime(2026, 5, 24, tzinfo=timezone.utc),
+        ignored_by_user_id=uuid4(),
+        provider_metadata={},
+        last_seen_at=None,
+        last_synced_at=None,
+    )
+    queue = FakeQueue()
+    files = FakeFileRepository()
+    store_files = FakeStoreFileRepository()
+    items = FakeConnectedSourceItemRepository([ignored_folder])
+    service = ConnectedSourceService(
+        FakeSession(),
+        providers={"google_drive": FakeProvider()},
+    )
+    service._sources = FakeConnectedSourceRepository(source)  # noqa: SLF001
+    service._items = items  # noqa: SLF001
+    service._files = files  # noqa: SLF001
+    service._stores = FakeStoreRepository()  # noqa: SLF001
+    service._store_files = store_files  # noqa: SLF001
+    service._storage = FakeStorage()  # noqa: SLF001
+    service._queue = queue  # noqa: SLF001
+
+    service.sync_source(source.id)
+
+    assert files.added == []
+    assert store_files.added == []
+    assert queue.enqueued == []
+    ignored_file = items.by_external_id["doc-1"]
+    assert ignored_file.sync_status == "ignored"
+    assert ignored_file.ignored_at is not None
+
+
+class FakeProvider:
+    provider = "google_drive"
+    scopes = ("https://www.googleapis.com/auth/drive.readonly",)
+
+    def authorization_url(self, *, state: str) -> str:
+        return f"https://accounts.example.test/oauth?state={state}"
+
+    def exchange_code(self, code: str) -> dict:
+        return {"access_token": code}
+
+    def list_items(self, *, credentials: dict, root_external_id: str):
+        return (
+            {"access_token": "fresh"},
+            [
+                ConnectorFolder(
+                    external_id="folder-2",
+                    parent_external_id=root_external_id,
+                    name="Specs",
+                    display_path="/Drive docs/Specs",
+                    provider_mime_type="application/vnd.google-apps.folder",
+                    trashed=False,
+                    provider_metadata={"webViewLink": "https://drive.example.test/folder-2"},
+                )
+            ],
+            [
+                ConnectorFile(
+                    external_id="doc-1",
+                    parent_external_id="folder-2",
+                    name="Plan.md",
+                    display_path="/Drive docs/Specs",
+                    provider_mime_type="text/markdown",
+                    content_mime_type="text/markdown",
+                    version="1",
+                    checksum="checksum-1",
+                    external_modified_at=datetime(2026, 5, 24, tzinfo=timezone.utc),
+                    trashed=False,
+                    provider_metadata={"webViewLink": "https://drive.example.test/doc-1"},
+                )
+            ],
+        )
+
+    def download(self, *, credentials: dict, file: ConnectorFile):
+        return credentials, DownloadedConnectorFile(
+            content=b"# Plan\n",
+            mime_type=file.content_mime_type,
+        )
+
+
+class FakeSession:
+    def commit(self) -> None:
+        pass
+
+    def rollback(self) -> None:
+        pass
+
+    def flush(self) -> None:
+        pass
+
+
+class FakeConnectedSourceRepository:
+    def __init__(self, source) -> None:
+        self.source = source
+
+    def get_by_id(self, source_id: UUID):
+        return self.source if source_id == self.source.id else None
+
+    def get(self, project_id: UUID, source_id: UUID):
+        if self.source.project_id == project_id and self.source.id == source_id:
+            return self.source
+        return None
+
+
+class FakeConnectedSourceItemRepository:
+    def __init__(self, rows: list | None = None) -> None:
+        self.added = []
+        self.rows = rows or []
+        self.by_id = {row.id: row for row in self.rows}
+        self.by_external_id = {row.external_id: row for row in self.rows}
+
+    def get_by_external_id(self, connected_source_id: UUID, external_id: str):
+        return self.by_external_id.get(external_id)
+
+    def get(self, project_id: UUID, connected_source_id: UUID, item_id: UUID):
+        row = self.by_id.get(item_id)
+        if row is None:
+            return None
+        if row.project_id == project_id and row.connected_source_id == connected_source_id:
+            return row
+        return None
+
+    def add(self, item) -> None:
+        self.added.append(item)
+        self.rows.append(item)
+        if item.id is not None:
+            self.by_id[item.id] = item
+        self.by_external_id[item.external_id] = item
+
+    def list_by_source(self, connected_source_id: UUID):
+        return [
+            item
+            for item in self.rows
+            if item.connected_source_id == connected_source_id
+        ]
+
+
+class FakeFileRepository:
+    def __init__(self, rows: list | None = None) -> None:
+        self.added = []
+        self.rows = rows or []
+        self.by_id = {row.id: row for row in self.rows}
+
+    def get_by_id(self, file_id: UUID):
+        return self.by_id.get(file_id)
+
+    def add(self, file) -> None:
+        self.added.append(file)
+        self.rows.append(file)
+        self.by_id[file.id] = file
+
+
+class FakeStoreRepository:
+    def get_default_for_project(self, project_id: UUID):
+        return SimpleNamespace(id=uuid4())
+
+
+class FakeStoreFileRepository:
+    def __init__(self) -> None:
+        self.added = []
+
+    def add(self, store_file) -> None:
+        if store_file.id is None:
+            store_file.id = uuid4()
+        self.added.append(store_file)
+
+    def delete_all_for_file(self, project_id: UUID, file_id: UUID) -> None:
+        pass
+
+
+class FakeStorage:
+    def put(self, key: str, data: bytes, mime_type: str) -> None:
+        pass
+
+
+class FakeQueue:
+    def __init__(self) -> None:
+        self.enqueued = []
+
+    def enqueue(self, name: str, payload: dict) -> None:
+        self.enqueued.append((name, payload))

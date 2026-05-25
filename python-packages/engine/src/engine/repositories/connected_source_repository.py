@@ -1,0 +1,119 @@
+from datetime import datetime
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from engine.models import ConnectedSource, ConnectedSourceItem
+
+
+class ConnectedSourceRepository:
+    def __init__(self, session: Session) -> None:
+        self._s = session
+
+    def add(self, source: ConnectedSource) -> None:
+        self._s.add(source)
+
+    def get(self, project_id: UUID, source_id: UUID) -> ConnectedSource | None:
+        return self._s.execute(
+            select(ConnectedSource).where(
+                ConnectedSource.id == source_id,
+                ConnectedSource.project_id == project_id,
+            )
+        ).scalar_one_or_none()
+
+    def get_by_id(self, source_id: UUID) -> ConnectedSource | None:
+        return self._s.get(ConnectedSource, source_id)
+
+    def list_by_project(self, project_id: UUID) -> list[ConnectedSource]:
+        return list(
+            self._s.execute(
+                select(ConnectedSource)
+                .where(ConnectedSource.project_id == project_id)
+                .order_by(ConnectedSource.created_at.desc())
+            ).scalars()
+        )
+
+    def list_due(self, now: datetime) -> list[ConnectedSource]:
+        return list(
+            self._s.execute(
+                select(ConnectedSource)
+                .where(
+                    ConnectedSource.status == "active",
+                    ConnectedSource.next_sync_at.is_not(None),
+                    ConnectedSource.next_sync_at <= now,
+                )
+                .order_by(ConnectedSource.next_sync_at.asc())
+            ).scalars()
+        )
+
+    def delete(self, source: ConnectedSource) -> None:
+        self._s.delete(source)
+
+
+class ConnectedSourceItemRepository:
+    def __init__(self, session: Session) -> None:
+        self._s = session
+
+    def add(self, item: ConnectedSourceItem) -> None:
+        self._s.add(item)
+
+    def get_by_external_id(
+        self,
+        connected_source_id: UUID,
+        external_id: str,
+    ) -> ConnectedSourceItem | None:
+        return self._s.execute(
+            select(ConnectedSourceItem).where(
+                ConnectedSourceItem.connected_source_id == connected_source_id,
+                ConnectedSourceItem.external_id == external_id,
+            )
+        ).scalar_one_or_none()
+
+    def get(
+        self,
+        project_id: UUID,
+        connected_source_id: UUID,
+        item_id: UUID,
+    ) -> ConnectedSourceItem | None:
+        return self._s.execute(
+            select(ConnectedSourceItem).where(
+                ConnectedSourceItem.project_id == project_id,
+                ConnectedSourceItem.connected_source_id == connected_source_id,
+                ConnectedSourceItem.id == item_id,
+            )
+        ).scalar_one_or_none()
+
+    def list_children(
+        self,
+        connected_source_id: UUID,
+        parent_external_id: str,
+        *,
+        item_type: str | None = None,
+        active_only: bool = True,
+    ) -> list[ConnectedSourceItem]:
+        stmt = select(ConnectedSourceItem).where(
+            ConnectedSourceItem.connected_source_id == connected_source_id,
+            ConnectedSourceItem.parent_external_id == parent_external_id,
+        )
+        if item_type is not None:
+            stmt = stmt.where(ConnectedSourceItem.item_type == item_type)
+        if active_only:
+            stmt = stmt.where(
+                ConnectedSourceItem.sync_status != "deleted",
+                ConnectedSourceItem.trashed.is_(False),
+            )
+        stmt = stmt.order_by(
+            ConnectedSourceItem.ignored_at.asc().nullsfirst(),
+            ConnectedSourceItem.name.asc(),
+        )
+        return list(self._s.execute(stmt).scalars())
+
+    def list_by_source(self, connected_source_id: UUID) -> list[ConnectedSourceItem]:
+        return list(
+            self._s.execute(
+                select(ConnectedSourceItem).where(
+                    ConnectedSourceItem.connected_source_id == connected_source_id,
+                )
+            ).scalars()
+        )

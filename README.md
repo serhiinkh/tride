@@ -98,6 +98,31 @@ few documents (PDF, DOCX, MD…), wait for them to flip to **Ready**,
 then start a chat. `make smoke` runs end-to-end automated tests
 against the running stack.
 
+### Optional Google Drive connector
+
+To sync selected Google Drive folders, enable the Google Drive API and
+Google Picker API in Google Cloud. Create a Web OAuth client and add
+this authorized JavaScript origin:
+
+```text
+http://localhost:15173
+```
+
+Create an API key for Google Picker, then set these values in `.env`
+and restart the API + worker:
+
+```env
+CONNECTOR_TOKEN_SECRET=replace-with-a-stable-random-secret
+GCP_PROJECT_ID=your-google-cloud-project-number-or-id
+GOOGLE_DRIVE_CLIENT_ID=...
+GOOGLE_DRIVE_CLIENT_SECRET=...
+GOOGLE_DRIVE_PICKER_API_KEY=...
+```
+
+In the web app, open a project, go to **Settings → Sources**, click
+**Connect Google Drive**, and select one or more folders. The worker
+indexes synced files through the same ingestion pipeline as uploads.
+
 > **Why 5-digit ports?** Tride uses the `1xxxx` scheme so it doesn't
 > collide with other side projects on your laptop (3000, 8000, 5173 are
 > typically taken). Leading digit = project (1 here), last 4 preserve

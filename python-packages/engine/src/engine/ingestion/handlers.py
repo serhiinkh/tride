@@ -46,3 +46,22 @@ def summarize_job(payload: dict[str, Any]) -> None:
     sessionmaker = get_sessionmaker()
     with sessionmaker() as session:
         SummarizationService(session).summarize_store_file(store_file_id)
+
+
+@register("connected_source_sync_job")
+def connected_source_sync_job(payload: dict[str, Any]) -> None:
+    from engine.services import ConnectedSourceService  # lazy: see module docstring
+
+    connected_source_id = UUID(payload["connected_source_id"])
+    sessionmaker = get_sessionmaker()
+    with sessionmaker() as session:
+        ConnectedSourceService(session).sync_source(connected_source_id)
+
+
+@register("connected_sources_due_job")
+def connected_sources_due_job(_: dict[str, Any]) -> None:
+    from engine.services import ConnectedSourceService  # lazy: see module docstring
+
+    sessionmaker = get_sessionmaker()
+    with sessionmaker() as session:
+        ConnectedSourceService(session).enqueue_due_sources()

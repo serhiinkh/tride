@@ -4,6 +4,10 @@ from api.services.chat_service import (
     ChatService,
     ChatTitleTooLongError,
 )
+from api.services.connected_source_browser_service import (
+    ConnectedSourceBrowserNotFoundError,
+    ConnectedSourceBrowserService,
+)
 from api.services.file_service import (
     ChunkNotFoundError,
     DefaultStoreMissingError,
@@ -49,6 +53,8 @@ __all__ = [
     "ChatNotFoundError",
     "ChatService",
     "ChatTitleTooLongError",
+    "ConnectedSourceBrowserNotFoundError",
+    "ConnectedSourceBrowserService",
     "ChunkNotFoundError",
     "DefaultStoreMissingError",
     "EditableTextDecodeError",

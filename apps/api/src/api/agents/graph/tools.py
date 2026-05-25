@@ -39,9 +39,8 @@ from sqlalchemy.orm import Session
 
 from api.agents.chat_tools import TOOL_HANDLERS, ToolContext
 from api.folder_paths import display_path_for_folder_id
-from api.repositories import StoreRepository  # noqa: F401  (kept for future filter use)
 from engine.dto import CitationDTO, ToolEventDTO
-from engine.repositories import FileRepository, FolderRepository
+from engine.repositories import FileRepository, FolderRepository, StoreRepository  # noqa: F401
 
 log = logging.getLogger(__name__)
 
@@ -159,11 +158,7 @@ def build_citations(session: Session, hits: list) -> list[CitationDTO]:
                 file_id=h.file_id,
                 store_file_id=h.store_file_id,
                 filename=f.filename if f else "",
-                folder_path=(
-                    folder_display_paths.get(f.folder_id, "/")
-                    if f and f.folder_id is not None
-                    else "/"
-                ),
+                folder_path=_file_display_path(f, folder_display_paths),
                 page_no=h.page_no,
                 content=h.content,
                 score=h.score,
@@ -188,3 +183,13 @@ def _summarize(name: str, result: dict[str, Any]) -> str:
     if name == "get_file_chunks":
         return f"{len(result.get('chunks', []))} chunks"
     return "ok"
+
+
+def _file_display_path(f: Any, folder_display_paths: dict[UUID, str]) -> str:
+    if f is None:
+        return "/"
+    if f.folder_id is not None:
+        return folder_display_paths.get(f.folder_id, "/")
+    if getattr(f, "source_type", "direct_upload") != "direct_upload":
+        return f.folder_path or "/"
+    return "/"

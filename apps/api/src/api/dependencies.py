@@ -16,10 +16,10 @@ from typing import Annotated
 from fastapi import Depends
 from sqlalchemy.orm import Session
 
-from api.repositories import StoreRepository
 from api.services import (
     AuthService,
     ChatService,
+    ConnectedSourceBrowserService,
     FileService,
     FolderService,
     ProjectService,
@@ -32,9 +32,11 @@ from engine.repositories import (
     FileRepository,
     ProjectMemberRepository,
     ProjectRepository,
+    StoreRepository,
     StoreFileRepository,
     UserRepository,
 )
+from engine.services import ConnectedSourceService
 
 
 # --- repositories ---
@@ -105,6 +107,18 @@ def get_suggested_update_service(
     session: Session = Depends(get_session),
 ) -> SuggestedUpdateService:
     return SuggestedUpdateService(session)
+
+
+def get_connected_source_service(
+    session: Session = Depends(get_session),
+) -> ConnectedSourceService:
+    return ConnectedSourceService(session)
+
+
+def get_connected_source_browser_service(
+    session: Session = Depends(get_session),
+) -> ConnectedSourceBrowserService:
+    return ConnectedSourceBrowserService(session)
 
 
 # --- Annotated aliases (use these in router signatures) ---

@@ -7,7 +7,6 @@ from uuid import UUID
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from api.repositories import StoreRepository
 from api.slug import is_valid_project_slug, slugify_project_name
 from api.services.auth_service import AuthService
 from engine.config import get_settings
@@ -16,6 +15,7 @@ from engine.models import Project, ProjectMember, Store
 from engine.repositories import (
     ProjectMemberRepository,
     ProjectRepository,
+    StoreRepository,
     UserRepository,
 )
 

@@ -1,0 +1,709 @@
+from __future__ import annotations
+
+import hashlib
+import json
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+from uuid import UUID, uuid4
+
+from sqlalchemy.orm import Session
+
+from engine.config import get_settings
+from engine.connectors import (
+    GOOGLE_DRIVE_PROVIDER,
+    GOOGLE_DRIVE_SCOPES,
+    ConnectorFile,
+    ConnectorFolder,
+    ConnectorProvider,
+    GoogleDriveProvider,
+)
+from engine.connectors.crypto import decrypt_text, encrypt_text
+from engine.models import ConnectedSource, ConnectedSourceItem, File, StoreFile
+from engine.queues import get_queue
+from engine.repositories import (
+    ConnectedSourceItemRepository,
+    ConnectedSourceRepository,
+    FileRepository,
+    StoreFileRepository,
+    StoreRepository,
+)
+from engine.storage import get_file_storage
+
+
+ALLOWED_CONNECTOR_EXTENSIONS = frozenset(
+    {
+        ".pdf",
+        ".docx",
+        ".pptx",
+        ".xlsx",
+        ".md",
+        ".txt",
+        ".html",
+        ".htm",
+        ".adoc",
+        ".tex",
+        ".csv",
+        ".png",
+        ".jpg",
+        ".jpeg",
+        ".tif",
+        ".tiff",
+        ".bmp",
+        ".webp",
+    }
+)
+
+
+class ConnectedSourceNotFoundError(LookupError):
+    pass
+
+
+class ConnectedSourceItemNotFoundError(LookupError):
+    pass
+
+
+class ConnectedSourceConfigurationError(RuntimeError):
+    pass
+
+
+class ConnectedSourceSyncError(RuntimeError):
+    pass
+
+
+class DefaultStoreMissingError(RuntimeError):
+    pass
+
+
+@dataclass(frozen=True)
+class ConnectedSourceDTO:
+    id: UUID
+    project_id: UUID
+    provider: str
+    display_name: str
+    status: str
+    root_external_id: str | None
+    root_name: str | None
+    scopes: list[str]
+    last_sync_at: datetime | None
+    next_sync_at: datetime | None
+    last_error: str | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class ConnectedSourceService:
+    def __init__(
+        self,
+        session: Session,
+        *,
+        providers: dict[str, ConnectorProvider] | None = None,
+    ) -> None:
+        self._session = session
+        self._sources = ConnectedSourceRepository(session)
+        self._items = ConnectedSourceItemRepository(session)
+        self._files = FileRepository(session)
+        self._stores = StoreRepository(session)
+        self._store_files = StoreFileRepository(session)
+        self._storage = get_file_storage()
+        self._queue = get_queue()
+        self._providers = providers or {GOOGLE_DRIVE_PROVIDER: GoogleDriveProvider()}
+
+    def list(self, project_id: UUID) -> list[ConnectedSourceDTO]:
+        return [self._to_dto(row) for row in self._sources.list_by_project(project_id)]
+
+    def create_google_drive_source(
+        self,
+        *,
+        project_id: UUID,
+        owner_user_id: UUID,
+        root_external_id: str,
+        root_name: str | None,
+        credentials: dict[str, Any],
+    ) -> ConnectedSourceDTO:
+        source = ConnectedSource(
+            project_id=project_id,
+            owner_user_id=owner_user_id,
+            provider=GOOGLE_DRIVE_PROVIDER,
+            display_name=root_name or "Google Drive folder",
+            status="syncing",
+            root_external_id=root_external_id,
+            root_name=root_name,
+            scopes=list(GOOGLE_DRIVE_SCOPES),
+            encrypted_credentials=encrypt_text(json.dumps(credentials)),
+            credential_metadata=_credential_metadata(credentials),
+            provider_metadata={},
+            next_sync_at=datetime.now(timezone.utc),
+        )
+        self._sources.add(source)
+        self._session.commit()
+        self._session.refresh(source)
+        self._queue.enqueue("connected_source_sync_job", {"connected_source_id": str(source.id)})
+        return self._to_dto(source)
+
+    def create_google_drive_sources(
+        self,
+        *,
+        project_id: UUID,
+        owner_user_id: UUID,
+        folders: list[tuple[str, str | None]],
+        credentials: dict[str, Any],
+    ) -> list[ConnectedSourceDTO]:
+        rows: list[ConnectedSourceDTO] = []
+        for root_external_id, root_name in folders:
+            rows.append(
+                self.create_google_drive_source(
+                    project_id=project_id,
+                    owner_user_id=owner_user_id,
+                    root_external_id=root_external_id,
+                    root_name=root_name,
+                    credentials=credentials,
+                )
+            )
+        return rows
+
+    def enqueue_sync(self, project_id: UUID, source_id: UUID) -> ConnectedSourceDTO:
+        source = self._sources.get(project_id, source_id)
+        if source is None:
+            raise ConnectedSourceNotFoundError(str(source_id))
+        source.status = "syncing"
+        source.last_error = None
+        source.updated_at = datetime.now(timezone.utc)
+        self._queue.enqueue("connected_source_sync_job", {"connected_source_id": str(source.id)})
+        self._session.commit()
+        return self._to_dto(source)
+
+    def disconnect(self, project_id: UUID, source_id: UUID) -> None:
+        source = self._sources.get(project_id, source_id)
+        if source is None:
+            raise ConnectedSourceNotFoundError(str(source_id))
+        now = datetime.now(timezone.utc)
+        for item in self._items.list_by_source(source.id):
+            if item.file_id:
+                file_row = self._files.get_by_id(item.file_id)
+                if file_row is not None and file_row.archived_at is None:
+                    file_row.archived_at = now
+        self._sources.delete(source)
+        self._session.commit()
+
+    def ignore_item(
+        self,
+        *,
+        project_id: UUID,
+        source_id: UUID,
+        item_id: UUID,
+        ignored_by_user_id: UUID,
+    ) -> None:
+        source = self._sources.get(project_id, source_id)
+        if source is None:
+            raise ConnectedSourceNotFoundError(str(source_id))
+        item = self._items.get(project_id, source_id, item_id)
+        if item is None or item.sync_status == "deleted" or item.trashed:
+            raise ConnectedSourceItemNotFoundError(str(item_id))
+        now = datetime.now(timezone.utc)
+        for affected_item in self._item_and_descendants(source, item):
+            affected_item.ignored_at = now
+            affected_item.ignored_by_user_id = ignored_by_user_id
+            affected_item.sync_status = "ignored"
+            affected_item.last_error = None
+            if affected_item.file_id:
+                self._archive_file(affected_item.file_id, now)
+        self._session.commit()
+
+    def restore_item(
+        self,
+        *,
+        project_id: UUID,
+        source_id: UUID,
+        item_id: UUID,
+    ) -> None:
+        source = self._sources.get(project_id, source_id)
+        if source is None:
+            raise ConnectedSourceNotFoundError(str(source_id))
+        item = self._items.get(project_id, source_id, item_id)
+        if item is None or item.sync_status == "deleted" or item.trashed:
+            raise ConnectedSourceItemNotFoundError(str(item_id))
+        for affected_item in self._item_and_descendants(source, item):
+            affected_item.ignored_at = None
+            affected_item.ignored_by_user_id = None
+            affected_item.sync_status = "synced"
+            affected_item.last_error = None
+            if affected_item.file_id:
+                file_row = self._files.get_by_id(affected_item.file_id)
+                if file_row is not None:
+                    file_row.archived_at = None
+        self._session.commit()
+
+    def enqueue_due_sources(self) -> int:
+        now = datetime.now(timezone.utc)
+        due = self._sources.list_due(now)
+        for source in due:
+            self._queue.enqueue(
+                "connected_source_sync_job", {"connected_source_id": str(source.id)}
+            )
+            source.next_sync_at = now + self._sync_interval()
+        self._session.commit()
+        return len(due)
+
+    def sync_source(self, connected_source_id: UUID) -> ConnectedSourceDTO:
+        source = self._sources.get_by_id(connected_source_id)
+        if source is None:
+            raise ConnectedSourceNotFoundError(str(connected_source_id))
+        provider = self._providers.get(source.provider)
+        if provider is None:
+            raise ConnectedSourceConfigurationError(
+                f"unsupported connector provider: {source.provider}"
+            )
+        if not source.root_external_id:
+            raise ConnectedSourceConfigurationError("connected source has no root item")
+
+        now = datetime.now(timezone.utc)
+        source.status = "syncing"
+        source.updated_at = now
+        self._session.commit()
+
+        ingest_store_file_ids: list[UUID] = []
+        try:
+            credentials = json.loads(decrypt_text(source.encrypted_credentials))
+            credentials, connector_folders, connector_files = provider.list_items(
+                credentials=credentials,
+                root_external_id=source.root_external_id,
+            )
+            source.encrypted_credentials = encrypt_text(json.dumps(credentials))
+            source.credential_metadata = _credential_metadata(credentials)
+            seen_external_ids: set[str] = set()
+            ignored_file_external_ids, ignored_folder_external_ids = (
+                self._ignored_external_ids(source)
+            )
+
+            for connector_folder in connector_folders:
+                seen_external_ids.add(connector_folder.external_id)
+                item = self._items.get_by_external_id(
+                    source.id,
+                    connector_folder.external_id,
+                )
+                is_ignored = (
+                    connector_folder.external_id in ignored_folder_external_ids
+                    or connector_folder.parent_external_id in ignored_folder_external_ids
+                    or (item is not None and item.ignored_at is not None)
+                )
+                if is_ignored:
+                    ignored_folder_external_ids.add(connector_folder.external_id)
+                    self._sync_ignored_folder(
+                        source=source,
+                        connector_folder=connector_folder,
+                        now=now,
+                        existing_item=item,
+                    )
+                    continue
+                self._sync_folder(
+                    source=source,
+                    connector_folder=connector_folder,
+                    now=now,
+                )
+
+            for connector_file in connector_files:
+                seen_external_ids.add(connector_file.external_id)
+                item = self._items.get_by_external_id(source.id, connector_file.external_id)
+                is_ignored = (
+                    connector_file.external_id in ignored_file_external_ids
+                    or connector_file.parent_external_id in ignored_folder_external_ids
+                    or (item is not None and item.ignored_at is not None)
+                )
+                if is_ignored:
+                    self._sync_ignored_file(
+                        source=source,
+                        connector_file=connector_file,
+                        now=now,
+                        existing_item=item,
+                    )
+                    continue
+                store_file_id = self._sync_file(
+                    source=source,
+                    connector_file=connector_file,
+                    provider=provider,
+                    credentials=credentials,
+                    now=now,
+                )
+                if store_file_id is not None:
+                    ingest_store_file_ids.append(store_file_id)
+                latest = json.loads(decrypt_text(source.encrypted_credentials))
+                if latest != credentials:
+                    credentials = latest
+
+            self._archive_missing_items(source, seen_external_ids, now)
+            source.credential_metadata = _credential_metadata(credentials)
+            source.status = "active"
+            source.last_sync_at = now
+            source.next_sync_at = now + self._sync_interval()
+            source.last_error = None
+            source.updated_at = now
+            self._session.commit()
+        except Exception as exc:
+            self._session.rollback()
+            source = self._sources.get_by_id(connected_source_id)
+            if source is not None:
+                source.status = "error"
+                source.last_error = str(exc)[:1000]
+                source.next_sync_at = datetime.now(timezone.utc) + self._sync_interval()
+                source.updated_at = datetime.now(timezone.utc)
+                self._session.commit()
+            raise ConnectedSourceSyncError(str(exc)) from exc
+
+        for store_file_id in ingest_store_file_ids:
+            self._queue.enqueue("ingest_job", {"store_file_id": str(store_file_id)})
+        return self._to_dto(source)
+
+    def _sync_ignored_folder(
+        self,
+        *,
+        source: ConnectedSource,
+        connector_folder: ConnectorFolder,
+        now: datetime,
+        existing_item: ConnectedSourceItem | None,
+    ) -> None:
+        item = existing_item
+        if item is None:
+            item = ConnectedSourceItem(
+                connected_source_id=source.id,
+                project_id=source.project_id,
+                item_type="folder",
+                external_id=connector_folder.external_id,
+                parent_external_id=connector_folder.parent_external_id,
+                name=connector_folder.name,
+                display_path=connector_folder.display_path,
+                provider_mime_type=connector_folder.provider_mime_type,
+                sync_status="ignored",
+                trashed=connector_folder.trashed,
+                ignored_at=now,
+                provider_metadata=connector_folder.provider_metadata,
+                last_seen_at=now,
+            )
+            self._items.add(item)
+        item.item_type = "folder"
+        item.file_id = None
+        item.parent_external_id = connector_folder.parent_external_id
+        item.name = connector_folder.name
+        item.display_path = connector_folder.display_path
+        item.provider_mime_type = connector_folder.provider_mime_type
+        item.content_mime_type = None
+        item.version = None
+        item.checksum = None
+        item.external_modified_at = None
+        item.sync_status = "ignored"
+        item.last_error = None
+        item.trashed = connector_folder.trashed
+        item.provider_metadata = connector_folder.provider_metadata
+        item.last_seen_at = now
+
+    def _sync_ignored_file(
+        self,
+        *,
+        source: ConnectedSource,
+        connector_file: ConnectorFile,
+        now: datetime,
+        existing_item: ConnectedSourceItem | None,
+    ) -> None:
+        item = existing_item
+        if item is None:
+            item = ConnectedSourceItem(
+                connected_source_id=source.id,
+                project_id=source.project_id,
+                item_type="file",
+                external_id=connector_file.external_id,
+                parent_external_id=connector_file.parent_external_id,
+                name=connector_file.name,
+                display_path=connector_file.display_path,
+                provider_mime_type=connector_file.provider_mime_type,
+                content_mime_type=connector_file.content_mime_type,
+                version=connector_file.version,
+                checksum=connector_file.checksum,
+                external_modified_at=connector_file.external_modified_at,
+                sync_status="ignored",
+                trashed=connector_file.trashed,
+                ignored_at=now,
+                provider_metadata=connector_file.provider_metadata,
+                last_seen_at=now,
+            )
+            self._items.add(item)
+        else:
+            item.item_type = "file"
+        self._update_item_metadata(item, connector_file, now)
+        item.sync_status = "ignored"
+        if item.file_id:
+            self._archive_file(item.file_id, now)
+
+    def _sync_folder(
+        self,
+        *,
+        source: ConnectedSource,
+        connector_folder: ConnectorFolder,
+        now: datetime,
+    ) -> None:
+        item = self._items.get_by_external_id(source.id, connector_folder.external_id)
+        if item is None:
+            item = ConnectedSourceItem(
+                connected_source_id=source.id,
+                project_id=source.project_id,
+                item_type="folder",
+                external_id=connector_folder.external_id,
+                parent_external_id=connector_folder.parent_external_id,
+                name=connector_folder.name,
+                display_path=connector_folder.display_path,
+                provider_mime_type=connector_folder.provider_mime_type,
+                sync_status="synced",
+                trashed=connector_folder.trashed,
+                provider_metadata=connector_folder.provider_metadata,
+                last_seen_at=now,
+                last_synced_at=now,
+            )
+            self._items.add(item)
+            return
+        item.item_type = "folder"
+        item.file_id = None
+        item.parent_external_id = connector_folder.parent_external_id
+        item.name = connector_folder.name
+        item.display_path = connector_folder.display_path
+        item.provider_mime_type = connector_folder.provider_mime_type
+        item.content_mime_type = None
+        item.version = None
+        item.checksum = None
+        item.external_modified_at = None
+        item.sync_status = "synced"
+        item.last_error = None
+        item.trashed = connector_folder.trashed
+        item.provider_metadata = connector_folder.provider_metadata
+        item.last_seen_at = now
+        item.last_synced_at = now
+
+    def _sync_file(
+        self,
+        *,
+        source: ConnectedSource,
+        connector_file: ConnectorFile,
+        provider: ConnectorProvider,
+        credentials: dict[str, Any],
+        now: datetime,
+    ) -> UUID | None:
+        item = self._items.get_by_external_id(source.id, connector_file.external_id)
+        if item is None:
+            item = ConnectedSourceItem(
+                connected_source_id=source.id,
+                project_id=source.project_id,
+                item_type="file",
+                external_id=connector_file.external_id,
+                parent_external_id=connector_file.parent_external_id,
+                name=connector_file.name,
+                display_path=connector_file.display_path,
+                provider_mime_type=connector_file.provider_mime_type,
+                content_mime_type=connector_file.content_mime_type,
+                version=connector_file.version,
+                checksum=connector_file.checksum,
+                external_modified_at=connector_file.external_modified_at,
+                sync_status="pending",
+                trashed=connector_file.trashed,
+                provider_metadata=connector_file.provider_metadata,
+                last_seen_at=now,
+            )
+            self._items.add(item)
+        else:
+            item.item_type = "file"
+
+        existing_file = self._files.get_by_id(item.file_id) if item.file_id else None
+        unchanged = (
+            existing_file is not None
+            and item.version == connector_file.version
+            and item.checksum == connector_file.checksum
+            and item.external_modified_at == connector_file.external_modified_at
+            and item.sync_status == "synced"
+        )
+
+        self._update_item_metadata(item, connector_file, now)
+        item.ignored_at = None
+        item.ignored_by_user_id = None
+        if unchanged:
+            existing_file.filename = _safe_filename(connector_file.name)
+            existing_file.mime_type = connector_file.content_mime_type
+            existing_file.folder_path = connector_file.display_path
+            if existing_file.archived_at is not None:
+                existing_file.archived_at = None
+            return None
+
+        if _unsupported(connector_file.name):
+            item.sync_status = "unsupported"
+            item.last_error = "unsupported file type"
+            return None
+
+        credentials, downloaded = provider.download(
+            credentials=credentials,
+            file=connector_file,
+        )
+        source.encrypted_credentials = encrypt_text(json.dumps(credentials))
+
+        store = self._stores.get_default_for_project(source.project_id)
+        if store is None:
+            raise DefaultStoreMissingError(str(source.project_id))
+
+        sha = hashlib.sha256(downloaded.content).hexdigest()
+        filename = _safe_filename(connector_file.name)
+        if existing_file is None:
+            file_id = uuid4()
+            storage_key = f"{source.project_id}/{file_id}"
+            self._storage.put(storage_key, downloaded.content, downloaded.mime_type)
+            existing_file = File(
+                id=file_id,
+                project_id=source.project_id,
+                folder_id=None,
+                folder_path=connector_file.display_path,
+                filename=filename,
+                mime_type=downloaded.mime_type,
+                byte_size=len(downloaded.content),
+                sha256=sha,
+                storage_key=storage_key,
+                source_type="connector",
+                source_provider=source.provider,
+                external_id=connector_file.external_id,
+            )
+            self._files.add(existing_file)
+            self._session.flush()
+            item.file_id = existing_file.id
+        else:
+            self._storage.put(existing_file.storage_key, downloaded.content, downloaded.mime_type)
+            existing_file.folder_path = connector_file.display_path
+            existing_file.filename = filename
+            existing_file.mime_type = downloaded.mime_type
+            existing_file.sha256 = sha
+            existing_file.byte_size = len(downloaded.content)
+            existing_file.archived_at = None
+            self._store_files.delete_all_for_file(source.project_id, existing_file.id)
+            self._session.flush()
+
+        store_file = StoreFile(
+            project_id=source.project_id,
+            store_id=store.id,
+            file_id=existing_file.id,
+            attributes={
+                "source_provider": source.provider,
+                "connected_source_id": str(source.id),
+                "external_id": connector_file.external_id,
+                "display_path": connector_file.display_path,
+            },
+            chunking_strategy={},
+            status="in_progress",
+        )
+        self._store_files.add(store_file)
+        item.sync_status = "synced"
+        item.last_error = None
+        item.last_synced_at = now
+        self._session.flush()
+        return store_file.id
+
+    def _archive_missing_items(
+        self,
+        source: ConnectedSource,
+        seen_external_ids: set[str],
+        now: datetime,
+    ) -> None:
+        for item in self._items.list_by_source(source.id):
+            if item.external_id in seen_external_ids:
+                continue
+            item.sync_status = "deleted"
+            item.trashed = True
+            item.last_seen_at = now
+            if item.file_id:
+                self._archive_file(item.file_id, now)
+
+    def _archive_file(self, file_id: UUID, now: datetime) -> None:
+        file_row = self._files.get_by_id(file_id)
+        if file_row is not None and file_row.archived_at is None:
+            file_row.archived_at = now
+
+    def _item_and_descendants(
+        self,
+        source: ConnectedSource,
+        item: ConnectedSourceItem,
+    ) -> list[ConnectedSourceItem]:
+        if item.item_type != "folder":
+            return [item]
+        rows = self._items.list_by_source(source.id)
+        by_parent: dict[str | None, list[ConnectedSourceItem]] = {}
+        for row in rows:
+            by_parent.setdefault(row.parent_external_id, []).append(row)
+        out: list[ConnectedSourceItem] = []
+        stack = [item]
+        while stack:
+            cursor = stack.pop()
+            out.append(cursor)
+            stack.extend(by_parent.get(cursor.external_id, []))
+        return out
+
+    def _ignored_external_ids(self, source: ConnectedSource) -> tuple[set[str], set[str]]:
+        ignored_files: set[str] = set()
+        ignored_folders: set[str] = set()
+        for item in self._items.list_by_source(source.id):
+            if item.ignored_at is None:
+                continue
+            if item.item_type == "folder":
+                ignored_folders.add(item.external_id)
+            else:
+                ignored_files.add(item.external_id)
+        return ignored_files, ignored_folders
+
+    @staticmethod
+    def _update_item_metadata(
+        item: ConnectedSourceItem,
+        connector_file: ConnectorFile,
+        now: datetime,
+    ) -> None:
+        item.parent_external_id = connector_file.parent_external_id
+        item.name = connector_file.name
+        item.display_path = connector_file.display_path
+        item.provider_mime_type = connector_file.provider_mime_type
+        item.content_mime_type = connector_file.content_mime_type
+        item.version = connector_file.version
+        item.checksum = connector_file.checksum
+        item.external_modified_at = connector_file.external_modified_at
+        item.trashed = connector_file.trashed
+        item.provider_metadata = connector_file.provider_metadata
+        item.last_seen_at = now
+        item.last_error = None
+
+    @staticmethod
+    def _to_dto(row: ConnectedSource) -> ConnectedSourceDTO:
+        return ConnectedSourceDTO(
+            id=row.id,
+            project_id=row.project_id,
+            provider=row.provider,
+            display_name=row.display_name,
+            status=row.status,
+            root_external_id=row.root_external_id,
+            root_name=row.root_name,
+            scopes=list(row.scopes or []),
+            last_sync_at=row.last_sync_at,
+            next_sync_at=row.next_sync_at,
+            last_error=row.last_error,
+            created_at=row.created_at,
+            updated_at=row.updated_at,
+        )
+
+    @staticmethod
+    def _sync_interval() -> timedelta:
+        return timedelta(minutes=get_settings().google_drive_sync_interval_minutes)
+
+
+def _credential_metadata(credentials: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "token_type": credentials.get("token_type"),
+        "expires_at": credentials.get("expires_at"),
+        "has_refresh_token": bool(credentials.get("refresh_token")),
+    }
+
+
+def _unsupported(filename: str) -> bool:
+    return Path(filename).suffix.lower() not in ALLOWED_CONNECTOR_EXTENSIONS
+
+
+def _safe_filename(filename: str) -> str:
+    cleaned = filename.replace("/", "_").replace("\\", "_").replace("\x00", "")
+    return cleaned[:512] or "untitled"

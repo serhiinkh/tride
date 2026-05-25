@@ -45,7 +45,7 @@ help:
 	@echo "  make seed-admin Create the shared dev admin (idempotent; needs make dev running)"
 	@echo "  make dev        Start API with autoreload (depends on: up, migrate)"
 	@echo "  make api        Alias for make dev"
-	@echo "  make worker     Start the worker"
+	@echo "  make worker     Start the worker with autoreload"
 	@echo "  make web        Start Vite dev server on $(WEB_URL)"
 	@echo "  make build      pnpm turbo build"
 	@echo "  make typecheck  pnpm turbo typecheck"
@@ -107,7 +107,7 @@ dev: up migrate
 api: dev
 
 worker:
-	uv run --package worker python -m worker.main
+	uv run --package api watchfiles --filter python --sigint-timeout 5 --sigkill-timeout 5 'uv run --package worker python -m worker.main' apps/worker/src python-packages/engine/src
 
 web:
 	pnpm --filter @rag/web dev

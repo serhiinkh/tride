@@ -1,4 +1,8 @@
 from api.routers.projects.chats import router as chats_router
+from api.routers.projects.connected_sources import (
+    callback_router as connected_sources_callback_router,
+)
+from api.routers.projects.connected_sources import router as connected_sources_router
 from api.routers.projects.crud import router as crud_router
 from api.routers.projects.files import router as files_router
 from api.routers.projects.folders import router as folders_router
@@ -8,6 +12,8 @@ from api.routers.projects.search import router as search_router
 
 __all__ = [
     "chats_router",
+    "connected_sources_callback_router",
+    "connected_sources_router",
     "crud_router",
     "files_router",
     "folders_router",

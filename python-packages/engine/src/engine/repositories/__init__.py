@@ -1,10 +1,15 @@
 from engine.repositories.chat_message_repository import ChatMessageRepository
 from engine.repositories.chat_repository import ChatRepository
 from engine.repositories.chunk_repository import ChunkRepository
+from engine.repositories.connected_source_repository import (
+    ConnectedSourceItemRepository,
+    ConnectedSourceRepository,
+)
 from engine.repositories.file_repository import FileRepository
 from engine.repositories.folder_repository import FolderRepository
 from engine.repositories.project_member_repository import ProjectMemberRepository
 from engine.repositories.project_repository import ProjectRepository
+from engine.repositories.store_repository import StoreRepository
 from engine.repositories.store_file_repository import StoreFileRepository
 from engine.repositories.user_repository import UserRepository
 
@@ -12,10 +17,13 @@ __all__ = [
     "ChatMessageRepository",
     "ChatRepository",
     "ChunkRepository",
+    "ConnectedSourceItemRepository",
+    "ConnectedSourceRepository",
     "FileRepository",
     "FolderRepository",
     "ProjectMemberRepository",
     "ProjectRepository",
+    "StoreRepository",
     "StoreFileRepository",
     "UserRepository",
 ]

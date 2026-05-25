@@ -141,6 +141,96 @@ export type EditableTextUpdate = {
   expected_sha256: string;
 };
 
+export type ConnectedSource = {
+  id: string;
+  project_id: string;
+  provider: string;
+  display_name: string;
+  status: string;
+  root_external_id: string | null;
+  root_name: string | null;
+  scopes: string[];
+  last_sync_at: string | null;
+  next_sync_at: string | null;
+  last_error: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type ConnectedSourceItem = {
+  id: string;
+  connected_source_id: string;
+  project_id: string;
+  file_id: string | null;
+  item_type: "folder" | "file" | string;
+  external_id: string;
+  parent_external_id: string | null;
+  name: string;
+  display_path: string;
+  provider_mime_type: string | null;
+  content_mime_type: string | null;
+  sync_status: string;
+  last_error: string | null;
+  trashed: boolean;
+  ignored_at: string | null;
+  ignored_by_user_id: string | null;
+  provider_metadata: Record<string, unknown>;
+  last_seen_at: string | null;
+  last_synced_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type ConnectedSourceFileEntry = {
+  item: ConnectedSourceItem;
+  file: ProjectFile;
+};
+
+export type ConnectedSourceBrowser = {
+  source: ConnectedSource;
+  current_folder: ConnectedSourceItem | null;
+  breadcrumbs: ConnectedSourceItem[];
+  folders: ConnectedSourceItem[];
+  file_entries: ConnectedSourceFileEntry[];
+  files: ProjectFile[];
+};
+
+export type GoogleDriveAuthorizeInput = {
+  folder_id: string;
+  folder_name?: string | null;
+};
+
+export type ConnectorAuthorize = {
+  authorization_url: string;
+};
+
+export type GoogleDrivePickerConfig = {
+  client_id: string;
+  api_key: string;
+  app_id: string;
+  scope: string;
+};
+
+export type GoogleDriveExchangeCodeInput = {
+  code: string;
+};
+
+export type GoogleDriveExchangeCode = {
+  access_token: string;
+  expires_at: number | null;
+  credential_token: string;
+};
+
+export type GoogleDriveFolderSelection = {
+  id: string;
+  name?: string | null;
+};
+
+export type GoogleDriveCreateSourcesInput = {
+  credential_token: string;
+  folders: GoogleDriveFolderSelection[];
+};
+
 export type SuggestedUpdateStatus = "open" | "resolved" | "dismissed";
 
 export type SuggestedUpdate = {
@@ -478,6 +568,76 @@ export const api = {
         `/v1/projects/${projectId}/suggested-updates/${suggestedUpdateId}/apply`,
         { method: "POST" },
       ),
+  },
+  connectedSources: {
+    list: (projectId: string): Promise<ConnectedSource[]> =>
+      apiFetch(`/v1/projects/${projectId}/connected-sources`),
+    items: (
+      projectId: string,
+      sourceId: string,
+      parentItemId?: string,
+    ): Promise<ConnectedSourceBrowser> => {
+      const qs = new URLSearchParams();
+      if (parentItemId) qs.set("parent_item_id", parentItemId);
+      const qstr = qs.toString();
+      return apiFetch(
+        `/v1/projects/${projectId}/connected-sources/${sourceId}/items${
+          qstr ? `?${qstr}` : ""
+        }`,
+      );
+    },
+    googleDrivePickerConfig: (projectId: string): Promise<GoogleDrivePickerConfig> =>
+      apiFetch(`/v1/projects/${projectId}/connected-sources/google-drive/picker-config`),
+    exchangeGoogleDriveCode: (
+      projectId: string,
+      input: GoogleDriveExchangeCodeInput,
+    ): Promise<GoogleDriveExchangeCode> =>
+      apiFetch(`/v1/projects/${projectId}/connected-sources/google-drive/exchange-code`, {
+        method: "POST",
+        body: JSON.stringify(input),
+      }),
+    createGoogleDriveSources: (
+      projectId: string,
+      input: GoogleDriveCreateSourcesInput,
+    ): Promise<ConnectedSource[]> =>
+      apiFetch(`/v1/projects/${projectId}/connected-sources/google-drive/sources`, {
+        method: "POST",
+        body: JSON.stringify(input),
+      }),
+    authorizeGoogleDrive: (
+      projectId: string,
+      input: GoogleDriveAuthorizeInput,
+    ): Promise<ConnectorAuthorize> =>
+      apiFetch(`/v1/projects/${projectId}/connected-sources/google-drive/authorize`, {
+        method: "POST",
+        body: JSON.stringify(input),
+      }),
+    sync: (projectId: string, sourceId: string): Promise<ConnectedSource> =>
+      apiFetch(`/v1/projects/${projectId}/connected-sources/${sourceId}/sync`, {
+        method: "POST",
+      }),
+    ignoreItem: (
+      projectId: string,
+      sourceId: string,
+      itemId: string,
+    ): Promise<void> =>
+      apiFetch(
+        `/v1/projects/${projectId}/connected-sources/${sourceId}/items/${itemId}/ignore`,
+        { method: "POST" },
+      ),
+    restoreItem: (
+      projectId: string,
+      sourceId: string,
+      itemId: string,
+    ): Promise<void> =>
+      apiFetch(
+        `/v1/projects/${projectId}/connected-sources/${sourceId}/items/${itemId}/restore`,
+        { method: "POST" },
+      ),
+    disconnect: (projectId: string, sourceId: string): Promise<void> =>
+      apiFetch(`/v1/projects/${projectId}/connected-sources/${sourceId}`, {
+        method: "DELETE",
+      }),
   },
   chats: {
     list: (projectId: string): Promise<Chat[]> =>

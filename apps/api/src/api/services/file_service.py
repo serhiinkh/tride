@@ -16,7 +16,6 @@ from sqlalchemy.orm import Session
 
 from api.dto import ChunkPreviewDTO, FileDTO, StoreFileDTO
 from api.folder_paths import display_path_for_folder_id
-from api.repositories import StoreRepository
 from engine.config import get_settings
 from engine.models import File, StoreFile
 from engine.queues import get_queue
@@ -24,6 +23,7 @@ from engine.repositories import (
     ChunkRepository,
     FileRepository,
     FolderRepository,
+    StoreRepository,
     StoreFileRepository,
 )
 from engine.storage import get_file_storage
@@ -439,21 +439,25 @@ class FileService:
         return [ChunkPreviewDTO.model_validate(r) for r in rows]
 
     def _to_dto(self, file_row: File, attachments: list[StoreFile]) -> FileDTO:
+        source_type = getattr(file_row, "source_type", "direct_upload")
+        folder_display_path = self._display_path_for_folder(
+            file_row.project_id,
+            file_row.folder_id,
+        )
+        if source_type != "direct_upload" and file_row.folder_id is None:
+            folder_display_path = file_row.folder_path or "/"
         return FileDTO(
             id=file_row.id,
             project_id=file_row.project_id,
             folder_id=file_row.folder_id,
             folder_path=file_row.folder_path,
-            folder_display_path=self._display_path_for_folder(
-                file_row.project_id,
-                file_row.folder_id,
-            ),
+            folder_display_path=folder_display_path,
             filename=file_row.filename,
             mime_type=file_row.mime_type,
             byte_size=file_row.byte_size,
             sha256=file_row.sha256,
             storage_key=file_row.storage_key,
-            source_type=getattr(file_row, "source_type", "direct_upload"),
+            source_type=source_type,
             source_provider=file_row.source_provider,
             external_id=file_row.external_id,
             created_at=file_row.created_at,
