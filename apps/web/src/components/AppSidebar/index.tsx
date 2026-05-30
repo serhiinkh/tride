@@ -5,6 +5,7 @@ import { CreateProjectDialog } from "@/components/CreateProjectDialog";
 import { ProjectSwitcher } from "@/components/AppSidebar/ProjectSwitcher";
 import { SidebarProjectNav } from "@/components/AppSidebar/SidebarProjectNav";
 import { UserMenu } from "@/components/AppSidebar/UserMenu";
+import { TrideLogo } from "@/components/TrideLogo";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
@@ -47,7 +48,10 @@ export function AppSidebar({ open, onToggle }: Props) {
       )}
     >
       <div className="flex items-center justify-between p-3">
-        <span className="text-base font-semibold tracking-tight">Tride</span>
+        <div className="flex items-center gap-2">
+          <TrideLogo />
+          <span className="text-base font-semibold tracking-tight">Tride</span>
+        </div>
         <div className="flex items-center gap-0.5">
           <Button
             variant="ghost"
