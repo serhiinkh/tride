@@ -34,10 +34,12 @@ def test_mcp_oauth_metadata_routes() -> None:
 
 
 def test_oauth_client_metadata_is_upgraded_with_supported_scopes() -> None:
-    metadata = _client_metadata_with_supported_scopes({
-        "client_name": "Codex",
-        "scope": "search:read files:read",
-    })
+    metadata = _client_metadata_with_supported_scopes(
+        {
+            "client_name": "Codex",
+            "scope": "search:read files:read",
+        }
+    )
 
     assert metadata["scope"] == "search:read files:read files:write"
 

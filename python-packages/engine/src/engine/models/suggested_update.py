@@ -36,9 +36,7 @@ class SuggestedUpdate(Base):
     suggested_content: Mapped[str | None] = mapped_column(Text, nullable=True)
     patch: Mapped[str | None] = mapped_column(Text, nullable=True)
     rationale: Mapped[str | None] = mapped_column(Text, nullable=True)
-    citations: Mapped[list[dict[str, Any]]] = mapped_column(
-        JSONB, nullable=False, default=list
-    )
+    citations: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False, default=list)
     source_client_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     source_user_id: Mapped[UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True

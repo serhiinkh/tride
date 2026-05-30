@@ -67,10 +67,10 @@ class Settings(BaseSettings):
     openai_llm_model: str = "gpt-4o-mini"
     openai_embed_model: str = "text-embedding-3-small"
 
-    openai_llm_base_url: str = ""    # falls back to openai_base_url
-    openai_llm_api_key: str = ""     # falls back to openai_api_key
+    openai_llm_base_url: str = ""  # falls back to openai_base_url
+    openai_llm_api_key: str = ""  # falls back to openai_api_key
     openai_embed_base_url: str = ""  # falls back to openai_base_url
-    openai_embed_api_key: str = ""   # falls back to openai_api_key
+    openai_embed_api_key: str = ""  # falls back to openai_api_key
 
     openai_llm_auth_mode: Literal["static", "oidc_gcp"] = "static"
     openai_embed_auth_mode: Literal["static", "oidc_gcp"] = "static"

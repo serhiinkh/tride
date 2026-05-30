@@ -77,9 +77,7 @@ def main() -> int:
     print("The first IAP-admitted visitor whose email matches this becomes")
     print("the admin (by registering once through the app). Leave empty to")
     print("let any IAP visitor claim it (only safe with a narrow IAP list).")
-    admin_email = prompt(
-        "Admin email", existing.get("bootstrap_admin_email", "")
-    )
+    admin_email = prompt("Admin email", existing.get("bootstrap_admin_email", ""))
     existing.update(bootstrap_admin_email=admin_email)
     save_cache(existing)
 
@@ -174,28 +172,48 @@ def run_deploy(project_id: str, region: str) -> bool:
         Step(
             "terraform apply (artifact registry)",
             [
-                "terraform", "apply",
-                "-input=false", "-auto-approve",
+                "terraform",
+                "apply",
+                "-input=false",
+                "-auto-approve",
                 "-target=module.artifact_registry",
             ],
             cwd=ENV_DIR,
         ),
         Step(
             "build api image (~5-10 min)",
-            ["gcloud", "builds", "submit", "--config=apps/api/cloudbuild.yaml", "--project", project_id, "."],
+            [
+                "gcloud",
+                "builds",
+                "submit",
+                "--config=apps/api/cloudbuild.yaml",
+                "--project",
+                project_id,
+                ".",
+            ],
             cwd=ROOT,
             confirm=True,
         ),
         Step(
             "build web image (~2-5 min)",
-            ["gcloud", "builds", "submit", "--config=apps/web/cloudbuild.yaml", "--project", project_id, "."],
+            [
+                "gcloud",
+                "builds",
+                "submit",
+                "--config=apps/web/cloudbuild.yaml",
+                "--project",
+                project_id,
+                ".",
+            ],
             cwd=ROOT,
         ),
         Step(
             "terraform apply (full stack)",
             [
-                "terraform", "apply",
-                "-input=false", "-auto-approve",
+                "terraform",
+                "apply",
+                "-input=false",
+                "-auto-approve",
                 "-var=image_tag=latest",
                 "-var=web_image_tag=latest",
             ],
@@ -204,8 +222,16 @@ def run_deploy(project_id: str, region: str) -> bool:
         Step(
             "execute migrate job",
             [
-                "gcloud", "run", "jobs", "execute", "migrate",
-                "--region", region, "--wait", "--project", project_id,
+                "gcloud",
+                "run",
+                "jobs",
+                "execute",
+                "migrate",
+                "--region",
+                region,
+                "--wait",
+                "--project",
+                project_id,
             ],
         ),
     ]
@@ -398,8 +424,7 @@ def _unescape(value: str) -> str:
 
 def write_backend(project_id: str) -> None:
     BACKEND_FILE.write_text(
-        f'bucket = "{project_id}-terraform-state"\n'
-        'prefix = "dev"\n',
+        f'bucket = "{project_id}-terraform-state"\nprefix = "dev"\n',
         encoding="utf-8",
     )
 
@@ -453,11 +478,14 @@ def ensure_bootstrap_apis(project_id: str) -> None:
     print("Enabling bootstrap APIs (cloudresourcemanager, serviceusage, iam)...")
     run(
         [
-            "gcloud", "services", "enable",
+            "gcloud",
+            "services",
+            "enable",
             "cloudresourcemanager.googleapis.com",
             "serviceusage.googleapis.com",
             "iam.googleapis.com",
-            "--project", project_id,
+            "--project",
+            project_id,
         ],
         check=True,
     )

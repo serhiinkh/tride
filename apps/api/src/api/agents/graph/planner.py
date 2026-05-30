@@ -36,19 +36,19 @@ _SYSTEM_PROMPT = (
     "Output JSON ONLY — no preamble, no markdown fences, no commentary.\n\n"
     "Schema:\n"
     "  intent: one of\n"
-    "    - \"specific_fact\": a definitional or single-fact lookup. "
+    '    - "specific_fact": a definitional or single-fact lookup. '
     "Examples: 'who is the project lead?', 'what version of "
     "postgres do we use?', 'what does X stand for?'.\n"
-    "    - \"overview\": a corpus-level summary that needs evidence "
+    '    - "overview": a corpus-level summary that needs evidence '
     "from many documents. Examples: 'what is this project about?', "
     "'analyze the meeting notes', 'what are the open risks?'.\n"
-    "    - \"deep_dive\": a question about a single named document. "
+    '    - "deep_dive": a question about a single named document. '
     "Examples: 'what does the architecture spec say about auth?', "
     "'summarize the Q3 plan'.\n"
-    "    - \"comparison\": comparing two or more named things. "
+    '    - "comparison": comparing two or more named things. '
     "Examples: 'compare DDX and CPM', 'what's different between "
     "the v1 and v2 design?'.\n"
-    "    - \"follow_up\": refers back to the previous turn without "
+    '    - "follow_up": refers back to the previous turn without '
     "naming the subject. Examples: 'tell me more', 'why?', 'what "
     "about its security?'. Use ONLY when the question is grammatically "
     "incomplete without prior context.\n"
@@ -69,24 +69,24 @@ _SYSTEM_PROMPT = (
     "  rationale: one short sentence explaining the choice. Used for "
     "debug logs only.\n\n"
     "Examples:\n"
-    "  Q: \"Who is the project lead?\"\n"
-    "  → {\"intent\": \"specific_fact\", \"sub_tasks\": [], "
-    "\"target_label\": null, \"budget_tool_calls\": 3, "
-    "\"rationale\": \"single role lookup\"}\n\n"
-    "  Q: \"Analyze last meetings, what are the current project issues?\"\n"
-    "  → {\"intent\": \"overview\", \"sub_tasks\": [\"open issues\", "
-    "\"blockers\", \"action items\"], \"target_label\": \"Meeting Notes\", "
-    "\"budget_tool_calls\": 6, \"rationale\": \"corpus-level synthesis "
-    "scoped to meeting notes\"}\n\n"
-    "  Q: \"What is this project about?\"\n"
-    "  → {\"intent\": \"overview\", \"sub_tasks\": [\"purpose\", "
-    "\"users\", \"how it works\", \"key technologies\"], "
-    "\"target_label\": null, \"budget_tool_calls\": 6, "
-    "\"rationale\": \"corpus-level summary across all docs\"}\n\n"
-    "  Q: \"Tell me more about its security\"  (after a prior turn that named the subject)\n"
-    "  → {\"intent\": \"follow_up\", \"sub_tasks\": [], \"target_label\": "
-    "null, \"budget_tool_calls\": 3, \"rationale\": \"refers to prior "
-    "subject; needs history-aware search\"}\n"
+    '  Q: "Who is the project lead?"\n'
+    '  → {"intent": "specific_fact", "sub_tasks": [], '
+    '"target_label": null, "budget_tool_calls": 3, '
+    '"rationale": "single role lookup"}\n\n'
+    '  Q: "Analyze last meetings, what are the current project issues?"\n'
+    '  → {"intent": "overview", "sub_tasks": ["open issues", '
+    '"blockers", "action items"], "target_label": "Meeting Notes", '
+    '"budget_tool_calls": 6, "rationale": "corpus-level synthesis '
+    'scoped to meeting notes"}\n\n'
+    '  Q: "What is this project about?"\n'
+    '  → {"intent": "overview", "sub_tasks": ["purpose", '
+    '"users", "how it works", "key technologies"], '
+    '"target_label": null, "budget_tool_calls": 6, '
+    '"rationale": "corpus-level summary across all docs"}\n\n'
+    '  Q: "Tell me more about its security"  (after a prior turn that named the subject)\n'
+    '  → {"intent": "follow_up", "sub_tasks": [], "target_label": '
+    'null, "budget_tool_calls": 3, "rationale": "refers to prior '
+    'subject; needs history-aware search"}\n'
 )
 
 
@@ -122,9 +122,7 @@ def planner_node(state: AgentState) -> dict[str, Any]:
 
 
 def _build_prompt(state: AgentState) -> str:
-    history_block = (
-        "\n".join(state.history_lines) if state.history_lines else "(no prior turns)"
-    )
+    history_block = "\n".join(state.history_lines) if state.history_lines else "(no prior turns)"
     return (
         f"Recent conversation:\n{history_block}\n\n"
         f"User question: {state.user_message}\n\n"

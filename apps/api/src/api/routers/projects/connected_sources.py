@@ -67,9 +67,7 @@ def list_connected_source_items(
     source_id: UUID,
     parent_item_id: UUID | None = Query(default=None),
     member: MemberContext = Depends(require_project_member()),
-    browser: ConnectedSourceBrowserService = Depends(
-        get_connected_source_browser_service
-    ),
+    browser: ConnectedSourceBrowserService = Depends(get_connected_source_browser_service),
 ) -> ConnectedSourceBrowserOut:
     try:
         dto = browser.list_items(

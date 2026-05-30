@@ -21,7 +21,6 @@ backfills (after migrations / prompt changes / model swaps).
 from __future__ import annotations
 
 import argparse
-import logging
 import sys
 import time
 from uuid import UUID
@@ -47,9 +46,7 @@ def main() -> int:
     )
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--all", action="store_true", help="Scan every project.")
-    group.add_argument(
-        "--project-id", type=UUID, help="Limit to one project (UUID)."
-    )
+    group.add_argument("--project-id", type=UUID, help="Limit to one project (UUID).")
     mode_group = parser.add_mutually_exclusive_group()
     mode_group.add_argument(
         "--force",
@@ -109,9 +106,7 @@ def main() -> int:
         print(f"[{i}/{total}] {sf_id}…", end=" ", flush=True)
         try:
             with sessionmaker() as session:
-                SummarizationService(session).summarize_store_file(
-                    sf_id, force=args.force
-                )
+                SummarizationService(session).summarize_store_file(sf_id, force=args.force)
             ok += 1
             print("ok")
         except Exception as e:  # noqa: BLE001

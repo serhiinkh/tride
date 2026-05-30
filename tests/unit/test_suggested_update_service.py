@@ -148,7 +148,9 @@ def test_create_suggested_update_requires_content_or_patch() -> None:
 def test_set_status_updates_project_scoped_suggested_update() -> None:
     project_id = uuid4()
     suggested_update_id = uuid4()
-    suggested_update = _suggested_update(project_id=project_id, suggested_update_id=suggested_update_id)
+    suggested_update = _suggested_update(
+        project_id=project_id, suggested_update_id=suggested_update_id
+    )
     session = FakeSession()
     suggested_updates = FakeSuggestedUpdateRepository(existing=[suggested_update])
     service = _service(
@@ -172,7 +174,9 @@ def test_set_status_updates_project_scoped_suggested_update() -> None:
 def test_set_status_can_dismiss_suggested_update() -> None:
     project_id = uuid4()
     suggested_update_id = uuid4()
-    suggested_update = _suggested_update(project_id=project_id, suggested_update_id=suggested_update_id)
+    suggested_update = _suggested_update(
+        project_id=project_id, suggested_update_id=suggested_update_id
+    )
     session = FakeSession()
     suggested_updates = FakeSuggestedUpdateRepository(existing=[suggested_update])
     service = _service(

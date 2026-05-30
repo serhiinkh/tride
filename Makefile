@@ -1,4 +1,4 @@
-.PHONY: help install install-gcp gcp up down migrate reset-db seed-admin dev api worker web build typecheck skills smoke unit eval
+.PHONY: help install install-gcp gcp up down migrate reset-db seed-admin dev api worker web build typecheck lint skills smoke unit eval
 
 # Shared dev admin — used by `make seed-admin` AND by the smoke-test fixtures so
 # both can coexist on the same DB. Override via env or `make seed-admin EMAIL=… PASSWORD=…`.
@@ -51,6 +51,7 @@ help:
 	@echo "  make web        Start Vite dev server on $(WEB_URL)"
 	@echo "  make build      pnpm turbo build"
 	@echo "  make typecheck  pnpm turbo typecheck"
+	@echo "  make lint       ruff check + ruff format --check"
 	@echo "  make smoke      Run smoke tests against the running stack (needs make dev + make worker)"
 	@echo "  make unit       Run pure unit tests (no running stack required)"
 	@echo "  make eval       Run agent eval suite — see tests/eval/questions.yaml (needs make dev + a project)"
@@ -124,6 +125,10 @@ build:
 
 typecheck:
 	pnpm turbo typecheck
+
+lint:
+	uv run --group dev ruff check .
+	uv run --group dev ruff format --check .
 
 smoke:
 	uv run --group dev pytest tests/smoke/ -v

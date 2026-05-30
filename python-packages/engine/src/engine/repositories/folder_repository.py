@@ -14,9 +14,7 @@ class FolderRepository:
     def find_by_id(self, folder_id: UUID) -> Folder | None:
         return self._s.get(Folder, folder_id)
 
-    def list_by_project(
-        self, project_id: UUID, *, active_only: bool = False
-    ) -> list[Folder]:
+    def list_by_project(self, project_id: UUID, *, active_only: bool = False) -> list[Folder]:
         stmt = select(Folder).where(Folder.project_id == project_id)
         if active_only:
             stmt = stmt.where(Folder.archived_at.is_(None))
@@ -48,9 +46,7 @@ class FolderRepository:
             },
         )
 
-    def rewrite_path_prefix(
-        self, project_id: UUID, old_prefix: str, new_prefix: str
-    ) -> None:
+    def rewrite_path_prefix(self, project_id: UUID, old_prefix: str, new_prefix: str) -> None:
         """Rewrite ``path``/``folder_path`` for all rows whose path starts with
         ``old_prefix``. Used by rename to fix up the renamed folder *and* every
         descendant folder + every file inside the subtree, in one transaction.

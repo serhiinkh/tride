@@ -299,9 +299,7 @@ class SearchService:
         blocks = "\n\n".join(f"[{i + 1}] {c}" for i, c in enumerate(contents))
         user_prompt = f"Context:\n{blocks}\n\nQuestion: {query}"
         text = self._llm.generate(_SYSTEM_PROMPT, user_prompt)
-        prompt = (
-            PromptDebugDTO(system=_SYSTEM_PROMPT, user=user_prompt) if include_prompt else None
-        )
+        prompt = PromptDebugDTO(system=_SYSTEM_PROMPT, user=user_prompt) if include_prompt else None
         return SummaryDTO(answer=text, prompt=prompt)
 
     def _resolve_store(self, project_id: UUID, store_id: UUID | None) -> UUID:

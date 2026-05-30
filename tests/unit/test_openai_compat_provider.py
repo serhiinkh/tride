@@ -292,8 +292,6 @@ def test_provider_constructors_default_auth_mode_is_static() -> None:
     """Backwards compatibility: existing call sites that don't pass
     auth_mode (Phase A is additive) continue working as before."""
     llm = OpenAICompatLLM(api_key="k", base_url="https://example.com/v1", model="m")
-    emb = OpenAICompatEmbedding(
-        api_key="k", base_url="https://example.com/v1", model="m", dim=768
-    )
+    emb = OpenAICompatEmbedding(api_key="k", base_url="https://example.com/v1", model="m", dim=768)
     assert llm.auth_mode == "static"
     assert emb.auth_mode == "static"

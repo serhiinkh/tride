@@ -26,9 +26,7 @@ from api.vectors import Hit
         (300, 20, 300),
     ],
 )
-def test_adaptive_candidates_per_ranker(
-    eligible_count: int, top_k: int, expected: int
-) -> None:
+def test_adaptive_candidates_per_ranker(eligible_count: int, top_k: int, expected: int) -> None:
     assert _adaptive_candidates_per_ranker(eligible_count, top_k) == expected
 
 
@@ -69,10 +67,7 @@ def test_search_service_passes_adaptive_candidate_depth_to_vector_store() -> Non
     store_id = uuid4()
     vector_store = FakeVectorStore(
         eligible_count=1_000,
-        hits=[
-            _hit(file_id=uuid4(), score=10 - index)
-            for index in range(12)
-        ],
+        hits=[_hit(file_id=uuid4(), score=10 - index) for index in range(12)],
     )
     service = _search_service(
         store_id=store_id,
@@ -123,11 +118,13 @@ class FakeVectorStore:
         store_ids: list[UUID],
         filter: dict[str, Any] | None = None,
     ) -> int:
-        self.count_calls.append({
-            "project_id": project_id,
-            "store_ids": store_ids,
-            "filter": filter,
-        })
+        self.count_calls.append(
+            {
+                "project_id": project_id,
+                "store_ids": store_ids,
+                "filter": filter,
+            }
+        )
         return self._eligible_count
 
     def search(self, session: object, **kwargs: Any) -> list[Hit]:

@@ -128,9 +128,7 @@ class TrideOAuthProvider(
         if client_info.client_id is None:
             raise ValueError("client_id is required")
         with get_sessionmaker()() as session:
-            metadata = _client_metadata_with_supported_scopes(
-                client_info.model_dump(mode="json")
-            )
+            metadata = _client_metadata_with_supported_scopes(client_info.model_dump(mode="json"))
             row = OAuthClient(
                 client_id=client_info.client_id,
                 client_secret=client_info.client_secret,

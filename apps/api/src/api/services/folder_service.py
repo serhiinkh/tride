@@ -81,9 +81,7 @@ class FolderService:
             raise FolderNotFoundError(str(folder_id))
         return self._to_dto(folder)
 
-    def rename(
-        self, *, project_id: UUID, folder_id: UUID, new_name: str
-    ) -> FolderDTO:
+    def rename(self, *, project_id: UUID, folder_id: UUID, new_name: str) -> FolderDTO:
         self._validate_name(new_name)
         folder = self._folders.find_by_id(folder_id)
         if folder is None or folder.project_id != project_id:
@@ -164,9 +162,7 @@ class FolderService:
         if len(stripped) > _NAME_MAX:
             raise FolderNameInvalidError(f"name exceeds {_NAME_MAX} chars")
         if any(ch in stripped for ch in _FORBIDDEN_NAME_CHARS):
-            raise FolderNameInvalidError(
-                "name cannot contain '/', '\\\\' or NUL characters"
-            )
+            raise FolderNameInvalidError("name cannot contain '/', '\\\\' or NUL characters")
 
     def _to_dto(
         self,
@@ -177,6 +173,4 @@ class FolderService:
         by_id = {f.id: f for f in folders}
         by_id[folder.id] = folder
         dto = FolderDTO.model_validate(folder)
-        return dto.model_copy(
-            update={"display_path": display_path_for_folder(folder, by_id)}
-        )
+        return dto.model_copy(update={"display_path": display_path_for_folder(folder, by_id)})

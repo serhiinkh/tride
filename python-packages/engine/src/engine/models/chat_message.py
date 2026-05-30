@@ -29,7 +29,5 @@ class ChatMessage(Base):
     # produced this assistant message. Null on user messages and on
     # legacy assistant messages predating the agent. Schema:
     # [{id, name, arguments, summary}].
-    tool_events: Mapped[list[dict[str, Any]] | None] = mapped_column(
-        JSONB, nullable=True
-    )
+    tool_events: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB, nullable=True)
     created_at: Mapped[datetime] = now_column()

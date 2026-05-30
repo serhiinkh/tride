@@ -83,9 +83,7 @@ def create_mcp_app() -> Starlette:
         with get_sessionmaker()() as session:
             service = SearchService(session)
             hits = service.search(project_id=project_id, query=question, top_k=top_k)
-            structured_hits = [
-                _normalise_hit(hit, rank=i + 1) for i, hit in enumerate(hits)
-            ]
+            structured_hits = [_normalise_hit(hit, rank=i + 1) for i, hit in enumerate(hits)]
             summary = service.summarize(
                 query=question,
                 contents=[hit["content"] for hit in structured_hits],
@@ -151,9 +149,7 @@ def create_mcp_app() -> Starlette:
                     "kind": warning.kind,
                     "message": warning.message,
                     "target_file_id": (
-                        str(warning.target_file_id)
-                        if warning.target_file_id is not None
-                        else None
+                        str(warning.target_file_id) if warning.target_file_id is not None else None
                     ),
                     "suggested_update_id": (
                         str(warning.suggested_update_id)

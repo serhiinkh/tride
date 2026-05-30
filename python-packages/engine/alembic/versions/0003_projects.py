@@ -98,9 +98,7 @@ def upgrade() -> None:
         ),
     )
     # secondary index for "what projects is this user a member of?"
-    op.create_index(
-        "ix_project_members_user_id", "project_members", ["user_id"]
-    )
+    op.create_index("ix_project_members_user_id", "project_members", ["user_id"])
 
     # --- stores (was vector_stores; project-scoped, with is_default flag) ---
     op.create_table(
@@ -116,9 +114,7 @@ def upgrade() -> None:
         sa.Column("name", sa.String(255), nullable=False),
         sa.Column("description", sa.Text, nullable=True),
         sa.Column("embedding_dim", sa.Integer, nullable=False),
-        sa.Column(
-            "is_default", sa.Boolean, nullable=False, server_default=sa.false()
-        ),
+        sa.Column("is_default", sa.Boolean, nullable=False, server_default=sa.false()),
         sa.Column(
             "created_at",
             sa.DateTime(timezone=True),
@@ -187,12 +183,8 @@ def upgrade() -> None:
             nullable=False,
             server_default="in_progress",
         ),
-        sa.Column(
-            "attributes", postgresql.JSONB, nullable=False, server_default="{}"
-        ),
-        sa.Column(
-            "chunking_strategy", postgresql.JSONB, nullable=False, server_default="{}"
-        ),
+        sa.Column("attributes", postgresql.JSONB, nullable=False, server_default="{}"),
+        sa.Column("chunking_strategy", postgresql.JSONB, nullable=False, server_default="{}"),
         sa.Column("pending_chunk_count", sa.Integer, nullable=True),
         sa.Column("error", sa.Text, nullable=True),
         sa.Column(

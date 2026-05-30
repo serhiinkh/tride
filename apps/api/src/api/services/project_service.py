@@ -89,10 +89,7 @@ class ProjectService:
         return self._to_dto(project, role="owner")
 
     def list_for_user(self, user_id: UUID) -> list[ProjectDTO]:
-        return [
-            self._to_dto(p, role=role)
-            for p, role in self._projects.list_for_user(user_id)
-        ]
+        return [self._to_dto(p, role=role) for p, role in self._projects.list_for_user(user_id)]
 
     def get(self, project_id: UUID, *, requester_role: str | None = None) -> ProjectDTO:
         row = self._projects.get(project_id)
@@ -100,9 +97,7 @@ class ProjectService:
             raise ProjectNotFoundError(str(project_id))
         return self._to_dto(row, role=requester_role)
 
-    def get_by_ref(
-        self, project_ref: str, *, requester_role: str | None = None
-    ) -> ProjectDTO:
+    def get_by_ref(self, project_ref: str, *, requester_role: str | None = None) -> ProjectDTO:
         row = self._projects.get_by_ref(project_ref)
         if row is None:
             raise ProjectNotFoundError(project_ref)
@@ -162,9 +157,7 @@ class ProjectService:
             user = self._users.find_by_id(invited_dto.id)
             assert user is not None
         try:
-            self._members.add(
-                ProjectMember(project_id=project_id, user_id=user.id, role=role)
-            )
+            self._members.add(ProjectMember(project_id=project_id, user_id=user.id, role=role))
             self._session.commit()
         except IntegrityError as e:
             self._session.rollback()

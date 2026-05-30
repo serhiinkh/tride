@@ -15,9 +15,8 @@ strings, and cast to numeric for gt/gte/lt/lte.
 from typing import Any
 
 from sqlalchemy import and_, cast, not_, or_
-from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.sql import ColumnElement
-from sqlalchemy.types import Float, String
+from sqlalchemy.types import Float
 
 
 _LEAF_OPS = {"eq", "ne", "in", "nin", "gt", "gte", "lt", "lte"}

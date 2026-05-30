@@ -119,12 +119,14 @@ class GraphChatAgent:
                         text = event.data["text"]
                         full_text_parts.append(text)
                     elif event.kind == "tool_call":
-                        live_tool_events.append({
-                            "id": event.data["id"],
-                            "name": event.data["name"],
-                            "arguments": event.data.get("arguments", {}),
-                            "summary": "",  # filled by tool_result
-                        })
+                        live_tool_events.append(
+                            {
+                                "id": event.data["id"],
+                                "name": event.data["name"],
+                                "arguments": event.data.get("arguments", {}),
+                                "summary": "",  # filled by tool_result
+                            }
+                        )
                     elif event.kind == "tool_result":
                         # Patch the matching tool_call entry's summary
                         # so the persisted log mirrors what we streamed.
@@ -172,9 +174,7 @@ class GraphChatAgent:
             persisted = final_state.get("tool_events")
             if persisted:
                 tool_events_payload = [
-                    te.model_dump(mode="json")
-                    if hasattr(te, "model_dump")
-                    else te
+                    te.model_dump(mode="json") if hasattr(te, "model_dump") else te
                     for te in persisted
                 ]
             # Final cumulative citations come from concatenating the
@@ -185,9 +185,7 @@ class GraphChatAgent:
                 cits = ev.citations if hasattr(ev, "citations") else ev.get("citations", [])
                 for c in cits:
                     final_citations.append(
-                        c.model_dump(mode="json")
-                        if isinstance(c, CitationDTO)
-                        else c
+                        c.model_dump(mode="json") if isinstance(c, CitationDTO) else c
                     )
             if final_citations:
                 cumulative_citations = final_citations

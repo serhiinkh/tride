@@ -62,9 +62,7 @@ def test_connected_apps_can_be_listed_and_revoked(monkeypatch) -> None:
                 }
             ]
 
-            response = client.delete(
-                f"/v1/oauth/connected-apps/client-1/projects/{project_id}"
-            )
+            response = client.delete(f"/v1/oauth/connected-apps/client-1/projects/{project_id}")
             assert response.status_code == 204
             assert revoked == [(user_id, "client-1", project_id)]
     finally:
@@ -89,9 +87,7 @@ def test_revoke_connected_app_returns_404_when_grant_is_missing(monkeypatch) -> 
 
     try:
         with TestClient(app) as client:
-            response = client.delete(
-                f"/v1/oauth/connected-apps/client-1/projects/{project_id}"
-            )
+            response = client.delete(f"/v1/oauth/connected-apps/client-1/projects/{project_id}")
             assert response.status_code == 404
     finally:
         app.dependency_overrides.clear()

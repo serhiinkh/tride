@@ -78,7 +78,7 @@ _JUDGE_SYSTEM = (
     "  3 — partially addresses the rubric; some specifics, some hand-waving\n"
     "  2 — vague or generic; misses most of what the rubric asks for\n"
     "  1 — fails the rubric entirely (wrong topic, refusal, hallucination)\n\n"
-    "Output strict JSON: {\"score\": <int>, \"reason\": \"<one sentence>\"}"
+    'Output strict JSON: {"score": <int>, "reason": "<one sentence>"}'
 )
 
 
@@ -101,8 +101,7 @@ def _login(client: httpx.Client) -> None:
     )
     if r.status_code != 200:
         raise SystemExit(
-            f"login failed ({r.status_code}): {r.text}\n"
-            f"hint: run `make seed-admin` first"
+            f"login failed ({r.status_code}): {r.text}\nhint: run `make seed-admin` first"
         )
 
 
@@ -129,9 +128,7 @@ def _create_chat(client: httpx.Client, project_id: str) -> str:
     return r.json()["id"]
 
 
-def _stream_message(
-    client: httpx.Client, chat_id: str, content: str
-) -> dict[str, Any]:
+def _stream_message(client: httpx.Client, chat_id: str, content: str) -> dict[str, Any]:
     """Send a message via the streaming endpoint and accumulate every
     event into a result dict: {answer, citations, tool_events,
     intent_observed}. Times out after PER_QUESTION_TIMEOUT_S."""
@@ -186,11 +183,13 @@ def _stream_message(
                 if data.get("tool_events"):
                     tool_events = data["tool_events"]
             elif event_name == "tool_call":
-                tool_events.append({
-                    "id": data.get("id"),
-                    "name": data.get("name"),
-                    "arguments": data.get("arguments", {}),
-                })
+                tool_events.append(
+                    {
+                        "id": data.get("id"),
+                        "name": data.get("name"),
+                        "arguments": data.get("arguments", {}),
+                    }
+                )
 
     elapsed = time.time() - start
     return {
@@ -272,6 +271,7 @@ def _judge(question: dict[str, Any], result: dict[str, Any]) -> tuple[int | None
         )
         # Tolerant parse: same forgiving pattern as planner / summarization.
         import re
+
         text = raw.strip()
         if text.startswith("```"):
             text = text.split("```")[1] if text.count("```") >= 2 else text
@@ -350,11 +350,7 @@ def main(argv: list[str] | None = None) -> int:
             scores.append(score)
 
             status = "✔" if score.deterministic_pass else "✘"
-            judge_str = (
-                f" judge={score.judge_score}/5"
-                if score.judge_score is not None
-                else ""
-            )
+            judge_str = f" judge={score.judge_score}/5" if score.judge_score is not None else ""
             log.info(
                 "    %s det=%s cits=%d words=%d%s (%.1fs) %s",
                 status,
@@ -418,7 +414,9 @@ def main(argv: list[str] | None = None) -> int:
     if failed:
         log.error("eval: %d/%d deterministic FAIL", len(failed), len(scores))
         for s in failed:
-            log.error("  ✘ %s — %s", s.question_id, s.error or s.must_mention_misses or "thresholds")
+            log.error(
+                "  ✘ %s — %s", s.question_id, s.error or s.must_mention_misses or "thresholds"
+            )
         return 1
     log.info("eval: %d/%d deterministic PASS", len(scores) - len(failed), len(scores))
     return 0

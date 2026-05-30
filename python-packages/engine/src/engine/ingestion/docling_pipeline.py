@@ -21,9 +21,7 @@ class DocumentTooLargeError(ValueError):
     """
 
     def __init__(self, word_count: int, limit: int) -> None:
-        super().__init__(
-            f"document has {word_count:,} words, exceeds limit of {limit:,}"
-        )
+        super().__init__(f"document has {word_count:,} words, exceeds limit of {limit:,}")
         self.word_count = word_count
         self.limit = limit
 
@@ -119,9 +117,7 @@ def _count_words(text: str) -> int:
     return len(text.split())
 
 
-def _parse_plain_text(
-    *, filename: str, data: bytes, max_tokens: int
-) -> list[ParsedChunk]:
+def _parse_plain_text(*, filename: str, data: bytes, max_tokens: int) -> list[ParsedChunk]:
     """Chunk Markdown/plain-text directly.
 
     Docling's document conversion is useful for PDFs and Office files, but its
@@ -142,9 +138,7 @@ def _parse_plain_text(
     sections = _markdown_sections(filename, text)
     raw_chunks: list[str] = []
     for prefix, body in sections:
-        raw_chunks.extend(
-            _split_text_section(prefix=prefix, body=body, max_tokens=max_tokens)
-        )
+        raw_chunks.extend(_split_text_section(prefix=prefix, body=body, max_tokens=max_tokens))
 
     return [
         ParsedChunk(ordinal=i, content=chunk, page_no=None, token_count=None)
@@ -230,9 +224,7 @@ def _markdown_heading(line: str) -> tuple[int, str] | None:
     return len(marker), stripped[len(marker) :].strip()
 
 
-def _split_text_section(
-    *, prefix: list[str], body: str, max_tokens: int
-) -> list[str]:
+def _split_text_section(*, prefix: list[str], body: str, max_tokens: int) -> list[str]:
     max_tokens = max(50, max_tokens)
     prefix_text = "\n".join(prefix).strip()
     if prefix_text:

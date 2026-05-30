@@ -7,7 +7,9 @@ import secrets
 import httpx
 
 
-def test_list_projects_returns_admins_projects(admin_session: httpx.Client, admin_project: str) -> None:
+def test_list_projects_returns_admins_projects(
+    admin_session: httpx.Client, admin_project: str
+) -> None:
     r = admin_session.get("/v1/projects")
     assert r.status_code == 200
     ids = [p["id"] for p in r.json()]

@@ -71,9 +71,7 @@ TOOL_SPECS: list[ToolSpec] = [
                 },
                 "top_k": {
                     "type": "integer",
-                    "description": (
-                        f"How many results to return (1-{SEARCH_DEFAULT_TOP_K * 2})."
-                    ),
+                    "description": (f"How many results to return (1-{SEARCH_DEFAULT_TOP_K * 2})."),
                 },
             },
             "required": ["query"],
@@ -160,24 +158,24 @@ def tool_search(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     for h in hits:
         ctx.citations.append(h)
         f = files.get(h.file_id)
-        results.append({
-            # Stable 1-based id the model uses for [N] citations. Cumulative
-            # across all `search` calls in this turn.
-            "id": len(ctx.citations),
-            "filename": f.filename if f else "",
-            "folder_path": f.folder_display_path if f else "/",
-            "label": _attachment_label(f),
-            "page_no": h.page_no,
-            "score": round(h.score, 4),
-            "content": h.content,
-        })
+        results.append(
+            {
+                # Stable 1-based id the model uses for [N] citations. Cumulative
+                # across all `search` calls in this turn.
+                "id": len(ctx.citations),
+                "filename": f.filename if f else "",
+                "folder_path": f.folder_display_path if f else "/",
+                "label": _attachment_label(f),
+                "page_no": h.page_no,
+                "score": round(h.score, 4),
+                "content": h.content,
+            }
+        )
     return {"query": query, "results": results}
 
 
 def tool_list_folders(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
-    folders = FolderService(ctx.session).list(
-        project_id=ctx.project_id, active_only=True
-    )
+    folders = FolderService(ctx.session).list(project_id=ctx.project_id, active_only=True)
     files = FileService(ctx.session).list(ctx.project_id, active_only=True)
     counts: dict[UUID, int] = {}
     for f in files:
@@ -216,14 +214,16 @@ def tool_list_files(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
                 continue
             if att.label.casefold() != str(label_filter).casefold():
                 continue
-        out.append({
-            "id": str(f.id),
-            "filename": f.filename,
-            "folder_path": f.folder_display_path,
-            "label": att.label if att else None,
-            "summary": att.summary if att else None,
-            "status": att.status if att else "unknown",
-        })
+        out.append(
+            {
+                "id": str(f.id),
+                "filename": f.filename,
+                "folder_path": f.folder_display_path,
+                "label": att.label if att else None,
+                "summary": att.summary if att else None,
+                "status": att.status if att else "unknown",
+            }
+        )
         if len(out) >= limit:
             break
     return {"count": len(out), "files": out}
@@ -249,8 +249,7 @@ def tool_get_file_chunks(ctx: ToolContext, args: dict[str, Any]) -> dict[str, An
     return {
         "file_id": str(file_id),
         "chunks": [
-            {"ordinal": c.ordinal, "page_no": c.page_no, "content": c.content}
-            for c in chunks
+            {"ordinal": c.ordinal, "page_no": c.page_no, "content": c.content} for c in chunks
         ],
     }
 

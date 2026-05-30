@@ -130,7 +130,9 @@ class PgVectorStore:
                 lex_subq.c.rank.label("lexical_rank"),
                 score_col,
             )
-            .select_from(vec_subq.join(lex_subq, vec_subq.c.chunk_id == lex_subq.c.chunk_id, full=True))
+            .select_from(
+                vec_subq.join(lex_subq, vec_subq.c.chunk_id == lex_subq.c.chunk_id, full=True)
+            )
             .where(score_col >= score_threshold)
             .order_by(score_col.desc())
             .limit(top_k)

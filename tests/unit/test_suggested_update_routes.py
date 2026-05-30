@@ -69,7 +69,9 @@ def test_update_suggested_update_status_returns_updated_record() -> None:
     project_id = uuid4()
     suggested_update_id = uuid4()
     service = FakeSuggestedUpdateService(
-        suggested_update=_suggested_update(project_id=project_id, suggested_update_id=suggested_update_id, status="resolved")
+        suggested_update=_suggested_update(
+            project_id=project_id, suggested_update_id=suggested_update_id, status="resolved"
+        )
     )
 
     response = suggested_updates_router.update_suggested_update_status(
@@ -85,7 +87,9 @@ def test_update_suggested_update_status_returns_updated_record() -> None:
 
 def test_list_suggested_updates_filters_status() -> None:
     project_id = uuid4()
-    service = FakeSuggestedUpdateService(suggested_updates=[_suggested_update(project_id=project_id)])
+    service = FakeSuggestedUpdateService(
+        suggested_updates=[_suggested_update(project_id=project_id)]
+    )
 
     response = suggested_updates_router.list_suggested_updates(
         status_filter="open",
@@ -142,7 +146,9 @@ class FakeSuggestedUpdateService:
         apply_error: Exception | None = None,
     ) -> None:
         self.suggested_update = suggested_update
-        self.suggested_updates = suggested_updates or ([] if suggested_update is None else [suggested_update])
+        self.suggested_updates = suggested_updates or (
+            [] if suggested_update is None else [suggested_update]
+        )
         self.create_error = create_error
         self.status_error = status_error
         self.apply_error = apply_error

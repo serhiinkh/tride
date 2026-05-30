@@ -84,12 +84,14 @@ def run_tool(
     pass `None` to skip event emission.
     """
     if writer is not None:
-        writer({
-            "event": "tool_call",
-            "id": call_id,
-            "name": name,
-            "arguments": args,
-        })
+        writer(
+            {
+                "event": "tool_call",
+                "id": call_id,
+                "name": name,
+                "arguments": args,
+            }
+        )
 
     handler = TOOL_HANDLERS.get(name)
     if handler is None:
@@ -103,12 +105,14 @@ def run_tool(
 
     summary = _summarize(name, result)
     if writer is not None:
-        writer({
-            "event": "tool_result",
-            "id": call_id,
-            "name": name,
-            "summary": summary,
-        })
+        writer(
+            {
+                "event": "tool_result",
+                "id": call_id,
+                "name": name,
+                "summary": summary,
+            }
+        )
     tool_events.append(
         ToolEventDTO(
             id=call_id,
@@ -123,10 +127,12 @@ def run_tool(
     # frontend's [N] resolver works the same way.
     if writer is not None and name == "search" and ctx.citations:
         live = build_citations(ctx.session, ctx.citations)
-        writer({
-            "event": "citations",
-            "citations": [c.model_dump(mode="json") for c in live],
-        })
+        writer(
+            {
+                "event": "citations",
+                "citations": [c.model_dump(mode="json") for c in live],
+            }
+        )
 
     return result
 
@@ -146,8 +152,7 @@ def build_citations(session: Session, hits: list) -> list[CitationDTO]:
         folders = FolderRepository(session).list_by_project(file_rows[0].project_id)
         by_folder_id = {folder.id: folder for folder in folders}
         folder_display_paths = {
-            folder.id: display_path_for_folder_id(folder.id, by_folder_id)
-            for folder in folders
+            folder.id: display_path_for_folder_id(folder.id, by_folder_id) for folder in folders
         }
     out: list[CitationDTO] = []
     for h in hits:

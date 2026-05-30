@@ -5,7 +5,9 @@ from typing import Any, Protocol
 TASKS: dict[str, Callable[[dict[str, Any]], None]] = {}
 
 
-def register(name: str) -> Callable[[Callable[[dict[str, Any]], None]], Callable[[dict[str, Any]], None]]:
+def register(
+    name: str,
+) -> Callable[[Callable[[dict[str, Any]], None]], Callable[[dict[str, Any]], None]]:
     """Decorator that registers a task handler under `name`.
 
     Both the Redis worker loop and the Pub/Sub push handler dispatch through

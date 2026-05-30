@@ -252,11 +252,13 @@ def _build_user_prompt(state: AgentState) -> str:
         blocks.append("")
 
     blocks.append("---")
-    blocks.append("Now write the answer to the user's question, citing "
-                  "searcher evidence with `[N]` markers as instructed. "
-                  "Use walker structure to organize and deep-dive "
-                  "reading to add depth — but cite only `[N]` labels "
-                  "you actually see above.")
+    blocks.append(
+        "Now write the answer to the user's question, citing "
+        "searcher evidence with `[N]` markers as instructed. "
+        "Use walker structure to organize and deep-dive "
+        "reading to add depth — but cite only `[N]` labels "
+        "you actually see above."
+    )
     return "\n".join(blocks)
 
 
@@ -294,9 +296,7 @@ def _render_walker(ev) -> str:
     if folder_list:
         lines.append(f"Folders ({len(folder_list)}):")
         for f in folder_list[:20]:
-            lines.append(
-                f"  - {f.get('path', '/')} ({f.get('file_count', 0)} files)"
-            )
+            lines.append(f"  - {f.get('path', '/')} ({f.get('file_count', 0)} files)")
         if len(folder_list) > 20:
             lines.append(f"  …and {len(folder_list) - 20} more folders")
 
@@ -308,9 +308,7 @@ def _render_walker(ev) -> str:
             summary = f.get("summary") or ""
             if summary and len(summary) > 240:
                 summary = summary[:237] + "…"
-            lines.append(
-                f"  - {f.get('filename')} [{label}]: {summary}"
-            )
+            lines.append(f"  - {f.get('filename')} [{label}]: {summary}")
         if len(file_list) > 30:
             lines.append(f"  …and {len(file_list) - 30} more files")
     return "\n".join(lines) or "(empty)"

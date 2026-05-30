@@ -56,9 +56,7 @@ class AuthService:
         """True iff no user has been created yet (open-register window)."""
         return self._users.count() == 0
 
-    def register(
-        self, *, email: str, password: str, name: str | None
-    ) -> UserDTO:
+    def register(self, *, email: str, password: str, name: str | None) -> UserDTO:
         """Bootstrap-only direct registration.
 
         After the first user exists, all account creation goes through the
@@ -170,9 +168,7 @@ class AuthService:
             raise InvalidActivationTokenError("activation link has expired")
         return UserDTO.model_validate(user)
 
-    def activate(
-        self, *, token: str, password: str, name: str | None
-    ) -> tuple[UserDTO, str]:
+    def activate(self, *, token: str, password: str, name: str | None) -> tuple[UserDTO, str]:
         """Consume an activation token: set password+name, stamp activated_at,
         clear the token, and issue a session JWT. Returns (user, jwt)."""
         user = self._users.find_by_activation_token(token)

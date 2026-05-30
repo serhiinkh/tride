@@ -16,9 +16,7 @@ def test_archive_folder_returns_archived_folder() -> None:
     project_id = uuid4()
     folder_id = uuid4()
     archived_at = datetime(2026, 5, 17, tzinfo=timezone.utc)
-    service = FakeFolderService(
-        folder=_folder(project_id, folder_id, archived_at=archived_at)
-    )
+    service = FakeFolderService(folder=_folder(project_id, folder_id, archived_at=archived_at))
 
     response = folders_router.archive_folder(
         folder_id=folder_id,

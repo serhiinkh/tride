@@ -95,9 +95,7 @@ class SuggestedUpdateService:
             try:
                 next_content = apply_unified_diff(content, suggested_update.patch)
             except PatchApplyError as e:
-                raise SuggestedUpdateInvalidError(
-                    f"patch did not apply cleanly: {e}"
-                ) from e
+                raise SuggestedUpdateInvalidError(f"patch did not apply cleanly: {e}") from e
         elif suggested_update.suggested_content is not None:
             next_content = suggested_update.suggested_content
         else:

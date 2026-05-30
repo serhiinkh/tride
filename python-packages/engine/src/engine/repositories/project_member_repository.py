@@ -36,17 +36,23 @@ class ProjectMemberRepository:
         Postgres rejects FOR UPDATE on aggregate queries, so when locking we
         select the rows themselves and return the Python-side count."""
         if lock:
-            rows = self._s.execute(
-                select(ProjectMember.user_id)
-                .where(
-                    ProjectMember.project_id == project_id,
-                    ProjectMember.role == "owner",
+            rows = (
+                self._s.execute(
+                    select(ProjectMember.user_id)
+                    .where(
+                        ProjectMember.project_id == project_id,
+                        ProjectMember.role == "owner",
+                    )
+                    .with_for_update()
                 )
-                .with_for_update()
-            ).scalars().all()
+                .scalars()
+                .all()
+            )
             return len(rows)
         return self._s.execute(
-            select(func.count()).select_from(ProjectMember).where(
+            select(func.count())
+            .select_from(ProjectMember)
+            .where(
                 ProjectMember.project_id == project_id,
                 ProjectMember.role == "owner",
             )

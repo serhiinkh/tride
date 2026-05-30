@@ -93,9 +93,7 @@ def admin_project(admin_session: httpx.Client) -> Iterator[str]:
 
 
 @pytest.fixture()
-def make_user(
-    admin_session: httpx.Client, api_url: str
-) -> Callable[..., dict]:
+def make_user(admin_session: httpx.Client, api_url: str) -> Callable[..., dict]:
     """Factory for fully-activated non-admin users.
 
     Direct registration is closed after bootstrap, so creating a user requires
@@ -108,8 +106,10 @@ def make_user(
 
     The returned user has zero project memberships, which is what most tests
     that need an "outsider" actually want."""
-    def _make(*, email: str | None = None, password: str = "user-password-12345",
-              name: str = "Smoke User") -> dict:
+
+    def _make(
+        *, email: str | None = None, password: str = "user-password-12345", name: str = "Smoke User"
+    ) -> dict:
         email = email or f"user-{secrets.token_hex(4)}@example.com"
         proj = admin_session.post(
             "/v1/projects", json={"name": f"tmp-invite-{secrets.token_hex(3)}"}
@@ -117,9 +117,7 @@ def make_user(
         proj.raise_for_status()
         project_id = proj.json()["id"]
         try:
-            inv = admin_session.post(
-                f"/v1/projects/{project_id}/members", json={"email": email}
-            )
+            inv = admin_session.post(f"/v1/projects/{project_id}/members", json={"email": email})
             inv.raise_for_status()
             activation_url = inv.json()["activation_url"]
             assert activation_url, "expected activation_url for newly-invited user"

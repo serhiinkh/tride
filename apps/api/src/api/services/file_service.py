@@ -34,16 +34,32 @@ from engine.storage import get_file_storage
 # Audio/video, specialized XML (USPTO/JATS/XBRL), METS_GBS archives, and
 # Docling's own JSON round-trip format are deliberately excluded — the
 # audio pipeline isn't wired and the rest are too niche to surface.
-ALLOWED_EXTENSIONS = frozenset({
-    # Office documents
-    ".pdf", ".docx", ".pptx", ".xlsx",
-    # Markup / plain text (Docling treats .txt as Markdown)
-    ".md", ".txt", ".html", ".htm", ".adoc", ".tex",
-    # Tabular
-    ".csv",
-    # Images — go through Docling's OCR pipeline
-    ".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".webp",
-})
+ALLOWED_EXTENSIONS = frozenset(
+    {
+        # Office documents
+        ".pdf",
+        ".docx",
+        ".pptx",
+        ".xlsx",
+        # Markup / plain text (Docling treats .txt as Markdown)
+        ".md",
+        ".txt",
+        ".html",
+        ".htm",
+        ".adoc",
+        ".tex",
+        # Tabular
+        ".csv",
+        # Images — go through Docling's OCR pipeline
+        ".png",
+        ".jpg",
+        ".jpeg",
+        ".tif",
+        ".tiff",
+        ".bmp",
+        ".webp",
+    }
+)
 
 EDITABLE_DIRECT_UPLOAD_EXTENSIONS = frozenset({".md", ".txt"})
 _FILENAME_MAX = 512
@@ -68,8 +84,7 @@ class UnsupportedFileTypeError(ValueError):
     def __init__(self, extension: str) -> None:
         ext_label = extension or "no extension"
         super().__init__(
-            f"File type {ext_label!r} isn't supported. "
-            f"Supported types: {SUPPORTED_TYPES_SUMMARY}."
+            f"File type {ext_label!r} isn't supported. Supported types: {SUPPORTED_TYPES_SUMMARY}."
         )
         self.extension = extension
 
@@ -259,9 +274,7 @@ class FileService:
             self._session.refresh(row)
         return self.get(project_id, file_id)
 
-    def update_attributes(
-        self, *, project_id: UUID, file_id: UUID, attributes: dict
-    ) -> FileDTO:
+    def update_attributes(self, *, project_id: UUID, file_id: UUID, attributes: dict) -> FileDTO:
         """Updates the default attachment's attributes. (Multi-attachment editing
         is deferred until multi-store-per-project is real.)"""
         if self._files.get(project_id, file_id) is None:
@@ -372,9 +385,7 @@ class FileService:
             attachments[0] if attachments else None,
         )
         attributes = dict(previous.attributes or {}) if previous is not None else {}
-        chunking_strategy = (
-            dict(previous.chunking_strategy or {}) if previous is not None else {}
-        )
+        chunking_strategy = dict(previous.chunking_strategy or {}) if previous is not None else {}
 
         self._storage.put(row.storage_key, data, row.mime_type)
         self._files.update_content_metadata(row, sha256=sha, byte_size=len(data))
@@ -431,9 +442,7 @@ class FileService:
         StoreFile. Caller can identify the cited chunk by matching `chunk_id`
         in the returned list. Raises `ChunkNotFoundError` if the chunk is
         gone (file deleted or re-ingested under a new StoreFile)."""
-        rows = self._chunks.find_around(
-            project_id, chunk_id, window, active_only=active_only
-        )
+        rows = self._chunks.find_around(project_id, chunk_id, window, active_only=active_only)
         if not rows:
             raise ChunkNotFoundError(str(chunk_id))
         return [ChunkPreviewDTO.model_validate(r) for r in rows]
@@ -472,8 +481,7 @@ class FileService:
             folders = self._folders.list_by_project(project_id)
             by_id = {folder.id: folder for folder in folders}
             self._folder_display_cache[project_id] = {
-                folder.id: display_path_for_folder_id(folder.id, by_id)
-                for folder in folders
+                folder.id: display_path_for_folder_id(folder.id, by_id) for folder in folders
             }
         return self._folder_display_cache[project_id].get(folder_id, "/")
 

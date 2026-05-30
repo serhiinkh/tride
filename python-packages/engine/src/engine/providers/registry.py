@@ -37,10 +37,7 @@ def get_embedding_provider() -> EmbeddingProvider:
         # defaults so single-endpoint deployments (Ollama, OpenAI Inc.)
         # don't have to set the long names.
         base_url = s.openai_embed_base_url or s.openai_base_url
-        api_key = (
-            s.openai_embed_api_key
-            or s.openai_api_key
-        )
+        api_key = s.openai_embed_api_key or s.openai_api_key
         return OpenAICompatEmbedding(
             api_key=api_key,
             base_url=base_url,
@@ -65,10 +62,7 @@ def get_llm_provider() -> LLMProvider:
         )
     if s.llm_provider == "openai_compat":
         base_url = s.openai_llm_base_url or s.openai_base_url
-        api_key = (
-            s.openai_llm_api_key
-            or s.openai_api_key
-        )
+        api_key = s.openai_llm_api_key or s.openai_api_key
         return OpenAICompatLLM(
             api_key=api_key,
             base_url=base_url,

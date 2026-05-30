@@ -105,9 +105,7 @@ class ConnectedSourceBrowserService:
             except LookupError:
                 continue
             files.append(file)
-            file_entries.append(
-                ConnectedSourceFileEntryDTO(item=_item_to_dto(item), file=file)
-            )
+            file_entries.append(ConnectedSourceFileEntryDTO(item=_item_to_dto(item), file=file))
 
         return ConnectedSourceBrowserDTO(
             source=_source_to_dto(source),

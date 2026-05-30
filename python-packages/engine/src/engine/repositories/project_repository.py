@@ -14,9 +14,7 @@ class ProjectRepository:
         return self._s.get(Project, project_id)
 
     def get_by_slug(self, slug: str) -> Project | None:
-        return self._s.execute(
-            select(Project).where(Project.slug == slug)
-        ).scalar_one_or_none()
+        return self._s.execute(select(Project).where(Project.slug == slug)).scalar_one_or_none()
 
     def get_by_ref(self, project_ref: str) -> Project | None:
         try:

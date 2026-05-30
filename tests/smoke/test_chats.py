@@ -10,17 +10,13 @@ from collections.abc import Callable
 import httpx
 
 
-def test_list_chats_empty_for_new_project(
-    admin_session: httpx.Client, admin_project: str
-) -> None:
+def test_list_chats_empty_for_new_project(admin_session: httpx.Client, admin_project: str) -> None:
     r = admin_session.get(f"/v1/projects/{admin_project}/chats")
     assert r.status_code == 200
     assert r.json() == []
 
 
-def test_create_chat_default_title(
-    admin_session: httpx.Client, admin_project: str
-) -> None:
+def test_create_chat_default_title(admin_session: httpx.Client, admin_project: str) -> None:
     r = admin_session.post(f"/v1/projects/{admin_project}/chats", json={})
     assert r.status_code == 201, r.text
     body = r.json()
@@ -28,9 +24,7 @@ def test_create_chat_default_title(
     assert body["project_id"] == admin_project
 
 
-def test_create_chat_with_title(
-    admin_session: httpx.Client, admin_project: str
-) -> None:
+def test_create_chat_with_title(admin_session: httpx.Client, admin_project: str) -> None:
     r = admin_session.post(
         f"/v1/projects/{admin_project}/chats", json={"title": "Onboarding questions"}
     )
@@ -41,9 +35,7 @@ def test_create_chat_with_title(
 def test_get_chat_includes_empty_messages_list(
     admin_session: httpx.Client, admin_project: str
 ) -> None:
-    chat_id = admin_session.post(
-        f"/v1/projects/{admin_project}/chats", json={}
-    ).json()["id"]
+    chat_id = admin_session.post(f"/v1/projects/{admin_project}/chats", json={}).json()["id"]
     r = admin_session.get(f"/v1/projects/{admin_project}/chats/{chat_id}")
     assert r.status_code == 200
     body = r.json()
@@ -51,12 +43,8 @@ def test_get_chat_includes_empty_messages_list(
     assert body["messages"] == []
 
 
-def test_rename_chat(
-    admin_session: httpx.Client, admin_project: str
-) -> None:
-    chat_id = admin_session.post(
-        f"/v1/projects/{admin_project}/chats", json={}
-    ).json()["id"]
+def test_rename_chat(admin_session: httpx.Client, admin_project: str) -> None:
+    chat_id = admin_session.post(f"/v1/projects/{admin_project}/chats", json={}).json()["id"]
     r = admin_session.patch(
         f"/v1/projects/{admin_project}/chats/{chat_id}",
         json={"title": "Renamed chat"},
@@ -65,12 +53,8 @@ def test_rename_chat(
     assert r.json()["title"] == "Renamed chat"
 
 
-def test_delete_chat(
-    admin_session: httpx.Client, admin_project: str
-) -> None:
-    chat_id = admin_session.post(
-        f"/v1/projects/{admin_project}/chats", json={}
-    ).json()["id"]
+def test_delete_chat(admin_session: httpx.Client, admin_project: str) -> None:
+    chat_id = admin_session.post(f"/v1/projects/{admin_project}/chats", json={}).json()["id"]
     r = admin_session.delete(f"/v1/projects/{admin_project}/chats/{chat_id}")
     assert r.status_code == 204
     # Subsequent get is 404.
@@ -78,9 +62,7 @@ def test_delete_chat(
     assert r.status_code == 404
 
 
-def test_unknown_chat_returns_404(
-    admin_session: httpx.Client, admin_project: str
-) -> None:
+def test_unknown_chat_returns_404(admin_session: httpx.Client, admin_project: str) -> None:
     r = admin_session.get(
         f"/v1/projects/{admin_project}/chats/00000000-0000-0000-0000-000000000000"
     )
@@ -143,32 +125,24 @@ def test_outsider_cannot_list_chats(
         assert r.status_code == 404
 
 
-def test_chat_title_too_long_rejected(
-    admin_session: httpx.Client, admin_project: str
-) -> None:
+def test_chat_title_too_long_rejected(admin_session: httpx.Client, admin_project: str) -> None:
     too_long = "x" * 256
-    r = admin_session.post(
-        f"/v1/projects/{admin_project}/chats", json={"title": too_long}
-    )
+    r = admin_session.post(f"/v1/projects/{admin_project}/chats", json={"title": too_long})
     # Pydantic's max_length=255 catches it before the service does → 422.
     assert r.status_code == 422
 
 
-def test_list_orders_recent_first(
-    admin_session: httpx.Client, admin_project: str
-) -> None:
+def test_list_orders_recent_first(admin_session: httpx.Client, admin_project: str) -> None:
     """Chats are returned newest-updated first (sidebar ordering)."""
-    a = admin_session.post(
-        f"/v1/projects/{admin_project}/chats", json={"title": "First"}
-    ).json()["id"]
-    b = admin_session.post(
-        f"/v1/projects/{admin_project}/chats", json={"title": "Second"}
-    ).json()["id"]
+    a = admin_session.post(f"/v1/projects/{admin_project}/chats", json={"title": "First"}).json()[
+        "id"
+    ]
+    b = admin_session.post(f"/v1/projects/{admin_project}/chats", json={"title": "Second"}).json()[
+        "id"
+    ]
     # Touch `a` by renaming to push it back to the top.
     admin_session.patch(
         f"/v1/projects/{admin_project}/chats/{a}", json={"title": "First (renamed)"}
     ).raise_for_status()
     listing = admin_session.get(f"/v1/projects/{admin_project}/chats").json()
     assert [c["id"] for c in listing[:2]] == [a, b]
-
-

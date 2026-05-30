@@ -27,16 +27,12 @@ depends_on: Union[str, Sequence[str], None] = None
 
 def upgrade() -> None:
     op.alter_column("users", "password_hash", existing_type=sa.String(255), nullable=True)
-    op.add_column(
-        "users", sa.Column("activation_token", sa.String(64), nullable=True)
-    )
+    op.add_column("users", sa.Column("activation_token", sa.String(64), nullable=True))
     op.add_column(
         "users",
         sa.Column("activation_token_expires_at", sa.DateTime(timezone=True), nullable=True),
     )
-    op.add_column(
-        "users", sa.Column("activated_at", sa.DateTime(timezone=True), nullable=True)
-    )
+    op.add_column("users", sa.Column("activated_at", sa.DateTime(timezone=True), nullable=True))
     # Partial unique index so multiple NULL tokens are allowed but live tokens are unique.
     op.execute(
         "CREATE UNIQUE INDEX uq_users_activation_token "

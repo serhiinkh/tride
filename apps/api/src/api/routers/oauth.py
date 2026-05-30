@@ -77,8 +77,7 @@ def get_request(
         ),
         scopes=dto.scopes,
         projects=[
-            OAuthProjectOut(id=p.id, slug=p.slug, name=p.name, role=p.role)
-            for p in dto.projects
+            OAuthProjectOut(id=p.id, slug=p.slug, name=p.name, role=p.role) for p in dto.projects
         ],
         expires_at=dto.expires_at.isoformat(),
     )

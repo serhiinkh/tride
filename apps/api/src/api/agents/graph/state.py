@@ -24,11 +24,11 @@ from engine.dto import CitationDTO, ToolEventDTO
 
 Intent = Literal[
     "specific_fact",  # name lookup, definitional Q ("who is X")
-    "overview",       # corpus-level summary ("what's this project about")
-    "deep_dive",      # one named document
-    "comparison",     # comparing 2+ things
-    "follow_up",      # refers back to the previous turn
-    "no_op",          # chitchat / already-answered
+    "overview",  # corpus-level summary ("what's this project about")
+    "deep_dive",  # one named document
+    "comparison",  # comparing 2+ things
+    "follow_up",  # refers back to the previous turn
+    "no_op",  # chitchat / already-answered
 ]
 
 

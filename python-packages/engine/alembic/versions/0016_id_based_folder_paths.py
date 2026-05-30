@@ -39,11 +39,7 @@ def downgrade() -> None:
 
 def _rewrite_paths(*, id_based: bool) -> None:
     conn = op.get_bind()
-    rows = list(
-        conn.execute(
-            sa.text("SELECT id, parent_folder_id, name FROM folders")
-        ).mappings()
-    )
+    rows = list(conn.execute(sa.text("SELECT id, parent_folder_id, name FROM folders")).mappings())
     by_id = {row["id"]: row for row in rows}
     cache: dict[object, str] = {}
 

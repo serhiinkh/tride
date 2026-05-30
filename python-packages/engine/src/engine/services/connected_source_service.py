@@ -273,8 +273,8 @@ class ConnectedSourceService:
             source.encrypted_credentials = encrypt_text(json.dumps(credentials))
             source.credential_metadata = _credential_metadata(credentials)
             seen_external_ids: set[str] = set()
-            ignored_file_external_ids, ignored_folder_external_ids = (
-                self._ignored_external_ids(source)
+            ignored_file_external_ids, ignored_folder_external_ids = self._ignored_external_ids(
+                source
             )
 
             for connector_folder in connector_folders:

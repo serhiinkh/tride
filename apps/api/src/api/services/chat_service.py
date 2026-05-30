@@ -87,9 +87,7 @@ class ChatService:
 
     # --- CRUD ---
 
-    def create(
-        self, *, project_id: UUID, user_id: UUID, title: str | None = None
-    ) -> ChatDTO:
+    def create(self, *, project_id: UUID, user_id: UUID, title: str | None = None) -> ChatDTO:
         chat = Chat(project_id=project_id, user_id=user_id)
         if title is not None:
             self._validate_title(title)
@@ -99,10 +97,7 @@ class ChatService:
         return ChatDTO.model_validate(chat)
 
     def list(self, *, project_id: UUID, user_id: UUID) -> list[ChatDTO]:
-        return [
-            ChatDTO.model_validate(c)
-            for c in self._chats.list_for_user(project_id, user_id)
-        ]
+        return [ChatDTO.model_validate(c) for c in self._chats.list_for_user(project_id, user_id)]
 
     def get(self, *, project_id: UUID, chat_id: UUID, requester_user_id: UUID) -> ChatDTO:
         chat = self._load_owned(project_id, chat_id, requester_user_id)
@@ -321,6 +316,7 @@ class ChatService:
         if len(title) > _TITLE_MAX:
             raise ChatTitleTooLongError(f"title exceeds {_TITLE_MAX} chars")
 
+
 def _to_llm_messages(prior: list[ChatMessage]) -> list[LlmMessage]:
     """Convert prior chat history (DB rows) into the LlmMessage form the
     agent's protocol expects. We only carry the most recent
@@ -366,9 +362,7 @@ def _message_to_dto(message) -> ChatMessageDTO:
     auto-coerce dicts inside JSONB columns into nested models, so do it
     explicitly."""
     citations = (
-        [CitationDTO.model_validate(c) for c in message.citations]
-        if message.citations
-        else None
+        [CitationDTO.model_validate(c) for c in message.citations] if message.citations else None
     )
     tool_events = (
         [ToolEventDTO.model_validate(e) for e in message.tool_events]

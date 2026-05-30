@@ -54,9 +54,7 @@ def upgrade() -> None:
         "project_tokens",
         ["created_by_user_id"],
     )
-    op.create_unique_constraint(
-        "uq_project_tokens_token_hash", "project_tokens", ["token_hash"]
-    )
+    op.create_unique_constraint("uq_project_tokens_token_hash", "project_tokens", ["token_hash"])
 
 
 def downgrade() -> None:

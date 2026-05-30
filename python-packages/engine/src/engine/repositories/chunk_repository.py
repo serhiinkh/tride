@@ -65,9 +65,7 @@ class ChunkRepository:
         if store_id is not None:
             stmt = stmt.where(Chunk.store_id == store_id)
         if active_only:
-            stmt = stmt.join(File, File.id == StoreFile.file_id).where(
-                File.archived_at.is_(None)
-            )
+            stmt = stmt.join(File, File.id == StoreFile.file_id).where(File.archived_at.is_(None))
         return list(self._s.execute(stmt).scalars())
 
     def find_around(
@@ -86,9 +84,7 @@ class ChunkRepository:
         to the project. Anchor + neighbours come from the same StoreFile so
         we don't mix chunks from a re-ingested attachment.
         """
-        anchor_stmt = select(Chunk).where(
-            Chunk.id == chunk_id, Chunk.project_id == project_id
-        )
+        anchor_stmt = select(Chunk).where(Chunk.id == chunk_id, Chunk.project_id == project_id)
         if active_only:
             anchor_stmt = (
                 anchor_stmt.join(StoreFile, StoreFile.id == Chunk.store_file_id)

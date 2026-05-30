@@ -27,19 +27,13 @@ def test_non_member_gets_404_on_project_get(
     assert r.status_code == 404
 
 
-def test_non_member_cannot_list_files(
-    outsider_session: httpx.Client, admin_project: str
-) -> None:
+def test_non_member_cannot_list_files(outsider_session: httpx.Client, admin_project: str) -> None:
     r = outsider_session.get(f"/v1/projects/{admin_project}/files")
     assert r.status_code == 404
 
 
-def test_non_member_cannot_search(
-    outsider_session: httpx.Client, admin_project: str
-) -> None:
-    r = outsider_session.post(
-        f"/v1/projects/{admin_project}/search", json={"query": "anything"}
-    )
+def test_non_member_cannot_search(outsider_session: httpx.Client, admin_project: str) -> None:
+    r = outsider_session.post(f"/v1/projects/{admin_project}/search", json={"query": "anything"})
     assert r.status_code == 404
 
 

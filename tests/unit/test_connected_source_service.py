@@ -64,9 +64,7 @@ def test_sync_source_creates_connector_file_and_queues_ingestion() -> None:
     assert items.added[0].sync_status == "synced"
     assert items.added[1].item_type == "file"
     assert items.added[1].sync_status == "synced"
-    assert queue.enqueued == [
-        ("ingest_job", {"store_file_id": str(store_files.added[0].id)})
-    ]
+    assert queue.enqueued == [("ingest_job", {"store_file_id": str(store_files.added[0].id)})]
 
 
 def _source(project_id: UUID) -> SimpleNamespace:
@@ -299,11 +297,7 @@ class FakeConnectedSourceItemRepository:
         self.by_external_id[item.external_id] = item
 
     def list_by_source(self, connected_source_id: UUID):
-        return [
-            item
-            for item in self.rows
-            if item.connected_source_id == connected_source_id
-        ]
+        return [item for item in self.rows if item.connected_source_id == connected_source_id]
 
 
 class FakeFileRepository:

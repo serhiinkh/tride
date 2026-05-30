@@ -43,9 +43,7 @@ class ConnectorProvider(Protocol):
 
     def authorization_url(self, *, state: str) -> str: ...
 
-    def exchange_code(
-        self, code: str, *, redirect_uri: str | None = None
-    ) -> dict[str, Any]: ...
+    def exchange_code(self, code: str, *, redirect_uri: str | None = None) -> dict[str, Any]: ...
 
     def list_items(
         self, *, credentials: dict[str, Any], root_external_id: str

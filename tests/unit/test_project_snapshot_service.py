@@ -13,25 +13,27 @@ def test_snapshot_lists_active_files_with_citations_and_summaries() -> None:
     active_file_id = uuid4()
     archived_file_id = uuid4()
     service = ProjectSnapshotService.__new__(ProjectSnapshotService)
-    service._files = FakeFileService([
-        _file(
-            project_id,
-            active_file_id,
-            filename="plan.md",
-            folder_display_path="/Docs",
-            sha="a" * 64,
-            label="planning",
-            summary="Current project plan.  With extra whitespace.",
-        ),
-        _file(
-            project_id,
-            archived_file_id,
-            filename="old.md",
-            folder_display_path="/Archive",
-            sha="b" * 64,
-            archived_at=datetime(2026, 5, 17, tzinfo=timezone.utc),
-        ),
-    ])
+    service._files = FakeFileService(
+        [
+            _file(
+                project_id,
+                active_file_id,
+                filename="plan.md",
+                folder_display_path="/Docs",
+                sha="a" * 64,
+                label="planning",
+                summary="Current project plan.  With extra whitespace.",
+            ),
+            _file(
+                project_id,
+                archived_file_id,
+                filename="old.md",
+                folder_display_path="/Archive",
+                sha="b" * 64,
+                archived_at=datetime(2026, 5, 17, tzinfo=timezone.utc),
+            ),
+        ]
+    )
     service._suggested_updates = FakeSuggestedUpdateRepository([])
 
     snapshot = service.build(project_id)
@@ -52,22 +54,26 @@ def test_snapshot_includes_open_suggested_updates_as_warnings() -> None:
     file_id = uuid4()
     suggested_update_id = uuid4()
     service = ProjectSnapshotService.__new__(ProjectSnapshotService)
-    service._files = FakeFileService([
-        _file(
-            project_id,
-            file_id,
-            filename="goals.md",
-            folder_display_path="/",
-            sha="a" * 64,
-        )
-    ])
-    service._suggested_updates = FakeSuggestedUpdateRepository([
-        SimpleNamespace(
-            id=suggested_update_id,
-            target_file_id=file_id,
-            title="Resolve conflicting milestone dates",
-        )
-    ])
+    service._files = FakeFileService(
+        [
+            _file(
+                project_id,
+                file_id,
+                filename="goals.md",
+                folder_display_path="/",
+                sha="a" * 64,
+            )
+        ]
+    )
+    service._suggested_updates = FakeSuggestedUpdateRepository(
+        [
+            SimpleNamespace(
+                id=suggested_update_id,
+                target_file_id=file_id,
+                title="Resolve conflicting milestone dates",
+            )
+        ]
+    )
 
     snapshot = service.build(project_id)
 

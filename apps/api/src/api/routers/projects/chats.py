@@ -94,7 +94,9 @@ def delete_chat(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "chat not found")
 
 
-@router.post("/{chat_id}/messages", response_model=MessagePairOut, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/{chat_id}/messages", response_model=MessagePairOut, status_code=status.HTTP_201_CREATED
+)
 def send_message(
     chat_id: UUID,
     body: SendMessageRequest,
@@ -221,14 +223,10 @@ def _message_to_out(dto: ChatMessageDTO) -> ChatMessageOut:
         role=dto.role,
         content=dto.content,
         citations=(
-            [CitationOut(**c.model_dump()) for c in dto.citations]
-            if dto.citations
-            else None
+            [CitationOut(**c.model_dump()) for c in dto.citations] if dto.citations else None
         ),
         tool_events=(
-            [ToolEventOut(**e.model_dump()) for e in dto.tool_events]
-            if dto.tool_events
-            else None
+            [ToolEventOut(**e.model_dump()) for e in dto.tool_events] if dto.tool_events else None
         ),
         created_at=dto.created_at,
     )

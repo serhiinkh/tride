@@ -31,11 +31,7 @@ class SuggestedUpdateRepository:
         stmt = select(SuggestedUpdate).where(SuggestedUpdate.project_id == project_id)
         if status is not None:
             stmt = stmt.where(SuggestedUpdate.status == status)
-        return list(
-            self._s.execute(
-                stmt.order_by(SuggestedUpdate.created_at.desc())
-            ).scalars()
-        )
+        return list(self._s.execute(stmt.order_by(SuggestedUpdate.created_at.desc())).scalars())
 
     def set_status(
         self,

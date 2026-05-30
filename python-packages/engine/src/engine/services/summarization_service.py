@@ -88,9 +88,7 @@ class SummarizationService:
         self._store_files = StoreFileRepository(session)
         self._files = FileRepository(session)
 
-    def summarize_store_file(
-        self, store_file_id: UUID, *, force: bool = False
-    ) -> None:
+    def summarize_store_file(self, store_file_id: UUID, *, force: bool = False) -> None:
         """Generate + persist summary + label for one StoreFile.
 
         Idempotent: if `summary` is already filled, returns immediately.
@@ -122,9 +120,7 @@ class SummarizationService:
 
         file_row = self._files.get_by_id(sf.file_id)
         if file_row is None:
-            log.warning(
-                "summarize_job: file row missing for store_file %s", store_file_id
-            )
+            log.warning("summarize_job: file row missing for store_file %s", store_file_id)
             return
 
         chunks = self._chunks.list_by_store_file(store_file_id, limit=SUMMARY_MAX_CHUNKS)

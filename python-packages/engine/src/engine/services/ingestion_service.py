@@ -130,18 +130,14 @@ class IngestionService:
 
         unembedded = [r for r in rows if r.embedding is None]
         if not unembedded:
-            log.info(
-                "embed_batch_job: store_file %s batch already embedded", store_file_id
-            )
+            log.info("embed_batch_job: store_file %s batch already embedded", store_file_id)
             self._finish_batch(store_file_id, len(rows))
             return
 
         try:
             embeddings = self._embedding.embed([r.content for r in unembedded])
         except Exception as e:  # noqa: BLE001
-            log.exception(
-                "embed_batch_job: embed call failed for store_file %s", store_file_id
-            )
+            log.exception("embed_batch_job: embed call failed for store_file %s", store_file_id)
             self._store_files.mark_failed(store_file_id, f"embed failed: {e}")
             self._session.commit()
             return
@@ -161,6 +157,4 @@ class IngestionService:
         # Idempotent on the worker side (handler skips if already
         # summarized), so a duplicate Pub/Sub redelivery is harmless.
         if just_completed:
-            self._queue.enqueue(
-                "summarize_job", {"store_file_id": str(store_file_id)}
-            )
+            self._queue.enqueue("summarize_job", {"store_file_id": str(store_file_id)})

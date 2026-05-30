@@ -24,9 +24,7 @@ class ChatMessageRepository:
 
     def count_in_chat(self, chat_id: UUID) -> int:
         return self._s.execute(
-            select(func.count())
-            .select_from(ChatMessage)
-            .where(ChatMessage.chat_id == chat_id)
+            select(func.count()).select_from(ChatMessage).where(ChatMessage.chat_id == chat_id)
         ).scalar_one()
 
     def add(self, message: ChatMessage) -> None:
@@ -48,10 +46,7 @@ class ChatMessageRepository:
             .where(
                 # >= (created_at, id) — same composite ordering used by list_by_chat
                 (ChatMessage.created_at > anchor.created_at)
-                | (
-                    (ChatMessage.created_at == anchor.created_at)
-                    & (ChatMessage.id >= anchor.id)
-                )
+                | ((ChatMessage.created_at == anchor.created_at) & (ChatMessage.id >= anchor.id))
             )
         )
         return result.rowcount or 0

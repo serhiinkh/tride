@@ -242,7 +242,7 @@ def download_file(
     except FileNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "file not found")
     # RFC 5987 quoting so filenames with spaces / unicode survive the header.
-    disposition = f'attachment; filename*=UTF-8\'\'{quote(filename)}'
+    disposition = f"attachment; filename*=UTF-8''{quote(filename)}"
     return Response(
         content=data,
         media_type=mime_type,

@@ -11,9 +11,7 @@ class UserRepository:
         self._s = session
 
     def find_by_email(self, email: str) -> User | None:
-        return self._s.execute(
-            select(User).where(User.email == email)
-        ).scalar_one_or_none()
+        return self._s.execute(select(User).where(User.email == email)).scalar_one_or_none()
 
     def find_by_id(self, user_id: UUID) -> User | None:
         return self._s.get(User, user_id)

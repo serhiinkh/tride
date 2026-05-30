@@ -57,9 +57,7 @@ def rename_folder(
     svc: FolderService = Depends(get_folder_service),
 ) -> FolderOut:
     try:
-        dto = svc.rename(
-            project_id=ctx.project_id, folder_id=folder_id, new_name=body.name
-        )
+        dto = svc.rename(project_id=ctx.project_id, folder_id=folder_id, new_name=body.name)
     except FolderNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "folder not found")
     except FolderNameInvalidError as e:

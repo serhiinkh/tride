@@ -28,12 +28,8 @@ class File(Base):
     byte_size: Mapped[int] = mapped_column(BigInteger, nullable=False)
     sha256: Mapped[str] = mapped_column(String(64), nullable=False)
     storage_key: Mapped[str] = mapped_column(String(512), nullable=False)
-    source_type: Mapped[str] = mapped_column(
-        String(32), nullable=False, default="direct_upload"
-    )
+    source_type: Mapped[str] = mapped_column(String(32), nullable=False, default="direct_upload")
     source_provider: Mapped[str | None] = mapped_column(String(64), nullable=True)
     external_id: Mapped[str | None] = mapped_column(String(512), nullable=True)
     created_at: Mapped[datetime] = now_column()
-    archived_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
-    )
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

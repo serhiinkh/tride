@@ -11,9 +11,7 @@ class StoreFileRepository:
     def __init__(self, session: Session) -> None:
         self._s = session
 
-    def find_by_id_in_project(
-        self, project_id: UUID, store_file_id: UUID
-    ) -> StoreFile | None:
+    def find_by_id_in_project(self, project_id: UUID, store_file_id: UUID) -> StoreFile | None:
         return self._s.execute(
             select(StoreFile).where(
                 StoreFile.id == store_file_id,
@@ -55,9 +53,7 @@ class StoreFileRepository:
             ).scalars()
         )
 
-    def list_attached_store_ids_for_file(
-        self, project_id: UUID, file_id: UUID
-    ) -> list[UUID]:
+    def list_attached_store_ids_for_file(self, project_id: UUID, file_id: UUID) -> list[UUID]:
         return list(
             self._s.execute(
                 select(StoreFile.store_id).where(
@@ -83,16 +79,12 @@ class StoreFileRepository:
 
     def set_attributes(self, store_file_id: UUID, attributes: dict) -> None:
         self._s.execute(
-            update(StoreFile)
-            .where(StoreFile.id == store_file_id)
-            .values(attributes=attributes)
+            update(StoreFile).where(StoreFile.id == store_file_id).values(attributes=attributes)
         )
 
     def set_pending_chunk_count(self, store_file_id: UUID, count: int) -> None:
         self._s.execute(
-            update(StoreFile)
-            .where(StoreFile.id == store_file_id)
-            .values(pending_chunk_count=count)
+            update(StoreFile).where(StoreFile.id == store_file_id).values(pending_chunk_count=count)
         )
 
     def decrement_pending(self, store_file_id: UUID, by: int) -> int:
@@ -119,9 +111,7 @@ class StoreFileRepository:
             .values(status="failed", error=error)
         )
 
-    def set_summary_label(
-        self, store_file_id: UUID, summary: str, label: str
-    ) -> None:
+    def set_summary_label(self, store_file_id: UUID, summary: str, label: str) -> None:
         """Persist the auto-generated summary + label, clearing any prior
         `summary_error` so the row reflects the latest successful
         attempt. Run by the `summarize_job` worker handler and the
@@ -142,23 +132,17 @@ class StoreFileRepository:
             .values(summary_error=error[:1000])
         )
 
-    def list_completed_without_summary(
-        self, project_id: UUID | None = None
-    ) -> list[StoreFile]:
+    def list_completed_without_summary(self, project_id: UUID | None = None) -> list[StoreFile]:
         """Backfill target: files that have never been successfully
         summarized. Includes both never-attempted and
         attempted-then-failed (so a single backfill run sweeps both).
         `project_id=None` scans every project."""
-        stmt = select(StoreFile).where(
-            StoreFile.status == "completed", StoreFile.summary.is_(None)
-        )
+        stmt = select(StoreFile).where(StoreFile.status == "completed", StoreFile.summary.is_(None))
         if project_id is not None:
             stmt = stmt.where(StoreFile.project_id == project_id)
         return list(self._s.execute(stmt).scalars())
 
-    def list_summary_failed(
-        self, project_id: UUID | None = None
-    ) -> list[StoreFile]:
+    def list_summary_failed(self, project_id: UUID | None = None) -> list[StoreFile]:
         """Backfill target for the `--retry-failed` mode: only files
         where summarization was attempted and failed (summary_error is
         set). Lets operators sweep failures specifically without

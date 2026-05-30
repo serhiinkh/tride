@@ -45,9 +45,7 @@ def test_invite_unknown_email_creates_pending_user(
     assert body["activation_url"] and "token=" in body["activation_url"]
 
 
-def test_pending_member_shows_in_list(
-    admin_session: httpx.Client, admin_project: str
-) -> None:
+def test_pending_member_shows_in_list(admin_session: httpx.Client, admin_project: str) -> None:
     email = f"pending-{secrets.token_hex(4)}@example.com"
     admin_session.post(
         f"/v1/projects/{admin_project}/members", json={"email": email}
@@ -58,9 +56,7 @@ def test_pending_member_shows_in_list(
     assert pending[0]["is_pending"] is True
 
 
-def test_list_members_includes_owner(
-    admin_session: httpx.Client, admin_project: str
-) -> None:
+def test_list_members_includes_owner(admin_session: httpx.Client, admin_project: str) -> None:
     r = admin_session.get(f"/v1/projects/{admin_project}/members")
     assert r.status_code == 200
     members = r.json()
@@ -68,16 +64,12 @@ def test_list_members_includes_owner(
     assert any(m["role"] == "owner" for m in members)
 
 
-def test_cannot_remove_last_owner(
-    admin_session: httpx.Client, admin_project: str
-) -> None:
+def test_cannot_remove_last_owner(admin_session: httpx.Client, admin_project: str) -> None:
     """Find the (only) owner and try to remove them."""
     members = admin_session.get(f"/v1/projects/{admin_project}/members").json()
     owners = [m for m in members if m["role"] == "owner"]
     assert len(owners) == 1
-    r = admin_session.delete(
-        f"/v1/projects/{admin_project}/members/{owners[0]['user_id']}"
-    )
+    r = admin_session.delete(f"/v1/projects/{admin_project}/members/{owners[0]['user_id']}")
     assert r.status_code == 409
 
 
@@ -91,22 +83,16 @@ def test_remove_member_succeeds(
         f"/v1/projects/{admin_project}/members",
         json={"email": user["email"]},
     ).raise_for_status()
-    r = admin_session.delete(
-        f"/v1/projects/{admin_project}/members/{user['id']}"
-    )
+    r = admin_session.delete(f"/v1/projects/{admin_project}/members/{user['id']}")
     assert r.status_code == 204
 
 
-def test_invite_same_email_twice_is_409(
-    admin_session: httpx.Client, admin_project: str
-) -> None:
+def test_invite_same_email_twice_is_409(admin_session: httpx.Client, admin_project: str) -> None:
     email = f"dup-{secrets.token_hex(4)}@example.com"
     admin_session.post(
         f"/v1/projects/{admin_project}/members", json={"email": email}
     ).raise_for_status()
-    r = admin_session.post(
-        f"/v1/projects/{admin_project}/members", json={"email": email}
-    )
+    r = admin_session.post(f"/v1/projects/{admin_project}/members", json={"email": email})
     assert r.status_code == 409
 
 
@@ -115,17 +101,13 @@ def test_resend_invite_returns_fresh_link(
 ) -> None:
     """Resending an invite invalidates the old token and issues a new one."""
     email = f"resend-{secrets.token_hex(4)}@example.com"
-    invite = admin_session.post(
-        f"/v1/projects/{admin_project}/members", json={"email": email}
-    )
+    invite = admin_session.post(f"/v1/projects/{admin_project}/members", json={"email": email})
     invite.raise_for_status()
     body = invite.json()
     user_id = body["user_id"]
     old_token = body["activation_url"].split("token=", 1)[1]
 
-    resend = admin_session.post(
-        f"/v1/projects/{admin_project}/members/{user_id}/resend-invite"
-    )
+    resend = admin_session.post(f"/v1/projects/{admin_project}/members/{user_id}/resend-invite")
     assert resend.status_code == 200, resend.text
     new_token = resend.json()["activation_url"].split("token=", 1)[1]
     assert new_token != old_token
@@ -145,7 +127,5 @@ def test_resend_invite_for_activated_user_is_409(
     admin_session.post(
         f"/v1/projects/{admin_project}/members", json={"email": user["email"]}
     ).raise_for_status()
-    r = admin_session.post(
-        f"/v1/projects/{admin_project}/members/{user['id']}/resend-invite"
-    )
+    r = admin_session.post(f"/v1/projects/{admin_project}/members/{user['id']}/resend-invite")
     assert r.status_code == 409

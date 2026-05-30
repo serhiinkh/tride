@@ -12,8 +12,6 @@ from pathlib import Path
 from docling.document_converter import DocumentConverter
 
 sample = Path("/tmp/warm.html")
-sample.write_text(
-    "<html><body><h1>warm</h1><p>warm up the docling pipeline.</p></body></html>"
-)
+sample.write_text("<html><body><h1>warm</h1><p>warm up the docling pipeline.</p></body></html>")
 
 DocumentConverter().convert(str(sample))

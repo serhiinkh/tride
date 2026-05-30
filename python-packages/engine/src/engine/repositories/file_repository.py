@@ -11,17 +11,13 @@ class FileRepository:
     def __init__(self, session: Session) -> None:
         self._s = session
 
-    def list_by_project(
-        self, project_id: UUID, *, active_only: bool = False
-    ) -> list[File]:
+    def list_by_project(self, project_id: UUID, *, active_only: bool = False) -> list[File]:
         stmt = select(File).where(File.project_id == project_id)
         if active_only:
             stmt = stmt.where(File.archived_at.is_(None))
         return list(self._s.execute(stmt.order_by(File.created_at.desc())).scalars())
 
-    def get(
-        self, project_id: UUID, file_id: UUID, *, active_only: bool = False
-    ) -> File | None:
+    def get(self, project_id: UUID, file_id: UUID, *, active_only: bool = False) -> File | None:
         stmt = select(File).where(File.id == file_id, File.project_id == project_id)
         if active_only:
             stmt = stmt.where(File.archived_at.is_(None))
@@ -37,9 +33,7 @@ class FileRepository:
         filenames in one round-trip rather than N."""
         if not file_ids:
             return []
-        return list(
-            self._s.execute(select(File).where(File.id.in_(file_ids))).scalars()
-        )
+        return list(self._s.execute(select(File).where(File.id.in_(file_ids))).scalars())
 
     def add(self, file: File) -> None:
         self._s.add(file)

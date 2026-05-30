@@ -109,11 +109,7 @@ def _render_markdown(
     if warnings:
         lines.append("## Warnings")
         for warning in warnings:
-            target = (
-                f" file={warning.target_file_id}"
-                if warning.target_file_id is not None
-                else ""
-            )
+            target = f" file={warning.target_file_id}" if warning.target_file_id is not None else ""
             lines.append(f"- {warning.message}{target}")
         lines.append("")
 
@@ -125,9 +121,7 @@ def _render_markdown(
     for file in files:
         path = _display_file_path(file)
         label = f"; label={file.label}" if file.label else ""
-        provider = (
-            f"; provider={file.source_provider}" if file.source_provider else ""
-        )
+        provider = f"; provider={file.source_provider}" if file.source_provider else ""
         lines.append(
             f"- [file:{file.file_id}] `{path}` "
             f"(source={file.source_type}{provider}; sha256={file.sha256}{label})"

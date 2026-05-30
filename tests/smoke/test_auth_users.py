@@ -92,22 +92,16 @@ def test_register_after_bootstrap_returns_403(api_url: str) -> None:
     assert r.status_code == 403
 
 
-def test_invitation_flow_end_to_end(
-    api_url: str, admin_session: httpx.Client
-) -> None:
+def test_invitation_flow_end_to_end(api_url: str, admin_session: httpx.Client) -> None:
     """Admin invites via project members → invitee resolves token → activates → can log in."""
     email = f"invitee-{secrets.token_hex(4)}@example.com"
     password = "invited-user-pass-12345"
 
-    proj = admin_session.post(
-        "/v1/projects", json={"name": f"invite-test-{secrets.token_hex(3)}"}
-    )
+    proj = admin_session.post("/v1/projects", json={"name": f"invite-test-{secrets.token_hex(3)}"})
     proj.raise_for_status()
     pid = proj.json()["id"]
     try:
-        inv = admin_session.post(
-            f"/v1/projects/{pid}/members", json={"email": email}
-        )
+        inv = admin_session.post(f"/v1/projects/{pid}/members", json={"email": email})
         assert inv.status_code == 201, inv.text
         body = inv.json()
         assert body["is_pending"] is True
@@ -145,9 +139,7 @@ def test_invitation_flow_end_to_end(
 
         # User can now log in.
         with httpx.Client(base_url=api_url, timeout=10.0) as client:
-            r = client.post(
-                "/v1/auth/login", json={"email": email, "password": password}
-            )
+            r = client.post("/v1/auth/login", json={"email": email, "password": password})
             assert r.status_code == 200
     finally:
         admin_session.delete(f"/v1/projects/{pid}")

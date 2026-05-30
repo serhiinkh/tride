@@ -97,9 +97,7 @@ def searcher_node(
 # --- Walker -----------------------------------------------------------
 
 
-def walker_node(
-    state: AgentState, config: RunnableConfig, writer: StreamWriter
-) -> dict[str, Any]:
+def walker_node(state: AgentState, config: RunnableConfig, writer: StreamWriter) -> dict[str, Any]:
     """Map the corpus shape (folders + files) so the synthesizer
     understands what's available, and so the deep_diver knows which
     files to read in full. Used for `overview` and `comparison` (both
@@ -141,8 +139,7 @@ def walker_node(
     # files, just not under the planner's guessed label.
     if label and files_result.get("count", 0) == 0:
         log.info(
-            "graph.walker: label=%r matched 0 files, falling back to "
-            "unfiltered list",
+            "graph.walker: label=%r matched 0 files, falling back to unfiltered list",
             label,
         )
         files_result = run_tool(
@@ -156,8 +153,7 @@ def walker_node(
 
     summary = (
         f"mapped {len(folders_result.get('folders', []))} folders, "
-        f"{files_result.get('count', 0)} files"
-        + (f" (label={label!r})" if label else "")
+        f"{files_result.get('count', 0)} files" + (f" (label={label!r})" if label else "")
     )
     log.info("graph.walker: %s", summary)
 

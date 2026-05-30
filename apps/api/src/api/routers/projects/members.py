@@ -34,9 +34,7 @@ def invite_member(
     svc: ProjectService = Depends(get_project_service),
 ) -> MemberOut:
     try:
-        dto, activation_token = svc.add_member(
-            project_id=member.project_id, email=body.email
-        )
+        dto, activation_token = svc.add_member(project_id=member.project_id, email=body.email)
     except MemberAlreadyExistsError:
         raise HTTPException(status.HTTP_409_CONFLICT, "user is already a member")
 
@@ -45,7 +43,9 @@ def invite_member(
         activation_url = f"{get_settings().web_base_url}/register?token={activation_token}"
         log.info(
             "invitation: project=%s email=%s activation_url=%s",
-            member.project_id, body.email, activation_url,
+            member.project_id,
+            body.email,
+            activation_url,
         )
     return _to_out(dto, activation_url=activation_url)
 
@@ -73,9 +73,7 @@ def resend_invite(
     if member is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "no such member")
     if not member.is_pending:
-        raise HTTPException(
-            status.HTTP_409_CONFLICT, "member is already activated"
-        )
+        raise HTTPException(status.HTTP_409_CONFLICT, "member is already activated")
 
     try:
         token = auth.regenerate_activation_token(user_id=member_user_id)
@@ -85,7 +83,9 @@ def resend_invite(
     activation_url = f"{get_settings().web_base_url}/register?token={token}"
     log.info(
         "invitation resent: project=%s email=%s activation_url=%s",
-        project_member.project_id, member.email, activation_url,
+        project_member.project_id,
+        member.email,
+        activation_url,
     )
     return ResendInviteOut(activation_url=activation_url)
 
@@ -99,9 +99,7 @@ def remove_member(
     try:
         svc.remove_member(project_id=member.project_id, user_id=member_user_id)
     except CannotRemoveLastOwnerError:
-        raise HTTPException(
-            status.HTTP_409_CONFLICT, "cannot remove the last owner of a project"
-        )
+        raise HTTPException(status.HTTP_409_CONFLICT, "cannot remove the last owner of a project")
 
 
 def _to_out(dto: ProjectMemberDTO, *, activation_url: str | None = None) -> MemberOut:

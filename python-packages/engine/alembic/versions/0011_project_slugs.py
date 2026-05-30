@@ -45,11 +45,7 @@ def upgrade() -> None:
             suffix = project_id.hex[:8]
             slug = f"{base[: 63 - len(suffix)].rstrip('-')}-{suffix}"
         used.add(slug)
-        bind.execute(
-            projects.update()
-            .where(projects.c.id == project_id)
-            .values(slug=slug)
-        )
+        bind.execute(projects.update().where(projects.c.id == project_id).values(slug=slug))
 
     op.alter_column("projects", "slug", existing_type=sa.String(length=64), nullable=False)
     op.create_index("ix_projects_slug", "projects", ["slug"], unique=True)

@@ -112,9 +112,7 @@ def _warn_if_dim_mismatch(model: str, configured_dim: int) -> None:
 AuthMode = Literal["static", "oidc_gcp"]
 
 
-def _build_openai_client(
-    *, api_key: str, base_url: str, auth_mode: AuthMode
-) -> OpenAI:
+def _build_openai_client(*, api_key: str, base_url: str, auth_mode: AuthMode) -> OpenAI:
     """Construct the OpenAI SDK client with optional GCP OIDC auth.
 
     `static` mode is the simple path: api_key is the literal Bearer

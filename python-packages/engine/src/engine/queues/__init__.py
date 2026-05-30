@@ -13,7 +13,9 @@ def get_queue() -> TaskQueue:
         return RedisQueue(s.redis_url)
     if s.queue_backend == "pubsub":
         if not s.pubsub_project or not s.pubsub_topic:
-            raise RuntimeError("PUBSUB_PROJECT and PUBSUB_TOPIC must be set for queue_backend=pubsub")
+            raise RuntimeError(
+                "PUBSUB_PROJECT and PUBSUB_TOPIC must be set for queue_backend=pubsub"
+            )
         return PubSubQueue(s.pubsub_project, s.pubsub_topic)
     raise RuntimeError(f"unknown queue backend: {s.queue_backend}")
 

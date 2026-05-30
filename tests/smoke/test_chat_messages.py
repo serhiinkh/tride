@@ -63,9 +63,7 @@ def test_send_message_returns_user_and_assistant(
     assert body["assistant"]["content"], "expected non-empty LLM response"
 
 
-def test_first_message_sets_chat_title(
-    admin_session: httpx.Client, admin_project: str
-) -> None:
+def test_first_message_sets_chat_title(admin_session: httpx.Client, admin_project: str) -> None:
     """The first user message becomes the chat's title (truncated)."""
     chat_id = _make_chat(admin_session, admin_project)
     question = "Explain the project's main objectives in detail."
@@ -74,9 +72,7 @@ def test_first_message_sets_chat_title(
         json={"content": question},
         timeout=60.0,
     ).raise_for_status()
-    chat = admin_session.get(
-        f"/v1/projects/{admin_project}/chats/{chat_id}"
-    ).json()["chat"]
+    chat = admin_session.get(f"/v1/projects/{admin_project}/chats/{chat_id}").json()["chat"]
     assert chat["title"] != "New chat"
     assert chat["title"].startswith("Explain")
 
@@ -90,18 +86,18 @@ def test_subsequent_messages_dont_change_title(
         json={"content": "First question?"},
         timeout=60.0,
     ).raise_for_status()
-    title_after_first = admin_session.get(
-        f"/v1/projects/{admin_project}/chats/{chat_id}"
-    ).json()["chat"]["title"]
+    title_after_first = admin_session.get(f"/v1/projects/{admin_project}/chats/{chat_id}").json()[
+        "chat"
+    ]["title"]
 
     admin_session.post(
         f"/v1/projects/{admin_project}/chats/{chat_id}/messages",
         json={"content": "Follow-up question?"},
         timeout=60.0,
     ).raise_for_status()
-    title_after_second = admin_session.get(
-        f"/v1/projects/{admin_project}/chats/{chat_id}"
-    ).json()["chat"]["title"]
+    title_after_second = admin_session.get(f"/v1/projects/{admin_project}/chats/{chat_id}").json()[
+        "chat"
+    ]["title"]
 
     assert title_after_first == title_after_second
 
@@ -157,9 +153,7 @@ def test_send_message_with_ingested_doc_returns_citations(
     deadline = time.time() + INGEST_TIMEOUT_SECONDS
     status = "in_progress"
     while time.time() < deadline:
-        body = admin_session.get(
-            f"/v1/projects/{admin_project}/files/{file_id}"
-        ).json()
+        body = admin_session.get(f"/v1/projects/{admin_project}/files/{file_id}").json()
         status = body["attachments"][0]["status"]
         if status in ("completed", "failed"):
             break
@@ -207,9 +201,7 @@ def test_stream_message_emits_user_then_tokens_then_assistant(
     assert events[-1]["data"]["content"], "assistant message empty"
 
     # Server-side persistence: both messages survive the stream.
-    msgs = admin_session.get(
-        f"/v1/projects/{admin_project}/chats/{chat_id}"
-    ).json()["messages"]
+    msgs = admin_session.get(f"/v1/projects/{admin_project}/chats/{chat_id}").json()["messages"]
     assert [m["role"] for m in msgs] == ["user", "assistant"]
 
 

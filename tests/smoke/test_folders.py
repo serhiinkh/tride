@@ -8,9 +8,7 @@ from io import BytesIO
 import httpx
 
 
-def test_create_root_folder(
-    admin_session: httpx.Client, admin_project: str
-) -> None:
+def test_create_root_folder(admin_session: httpx.Client, admin_project: str) -> None:
     r = admin_session.post(
         f"/v1/projects/{admin_project}/folders",
         json={"name": "Acme"},
@@ -43,32 +41,20 @@ def test_nested_folder_inherits_parent_path(
 def test_duplicate_root_folder_names_are_allowed(
     admin_session: httpx.Client, admin_project: str
 ) -> None:
-    first = admin_session.post(
-        f"/v1/projects/{admin_project}/folders", json={"name": "Beta"}
-    )
+    first = admin_session.post(f"/v1/projects/{admin_project}/folders", json={"name": "Beta"})
     first.raise_for_status()
-    second = admin_session.post(
-        f"/v1/projects/{admin_project}/folders", json={"name": "Beta"}
-    )
+    second = admin_session.post(f"/v1/projects/{admin_project}/folders", json={"name": "Beta"})
     assert second.status_code == 201, second.text
     assert second.json()["id"] != first.json()["id"]
 
 
-def test_invalid_name_with_slash_rejected(
-    admin_session: httpx.Client, admin_project: str
-) -> None:
-    r = admin_session.post(
-        f"/v1/projects/{admin_project}/folders", json={"name": "bad/name"}
-    )
+def test_invalid_name_with_slash_rejected(admin_session: httpx.Client, admin_project: str) -> None:
+    r = admin_session.post(f"/v1/projects/{admin_project}/folders", json={"name": "bad/name"})
     assert r.status_code == 422
 
 
-def test_list_folders_returns_all(
-    admin_session: httpx.Client, admin_project: str
-) -> None:
-    a = admin_session.post(
-        f"/v1/projects/{admin_project}/folders", json={"name": "A"}
-    ).json()
+def test_list_folders_returns_all(admin_session: httpx.Client, admin_project: str) -> None:
+    a = admin_session.post(f"/v1/projects/{admin_project}/folders", json={"name": "A"}).json()
     admin_session.post(
         f"/v1/projects/{admin_project}/folders",
         json={"name": "nested", "parent_folder_id": a["id"]},
@@ -84,9 +70,7 @@ def test_list_folders_returns_all(
 def test_rename_updates_display_paths_without_changing_internal_paths(
     admin_session: httpx.Client, admin_project: str
 ) -> None:
-    a = admin_session.post(
-        f"/v1/projects/{admin_project}/folders", json={"name": "A"}
-    ).json()
+    a = admin_session.post(f"/v1/projects/{admin_project}/folders", json={"name": "A"}).json()
     nested = admin_session.post(
         f"/v1/projects/{admin_project}/folders",
         json={"name": "nested", "parent_folder_id": a["id"]},
@@ -115,24 +99,17 @@ def test_rename_updates_display_paths_without_changing_internal_paths(
     assert r.json()["display_path"] == "/Alpha/"
 
     folders = {
-        f["id"]: f
-        for f in admin_session.get(
-            f"/v1/projects/{admin_project}/folders"
-        ).json()
+        f["id"]: f for f in admin_session.get(f"/v1/projects/{admin_project}/folders").json()
     }
     assert folders[nested["id"]]["path"] == f"/{a['id']}/{nested['id']}/"
     assert folders[nested["id"]]["display_path"] == "/Alpha/nested/"
 
-    file_after = admin_session.get(
-        f"/v1/projects/{admin_project}/files/{file_id}"
-    ).json()
+    file_after = admin_session.get(f"/v1/projects/{admin_project}/files/{file_id}").json()
     assert file_after["folder_path"] == f"/{a['id']}/{nested['id']}/"
     assert file_after["folder_display_path"] == "/Alpha/nested/"
 
 
-def test_delete_cascades_to_files(
-    admin_session: httpx.Client, admin_project: str
-) -> None:
+def test_delete_cascades_to_files(admin_session: httpx.Client, admin_project: str) -> None:
     folder = admin_session.post(
         f"/v1/projects/{admin_project}/folders", json={"name": "ToDelete"}
     ).json()
@@ -143,24 +120,15 @@ def test_delete_cascades_to_files(
         data={"folder_id": folder["id"]},
     ).json()["id"]
 
-    r = admin_session.delete(
-        f"/v1/projects/{admin_project}/folders/{folder['id']}"
-    )
+    r = admin_session.delete(f"/v1/projects/{admin_project}/folders/{folder['id']}")
     assert r.status_code == 204
 
     # File is gone (cascade) — explicit get returns 404.
-    assert (
-        admin_session.get(f"/v1/projects/{admin_project}/files/{file_id}").status_code
-        == 404
-    )
+    assert admin_session.get(f"/v1/projects/{admin_project}/files/{file_id}").status_code == 404
 
 
-def test_unknown_folder_returns_404(
-    admin_session: httpx.Client, admin_project: str
-) -> None:
-    r = admin_session.get(
-        f"/v1/projects/{admin_project}/folders"
-    )
+def test_unknown_folder_returns_404(admin_session: httpx.Client, admin_project: str) -> None:
+    r = admin_session.get(f"/v1/projects/{admin_project}/folders")
     r.raise_for_status()
     r = admin_session.delete(
         f"/v1/projects/{admin_project}/folders/00000000-0000-0000-0000-000000000000"
