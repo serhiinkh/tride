@@ -82,6 +82,24 @@ variable "cloudsql_connection_name" {
   default = ""
 }
 
+variable "vpc_network" {
+  description = "VPC network for Cloud Run Direct VPC egress. Empty disables VPC egress."
+  type        = string
+  default     = ""
+}
+
+variable "vpc_subnetwork" {
+  description = "VPC subnet for Cloud Run Direct VPC egress."
+  type        = string
+  default     = ""
+}
+
+variable "vpc_egress" {
+  description = "Cloud Run VPC egress setting."
+  type        = string
+  default     = "PRIVATE_RANGES_ONLY"
+}
+
 # --- GPU + large-image support (private inference services) ---
 
 variable "gpu_type" {

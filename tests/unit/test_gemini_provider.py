@@ -2,7 +2,34 @@ from __future__ import annotations
 
 import pytest
 
+from engine.config import get_settings
 import engine.providers.gemini as gemini
+import engine.providers.registry as registry
+
+
+@pytest.fixture(autouse=True)
+def clear_provider_settings() -> None:
+    get_settings.cache_clear()
+    registry.get_embedding_provider.cache_clear()
+    registry.get_llm_provider.cache_clear()
+    yield
+    get_settings.cache_clear()
+    registry.get_embedding_provider.cache_clear()
+    registry.get_llm_provider.cache_clear()
+
+
+def test_resolve_gemini_auth_prefers_configured_api_key(monkeypatch) -> None:
+    monkeypatch.setenv("GEMINI_API_KEY", "local-key")
+    monkeypatch.setenv("GCP_PROJECT_ID", "tride-497300")
+
+    assert registry.resolve_gemini_auth() == ("api_key", "local-key")
+
+
+def test_resolve_gemini_auth_uses_vertex_when_api_key_missing(monkeypatch) -> None:
+    monkeypatch.setenv("GEMINI_API_KEY", "")
+    monkeypatch.setenv("VERTEX_AI_PROJECT", "tride-497300")
+
+    assert registry.resolve_gemini_auth() == ("vertex_ai", "")
 
 
 def test_gemini_vertex_client_uses_adc_project_and_location(monkeypatch) -> None:

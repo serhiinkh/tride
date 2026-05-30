@@ -31,7 +31,9 @@ resource "google_sql_database_instance" "this" {
     }
 
     ip_configuration {
-      ipv4_enabled = true
+      ipv4_enabled                                  = var.public_ipv4_enabled
+      private_network                               = var.private_network != "" ? var.private_network : null
+      enable_private_path_for_google_cloud_services = var.private_network != "" ? var.enable_private_path_for_google_cloud_services : null
     }
   }
 }

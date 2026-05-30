@@ -2,25 +2,33 @@ from functools import lru_cache
 
 from engine.config import get_settings
 from engine.providers.base import EmbeddingProvider, LLMProvider
-from engine.providers.gemini import GeminiEmbedding, GeminiLLM
+from engine.providers.gemini import GeminiAuthMode, GeminiEmbedding, GeminiLLM
 from engine.providers.openai_compat import OpenAICompatEmbedding, OpenAICompatLLM
-from engine.secrets import get_secret_provider
+
+
+def resolve_gemini_auth() -> tuple[GeminiAuthMode, str]:
+    """Return Gemini auth mode and API key.
+
+    `GEMINI_API_KEY` is the explicit local/API-key path. When no key is
+    configured and a Vertex/GCP project is present, service-account auth is
+    used through Vertex AI.
+    """
+    s = get_settings()
+    if s.gemini_api_key:
+        return "api_key", s.gemini_api_key
+    return "vertex_ai", ""
 
 
 @lru_cache
 def get_embedding_provider() -> EmbeddingProvider:
     s = get_settings()
     if s.embedding_provider == "gemini":
-        api_key = (
-            ""
-            if s.gemini_auth_mode == "vertex_ai"
-            else s.gemini_api_key or get_secret_provider().get("gemini-api-key")
-        )
+        auth_mode, api_key = resolve_gemini_auth()
         return GeminiEmbedding(
             api_key=api_key,
             model=s.gemini_embed_model,
             dim=s.embedding_dim,
-            auth_mode=s.gemini_auth_mode,
+            auth_mode=auth_mode,
             project=s.vertex_ai_project or s.gcp_project_id,
             location=s.vertex_ai_location,
         )
@@ -32,11 +40,6 @@ def get_embedding_provider() -> EmbeddingProvider:
         api_key = (
             s.openai_embed_api_key
             or s.openai_api_key
-            or (
-                get_secret_provider().get("openai-api-key")
-                if s.openai_embed_auth_mode == "static"
-                else ""  # oidc_gcp doesn't need a literal key
-            )
         )
         return OpenAICompatEmbedding(
             api_key=api_key,
@@ -52,15 +55,11 @@ def get_embedding_provider() -> EmbeddingProvider:
 def get_llm_provider() -> LLMProvider:
     s = get_settings()
     if s.llm_provider == "gemini":
-        api_key = (
-            ""
-            if s.gemini_auth_mode == "vertex_ai"
-            else s.gemini_api_key or get_secret_provider().get("gemini-api-key")
-        )
+        auth_mode, api_key = resolve_gemini_auth()
         return GeminiLLM(
             api_key=api_key,
             model=s.gemini_llm_model,
-            auth_mode=s.gemini_auth_mode,
+            auth_mode=auth_mode,
             project=s.vertex_ai_project or s.gcp_project_id,
             location=s.vertex_ai_location,
         )
@@ -69,11 +68,6 @@ def get_llm_provider() -> LLMProvider:
         api_key = (
             s.openai_llm_api_key
             or s.openai_api_key
-            or (
-                get_secret_provider().get("openai-api-key")
-                if s.openai_llm_auth_mode == "static"
-                else ""
-            )
         )
         return OpenAICompatLLM(
             api_key=api_key,

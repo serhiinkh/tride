@@ -26,7 +26,7 @@ from typing import Any
 from langchain_core.language_models import BaseChatModel
 
 from engine.config import get_settings
-from engine.secrets import get_secret_provider
+from engine.providers import resolve_gemini_auth
 
 log = logging.getLogger(__name__)
 
@@ -42,7 +42,8 @@ def get_synthesizer_chat_model(*, thinking: bool = False) -> BaseChatModel:
     rest of the LLM surface does)."""
     s = get_settings()
     if s.llm_provider == "gemini":
-        if s.gemini_auth_mode == "vertex_ai":
+        auth_mode, _ = resolve_gemini_auth()
+        if auth_mode == "vertex_ai":
             raise RuntimeError("Vertex AI Gemini uses the direct provider path")
         return _gemini(thinking=thinking)
     if s.llm_provider == "openai_compat":
@@ -54,9 +55,10 @@ def _gemini(*, thinking: bool) -> BaseChatModel:
     from langchain_google_genai import ChatGoogleGenerativeAI  # lazy: optional dep path
 
     s = get_settings()
+    _, api_key = resolve_gemini_auth()
     kwargs: dict[str, Any] = {
         "model": s.gemini_llm_model,
-        "google_api_key": s.gemini_api_key or get_secret_provider().get("gemini-api-key"),
+        "google_api_key": api_key,
     }
     if thinking:
         # Gemini 2.x supports `thinking_budget` directly on the constructor.

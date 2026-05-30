@@ -102,6 +102,31 @@ few documents (PDF, DOCX, MD…), wait for them to flip to **Ready**,
 then start a chat. `make smoke` runs end-to-end automated tests
 against the running stack.
 
+### Environment file
+
+`.env.example` is intentionally sparse: it is split into common values and
+cloud-specific values, with explanations kept here.
+
+Common values are usable both locally and in cloud:
+
+- `API_URL`, `WEB_URL` define the app origins. Local defaults use Tride's
+  `1xxxx` port scheme; see [docs/PORTS.md](docs/PORTS.md).
+- `DATABASE_URL` is the local database path. If `CLOUD_SQL_CONNECTION_NAME` is
+  set, the app uses Cloud SQL IAM auth over private IP instead.
+- `QUEUE_BACKEND` chooses the background-job adapter (`redis` locally,
+  `pubsub` in cloud). Secrets are always read from environment variables;
+  Terraform wires Secret Manager values into Cloud Run env vars.
+- `LOCAL_STORAGE_DIR` and `GCS_BUCKET` define file byte storage. If
+  `GCS_BUCKET` is set, Tride uses Google Cloud Storage; otherwise it stores
+  files on local disk.
+- `GEMINI_*`, `OPENAI_*`, `LLM_PROVIDER`, and `EMBEDDING_PROVIDER` choose the
+  model provider. See [Switching models](#switching-models-bring-your-own).
+- `GOOGLE_DRIVE_*` values are only needed when enabling the local Google Drive
+  connector.
+
+Cloud-specific values are normally set by Terraform, not by a local `.env`:
+`CLOUD_SQL_CONNECTION_NAME`, `GCS_BUCKET`, `PUBSUB_*`, and `GCP_PROJECT_ID`.
+
 ### Optional Google Drive connector
 
 To sync selected Google Drive folders, enable the Google Drive API and
@@ -490,7 +515,8 @@ Either flip on a fresh DB or re-ingest after the switch.
 
 | Resource | Default | Private mode |
 |---|---|---|
-| Cloud SQL PostgreSQL 18 + pgvector | ✓ | ✓ |
+| Cloud SQL PostgreSQL 18 + pgvector (private IP only) | ✓ | ✓ |
+| Private VPC + Private Service Access | ✓ | ✓ |
 | Memorystore (not used today; queue is Pub/Sub) | — | — |
 | GCS bucket for files | ✓ | ✓ |
 | Pub/Sub topic + push subscription with OIDC | ✓ | ✓ |
@@ -526,11 +552,14 @@ so updating an attribute is O(1) instead of rewriting thousands of chunk rows.
 
 ### Cloud SQL auth and memory budget
 
-Cloud deploys use Cloud SQL IAM database authentication. Terraform enables
-`cloudsql.iam_authentication`, creates IAM database users for the API and
-worker service accounts, grants them `roles/cloudsql.instanceUser`, and the app
-uses the Cloud SQL Python Connector with automatic IAM auth. Local development
-still uses `DATABASE_URL`.
+Cloud deploys use Cloud SQL IAM database authentication over private IP.
+Terraform disables public IPv4 on Cloud SQL, creates a private VPC with Private
+Service Access, attaches API/worker/migration Cloud Run workloads with Direct
+VPC egress, enables `cloudsql.iam_authentication`, creates IAM database users
+for the API and worker service accounts, and grants them
+`roles/cloudsql.instanceUser`. When `CLOUD_SQL_CONNECTION_NAME` is set, the app
+uses the Cloud SQL Python Connector with automatic IAM auth over private IP.
+Without it, local development falls back to `DATABASE_URL`.
 
 The dev Cloud SQL tier defaults to PostgreSQL 18 on `db-g1-small` to keep idle
 cost down while starting new deployments on the latest supported major version.
@@ -538,6 +567,14 @@ That is enough for small projects and connector testing, but not for large vecto
 indexes. HNSW indexes benefit from memory; a rough rule is **~1.5-2 GB index per
 1M chunks at 768 dims**. Size the tier up and optionally set
 `shared_buffers_pages` in Terraform for larger corpora or production loads.
+
+### Cloud logging
+
+Cloud deploys set `LOG_FORMAT=json`. Application logs omit their own timestamp
+so Cloud Logging owns the timestamp, emit `severity` and `message`, and attach
+`logging.googleapis.com/trace` when `X-Cloud-Trace-Context` is present. Queue
+publishers carry that trace context through Pub/Sub payloads so worker logs can
+be correlated with the request that enqueued the job.
 
 ### Pub/Sub `ack_deadline_seconds = 600`
 

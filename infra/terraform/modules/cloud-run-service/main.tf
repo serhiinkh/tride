@@ -24,6 +24,17 @@ resource "google_cloud_run_v2_service" "this" {
       max_instance_count = var.max_instances
     }
 
+    dynamic "vpc_access" {
+      for_each = var.vpc_network != "" ? [1] : []
+      content {
+        egress = var.vpc_egress
+        network_interfaces {
+          network    = var.vpc_network
+          subnetwork = var.vpc_subnetwork
+        }
+      }
+    }
+
     # GPU instances need explicit gpu_zonal_redundancy_disabled = true
     # for the single-zone scheduling that the accelerator class
     # constrains us to. CPU-only services skip this entirely.

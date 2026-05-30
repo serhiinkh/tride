@@ -9,11 +9,12 @@ import threading
 import time
 
 from engine.config import get_settings
+from engine.logging import configure_logging
 from engine.queues import get_queue
 from engine.queues.redis_queue import RedisQueue
 from engine import ingestion  # noqa: F401  -- registers task handlers
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+configure_logging()
 log = logging.getLogger(__name__)
 
 

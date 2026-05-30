@@ -2,7 +2,7 @@ import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from starlette.applications import Starlette
 
 from api import mcp_server
@@ -20,9 +20,15 @@ from api.routers.projects import (
     search_router,
 )
 from engine.config import get_settings
+from engine.logging import (
+    bind_trace_context,
+    clear_trace_context,
+    configure_logging,
+    parse_cloud_trace_context,
+)
 from engine import ingestion  # noqa: F401  -- registers task handlers (worker mode needs them)
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+configure_logging()
 
 settings = get_settings()
 
@@ -49,7 +55,15 @@ def create_app() -> FastAPI:
     def healthz() -> dict[str, str]:
         return {"status": "ok"}
 
-    if settings.worker_mode:
+    @app.middleware("http")
+    async def trace_context_middleware(request: Request, call_next):
+        bind_trace_context(parse_cloud_trace_context(request.headers.get("x-cloud-trace-context")))
+        try:
+            return await call_next(request)
+        finally:
+            clear_trace_context()
+
+    if settings.internal_jobs_only:
         app.include_router(internal.router)
     else:
         app.include_router(auth.router)

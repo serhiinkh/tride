@@ -12,6 +12,7 @@ import logging
 
 from fastapi import APIRouter, HTTPException, Request, status
 
+from engine.logging import bind_trace_context, clear_trace_context, trace_context_from_dict
 from engine.queues.base import dispatch
 from engine import ingestion  # noqa: F401  -- registers task handlers
 
@@ -32,12 +33,16 @@ async def pubsub_push(request: Request):
         payload = json.loads(decoded)
         task_name = payload["task"]
         task_payload = payload.get("payload", {})
+        trace_context = trace_context_from_dict(payload.get("trace_context"))
     except (ValueError, KeyError) as e:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, f"malformed payload: {e}")
 
     try:
+        bind_trace_context(trace_context)
         dispatch(task_name, task_payload)
     except Exception:
         log.exception("task %s failed", task_name)
         # Returning 5xx triggers Pub/Sub redelivery; let it retry.
         raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, "task failed")
+    finally:
+        clear_trace_context()

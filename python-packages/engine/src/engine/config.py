@@ -10,7 +10,6 @@ class Settings(BaseSettings):
 
     # core
     database_url: str = "postgresql+psycopg://tride:tride@localhost:15432/tride"
-    database_auth_mode: Literal["url", "cloud_sql_iam"] = "url"
     cloud_sql_connection_name: str = ""
     database_name: str = "tride"
     database_user: str = ""
@@ -25,10 +24,13 @@ class Settings(BaseSettings):
     # over this limit fail fast in the worker before any embedding cost.
     max_doc_words: int = 200_000
 
+    # logging
+    log_level: str = "INFO"
+    log_format: Literal["text", "json"] = "text"
+
     # providers
     embedding_provider: Literal["gemini", "openai_compat"] = "gemini"
     llm_provider: Literal["gemini", "openai_compat"] = "gemini"
-    gemini_auth_mode: Literal["api_key", "vertex_ai"] = "api_key"
     gemini_api_key: str = ""
     gemini_embed_model: str = "gemini-embedding-001"
     gemini_llm_model: str = "gemini-2.5-flash"
@@ -74,9 +76,7 @@ class Settings(BaseSettings):
     openai_embed_auth_mode: Literal["static", "oidc_gcp"] = "static"
 
     # backends
-    storage_backend: Literal["local", "gcs"] = "local"
     queue_backend: Literal["redis", "pubsub"] = "redis"
-    secrets_backend: Literal["env", "gcp"] = "env"
     # When set, only this email is allowed to bootstrap the first admin via the
     # open-register window (users table empty). Used in cloud to pin the
     # admin slot when IAP allows many users (e.g. a whole domain). Unset
@@ -114,7 +114,6 @@ class Settings(BaseSettings):
     gcs_bucket: str = ""
     pubsub_project: str = ""
     pubsub_topic: str = "tride-jobs"
-    pubsub_oidc_audience: str = ""
     gcp_project_id: str = ""
 
     # connectors
@@ -125,8 +124,9 @@ class Settings(BaseSettings):
     google_drive_redirect_uri: str = ""
     google_drive_sync_interval_minutes: int = 6 * 60
 
-    # worker mode
-    worker_mode: bool = False
+    # Cloud Pub/Sub push receiver mode. When enabled, the FastAPI app only
+    # exposes internal job endpoints and does not mount browser/API/MCP routes.
+    internal_jobs_only: bool = False
 
 
 @lru_cache

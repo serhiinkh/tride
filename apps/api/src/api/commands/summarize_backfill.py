@@ -27,6 +27,7 @@ import time
 from uuid import UUID
 
 from engine.db import get_sessionmaker
+from engine.logging import configure_logging
 from engine.repositories import StoreFileRepository
 from engine.services import SummarizationService
 
@@ -36,10 +37,7 @@ SLEEP_BETWEEN_CALLS_S = 0.25
 
 
 def _setup_logging() -> None:
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s %(levelname)s %(name)s %(message)s",
-    )
+    configure_logging()
 
 
 def main() -> int:

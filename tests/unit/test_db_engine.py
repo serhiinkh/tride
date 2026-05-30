@@ -16,8 +16,18 @@ def test_cloud_sql_iam_engine_uses_connector_creator(monkeypatch) -> None:
             connect_calls.append({"args": args, "kwargs": kwargs})
             return object()
 
+    class FakeIPTypes:
+        PRIVATE = object()
+        PUBLIC = object()
+        PSC = object()
+
+        @classmethod
+        def __class_getitem__(cls, item: str):
+            return getattr(cls, item)
+
     connector_module = types.ModuleType("google.cloud.sql.connector")
     connector_module.Connector = lambda: FakeConnector()
+    connector_module.IPTypes = FakeIPTypes
     monkeypatch.setitem(sys.modules, "google.cloud.sql.connector", connector_module)
 
     def fake_create_engine(url: str, **kwargs):
@@ -28,7 +38,6 @@ def test_cloud_sql_iam_engine_uses_connector_creator(monkeypatch) -> None:
     monkeypatch.setattr(db, "create_engine", fake_create_engine)
 
     settings = Settings(
-        database_auth_mode="cloud_sql_iam",
         cloud_sql_connection_name="project:region:instance",
         database_name="tride",
         database_user="api@project.iam",
@@ -49,6 +58,7 @@ def test_cloud_sql_iam_engine_uses_connector_creator(monkeypatch) -> None:
                 "user": "api@project.iam",
                 "db": "tride",
                 "enable_iam_auth": True,
+                "ip_type": FakeIPTypes.PRIVATE,
             },
         }
     ]

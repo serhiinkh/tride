@@ -14,7 +14,7 @@ __all__ = ["Base", "get_engine", "get_sessionmaker", "get_session"]
 @lru_cache
 def get_engine() -> Engine:
     settings = get_settings()
-    if settings.database_auth_mode == "cloud_sql_iam":
+    if settings.cloud_sql_connection_name:
         return _cloud_sql_iam_engine(settings)
     return create_engine(
         settings.database_url,
@@ -28,12 +28,12 @@ def get_engine() -> Engine:
 
 def _cloud_sql_iam_engine(settings: Settings) -> Engine:
     if not settings.cloud_sql_connection_name:
-        raise RuntimeError("CLOUD_SQL_CONNECTION_NAME is required when DATABASE_AUTH_MODE=cloud_sql_iam")
+        raise RuntimeError("CLOUD_SQL_CONNECTION_NAME is required for Cloud SQL IAM connections")
     if not settings.database_user:
-        raise RuntimeError("DATABASE_USER is required when DATABASE_AUTH_MODE=cloud_sql_iam")
+        raise RuntimeError("DATABASE_USER is required for Cloud SQL IAM connections")
 
     # lazy: optional cloud-only dependency; local URL mode must not import it.
-    from google.cloud.sql.connector import Connector
+    from google.cloud.sql.connector import Connector, IPTypes
 
     connector = Connector()
 
@@ -44,6 +44,7 @@ def _cloud_sql_iam_engine(settings: Settings) -> Engine:
             user=settings.database_user,
             db=settings.database_name,
             enable_iam_auth=True,
+            ip_type=IPTypes.PRIVATE,
         )
 
     return create_engine(

@@ -41,6 +41,24 @@ variable "iam_service_account_emails" {
   default     = []
 }
 
+variable "public_ipv4_enabled" {
+  description = "Whether Cloud SQL gets a public IPv4 address."
+  type        = bool
+  default     = false
+}
+
+variable "private_network" {
+  description = "VPC network self link/id used for Cloud SQL private IP. Empty disables private IP."
+  type        = string
+  default     = ""
+}
+
+variable "enable_private_path_for_google_cloud_services" {
+  description = "Allow other Google Cloud services to access Cloud SQL over private IP."
+  type        = bool
+  default     = true
+}
+
 variable "shared_buffers_pages" {
   description = "Optional PostgreSQL shared_buffers value in 8KB pages. Leave null on small shared-core instances."
   type        = number

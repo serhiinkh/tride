@@ -24,7 +24,7 @@ from langgraph.types import StreamWriter
 from api.agents.graph.chat_model import get_synthesizer_chat_model
 from api.agents.graph.state import AgentState
 from engine.config import get_settings
-from engine.providers import get_llm_provider
+from engine.providers import get_llm_provider, resolve_gemini_auth
 
 log = logging.getLogger(__name__)
 
@@ -169,7 +169,8 @@ def _direct_provider_synthesizer_node(
 
 def _use_direct_provider() -> bool:
     s = get_settings()
-    return s.llm_provider == "gemini" and s.gemini_auth_mode == "vertex_ai"
+    auth_mode, _ = resolve_gemini_auth()
+    return s.llm_provider == "gemini" and auth_mode == "vertex_ai"
 
 
 def _history_messages(state: AgentState):

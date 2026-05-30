@@ -52,6 +52,7 @@ resource "google_project_service" "apis" {
     "artifactregistry.googleapis.com",
     "cloudbuild.googleapis.com",
     "cloudscheduler.googleapis.com",
+    "servicenetworking.googleapis.com",
     "aiplatform.googleapis.com", # Vertex AI Gemini via service accounts
     "apikeys.googleapis.com",    # Restricted browser key for Google Picker
     "iam.googleapis.com",
@@ -80,6 +81,42 @@ resource "google_apikeys_key" "google_drive_picker" {
       service = "picker.googleapis.com"
     }
   }
+
+  depends_on = [google_project_service.apis]
+}
+
+# --- Private network for Cloud Run -> Cloud SQL ---
+
+resource "google_compute_network" "private" {
+  project                 = var.project_id
+  name                    = "tride-private"
+  auto_create_subnetworks = false
+
+  depends_on = [google_project_service.apis]
+}
+
+resource "google_compute_subnetwork" "serverless" {
+  project                  = var.project_id
+  region                   = var.region
+  name                     = "tride-serverless"
+  network                  = google_compute_network.private.id
+  ip_cidr_range            = "10.10.0.0/24"
+  private_ip_google_access = true
+}
+
+resource "google_compute_global_address" "private_service_range" {
+  project       = var.project_id
+  name          = "tride-private-service-range"
+  purpose       = "VPC_PEERING"
+  address_type  = "INTERNAL"
+  prefix_length = 16
+  network       = google_compute_network.private.id
+}
+
+resource "google_service_networking_connection" "private_vpc_connection" {
+  network                 = google_compute_network.private.id
+  service                 = "servicenetworking.googleapis.com"
+  reserved_peering_ranges = [google_compute_global_address.private_service_range.name]
 
   depends_on = [google_project_service.apis]
 }
@@ -123,15 +160,19 @@ module "files_bucket" {
 }
 
 module "cloud_sql" {
-  source     = "../../modules/cloud-sql-postgres"
-  project_id = var.project_id
-  region     = var.region
+  source          = "../../modules/cloud-sql-postgres"
+  project_id      = var.project_id
+  region          = var.region
+  private_network = google_compute_network.private.id
   iam_service_account_emails = [
     module.iam.api_sa_email,
     module.iam.worker_sa_email,
   ]
 
-  depends_on = [google_project_service.apis]
+  depends_on = [
+    google_project_service.apis,
+    google_service_networking_connection.private_vpc_connection,
+  ]
 }
 
 resource "google_project_iam_member" "api_sql_client" {
@@ -316,7 +357,6 @@ locals {
     } : {
     LLM_PROVIDER       = "gemini"
     EMBEDDING_PROVIDER = "gemini"
-    GEMINI_AUTH_MODE   = "vertex_ai"
     GEMINI_LLM_MODEL   = "gemini-2.5-flash"
     GEMINI_EMBED_MODEL = "gemini-embedding-001"
     VERTEX_AI_PROJECT  = var.project_id
@@ -326,21 +366,20 @@ locals {
 
   shared_env = merge(local.model_env, {
     MAX_FILE_BYTES                     = "52428800"
-    STORAGE_BACKEND                    = "gcs"
     QUEUE_BACKEND                      = "pubsub"
-    SECRETS_BACKEND                    = "gcp"
     GCS_BUCKET                         = module.files_bucket.name
     PUBSUB_PROJECT                     = var.project_id
     PUBSUB_TOPIC                       = module.pubsub.topic_name
     GCP_PROJECT_ID                     = var.project_id
     WEB_BASE_URL                       = "https://${local.effective_app_domain}"
     API_BASE_URL                       = "https://${local.effective_app_domain}"
-    DATABASE_AUTH_MODE                 = "cloud_sql_iam"
     CLOUD_SQL_CONNECTION_NAME          = module.cloud_sql.connection_name
     DATABASE_NAME                      = module.cloud_sql.database_name
     DATABASE_POOL_SIZE                 = "3"
     DATABASE_MAX_OVERFLOW              = "2"
     DATABASE_POOL_RECYCLE_SECONDS      = "3300"
+    LOG_FORMAT                         = "json"
+    LOG_LEVEL                          = "INFO"
     JWT_COOKIE_SECURE                  = "true"
     GOOGLE_DRIVE_CLIENT_ID             = var.google_drive_client_id
     GOOGLE_DRIVE_PICKER_API_KEY        = google_apikeys_key.google_drive_picker.key_string
@@ -388,10 +427,11 @@ resource "google_cloud_run_v2_job" "migrate" {
       service_account = module.iam.api_sa_email
       timeout         = "600s"
 
-      volumes {
-        name = "cloudsql"
-        cloud_sql_instance {
-          instances = [module.cloud_sql.connection_name]
+      vpc_access {
+        egress = "PRIVATE_RANGES_ONLY"
+        network_interfaces {
+          network    = google_compute_network.private.name
+          subnetwork = google_compute_subnetwork.serverless.name
         }
       }
 
@@ -414,7 +454,6 @@ resource "google_cloud_run_v2_job" "migrate" {
 
         dynamic "env" {
           for_each = merge(local.shared_env, {
-            WORKER_MODE   = "false"
             DATABASE_USER = trimsuffix(module.iam.api_sa_email, ".gserviceaccount.com")
             # Migrations run as api-sa, which owns every table. Grant
             # privileges + default privileges to the other IAM DB users so
@@ -439,11 +478,6 @@ resource "google_cloud_run_v2_job" "migrate" {
             }
           }
         }
-
-        volume_mounts {
-          name       = "cloudsql"
-          mount_path = "/cloudsql"
-        }
       }
     }
   }
@@ -463,27 +497,26 @@ resource "google_cloud_run_v2_job" "migrate" {
 # api: behind the LB+IAP, no public ingress. The LB is the only
 # external entry point.
 module "api" {
-  source                   = "../../modules/cloud-run-service"
-  project_id               = var.project_id
-  region                   = var.region
-  name                     = local.api_name
-  image                    = local.api_image
-  service_account_email    = module.iam.api_sa_email
-  ingress                  = "INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER"
-  allow_unauthenticated    = false # IAP gates this at the LB; service itself stays IAM-protected
-  cpu                      = "1"
+  source                = "../../modules/cloud-run-service"
+  project_id            = var.project_id
+  region                = var.region
+  name                  = local.api_name
+  image                 = local.api_image
+  service_account_email = module.iam.api_sa_email
+  ingress               = "INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER"
+  allow_unauthenticated = false # IAP gates this at the LB; service itself stays IAM-protected
+  cpu                   = "1"
   # Chat (LangGraph + Gemini SDK + accumulated state per stream) routinely
   # exceeds 512Mi mid-request; OOM-killed instances drop in-flight SSE.
   # 1Gi gives headroom without bumping to 2 vCPU territory.
-  memory                   = "1Gi"
-  concurrency              = 40
-  max_instances            = 4
-  cloudsql_connection_name = module.cloud_sql.connection_name
+  memory         = "1Gi"
+  concurrency    = 40
+  max_instances  = 4
+  vpc_network    = google_compute_network.private.name
+  vpc_subnetwork = google_compute_subnetwork.serverless.name
 
   env = merge(local.shared_env, {
-    WORKER_MODE          = "false"
-    PUBSUB_OIDC_AUDIENCE = local.predicted_worker_url
-    DATABASE_USER        = trimsuffix(module.iam.api_sa_email, ".gserviceaccount.com")
+    DATABASE_USER = trimsuffix(module.iam.api_sa_email, ".gserviceaccount.com")
   })
   secret_env = local.api_secret_env
 
@@ -514,10 +547,12 @@ module "worker" {
   max_instances         = 5
   cpu_always_allocated  = true
   timeout_seconds       = 600
+  vpc_network           = google_compute_network.private.name
+  vpc_subnetwork        = google_compute_subnetwork.serverless.name
 
   env = merge(local.shared_env, {
-    WORKER_MODE   = "true"
-    DATABASE_USER = trimsuffix(module.iam.worker_sa_email, ".gserviceaccount.com")
+    INTERNAL_JOBS_ONLY = "true"
+    DATABASE_USER      = trimsuffix(module.iam.worker_sa_email, ".gserviceaccount.com")
   })
   secret_env = local.shared_secret_env
 

@@ -56,8 +56,20 @@ output "cloud_sql_connection_name" {
   value = module.cloud_sql.connection_name
 }
 
+output "cloud_sql_private_ip" {
+  value = module.cloud_sql.private_ip
+}
+
 output "cloud_sql_tier" {
   value = module.cloud_sql.tier
+}
+
+output "private_network" {
+  value = google_compute_network.private.name
+}
+
+output "serverless_subnetwork" {
+  value = google_compute_subnetwork.serverless.name
 }
 
 output "pubsub_topic" {
