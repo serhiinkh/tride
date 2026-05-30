@@ -9,7 +9,14 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     # core
-    database_url: str = "postgresql+psycopg://rag:rag@localhost:15432/rag"
+    database_url: str = "postgresql+psycopg://tride:tride@localhost:15432/tride"
+    database_auth_mode: Literal["url", "cloud_sql_iam"] = "url"
+    cloud_sql_connection_name: str = ""
+    database_name: str = "tride"
+    database_user: str = ""
+    database_pool_size: int = 5
+    database_max_overflow: int = 10
+    database_pool_recycle_seconds: int = 3300
     embedding_dim: int = 768
     max_file_bytes: int = 50 * 1024 * 1024
     # Hard cap on the parsed text size of a single document. Bytes-on-disk
@@ -21,9 +28,12 @@ class Settings(BaseSettings):
     # providers
     embedding_provider: Literal["gemini", "openai_compat"] = "gemini"
     llm_provider: Literal["gemini", "openai_compat"] = "gemini"
+    gemini_auth_mode: Literal["api_key", "vertex_ai"] = "api_key"
     gemini_api_key: str = ""
     gemini_embed_model: str = "gemini-embedding-001"
     gemini_llm_model: str = "gemini-2.5-flash"
+    vertex_ai_project: str = ""
+    vertex_ai_location: str = "us-central1"
 
     # openai-compatible — works for any endpoint that speaks OpenAI's
     # Chat Completions / Embeddings API: OpenAI itself, Ollama, vLLM,
@@ -67,6 +77,12 @@ class Settings(BaseSettings):
     storage_backend: Literal["local", "gcs"] = "local"
     queue_backend: Literal["redis", "pubsub"] = "redis"
     secrets_backend: Literal["env", "gcp"] = "env"
+    # When set, only this email is allowed to bootstrap the first admin via the
+    # open-register window (users table empty). Used in cloud to pin the
+    # admin slot when IAP allows many users (e.g. a whole domain). Unset
+    # in local dev → first-registrant-wins, which is fine on localhost.
+    bootstrap_admin_email: str = ""
+
     # browser session JWT (set JWT_SECRET in env for stable sessions across restarts)
     jwt_secret: str = ""
     jwt_expiry_minutes: int = 60 * 24 * 7  # one week
@@ -97,7 +113,7 @@ class Settings(BaseSettings):
     # gcp backends
     gcs_bucket: str = ""
     pubsub_project: str = ""
-    pubsub_topic: str = "rag-jobs"
+    pubsub_topic: str = "tride-jobs"
     pubsub_oidc_audience: str = ""
     gcp_project_id: str = ""
 

@@ -45,7 +45,7 @@ variable "concurrency" {
 
 variable "min_instances" {
   type    = number
-  default = 0
+  default = null
 }
 
 variable "max_instances" {
@@ -105,4 +105,3 @@ variable "ephemeral_storage" {
   type        = string
   default     = ""
 }
-

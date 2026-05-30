@@ -1,11 +1,16 @@
 output "lb_ip" {
-  description = "Public IP address of the External HTTPS LB. Point your app_domain's A record at this."
+  description = "Public IP address of the External HTTPS LB."
   value       = google_compute_global_address.lb_ip.address
+}
+
+output "app_domain" {
+  description = "Effective app domain. Uses var.app_domain when set, otherwise derives a nip.io hostname from lb_ip."
+  value       = local.effective_app_domain
 }
 
 output "app_url" {
   description = "Public app URL once DNS resolves."
-  value       = "https://${var.app_domain}"
+  value       = "https://${local.effective_app_domain}"
 }
 
 output "api_url" {
@@ -16,6 +21,11 @@ output "api_url" {
 output "worker_url" {
   description = "Cloud Run service URL for the worker (internal only)."
   value       = module.worker.uri
+}
+
+output "migration_job" {
+  description = "Cloud Run job name for Alembic migrations. Execute after deploying a new api image."
+  value       = google_cloud_run_v2_job.migrate.name
 }
 
 output "web_url" {
@@ -44,6 +54,10 @@ output "files_bucket" {
 
 output "cloud_sql_connection_name" {
   value = module.cloud_sql.connection_name
+}
+
+output "cloud_sql_tier" {
+  value = module.cloud_sql.tier
 }
 
 output "pubsub_topic" {

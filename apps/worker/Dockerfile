@@ -37,4 +37,6 @@ COPY scripts/warm_docling.py /tmp/warm_docling.py
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv run --package worker python /tmp/warm_docling.py
 
-CMD ["uv", "run", "--package", "worker", "python", "-m", "worker.main"]
+# Same reasoning as api/Dockerfile: bypass `uv run` so the container
+# doesn't re-sync the workspace on every cold start.
+CMD ["/workspace/.venv/bin/python", "-m", "worker.main"]

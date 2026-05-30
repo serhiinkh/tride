@@ -18,13 +18,13 @@ COPY packages/ui/package.json packages/ui/
 COPY packages/tsconfig/package.json packages/tsconfig/
 COPY packages/eslint-config/package.json packages/eslint-config/
 
-RUN pnpm install --frozen-lockfile --filter=@rag/web...
+RUN pnpm install --frozen-lockfile --filter=@tride/web...
 
 # Now copy sources + build.
 COPY apps/web apps/web
 COPY packages packages
 
-RUN pnpm --filter=@rag/web build
+RUN pnpm --filter=@tride/web build
 
 # ---- runtime ----
 FROM nginx:alpine

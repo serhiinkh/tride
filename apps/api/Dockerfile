@@ -41,4 +41,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 
 EXPOSE 8080
 
-CMD ["uv", "run", "--package", "api", "uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8080"]
+# Call the venv's uvicorn directly. `uv run` would re-check the workspace
+# at every container start, which on Cloud Run cold-starts adds 30-60s of
+# "Building api / Built api" before uvicorn even comes up.
+CMD ["/workspace/.venv/bin/uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8080"]

@@ -8,30 +8,48 @@ variable "region" {
 
 variable "name" {
   type    = string
-  default = "rag-pg"
+  default = "tride-pg"
 }
 
-# db-custom-2-7680 → 7.5 GB RAM. Cloud SQL Postgres allocates ~25% to
-# shared_buffers (~1.8 GB), enough to hold an HNSW index for ~1M chunks
-# at 768 dims. Size up for production loads.
+# db-g1-small is the smallest practical default for this dev stack. It is
+# cheaper than a custom 2 vCPU / 7.5 GiB instance, but still less cramped
+# than db-f1-micro for pgvector, migrations, and background ingestion.
+# Size up for larger corpora or production loads.
 variable "tier" {
   type    = string
-  default = "db-custom-2-7680"
+  default = "db-g1-small"
+}
+
+variable "edition" {
+  type    = string
+  default = "ENTERPRISE"
 }
 
 variable "database_name" {
   type    = string
-  default = "rag"
+  default = "tride"
 }
 
 variable "database_user" {
   type    = string
-  default = "rag"
+  default = "tride"
+}
+
+variable "iam_service_account_emails" {
+  description = "Service accounts allowed to log in using Cloud SQL IAM database authentication."
+  type        = list(string)
+  default     = []
+}
+
+variable "shared_buffers_pages" {
+  description = "Optional PostgreSQL shared_buffers value in 8KB pages. Leave null on small shared-core instances."
+  type        = number
+  default     = null
 }
 
 variable "database_version" {
   type    = string
-  default = "POSTGRES_16"
+  default = "POSTGRES_18"
 }
 
 variable "deletion_protection" {

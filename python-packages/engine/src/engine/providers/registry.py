@@ -11,8 +11,19 @@ from engine.secrets import get_secret_provider
 def get_embedding_provider() -> EmbeddingProvider:
     s = get_settings()
     if s.embedding_provider == "gemini":
-        api_key = s.gemini_api_key or get_secret_provider().get("gemini-api-key")
-        return GeminiEmbedding(api_key=api_key, model=s.gemini_embed_model, dim=s.embedding_dim)
+        api_key = (
+            ""
+            if s.gemini_auth_mode == "vertex_ai"
+            else s.gemini_api_key or get_secret_provider().get("gemini-api-key")
+        )
+        return GeminiEmbedding(
+            api_key=api_key,
+            model=s.gemini_embed_model,
+            dim=s.embedding_dim,
+            auth_mode=s.gemini_auth_mode,
+            project=s.vertex_ai_project or s.gcp_project_id,
+            location=s.vertex_ai_location,
+        )
     if s.embedding_provider == "openai_compat":
         # Prefer per-role override; fall back to the shared openai_*
         # defaults so single-endpoint deployments (Ollama, OpenAI Inc.)
@@ -41,8 +52,18 @@ def get_embedding_provider() -> EmbeddingProvider:
 def get_llm_provider() -> LLMProvider:
     s = get_settings()
     if s.llm_provider == "gemini":
-        api_key = s.gemini_api_key or get_secret_provider().get("gemini-api-key")
-        return GeminiLLM(api_key=api_key, model=s.gemini_llm_model)
+        api_key = (
+            ""
+            if s.gemini_auth_mode == "vertex_ai"
+            else s.gemini_api_key or get_secret_provider().get("gemini-api-key")
+        )
+        return GeminiLLM(
+            api_key=api_key,
+            model=s.gemini_llm_model,
+            auth_mode=s.gemini_auth_mode,
+            project=s.vertex_ai_project or s.gcp_project_id,
+            location=s.vertex_ai_location,
+        )
     if s.llm_provider == "openai_compat":
         base_url = s.openai_llm_base_url or s.openai_base_url
         api_key = (

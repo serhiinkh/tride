@@ -34,6 +34,8 @@ locals {
   predicted_worker_url    = "https://${local.worker_name}-${data.google_project.this.number}.${var.region}.run.app"
   predicted_inference_url = "https://${local.inference_name}-${data.google_project.this.number}.${var.region}.run.app"
   predicted_embed_url     = "https://${local.embed_name}-${data.google_project.this.number}.${var.region}.run.app"
+  nip_io_domain           = "tride-${replace(google_compute_global_address.lb_ip.address, ".", "-")}.nip.io"
+  effective_app_domain    = var.app_domain != "" ? var.app_domain : local.nip_io_domain
 }
 
 data "google_project" "this" {
@@ -49,14 +51,37 @@ resource "google_project_service" "apis" {
     "storage.googleapis.com",
     "artifactregistry.googleapis.com",
     "cloudbuild.googleapis.com",
+    "cloudscheduler.googleapis.com",
+    "aiplatform.googleapis.com", # Vertex AI Gemini via service accounts
+    "apikeys.googleapis.com",    # Restricted browser key for Google Picker
     "iam.googleapis.com",
     "iamcredentials.googleapis.com",
     "compute.googleapis.com", # LB
     "iap.googleapis.com",     # IAP
+    "drive.googleapis.com",   # Google Drive connector
+    "picker.googleapis.com",  # Google Picker UI
   ])
   project            = var.project_id
   service            = each.value
   disable_on_destroy = false
+}
+
+resource "google_apikeys_key" "google_drive_picker" {
+  project      = var.project_id
+  name         = "google-drive-picker"
+  display_name = "Tride Google Drive Picker"
+
+  restrictions {
+    browser_key_restrictions {
+      allowed_referrers = ["https://${local.effective_app_domain}/*"]
+    }
+
+    api_targets {
+      service = "picker.googleapis.com"
+    }
+  }
+
+  depends_on = [google_project_service.apis]
 }
 
 # --- Shared platform pieces (always deployed regardless of mode) ---
@@ -101,6 +126,10 @@ module "cloud_sql" {
   source     = "../../modules/cloud-sql-postgres"
   project_id = var.project_id
   region     = var.region
+  iam_service_account_emails = [
+    module.iam.api_sa_email,
+    module.iam.worker_sa_email,
+  ]
 
   depends_on = [google_project_service.apis]
 }
@@ -117,14 +146,57 @@ resource "google_project_iam_member" "worker_sql_client" {
   member  = "serviceAccount:${module.iam.worker_sa_email}"
 }
 
-# Gemini secret is created in both modes. In default mode it's used
-# by api/worker; in private mode it's just unused (cheap; ~$0.06/mo
-# per active version).
-module "secret_gemini" {
+resource "google_project_iam_member" "api_sql_instance_user" {
+  project = var.project_id
+  role    = "roles/cloudsql.instanceUser"
+  member  = "serviceAccount:${module.iam.api_sa_email}"
+}
+
+resource "google_project_iam_member" "worker_sql_instance_user" {
+  project = var.project_id
+  role    = "roles/cloudsql.instanceUser"
+  member  = "serviceAccount:${module.iam.worker_sa_email}"
+}
+
+resource "google_project_iam_member" "api_vertex_user" {
+  project = var.project_id
+  role    = "roles/aiplatform.user"
+  member  = "serviceAccount:${module.iam.api_sa_email}"
+}
+
+resource "google_project_iam_member" "worker_vertex_user" {
+  project = var.project_id
+  role    = "roles/aiplatform.user"
+  member  = "serviceAccount:${module.iam.worker_sa_email}"
+}
+
+resource "random_password" "jwt_secret" {
+  length  = 48
+  special = false
+}
+
+resource "random_password" "connector_token_secret" {
+  length  = 48
+  special = false
+}
+
+module "secret_jwt" {
   source       = "../../modules/secret-manager"
   project_id   = var.project_id
-  secret_id    = "gemini-api-key"
-  secret_value = var.gemini_api_key
+  secret_id    = "jwt-secret"
+  secret_value = var.jwt_secret != "" ? var.jwt_secret : random_password.jwt_secret.result
+  accessor_sa_emails = [
+    module.iam.api_sa_email,
+  ]
+
+  depends_on = [google_project_service.apis]
+}
+
+module "secret_connector_token" {
+  source       = "../../modules/secret-manager"
+  project_id   = var.project_id
+  secret_id    = "connector-token-secret"
+  secret_value = var.connector_token_secret != "" ? var.connector_token_secret : random_password.connector_token_secret.result
   accessor_sa_emails = [
     module.iam.api_sa_email,
     module.iam.worker_sa_email,
@@ -133,11 +205,11 @@ module "secret_gemini" {
   depends_on = [google_project_service.apis]
 }
 
-module "secret_db_password" {
+module "secret_google_drive_client_secret" {
   source       = "../../modules/secret-manager"
   project_id   = var.project_id
-  secret_id    = "db-password"
-  secret_value = module.cloud_sql.password
+  secret_id    = "google-drive-client-secret"
+  secret_value = var.google_drive_client_secret != "" ? var.google_drive_client_secret : "unused"
   accessor_sa_emails = [
     module.iam.api_sa_email,
     module.iam.worker_sa_email,
@@ -154,7 +226,46 @@ module "pubsub" {
   pusher_sa_email    = module.iam.pubsub_pusher_sa_email
   publisher_sa_emails = [
     module.iam.api_sa_email,
+    # Worker re-publishes after stage-1 (parse+chunk) to enqueue stage-2
+    # (embed_batch_job) messages, so it needs publisher rights too.
+    module.iam.worker_sa_email,
   ]
+
+  depends_on = [google_project_service.apis]
+}
+
+resource "google_pubsub_topic_iam_member" "cloud_scheduler_publisher" {
+  project = var.project_id
+  topic   = module.pubsub.topic_name
+  role    = "roles/pubsub.publisher"
+  member  = "serviceAccount:service-${data.google_project.this.number}@gcp-sa-cloudscheduler.iam.gserviceaccount.com"
+
+  depends_on = [google_project_service.apis]
+}
+
+resource "google_cloud_scheduler_job" "connected_sources_due" {
+  project     = var.project_id
+  region      = var.region
+  name        = "connected-sources-due"
+  description = "Periodically checks connected sources and queues due sync jobs."
+  schedule    = var.connected_source_due_schedule
+  time_zone   = var.cloud_scheduler_time_zone
+
+  pubsub_target {
+    topic_name = "projects/${var.project_id}/topics/${module.pubsub.topic_name}"
+    data       = base64encode(jsonencode({ task = "connected_sources_due_job", payload = {} }))
+  }
+
+  depends_on = [
+    google_project_service.apis,
+    google_pubsub_topic_iam_member.cloud_scheduler_publisher,
+  ]
+}
+
+resource "google_project_service_identity" "iap" {
+  provider = google-beta
+  project  = var.project_id
+  service  = "iap.googleapis.com"
 
   depends_on = [google_project_service.apis]
 }
@@ -167,6 +278,26 @@ resource "google_cloud_run_v2_service_iam_member" "worker_invoker" {
   member   = "serviceAccount:${module.iam.pubsub_pusher_sa_email}"
 
   depends_on = [module.worker]
+}
+
+resource "google_cloud_run_v2_service_iam_member" "iap_api_invoker" {
+  project  = var.project_id
+  location = var.region
+  name     = local.api_name
+  role     = "roles/run.invoker"
+  member   = "serviceAccount:${google_project_service_identity.iap.email}"
+
+  depends_on = [module.api]
+}
+
+resource "google_cloud_run_v2_service_iam_member" "iap_web_invoker" {
+  project  = var.project_id
+  location = var.region
+  name     = local.web_name
+  role     = "roles/run.invoker"
+  member   = "serviceAccount:${google_project_service_identity.iap.email}"
+
+  depends_on = [module.web]
 }
 
 # --- Env composition: model-mode flips the LLM/embed env block ---
@@ -185,43 +316,149 @@ locals {
     } : {
     LLM_PROVIDER       = "gemini"
     EMBEDDING_PROVIDER = "gemini"
+    GEMINI_AUTH_MODE   = "vertex_ai"
     GEMINI_LLM_MODEL   = "gemini-2.5-flash"
     GEMINI_EMBED_MODEL = "gemini-embedding-001"
+    VERTEX_AI_PROJECT  = var.project_id
+    VERTEX_AI_LOCATION = var.region
     EMBEDDING_DIM      = "768"
-    # GEMINI_API_KEY arrives via shared_secret_env (Secret Manager)
   }
 
   shared_env = merge(local.model_env, {
-    MAX_FILE_BYTES  = "52428800"
-    STORAGE_BACKEND = "gcs"
-    QUEUE_BACKEND   = "pubsub"
-    SECRETS_BACKEND = "gcp"
-    GCS_BUCKET      = module.files_bucket.name
-    PUBSUB_PROJECT  = var.project_id
-    PUBSUB_TOPIC    = module.pubsub.topic_name
-    GCP_PROJECT_ID  = var.project_id
-    WEB_BASE_URL    = "https://${var.app_domain}"
-    DATABASE_URL    = "postgresql+psycopg://${module.cloud_sql.user}:__from_secret__@/${module.cloud_sql.database_name}?host=/cloudsql/${module.cloud_sql.connection_name}"
+    MAX_FILE_BYTES                     = "52428800"
+    STORAGE_BACKEND                    = "gcs"
+    QUEUE_BACKEND                      = "pubsub"
+    SECRETS_BACKEND                    = "gcp"
+    GCS_BUCKET                         = module.files_bucket.name
+    PUBSUB_PROJECT                     = var.project_id
+    PUBSUB_TOPIC                       = module.pubsub.topic_name
+    GCP_PROJECT_ID                     = var.project_id
+    WEB_BASE_URL                       = "https://${local.effective_app_domain}"
+    API_BASE_URL                       = "https://${local.effective_app_domain}"
+    DATABASE_AUTH_MODE                 = "cloud_sql_iam"
+    CLOUD_SQL_CONNECTION_NAME          = module.cloud_sql.connection_name
+    DATABASE_NAME                      = module.cloud_sql.database_name
+    DATABASE_POOL_SIZE                 = "3"
+    DATABASE_MAX_OVERFLOW              = "2"
+    DATABASE_POOL_RECYCLE_SECONDS      = "3300"
+    JWT_COOKIE_SECURE                  = "true"
+    GOOGLE_DRIVE_CLIENT_ID             = var.google_drive_client_id
+    GOOGLE_DRIVE_PICKER_API_KEY        = google_apikeys_key.google_drive_picker.key_string
+    GOOGLE_DRIVE_REDIRECT_URI          = "https://${local.effective_app_domain}/v1/connectors/google-drive/callback"
+    GOOGLE_DRIVE_SYNC_INTERVAL_MINUTES = tostring(var.google_drive_sync_interval_minutes)
+    # Pins the first admin to a specific email during the open-register
+    # window. Without this, anyone IAP admits could race to become admin.
+    BOOTSTRAP_ADMIN_EMAIL = var.bootstrap_admin_email
   })
 
-  # Gemini API key is only meaningful in default mode. Mounting it in
-  # private mode is harmless (the code only reads it when LLM_PROVIDER
-  # == "gemini") but pointless; we conditionally include.
-  shared_secret_env = var.use_private_inference ? {} : {
-    GEMINI_API_KEY = {
-      secret_id = module.secret_gemini.secret_id
+  shared_secret_env = {
+    CONNECTOR_TOKEN_SECRET = {
+      secret_id = module.secret_connector_token.secret_id
+      version   = "latest"
+    }
+    GOOGLE_DRIVE_CLIENT_SECRET = {
+      secret_id = module.secret_google_drive_client_secret.secret_id
       version   = "latest"
     }
   }
 
+  api_secret_env = merge(local.shared_secret_env, {
+    JWT_SECRET = {
+      secret_id = module.secret_jwt.secret_id
+      version   = "latest"
+    }
+  })
+
   api_image       = "${module.artifact_registry.image_prefix}/api:${var.image_tag}"
-  worker_image    = "${module.artifact_registry.image_prefix}/worker:${var.image_tag}"
+  worker_image    = "${module.artifact_registry.image_prefix}/api:${var.image_tag}"
   web_image       = "${module.artifact_registry.image_prefix}/web:${var.web_image_tag}"
   inference_image = "${module.artifact_registry.image_prefix}/inference:${var.inference_image_tag}"
   embed_image     = "${module.artifact_registry.image_prefix}/embed:${var.embed_image_tag}"
 }
 
 # --- Cloud Run services ---
+
+resource "google_cloud_run_v2_job" "migrate" {
+  project  = var.project_id
+  location = var.region
+  name     = "migrate"
+
+  template {
+    template {
+      service_account = module.iam.api_sa_email
+      timeout         = "600s"
+
+      volumes {
+        name = "cloudsql"
+        cloud_sql_instance {
+          instances = [module.cloud_sql.connection_name]
+        }
+      }
+
+      containers {
+        image   = local.api_image
+        command = ["sh"]
+        args = [
+          "-c",
+          # Direct .venv invocation instead of `uv run` to skip the
+          # workspace re-check on every job execution (saves ~30s).
+          "cd python-packages/engine && /workspace/.venv/bin/alembic upgrade head",
+        ]
+
+        resources {
+          limits = {
+            cpu    = "1"
+            memory = "512Mi"
+          }
+        }
+
+        dynamic "env" {
+          for_each = merge(local.shared_env, {
+            WORKER_MODE   = "false"
+            DATABASE_USER = trimsuffix(module.iam.api_sa_email, ".gserviceaccount.com")
+            # Migrations run as api-sa, which owns every table. Grant
+            # privileges + default privileges to the other IAM DB users so
+            # they can read/write the same schema.
+            DATABASE_GRANT_USERS = trimsuffix(module.iam.worker_sa_email, ".gserviceaccount.com")
+          })
+          content {
+            name  = env.key
+            value = env.value
+          }
+        }
+
+        dynamic "env" {
+          for_each = local.api_secret_env
+          content {
+            name = env.key
+            value_source {
+              secret_key_ref {
+                secret  = env.value.secret_id
+                version = env.value.version
+              }
+            }
+          }
+        }
+
+        volume_mounts {
+          name       = "cloudsql"
+          mount_path = "/cloudsql"
+        }
+      }
+    }
+  }
+
+  lifecycle {
+    ignore_changes = [
+      template[0].template[0].containers[0].image,
+    ]
+  }
+
+  depends_on = [
+    module.cloud_sql,
+    module.secret_jwt,
+  ]
+}
 
 # api: behind the LB+IAP, no public ingress. The LB is the only
 # external entry point.
@@ -235,7 +472,10 @@ module "api" {
   ingress                  = "INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER"
   allow_unauthenticated    = false # IAP gates this at the LB; service itself stays IAM-protected
   cpu                      = "1"
-  memory                   = "512Mi"
+  # Chat (LangGraph + Gemini SDK + accumulated state per stream) routinely
+  # exceeds 512Mi mid-request; OOM-killed instances drop in-flight SSE.
+  # 1Gi gives headroom without bumping to 2 vCPU territory.
+  memory                   = "1Gi"
   concurrency              = 40
   max_instances            = 4
   cloudsql_connection_name = module.cloud_sql.connection_name
@@ -243,13 +483,15 @@ module "api" {
   env = merge(local.shared_env, {
     WORKER_MODE          = "false"
     PUBSUB_OIDC_AUDIENCE = local.predicted_worker_url
+    DATABASE_USER        = trimsuffix(module.iam.api_sa_email, ".gserviceaccount.com")
   })
-  secret_env = local.shared_secret_env
+  secret_env = local.api_secret_env
 
   depends_on = [
     module.cloud_sql,
-    module.secret_gemini,
-    module.secret_db_password,
+    module.secret_connector_token,
+    module.secret_google_drive_client_secret,
+    module.secret_jwt,
   ]
 }
 
@@ -274,14 +516,15 @@ module "worker" {
   timeout_seconds       = 600
 
   env = merge(local.shared_env, {
-    WORKER_MODE = "true"
+    WORKER_MODE   = "true"
+    DATABASE_USER = trimsuffix(module.iam.worker_sa_email, ".gserviceaccount.com")
   })
   secret_env = local.shared_secret_env
 
   depends_on = [
     module.cloud_sql,
-    module.secret_gemini,
-    module.secret_db_password,
+    module.secret_connector_token,
+    module.secret_google_drive_client_secret,
   ]
 }
 
@@ -395,7 +638,7 @@ resource "google_compute_managed_ssl_certificate" "cert" {
   project = var.project_id
   name    = "tride-cert"
   managed {
-    domains = [var.app_domain]
+    domains = [local.effective_app_domain]
   }
 }
 
@@ -429,10 +672,10 @@ resource "google_compute_backend_service" "api_backend" {
   name                  = "api-backend"
   protocol              = "HTTP"
   load_balancing_scheme = "EXTERNAL_MANAGED"
-  timeout_sec           = 60
   backend {
     group = google_compute_region_network_endpoint_group.api_neg.id
   }
+
   iap {
     enabled              = true
     oauth2_client_id     = var.iap_oauth_client_id
@@ -445,10 +688,10 @@ resource "google_compute_backend_service" "web_backend" {
   name                  = "web-backend"
   protocol              = "HTTP"
   load_balancing_scheme = "EXTERNAL_MANAGED"
-  timeout_sec           = 30
   backend {
     group = google_compute_region_network_endpoint_group.web_neg.id
   }
+
   iap {
     enabled              = true
     oauth2_client_id     = var.iap_oauth_client_id
@@ -462,7 +705,7 @@ resource "google_compute_url_map" "lb" {
   default_service = google_compute_backend_service.web_backend.id
 
   host_rule {
-    hosts        = [var.app_domain]
+    hosts        = [local.effective_app_domain]
     path_matcher = "main"
   }
 

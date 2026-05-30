@@ -8,7 +8,7 @@ variable "region" {
 
 variable "repository_id" {
   type    = string
-  default = "rag"
+  default = "tride"
 }
 
 variable "reader_sa_emails" {

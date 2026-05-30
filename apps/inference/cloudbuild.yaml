@@ -33,6 +33,8 @@ availableSecrets:
 
 steps:
   - name: gcr.io/cloud-builders/docker
+    env:
+      - DOCKER_BUILDKIT=1
     secretEnv: ['HF_TOKEN']
     args:
       - build

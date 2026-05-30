@@ -12,22 +12,22 @@ resource "google_sql_database_instance" "this" {
 
   settings {
     tier              = var.tier
+    edition           = var.edition
     availability_type = "ZONAL"
     disk_size         = 20
     disk_autoresize   = true
 
-    # pgvector ships with Cloud SQL Postgres 16; the alembic migration
-    # runs `CREATE EXTENSION vector` on first deploy.
     database_flags {
-      name  = "cloudsql.enable_pgvector"
+      name  = "cloudsql.iam_authentication"
       value = "on"
     }
 
-    # HNSW indexes need to live in shared_buffers for low-latency search.
-    # Default is ~25% of RAM; bump explicitly so the budget is documented.
-    database_flags {
-      name  = "shared_buffers"
-      value = "230400" # 8KB pages → ~1.8 GiB
+    dynamic "database_flags" {
+      for_each = var.shared_buffers_pages == null ? [] : [var.shared_buffers_pages]
+      content {
+        name  = "shared_buffers"
+        value = tostring(database_flags.value)
+      }
     }
 
     ip_configuration {
@@ -47,4 +47,14 @@ resource "google_sql_user" "user" {
   instance = google_sql_database_instance.this.name
   name     = var.database_user
   password = random_password.db.result
+}
+
+resource "google_sql_user" "iam_service_account_users" {
+  for_each = toset(var.iam_service_account_emails)
+
+  project        = var.project_id
+  instance       = google_sql_database_instance.this.name
+  name           = trimsuffix(each.value, ".gserviceaccount.com")
+  type           = "CLOUD_IAM_SERVICE_ACCOUNT"
+  database_roles = ["cloudsqlsuperuser"]
 }

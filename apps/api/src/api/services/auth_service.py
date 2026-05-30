@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from engine.auth.passwords import hash_password, verify_password
 from engine.auth.tokens import issue_jwt
+from engine.config import get_settings
 from engine.dto import UserDTO
 from engine.models import User
 from engine.repositories import UserRepository
@@ -62,10 +63,19 @@ class AuthService:
 
         After the first user exists, all account creation goes through the
         invitation flow (`invite` + `activate`). Direct register is closed.
+
+        In cloud (where IAP may admit a whole domain) ``BOOTSTRAP_ADMIN_EMAIL``
+        pins the admin slot — only that email can claim it during the
+        empty-users-table window. Unset = first-registrant-wins (local dev).
         """
         if not self.is_bootstrap():
             raise RegistrationClosedError(
                 "registration is invite only — ask an admin to invite you"
+            )
+        pinned = get_settings().bootstrap_admin_email.strip().lower()
+        if pinned and email.strip().lower() != pinned:
+            raise RegistrationClosedError(
+                "this deployment pins the first admin to a specific email"
             )
         if self._users.find_by_email(email) is not None:
             raise EmailAlreadyExistsError(email)

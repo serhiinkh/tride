@@ -4,16 +4,16 @@ variable "project_id" {
 
 variable "topic_name" {
   type    = string
-  default = "rag-jobs"
+  default = "tride-jobs"
 }
 
 variable "subscription_name" {
   type    = string
-  default = "rag-jobs-worker"
+  default = "tride-jobs-worker"
 }
 
 variable "push_endpoint" {
-  description = "Worker URL + path, e.g. https://rag-worker-xxx.run.app/_internal/jobs"
+  description = "Worker URL + path, e.g. https://worker-xxx.run.app/_internal/jobs"
   type        = string
 }
 

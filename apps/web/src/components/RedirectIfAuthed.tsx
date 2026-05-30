@@ -1,5 +1,6 @@
 import { Navigate, Outlet, useLocation } from "react-router-dom";
 
+import { AuthLoadingScreen } from "@/components/RequireAuth";
 import { useAuth } from "@/hooks/useAuth";
 
 type RedirectState = {
@@ -17,7 +18,7 @@ type RedirectState = {
 export function RedirectIfAuthed() {
   const { isAuthenticated, isLoading } = useAuth();
   const location = useLocation();
-  if (isLoading) return null;
+  if (isLoading) return <AuthLoadingScreen />;
   if (isAuthenticated) {
     const from = (location.state as RedirectState | null)?.from;
     const target = from?.pathname ? `${from.pathname}${from.search ?? ""}${from.hash ?? ""}` : "/projects";

@@ -7,7 +7,7 @@ from engine.queues.base import dispatch
 
 log = logging.getLogger(__name__)
 
-_QUEUE_KEY = "rag:jobs"
+_QUEUE_KEY = "tride:jobs"
 
 
 class RedisQueue:

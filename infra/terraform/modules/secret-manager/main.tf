@@ -10,6 +10,10 @@ resource "google_secret_manager_secret" "this" {
 resource "google_secret_manager_secret_version" "this" {
   secret      = google_secret_manager_secret.this.id
   secret_data = var.secret_value
+
+  lifecycle {
+    create_before_destroy = true
+  }
 }
 
 # Bind accessors at the secret level (not project) so each SA can only

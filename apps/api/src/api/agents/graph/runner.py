@@ -115,7 +115,10 @@ class GraphChatAgent:
                     event = _from_custom(payload)
                     if event is None:
                         continue
-                    if event.kind == "tool_call":
+                    if event.kind == "text_chunk":
+                        text = event.data["text"]
+                        full_text_parts.append(text)
+                    elif event.kind == "tool_call":
                         live_tool_events.append({
                             "id": event.data["id"],
                             "name": event.data["name"],
@@ -225,7 +228,7 @@ def _from_custom(payload: Any) -> AgentEvent | None:
     if not isinstance(payload, dict):
         return None
     kind = payload.get("event")
-    if kind not in ("tool_call", "tool_result", "citations"):
+    if kind not in ("text_chunk", "tool_call", "tool_result", "citations"):
         return None
     data = {k: v for k, v in payload.items() if k != "event"}
     return AgentEvent(kind, data)

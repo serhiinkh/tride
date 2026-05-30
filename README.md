@@ -69,6 +69,10 @@ HttpOnly cookie session (project-membership scoping).
 3. Click **Create API key** → pick (or create) a Google Cloud project
 4. Copy the key — you will paste it into `.env` below
 
+Restrict this key to the **Generative Language API**. For local development,
+you can leave application restrictions broad if needed, but the API restriction
+should not allow every Google API.
+
 The free tier comfortably covers the local quickstart below. See
 <https://ai.google.dev/pricing> for current limits.
 
@@ -108,8 +112,12 @@ this authorized JavaScript origin:
 http://localhost:15173
 ```
 
-Create an API key for Google Picker, then set these values in `.env`
-and restart the API + worker:
+Create an API key for Google Picker, restrict it to:
+
+- Application restriction: `http://localhost:15173/*`
+- API restriction: **Google Picker API**
+
+Then set these values in `.env` and restart the API + worker:
 
 ```env
 CONNECTOR_TOKEN_SECRET=replace-with-a-stable-random-secret
@@ -313,8 +321,10 @@ get a 403 at the load balancer **before** any Cloud Run cold-start cost.
 
 Two deployment modes from the same stack, picked by a single Terraform var:
 
-- **Default (Gemini-based)** — what most deployments use. Cheap, fast.
-  api + worker + web (SPA) services behind LB+IAP. Cost: ~$50-150/mo idle.
+- **Default (Vertex AI Gemini-based)** — what most deployments use. Cheap,
+  fast. api + worker + web (SPA) services behind LB+IAP. Cloud Run service
+  accounts call Vertex AI directly, so no Gemini API key is needed in cloud.
+  Cost: ~$50-150/mo idle.
 - **Private (opt-in)** — adds two more Cloud Run services: `inference`
   (RTX Pro 6000, 96GB VRAM, baked llama3.3:70b AWQ) and `embed`
   (CPU-only Ollama, baked bge-large). api/worker swap to the
@@ -325,50 +335,133 @@ Two deployment modes from the same stack, picked by a single Terraform var:
 
 ### One-time prerequisites
 
-1. **Pick a domain you control** (e.g. `tride.acme.com`). After the
-   first apply you'll point its A record at the LB IP.
-2. **Configure the OAuth consent screen** in the GCP console:
+1. **Pick a domain strategy.** For dev, leave `app_domain` empty and
+   Terraform will derive `tride-<lb-ip-with-dashes>.nip.io` from the reserved
+   load balancer IP. For production, set a domain you control (e.g.
+   `tride.acme.com`) and point its A record at the LB IP.
+2. **Create the Terraform state bucket.** Terraform uses a GCS backend, but
+   backend configuration is loaded before Terraform can create resources, so
+   this bucket is a bootstrap prerequisite. Use a dedicated project-owned
+   bucket, not the app files bucket:
+   ```bash
+   export PROJECT_ID=your-gcp-project-id
+   export REGION=us-central1
+
+   gcloud services enable storage.googleapis.com --project "$PROJECT_ID"
+   gcloud storage buckets create "gs://${PROJECT_ID}-terraform-state" \
+     --project "$PROJECT_ID" \
+     --location "$REGION" \
+     --uniform-bucket-level-access
+   gcloud storage buckets update "gs://${PROJECT_ID}-terraform-state" \
+     --versioning
+   ```
+   Restrict bucket IAM to the people or automation that run Terraform. Do not
+   grant app service accounts access to this bucket.
+3. **Configure the OAuth consent screen** in the GCP console:
    APIs & Services → OAuth consent screen → choose Internal (Workspace
    org) → publish.
-3. **Create an OAuth 2.0 client ID** under APIs & Services → Credentials
-   → Create Credentials → OAuth client ID → Web application. Add an
-   Authorized redirect URI of:
+4. **Create the IAP OAuth 2.0 client manually** under APIs & Services →
+   Credentials → Create Credentials → OAuth client ID → Web application. Add
+   an Authorized redirect URI of:
    `https://iap.googleapis.com/v1/oauth/clientIds/<CLIENT_ID>:handleRedirect`
    (after creating the client, come back to add the URI with its own ID).
    This step is manual because Google deprecated the IAP OAuth Admin API
-   in July 2025; can no longer be safely managed via Terraform.
+   in July 2025; it can no longer be safely managed via Terraform. Terraform
+   requires `iap_oauth_client_id`, `iap_oauth_client_secret`, and
+   `iap_allowed_members`, keeps IAP enabled on both LB backends, provisions
+   the IAP service agent, and grants that service agent Cloud Run Invoker on
+   the protected API/web services.
+   Use a dedicated client for IAP; do not reuse the Google Drive connector
+   OAuth client. Store the client ID/secret in local `terraform.tfvars`
+   (`*.tfvars` is gitignored), not in tracked files or shell history. If the
+   secret is ever pasted into chat, logs, or terminal output, rotate it in
+   Google Cloud and update `terraform.tfvars` before the next apply.
+5. **Optional: create a Google Drive connector OAuth client** if you want
+   Settings → Sources → Google Drive. This can be done after the first
+   Terraform apply, once `terraform output app_domain` is known for nip.io
+   deployments. Use a separate Web application OAuth client with:
+   - Authorized JavaScript origin: `https://<app_domain>`
+   - Authorized redirect URI: `https://<app_domain>/v1/connectors/google-drive/callback`
+   Terraform creates the Google Picker browser API key and restricts it to
+   `https://<app_domain>/*` plus the Google Picker API only.
 
-### Default deploy (Gemini)
+For a guided local setup, run:
+
+```bash
+make gcp
+# or on a fresh clone:
+make install-gcp
+```
+
+The setup command prompts for the required GCP/IAP values, initial Tride admin
+credentials, and optional Google Drive connector credentials. It writes the
+ignored local files `backend.hcl` and `terraform.tfvars`, can create or verify
+the Terraform state bucket, and stores the bootstrap admin password in Secret
+Manager so it does not go into Terraform state. Terraform creates the Google
+Picker browser API key with hostname and API restrictions.
+
+### Default deploy (Vertex AI Gemini)
 
 ```bash
 cd infra/terraform/environments/dev
-terraform init
-terraform apply \
-  -var project_id=<your-gcp-project> \
-  -var app_domain=<your.domain.com> \
-  -var iap_oauth_client_id=<from step 3> \
-  -var iap_oauth_client_secret=<from step 3> \
-  -var 'iap_allowed_members=["user:you@example.com"]' \
-  -var gemini_api_key=<your-key>
+
+# Preferred:
+make -C ../../../.. gcp
+
+# Or manually:
+# cp backend.hcl.example backend.hcl
+# cp terraform.tfvars.example terraform.tfvars
+# Edit backend.hcl + terraform.tfvars with project_id, IAP OAuth client
+# values, bootstrap admin email/name, and optional Google Drive values.
+# Store the bootstrap admin password in Secret Manager under
+# bootstrap_admin_password_secret_id.
+
+terraform init -backend-config=backend.hcl
+
+# If this environment already has local terraform.tfstate, migrate it once:
+# terraform init -migrate-state -backend-config=backend.hcl
+# After a successful migration, remove local terraform.tfstate* files.
+
+# First create the repo used by Cloud Build. Terraform still needs the
+# required IAP vars, but this target avoids creating Cloud Run services
+# before images exist.
+terraform apply -target=module.artifact_registry
+
+cd ../../../..
 
 # Build the api/worker/web images (use the included cloudbuild.yaml
 # files in apps/api, apps/worker, apps/web — one each).
-gcloud builds submit --config apps/api/cloudbuild.yaml .
-gcloud builds submit --config apps/worker/cloudbuild.yaml .
-gcloud builds submit --config apps/web/cloudbuild.yaml .
+gcloud builds submit --config apps/api/cloudbuild.yaml --substitutions _TAG=$(git rev-parse --short HEAD) .
+gcloud builds submit --config apps/worker/cloudbuild.yaml --substitutions _TAG=$(git rev-parse --short HEAD) .
+gcloud builds submit --config apps/web/cloudbuild.yaml --substitutions _TAG=$(git rev-parse --short HEAD) .
+
+cd infra/terraform/environments/dev
 
 # Wire the freshly-built tags. Get tags from `gcloud artifacts docker
 # images list us-central1-docker.pkg.dev/<project>/tride/api`.
-terraform apply -var image_tag=<api-tag> -var web_image_tag=<web-tag> ...
+terraform apply \
+  -var image_tag=$(git -C ../../../.. rev-parse --short HEAD) \
+  -var web_image_tag=$(git -C ../../../.. rev-parse --short HEAD)
 
-# Get the LB IP and point your DNS A record at it. Wait 10-60 min for
-# the managed SSL cert to provision.
+# Run schema migrations after the api image is live.
+gcloud run jobs execute migrate --region us-central1 --wait
+
+# Create the first Tride admin directly in the app database. This replaces
+# manual browser registration for cloud installs.
+gcloud run jobs execute seed-admin --region us-central1 --wait
+
+# Get the effective domain/URL. If app_domain was empty this is the
+# generated nip.io hostname. Wait 10-60 min for the managed SSL cert
+# to provision.
+terraform output app_domain
+terraform output app_url
 terraform output lb_ip
 ```
 
-Once DNS resolves and the cert provisions, hit `https://<your.domain>` in
+Once DNS resolves and the cert provisions, hit `terraform output app_url` in
 a browser. IAP redirects to Google sign-in; only allowed members can reach
-the app. Inside, register the first user (becomes admin) and start uploading.
+the app. Log in with the bootstrap admin credentials collected by `make gcp`
+and start uploading.
 
 ### Private mode (self-hosted llama3.3:70b)
 
@@ -397,11 +490,12 @@ Either flip on a fresh DB or re-ingest after the switch.
 
 | Resource | Default | Private mode |
 |---|---|---|
-| Cloud SQL Postgres + pgvector | ✓ | ✓ |
+| Cloud SQL PostgreSQL 18 + pgvector | ✓ | ✓ |
 | Memorystore (not used today; queue is Pub/Sub) | — | — |
 | GCS bucket for files | ✓ | ✓ |
 | Pub/Sub topic + push subscription with OIDC | ✓ | ✓ |
-| Secret Manager (db password, gemini key) | ✓ | ✓ |
+| Cloud Scheduler due-sync trigger for connected sources | ✓ | ✓ |
+| Secret Manager (JWT, connector secrets, bootstrap admin password) | ✓ | ✓ |
 | Artifact Registry repo | ✓ | ✓ |
 | `api` Cloud Run (internal LB ingress) | ✓ | ✓ |
 | `worker` Cloud Run (internal ingress) | ✓ | ✓ |
@@ -430,12 +524,20 @@ Both jobs are idempotent — Pub/Sub at-least-once redelivery won't double-write
 Filter expressions compile to JOIN conditions on `vector_store_files.attributes`,
 so updating an attribute is O(1) instead of rewriting thousands of chunk rows.
 
-### HNSW memory budget
+### Cloud SQL auth and memory budget
 
-HNSW indexes live in `shared_buffers` for low-latency search. Rough rule:
-**~1.5–2 GB index per 1M chunks at 768 dims**. The dev Cloud SQL tier
-(`db-custom-2-7680`) gives ~1.8 GB shared_buffers — comfortable for ~1M
-chunks. Size larger for production.
+Cloud deploys use Cloud SQL IAM database authentication. Terraform enables
+`cloudsql.iam_authentication`, creates IAM database users for the API and
+worker service accounts, grants them `roles/cloudsql.instanceUser`, and the app
+uses the Cloud SQL Python Connector with automatic IAM auth. Local development
+still uses `DATABASE_URL`.
+
+The dev Cloud SQL tier defaults to PostgreSQL 18 on `db-g1-small` to keep idle
+cost down while starting new deployments on the latest supported major version.
+That is enough for small projects and connector testing, but not for large vector
+indexes. HNSW indexes benefit from memory; a rough rule is **~1.5-2 GB index per
+1M chunks at 768 dims**. Size the tier up and optionally set
+`shared_buffers_pages` in Terraform for larger corpora or production loads.
 
 ### Pub/Sub `ack_deadline_seconds = 600`
 
@@ -491,7 +593,7 @@ apps/
 │   └── src/worker/main.py
 ├── cli/                       # Operator CLI (stub)
 │   └── src/cli/main.py
-└── web/                       # Vite + React UI (@rag/web)
+└── web/                       # Vite + React UI (@tride/web)
 
 python-packages/
 └── engine/                    # Shared engine code (api + worker + cli depend on it)

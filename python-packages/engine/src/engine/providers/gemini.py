@@ -1,6 +1,6 @@
 import uuid
 from functools import cached_property
-from typing import Iterator
+from typing import Iterator, Literal
 
 from google import genai
 from google.genai import types
@@ -30,6 +30,9 @@ _RETRY = dict(
 )
 
 
+GeminiAuthMode = Literal["api_key", "vertex_ai"]
+
+
 class GeminiEmbedding:
     """Embedding provider backed by Google Gemini.
 
@@ -37,14 +40,31 @@ class GeminiEmbedding:
     errors with exponential backoff (handles free-tier RPM caps).
     """
 
-    def __init__(self, api_key: str, model: str, dim: int) -> None:
+    def __init__(
+        self,
+        api_key: str,
+        model: str,
+        dim: int,
+        *,
+        auth_mode: GeminiAuthMode = "api_key",
+        project: str = "",
+        location: str = "us-central1",
+    ) -> None:
         self.api_key = api_key
         self.model = model
         self.dim = dim
+        self.auth_mode: GeminiAuthMode = auth_mode
+        self.project = project
+        self.location = location
 
     @cached_property
     def _client(self) -> genai.Client:
-        return genai.Client(api_key=self.api_key)
+        return _build_client(
+            api_key=self.api_key,
+            auth_mode=self.auth_mode,
+            project=self.project,
+            location=self.location,
+        )
 
     @retry(**_RETRY)
     def _embed_one_batch(self, texts: list[str]) -> list[list[float]]:
@@ -63,13 +83,29 @@ class GeminiEmbedding:
 
 
 class GeminiLLM:
-    def __init__(self, api_key: str, model: str) -> None:
+    def __init__(
+        self,
+        api_key: str,
+        model: str,
+        *,
+        auth_mode: GeminiAuthMode = "api_key",
+        project: str = "",
+        location: str = "us-central1",
+    ) -> None:
         self.api_key = api_key
         self.model = model
+        self.auth_mode: GeminiAuthMode = auth_mode
+        self.project = project
+        self.location = location
 
     @cached_property
     def _client(self) -> genai.Client:
-        return genai.Client(api_key=self.api_key)
+        return _build_client(
+            api_key=self.api_key,
+            auth_mode=self.auth_mode,
+            project=self.project,
+            location=self.location,
+        )
 
     @retry(**_RETRY)
     def generate(self, system: str, user: str) -> str:
@@ -206,6 +242,20 @@ class GeminiLLM:
 
 
 # --- protocol ↔ Gemini SDK adapters ---
+
+
+def _build_client(
+    *,
+    api_key: str,
+    auth_mode: GeminiAuthMode,
+    project: str,
+    location: str,
+) -> genai.Client:
+    if auth_mode == "vertex_ai":
+        if not project:
+            raise RuntimeError("VERTEX_AI_PROJECT or GCP_PROJECT_ID must be set")
+        return genai.Client(vertexai=True, project=project, location=location)
+    return genai.Client(api_key=api_key)
 
 
 def _tool_spec_to_decl(spec: ToolSpec) -> types.FunctionDeclaration:

@@ -3,7 +3,7 @@ resource "google_artifact_registry_repository" "this" {
   location      = var.region
   repository_id = var.repository_id
   format        = "DOCKER"
-  description   = "RAG Engine container images"
+  description   = "Tride container images"
 }
 
 resource "google_artifact_registry_repository_iam_member" "readers" {

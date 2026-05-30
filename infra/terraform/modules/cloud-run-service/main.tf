@@ -91,9 +91,10 @@ resource "google_cloud_run_v2_service" "this" {
 
   lifecycle {
     ignore_changes = [
-      # Image is updated out-of-band by `gcloud builds submit` + `gcloud run deploy`.
-      # Don't fight Terraform on every redeploy.
-      template[0].containers[0].image,
+      # Cloud Run v2 normalizes zero-valued scaling fields such as
+      # min_instance_count/manual_instance_count and otherwise creates
+      # perpetual no-op diffs after apply.
+      template[0].scaling[0],
     ]
   }
 }

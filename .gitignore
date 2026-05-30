@@ -48,6 +48,13 @@ libvirt.tfstate
 .env.*
 !.env.example
 
+# Terraform variable files commonly contain OAuth/API secrets.
+*.tfvars
+!*.tfvars.example
+infra/terraform/environments/*/backend.hcl
+# setup_gcp.py local answer cache (non-secret, but environment-specific)
+infra/terraform/environments/*/.setup_gcp_cache.json
+
 # OS specific
 .DS_Store
 Thumbs.db
@@ -63,4 +70,3 @@ data/
 # Skills (lockfile is committed; content + symlinks are restored via `npx skills experimental_install`)
 .agents/
 .claude/skills/
-

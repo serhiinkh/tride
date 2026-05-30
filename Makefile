@@ -1,4 +1,4 @@
-.PHONY: help install up down migrate reset-db seed-admin dev api worker web build typecheck skills smoke unit eval
+.PHONY: help install install-gcp gcp up down migrate reset-db seed-admin dev api worker web build typecheck skills smoke unit eval
 
 # Shared dev admin — used by `make seed-admin` AND by the smoke-test fixtures so
 # both can coexist on the same DB. Override via env or `make seed-admin EMAIL=… PASSWORD=…`.
@@ -14,7 +14,7 @@ export
 endif
 
 # Sensible fallbacks if .env is missing (fresh clone before `cp .env.example .env`).
-DATABASE_URL ?= postgresql+psycopg://rag:rag@localhost:15432/rag
+DATABASE_URL ?= postgresql+psycopg://tride:tride@localhost:15432/tride
 REDIS_URL    ?= redis://localhost:16379/0
 API_URL      ?= http://localhost:18000
 WEB_URL      ?= http://localhost:15173
@@ -37,6 +37,8 @@ TRIDE_API_URL ?= $(API_URL)
 help:
 	@echo "Targets:"
 	@echo "  make install    uv sync + pnpm install + restore agent skills"
+	@echo "  make install-gcp Run install, then interactively configure GCP deploy inputs"
+	@echo "  make gcp        Interactively configure GCP deploy inputs"
 	@echo "  make skills     Restore agent skills from skills-lock.json"
 	@echo "  make up         Start Postgres + Redis (docker compose)"
 	@echo "  make down       Stop Postgres + Redis"
@@ -58,6 +60,11 @@ install:
 	pnpm install
 	$(MAKE) skills
 
+install-gcp: install gcp
+
+gcp:
+	python3 scripts/setup_gcp.py
+
 skills:
 	npx -y skills experimental_install
 
@@ -72,7 +79,7 @@ migrate:
 
 # Wipes ALL data. Use when you need a fresh users/projects/etc. state during dev.
 reset-db:
-	docker compose exec -T postgres psql -U rag -d rag -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public; GRANT ALL ON SCHEMA public TO rag; GRANT ALL ON SCHEMA public TO public;"
+	docker compose exec -T postgres psql -U tride -d tride -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public; GRANT ALL ON SCHEMA public TO tride; GRANT ALL ON SCHEMA public TO public;"
 	$(MAKE) migrate
 
 # Ensures the shared dev admin exists. Idempotent:
@@ -110,7 +117,7 @@ worker:
 	uv run --package api watchfiles --filter python --sigint-timeout 5 --sigkill-timeout 5 'uv run --package worker python -m worker.main' apps/worker/src python-packages/engine/src
 
 web:
-	pnpm --filter @rag/web dev
+	pnpm --filter @tride/web dev
 
 build:
 	pnpm turbo build

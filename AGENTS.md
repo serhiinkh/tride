@@ -33,13 +33,15 @@ For local dev, run `make dev`, `make worker`, `make web` in three terminals.
 
 ## Bootstrap a fresh install
 
-Auth is browser-only: HttpOnly cookie session, JWT inside. There's no API-key auth — the **first user to register on a fresh install becomes admin**.
+Auth is browser-only: HttpOnly cookie session, JWT inside. There's no API-key auth. **Local and cloud use the same path**: while the `users` table is empty, `/v1/auth/register` is open; the first registrant becomes the admin and the endpoint closes for everyone else. In cloud, IAP gates *who can reach the app at all*, so the registration window is only exposed to identities listed in `iap_allowed_members`.
+
+When IAP admits more than a handful of users (e.g. `domain:example.com`), the API's `BOOTSTRAP_ADMIN_EMAIL` env var **pins** which email may claim the admin slot — anyone else who reaches the empty app gets a 403 from `/v1/auth/register`. Unset means first-IAP-visitor-wins (only safe for narrow allow-lists; what local dev uses). Terraform passes `var.bootstrap_admin_email` through to this env var.
 
 The shared dev admin (used by both manual UI dev and the smoke suite) lives at:
 - Email:    `admin@example.com`
 - Password: `tride-admin-password-12345`
 
-After `make reset-db` (or on first install) run `make seed-admin` to create it. The target is idempotent (login-first; only registers if login fails). Override with `TRIDE_ADMIN_EMAIL=… TRIDE_ADMIN_PASSWORD=… make seed-admin`.
+After `make reset-db` (or on first local install) run `make seed-admin` to create it. The target curls `/v1/auth/register` (idempotent: logs in first; only registers if login fails). Override with `TRIDE_ADMIN_EMAIL=… TRIDE_ADMIN_PASSWORD=… make seed-admin`.
 
 Smoke tests use the same admin (read from `tests/smoke/conftest.py`'s `ADMIN_EMAIL` / `ADMIN_PASSWORD`, which honor the same `TRIDE_ADMIN_*` env vars). This means manual dev + `make smoke` coexist on the same DB without conflicts.
 

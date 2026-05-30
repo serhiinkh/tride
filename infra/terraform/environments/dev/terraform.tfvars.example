@@ -1,5 +1,35 @@
 project_id     = "your-gcp-project-id"
 region         = "us-central1"
-gemini_api_key = "paste-your-gemini-key-here"
+app_domain = "" # empty = derive tride-<lb-ip-with-dashes>.nip.io after LB IP reservation
+
+# Required. Create this dedicated IAP OAuth client manually before applying Terraform:
+#   GCP Console -> APIs & Services -> Credentials -> Create Credentials
+#   -> OAuth client ID -> Web application.
+# Add the IAP redirect URI after the client is created:
+#   https://iap.googleapis.com/v1/oauth/clientIds/<CLIENT_ID>:handleRedirect
+# Keep the real secret only in local terraform.tfvars. If it appears in chat,
+# logs, terminal output, or shell history, rotate it in Google Cloud.
+iap_oauth_client_id     = "your-iap-oauth-client-id.apps.googleusercontent.com"
+iap_oauth_client_secret = "paste-your-iap-oauth-client-secret"
+iap_allowed_members     = ["user:you@example.com"]
+
+# Pins the first admin email. The first IAP-admitted visitor whose email
+# matches this value claims the admin slot by registering through the app.
+# Leave empty only if `iap_allowed_members` is a narrow user list (safe to
+# let any IAP visitor become admin); set it when IAP allows a whole domain.
+bootstrap_admin_email = "admin@example.com"
+
+# Optional, required for Settings -> Sources -> Google Drive.
+# Create a separate OAuth web client for the Drive connector with:
+#   Authorized JavaScript origin: https://<terraform output app_domain>
+#   Authorized redirect URI:    https://<terraform output app_domain>/v1/connectors/google-drive/callback
+# Terraform creates the restricted Google Picker browser API key.
+google_drive_client_id      = "your-drive-oauth-client-id.apps.googleusercontent.com"
+google_drive_client_secret  = "paste-your-drive-oauth-client-secret"
+
+# Optional. Leave empty to let Terraform generate stable Secret Manager values.
+jwt_secret             = ""
+connector_token_secret = ""
+
 # image_tag is overridden after `gcloud builds submit`:
 #   terraform apply -var image_tag=$(git rev-parse --short HEAD)

@@ -19,9 +19,12 @@ import logging
 from typing import Any
 
 from langchain_core.messages import HumanMessage, SystemMessage
+from langgraph.types import StreamWriter
 
 from api.agents.graph.chat_model import get_synthesizer_chat_model
 from api.agents.graph.state import AgentState
+from engine.config import get_settings
+from engine.providers import get_llm_provider
 
 log = logging.getLogger(__name__)
 
@@ -85,11 +88,17 @@ _SYSTEM_PROMPT = (
 )
 
 
-def synthesizer_node(state: AgentState) -> dict[str, Any]:
+def synthesizer_node(
+    state: AgentState,
+    writer: StreamWriter,
+) -> dict[str, Any]:
     """Compose the final answer. Streams text via the LangChain chat
     model — the runner picks up each chunk via `astream_events` and
     forwards as SSE. Returns the full text as the state update so
     downstream code (chat_service.send_message_stream) can persist it."""
+    if _use_direct_provider():
+        return _direct_provider_synthesizer_node(state, writer)
+
     chat_model = get_synthesizer_chat_model(thinking=state.thinking)
 
     user_prompt = _build_user_prompt(state)
@@ -121,6 +130,46 @@ def synthesizer_node(state: AgentState) -> dict[str, Any]:
         len(state.evidence),
     )
     return {"answer_text": answer}
+
+
+def _direct_provider_synthesizer_node(
+    state: AgentState,
+    writer: StreamWriter,
+) -> dict[str, Any]:
+    """Stream through the engine LLM provider instead of LangChain.
+
+    The Vertex AI Gemini path uses Google ADC/service-account auth via
+    `google-genai`. `ChatGoogleGenerativeAI` is API-key oriented, so cloud
+    deployments take this direct provider path and emit text chunks through
+    LangGraph's custom stream.
+    """
+    llm = get_llm_provider()
+    user_prompt = _build_direct_user_prompt(state)
+
+    log.info(
+        "graph.synthesizer: direct-provider stream for intent=%s, evidence_nodes=%s",
+        state.plan.intent if state.plan else "?",
+        [ev.source_node for ev in state.evidence],
+    )
+
+    parts: list[str] = []
+    for text in llm.stream(_SYSTEM_PROMPT, user_prompt):
+        if text:
+            parts.append(text)
+            writer({"event": "text_chunk", "text": text})
+
+    answer = "".join(parts)
+    log.info(
+        "graph.synthesizer: produced %d chars, %d evidence sources",
+        len(answer),
+        len(state.evidence),
+    )
+    return {"answer_text": answer}
+
+
+def _use_direct_provider() -> bool:
+    s = get_settings()
+    return s.llm_provider == "gemini" and s.gemini_auth_mode == "vertex_ai"
 
 
 def _history_messages(state: AgentState):
@@ -208,6 +257,24 @@ def _build_user_prompt(state: AgentState) -> str:
                   "reading to add depth — but cite only `[N]` labels "
                   "you actually see above.")
     return "\n".join(blocks)
+
+
+def _build_direct_user_prompt(state: AgentState) -> str:
+    history = _render_history(state)
+    prompt = _build_user_prompt(state)
+    if not history:
+        return prompt
+    return f"Recent conversation:\n{history}\n\n{prompt}"
+
+
+def _render_history(state: AgentState) -> str:
+    lines: list[str] = []
+    for m in state.prior_messages:
+        role = m.get("role")
+        content = m.get("content", "")
+        if role in {"user", "assistant"} and content:
+            lines.append(f"{role}: {content}")
+    return "\n".join(lines)
 
 
 def _render_walker(ev) -> str:
