@@ -74,3 +74,14 @@ variable "deletion_protection" {
   type    = bool
   default = false
 }
+
+variable "ssl_mode" {
+  description = "Cloud SQL SSL mode. ENCRYPTED_ONLY requires TLS but delegates cert management to the Cloud SQL connector. TRUSTED_CLIENT_CERTIFICATE_REQUIRED additionally verifies client certs."
+  type        = string
+  default     = "ENCRYPTED_ONLY"
+
+  validation {
+    condition     = contains(["ALLOW_UNENCRYPTED_AND_ENCRYPTED", "ENCRYPTED_ONLY", "TRUSTED_CLIENT_CERTIFICATE_REQUIRED"], var.ssl_mode)
+    error_message = "ssl_mode must be one of: ALLOW_UNENCRYPTED_AND_ENCRYPTED, ENCRYPTED_ONLY, TRUSTED_CLIENT_CERTIFICATE_REQUIRED."
+  }
+}

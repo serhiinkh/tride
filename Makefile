@@ -1,9 +1,14 @@
-.PHONY: help install install-gcp gcp up down migrate reset-db seed-admin dev api worker web build typecheck lint skills smoke unit eval
+.PHONY: help install install-gcp gcp up down migrate reset-db seed-admin dev api worker web build typecheck lint skills smoke unit eval push deploy
 
 # Shared dev admin — used by `make seed-admin` AND by the smoke-test fixtures so
 # both can coexist on the same DB. Override via env or `make seed-admin EMAIL=… PASSWORD=…`.
 TRIDE_ADMIN_EMAIL    ?= admin@example.com
 TRIDE_ADMIN_PASSWORD ?= tride-admin-password-12345
+
+# Current git commit SHA (short) — used as the image tag for cloud deploys.
+GIT_SHA     := $(shell git rev-parse --short HEAD)
+GCP_PROJECT := $(shell grep '^project_id' infra/terraform/environments/dev/terraform.tfvars 2>/dev/null | awk -F'"' '{print $$2}')
+GCP_REGION  := us-central1
 
 # Auto-load .env so targets that cd into a subdir still see DATABASE_URL etc.
 # This is the SINGLE source of truth for ports — see docs/PORTS.md. To switch
@@ -52,6 +57,8 @@ help:
 	@echo "  make build      pnpm turbo build"
 	@echo "  make typecheck  pnpm turbo typecheck"
 	@echo "  make lint       ruff check + ruff format --check"
+	@echo "  make push       Build + push api and web images tagged with current git SHA ($(GIT_SHA))"
+	@echo "  make deploy     push + terraform apply with that SHA as image_tag"
 	@echo "  make smoke      Run smoke tests against the running stack (needs make dev + make worker)"
 	@echo "  make unit       Run pure unit tests (no running stack required)"
 	@echo "  make eval       Run agent eval suite — see tests/eval/questions.yaml (needs make dev + a project)"
@@ -129,6 +136,23 @@ typecheck:
 lint:
 	uv run --group dev ruff check .
 	uv run --group dev ruff format --check .
+
+push:
+	@echo "Building and pushing images at commit $(GIT_SHA)..."
+	gcloud builds submit \
+	  --config=apps/api/cloudbuild.yaml \
+	  --substitutions=_TAG=$(GIT_SHA) \
+	  --project=$(GCP_PROJECT) .
+	gcloud builds submit \
+	  --config=apps/web/cloudbuild.yaml \
+	  --substitutions=_TAG=$(GIT_SHA) \
+	  --project=$(GCP_PROJECT) .
+
+deploy: push
+	cd infra/terraform/environments/dev && \
+	  terraform apply -auto-approve \
+	    -var image_tag=$(GIT_SHA) \
+	    -var web_image_tag=$(GIT_SHA)
 
 smoke:
 	uv run --group dev pytest tests/smoke/ -v
