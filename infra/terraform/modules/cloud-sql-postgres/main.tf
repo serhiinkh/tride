@@ -13,6 +13,7 @@ resource "google_sql_database_instance" "this" {
   settings {
     tier              = var.tier
     edition           = var.edition
+    activation_policy = var.activation_policy
     availability_type = "ZONAL"
     disk_size         = 20
     disk_autoresize   = true

@@ -75,6 +75,17 @@ variable "deletion_protection" {
   default = false
 }
 
+variable "activation_policy" {
+  description = "Controls whether Cloud SQL is running. ALWAYS = normal; NEVER = instance stopped (saves compute cost, storage still billed). Use NEVER to pause a dev instance without losing data."
+  type        = string
+  default     = "ALWAYS"
+
+  validation {
+    condition     = contains(["ALWAYS", "NEVER"], var.activation_policy)
+    error_message = "activation_policy must be ALWAYS or NEVER."
+  }
+}
+
 variable "ssl_mode" {
   description = "Cloud SQL SSL mode. ENCRYPTED_ONLY requires TLS but delegates cert management to the Cloud SQL connector. TRUSTED_CLIENT_CERTIFICATE_REQUIRED additionally verifies client certs."
   type        = string

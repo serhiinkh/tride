@@ -1,4 +1,4 @@
-.PHONY: help install install-gcp gcp up down migrate reset-db seed-admin dev api worker web build typecheck lint skills smoke unit eval push deploy
+.PHONY: help install install-gcp gcp up down migrate reset-db seed-admin dev api worker web build typecheck lint skills smoke unit eval push deploy pause resume
 
 # Shared dev admin — used by `make seed-admin` AND by the smoke-test fixtures so
 # both can coexist on the same DB. Override via env or `make seed-admin EMAIL=… PASSWORD=…`.
@@ -153,6 +153,16 @@ deploy: push
 	  terraform apply -auto-approve \
 	    -var image_tag=$(GIT_SHA) \
 	    -var web_image_tag=$(GIT_SHA)
+
+## Stop Cloud SQL + disable worker always-on CPU. Data is preserved; storage still billed.
+pause:
+	cd infra/terraform/environments/dev && \
+	  terraform apply -auto-approve -var paused=true
+
+## Resume Cloud SQL and restore worker always-on CPU.
+resume:
+	cd infra/terraform/environments/dev && \
+	  terraform apply -auto-approve -var paused=false
 
 smoke:
 	uv run --group dev pytest tests/smoke/ -v

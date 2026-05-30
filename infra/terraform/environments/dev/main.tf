@@ -160,10 +160,11 @@ module "files_bucket" {
 }
 
 module "cloud_sql" {
-  source          = "../../modules/cloud-sql-postgres"
-  project_id      = var.project_id
-  region          = var.region
-  private_network = google_compute_network.private.id
+  source            = "../../modules/cloud-sql-postgres"
+  project_id        = var.project_id
+  region            = var.region
+  private_network   = google_compute_network.private.id
+  activation_policy = var.paused ? "NEVER" : "ALWAYS"
   iam_service_account_emails = [
     module.iam.api_sa_email,
     module.iam.worker_sa_email,
@@ -545,7 +546,7 @@ module "worker" {
   memory                = "4Gi"
   concurrency           = 1
   max_instances         = 5
-  cpu_always_allocated  = true
+  cpu_always_allocated  = false
   timeout_seconds       = 600
   vpc_network           = google_compute_network.private.name
   vpc_subnetwork        = google_compute_subnetwork.serverless.name

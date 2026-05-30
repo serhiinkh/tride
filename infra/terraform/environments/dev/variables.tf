@@ -2,6 +2,12 @@ variable "project_id" {
   type = string
 }
 
+variable "paused" {
+  description = "When true, stops Cloud SQL (data preserved, storage still billed). Saves ~$10-15/mo. Toggle with: terraform apply -var paused=true"
+  type        = bool
+  default     = false
+}
+
 variable "region" {
   type    = string
   default = "us-central1"
