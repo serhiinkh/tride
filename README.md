@@ -33,10 +33,11 @@ Google Docs.
   or on GCP (Cloud SQL + GCS + Pub/Sub).
 
 Under the hood: Postgres + `pgvector` (HNSW), hybrid retrieval via
-Reciprocal Rank Fusion (BM25 + vector), backends behind protocols
-(storage: local / GCS, queue: Redis / Pub/Sub, secrets: env / Secret
-Manager) — same code locally and in production. Browser auth is a
-HttpOnly cookie session (project-membership scoping).
+Reciprocal Rank Fusion (BM25 + vector), swappable storage and queue
+adapters (local/GCS, Redis/Pub/Sub), Terraform-managed cloud secrets
+injected as environment variables, and a dedicated Docling parse
+service in cloud. Browser auth is a HttpOnly cookie session
+(project-membership scoping).
 
 ## Core principles
 
@@ -119,13 +120,16 @@ Common values are usable both locally and in cloud:
 - `LOCAL_STORAGE_DIR` and `GCS_BUCKET` define file byte storage. If
   `GCS_BUCKET` is set, Tride uses Google Cloud Storage; otherwise it stores
   files on local disk.
+- `PARSE_SERVICE_URL` is normally empty locally. Cloud Terraform sets it so
+  the worker delegates Docling parse+chunk work to the private parse service.
 - `GEMINI_*`, `OPENAI_*`, `LLM_PROVIDER`, and `EMBEDDING_PROVIDER` choose the
   model provider. See [Switching models](#switching-models-bring-your-own).
 - `GOOGLE_DRIVE_*` values are only needed when enabling the local Google Drive
   connector.
 
 Cloud-specific values are normally set by Terraform, not by a local `.env`:
-`CLOUD_SQL_CONNECTION_NAME`, `GCS_BUCKET`, `PUBSUB_*`, and `GCP_PROJECT_ID`.
+`CLOUD_SQL_CONNECTION_NAME`, `GCS_BUCKET`, `PUBSUB_*`, `PARSE_SERVICE_URL`,
+and `GCP_PROJECT_ID`.
 
 ### Optional Google Drive connector
 
@@ -347,9 +351,9 @@ get a 403 at the load balancer **before** any Cloud Run cold-start cost.
 Two deployment modes from the same stack, picked by a single Terraform var:
 
 - **Default (Vertex AI Gemini-based)** — what most deployments use. Cheap,
-  fast. api + worker + web (SPA) services behind LB+IAP. Cloud Run service
-  accounts call Vertex AI directly, so no Gemini API key is needed in cloud.
-  Cost: ~$50-150/mo idle.
+  fast. api + worker + parse + web services behind LB+IAP or internal
+  Cloud Run IAM. Cloud Run service accounts call Vertex AI directly, so
+  no Gemini API key is needed in cloud. Cost: ~$50-150/mo idle.
 - **Private (opt-in)** — adds two more Cloud Run services: `inference`
   (RTX Pro 6000, 96GB VRAM, baked llama3.3:70b AWQ) and `embed`
   (CPU-only Ollama, baked bge-large). api/worker swap to the
@@ -454,11 +458,14 @@ terraform apply -target=module.artifact_registry
 
 cd ../../../..
 
-# Build the api/worker/web images (use the included cloudbuild.yaml
-# files in apps/api, apps/worker, apps/web — one each).
+# Build the api/web images. The cloud worker reuses the api image with
+# INTERNAL_JOBS_ONLY=true.
 gcloud builds submit --config apps/api/cloudbuild.yaml --substitutions _TAG=$(git rev-parse --short HEAD) .
-gcloud builds submit --config apps/worker/cloudbuild.yaml --substitutions _TAG=$(git rev-parse --short HEAD) .
 gcloud builds submit --config apps/web/cloudbuild.yaml --substitutions _TAG=$(git rev-parse --short HEAD) .
+
+# Build the dedicated Docling parse image. It is larger and changes less often,
+# so `make push-parse` keeps it separate from the normal api/web push path.
+gcloud builds submit --config apps/parse/cloudbuild.yaml --substitutions _TAG=$(git rev-parse --short HEAD) .
 
 cd infra/terraform/environments/dev
 
@@ -466,7 +473,8 @@ cd infra/terraform/environments/dev
 # images list us-central1-docker.pkg.dev/<project>/tride/api`.
 terraform apply \
   -var image_tag=$(git -C ../../../.. rev-parse --short HEAD) \
-  -var web_image_tag=$(git -C ../../../.. rev-parse --short HEAD)
+  -var web_image_tag=$(git -C ../../../.. rev-parse --short HEAD) \
+  -var parse_image_tag=$(git -C ../../../.. rev-parse --short HEAD)
 
 # Run schema migrations after the api image is live.
 gcloud run jobs execute migrate --region us-central1 --wait
@@ -525,6 +533,7 @@ Either flip on a fresh DB or re-ingest after the switch.
 | Artifact Registry repo | ✓ | ✓ |
 | `api` Cloud Run (internal LB ingress) | ✓ | ✓ |
 | `worker` Cloud Run (internal ingress) | ✓ | ✓ |
+| `parse` Cloud Run (private Docling parse service) | ✓ | ✓ |
 | `web` Cloud Run (SPA, internal LB ingress) | ✓ | ✓ |
 | `inference` Cloud Run (RTX Pro 6000) | — | ✓ |
 | `embed` Cloud Run (CPU) | — | ✓ |
@@ -535,11 +544,14 @@ Either flip on a fresh DB or re-ingest after the switch.
 
 ### Two-stage ingestion
 
-Docling parsing can take many seconds on large PDFs. To stay well under
-Cloud Run + Pub/Sub limits, ingestion is split:
+Docling parsing can take many seconds on large PDFs. Locally, the Redis worker
+runs Docling in-process. In cloud, the worker delegates parse+chunk work to the
+private `parse` Cloud Run service via `PARSE_SERVICE_URL`; that keeps the
+api/worker image slim and lets parse CPU/memory scale independently. In both
+modes ingestion is split:
 
-1. **`ingest_job`**: parse + chunk via Docling, persist chunks (no
-   embeddings yet), enqueue N `embed_batch_job`s
+1. **`ingest_job`**: parse + chunk via in-process Docling or the remote parse
+   service, persist chunks (no embeddings yet), enqueue N `embed_batch_job`s
 2. **`embed_batch_job`**: embed up to 100 chunks per invocation. The last
    batch flips the attachment status to `completed`.
 
@@ -584,8 +596,9 @@ row lock to be safe.
 
 ### Docling weights baked into image
 
-The Dockerfile runs a tiny dummy `convert()` at build time so model weights
-land in the image layer — no HuggingFace pull on first request.
+The parse Dockerfile runs a tiny dummy PDF `convert()` at build time so Docling
+model weights land in the parse image layer — no HuggingFace pull on first parse
+request. API and worker images do not carry those weights in cloud.
 
 ## Production-readiness notes
 
@@ -593,11 +606,10 @@ land in the image layer — no HuggingFace pull on first request.
   enforced by a single FastAPI dep (`require_project_member`).
 - Worker `/_internal/jobs` requires Cloud Run IAM — Pub/Sub push uses an
   OIDC token signed for the worker SA.
-- Worker concurrency = 1 prevents OOM on parallel large PDFs.
-- Follow-up: route heavy `ingest_job` Docling parsing to a dedicated
-  compute worker/queue with a larger memory/CPU profile. Lighter
-  `embed_batch_job` and `summarize_job` work can stay on the standard
-  worker pool.
+- Worker concurrency = 1 limits parallel ingestion fan-out. In cloud, heavy
+  Docling parse+chunk work runs in the dedicated `parse` service with a larger
+  CPU/memory profile; lighter `embed_batch_job` and `summarize_job` work stays
+  on the standard worker path.
 - `MAX_FILE_BYTES` (default 50 MB) and `MAX_DOC_WORDS` (default 200K)
   protect against pathological inputs.
 - LLM calls retry with exponential backoff (handles free-tier RPM caps).
@@ -628,12 +640,14 @@ apps/
 │       └── schemas.py         # HTTP wire types
 ├── worker/                    # Local Redis-queue worker
 │   └── src/worker/main.py
+├── parse/                     # Dedicated Docling parse Cloud Run service
+│   └── src/parse/main.py
 ├── cli/                       # Operator CLI (stub)
 │   └── src/cli/main.py
 └── web/                       # Vite + React UI (@tride/web)
 
 python-packages/
-└── engine/                    # Shared engine code (api + worker + cli depend on it)
+└── engine/                    # Shared engine code (api + worker + parse + cli depend on it)
     ├── alembic/               # migrations
     └── src/engine/
         ├── config.py, db.py
@@ -642,8 +656,8 @@ python-packages/
         ├── dto/               # Pydantic data carriers between layers
         ├── services/          # IngestionService + SummarizationService
         ├── auth/              # passwords + JWT for browser sessions
-        ├── ingestion/         # docling pipeline + queue handlers
-        └── providers/, queues/, secrets/, storage/   # swappable backends
+        ├── ingestion/         # docling pipeline, remote parse client + queue handlers
+        └── providers/, queues/, storage/             # swappable backends
 
 packages/                      # JS/TS shared (stubs for now)
 ├── ui/  tsconfig/  eslint-config/

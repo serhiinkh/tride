@@ -19,6 +19,11 @@ make web                  # Vite dev server on :15173 (proxies /v1, /healthz, /_
 make smoke                # Run smoke tests against the running stack (needs make dev + make worker)
 make eval                 # Run agent eval suite (curated questions + LLM-judge; needs make dev + a project)
 make typecheck            # turbo typecheck across JS workspace
+make lint                 # ruff check + ruff format --check
+make push / make deploy   # Build api/web images and apply Terraform with the current git SHA
+make push-parse           # Build the dedicated Docling parse image
+make deploy-parse         # Redeploy only the parse Cloud Run service
+make pause / make resume  # Stop/start cost-heavy cloud resources for the dev environment
 make skills               # Restore agent skills from skills-lock.json
 ```
 
@@ -26,6 +31,7 @@ Direct `uv run` invocation when bypassing Make (note `--package` selects the wor
 ```bash
 uv run --package api uvicorn api.main:app --reload
 uv run --package worker python -m worker.main
+uv run --package parse uvicorn parse.main:app --reload
 uv run --package cli python -m cli.main --help     # cli is currently a stub
 ```
 
@@ -51,7 +57,7 @@ Subsequent registrations require an admin's session cookie.
 
 This is a `uv` + `pnpm` monorepo with two parallel workspace systems:
 
-- **uv workspace** (`pyproject.toml` at root): four Python packages — `api`, `worker`, `cli`, `engine`
+- **uv workspace** (`pyproject.toml` at root): five Python packages — `api`, `worker`, `parse`, `cli`, `engine`
 - **pnpm workspace** (`pnpm-workspace.yaml`): one app (`apps/web`) + three stub packages (`packages/{ui,tsconfig,eslint-config}`)
 
 Each Python app uses src layout: `apps/<app>/src/<app>/` and `python-packages/engine/src/engine/`. The directory after `src/` is the importable Python package (`from api.routers.projects import …`, `from engine.models import …`).
@@ -60,11 +66,11 @@ Each Python app uses src layout: `apps/<app>/src/<app>/` and `python-packages/en
 
 ## The boundary rule that shapes everything
 
-**`engine` contains code shared by ≥2 of {api, worker, cli}. Anything used by only one app lives in that app.**
+**`engine` contains code shared by ≥2 of {api, worker, parse, cli}. Anything used by only one app lives in that app.**
 
 This is the load-bearing architectural decision. When adding new code, ask: which apps will use this?
 
-- Used by api + worker → `engine/`
+- Used by api + worker, worker + parse, or api + parse → `engine/`
 - Used by api + cli (e.g. `engine/auth/passwords.py`, `engine/auth/tokens.py`) → `engine/`
 - Used by api only (e.g. `api/dto/*`, `api/repositories/store_repository.py`, FastAPI routers, vector search backend) → `apps/api/src/api/`
 - Used by cli only → `apps/cli/src/cli/`
@@ -153,9 +159,9 @@ grep -rn "from engine.models\|from engine.repositories\|from sqlalchemy" apps/ap
 
 ## Two-stage ingestion (worker side)
 
-`FileService.upload()` creates a `File` row + a `StoreFile` row + enqueues an `ingest_job` — all in one transaction (one HTTP request). The worker pipeline is two-staged for Cloud Run + Pub/Sub timing limits:
+`FileService.upload()` creates a `File` row + a `StoreFile` row + enqueues an `ingest_job` — all in one transaction (one HTTP request). Locally, `make worker` runs Docling in-process. In cloud, `PARSE_SERVICE_URL` makes the worker delegate Docling parse+chunk work to the private `parse` Cloud Run service so the API/worker image stays slim and parse CPU/memory can scale independently. The worker pipeline is two-staged for Cloud Run + Pub/Sub timing limits:
 
-1. **`ingest_job`** (`IngestionService.parse_and_chunk_store_file` in `engine/services/ingestion_service.py`) — locks the StoreFile, parses + chunks via Docling, persists `chunks` rows with `embedding=NULL`, sets `pending_chunk_count = N`, enqueues `ceil(N/100)` `embed_batch_job`s.
+1. **`ingest_job`** (`IngestionService.parse_and_chunk_store_file` in `engine/services/ingestion_service.py`) — locks the StoreFile, parses + chunks via in-process Docling or the remote parse service, persists `chunks` rows with `embedding=NULL`, sets `pending_chunk_count = N`, enqueues `ceil(N/100)` `embed_batch_job`s.
 2. **`embed_batch_job`** — embeds up to 100 chunks per invocation. Each invocation atomically decrements `pending_chunk_count`; the one that drives it to 0 flips StoreFile status to `completed`.
 
 Both stages are idempotent (row lock + `pending_chunk_count IS NULL` guard for stage 1; `embedding IS NOT NULL` skip for stage 2). Pub/Sub at-least-once redelivery cannot double-write.
@@ -233,11 +239,11 @@ For project MCP tools, prefer:
   - **Breaking a real import cycle** — e.g. `engine.ingestion.handlers` deferring `engine.services.IngestionService` (the cycle is documented above). Prefer restructuring over a lazy import; only use one if the restructure isn't worth it.
 - **Consult installed skills before non-trivial implementation.** Skills under `.agents/skills/` (also listed in `skills-lock.json`) capture project-relevant best practices: `fastapi-templates`, `python-design-patterns`, `python-testing-patterns`, `monorepo-management` for the API/worker side; `vercel-react-best-practices`, `shadcn`, `tailwind-design-system`, `typescript-advanced-types` for the web side. Open the relevant SKILL.md before designing a new endpoint, hook, schema migration, or UI surface; their guidance overrides default habits.
 - Service files (`apps/api/src/api/services/*.py`) start with `from __future__ import annotations`. Without it, methods named `list()` would shadow `list[T]` in type annotations and break at class definition time.
-- Single `uv.lock` at repo root covers all four Python packages. Per-app Dockerfiles use `uv sync --package <name> --frozen` to install only that app's deps.
-- Per-app Dockerfiles (`apps/api/Dockerfile`, `apps/worker/Dockerfile`) build with **repo root as build context** so they can copy `python-packages/engine/` and the workspace lock. Web has no Dockerfile yet (deploy as static).
+- Single `uv.lock` at repo root covers all Python packages. Per-app Dockerfiles use `uv sync --package <name> --frozen` to install only that app's deps.
+- Per-app Dockerfiles (`apps/api/Dockerfile`, `apps/worker/Dockerfile`, `apps/parse/Dockerfile`, `apps/web/Dockerfile`) build with **repo root as build context** so they can copy workspace packages and the workspace lock.
 - The api does not serve the Vite bundle. Run `make web` for the UI; Vite dev server proxies `/v1`, `/healthz`, `/_internal` to `:18000`. Tride lives on the `1xxxx` port range so it doesn't collide with other side projects (8000/5173/5432/6379 are typically taken). See `docs/PORTS.md` for the full table.
-- `INTERNAL_JOBS_ONLY=true` on the api process exposes only `/_internal/jobs` (Pub/Sub push handler) — used in cloud where api and worker are separate Cloud Run services pointing at the same image. Locally, `make worker` runs `apps/worker` as a Redis pull worker instead.
-- Backends behind protocols: storage (`local | gcs`), queue (`redis | pubsub`), secrets (`env | gcp`). Selected by `*_BACKEND` env vars in `engine/config.py`. Adding a third backend means implementing the protocol in `engine/<area>/<name>.py` and wiring it in `engine/<area>/__init__.py`.
+- `INTERNAL_JOBS_ONLY=true` on the api process exposes only `/_internal/jobs` (Pub/Sub push handler) — used in cloud where api and worker are separate Cloud Run services pointing at the same API image. Locally, `make worker` runs `apps/worker` as a Redis pull worker instead.
+- Backends behind protocols: storage (`LOCAL_STORAGE_DIR` by default, `GCS_BUCKET` when set) and queue (`QUEUE_BACKEND=redis|pubsub`). Secrets are plain env vars; Terraform wires Secret Manager values into Cloud Run env vars. Adding a third backend means implementing the protocol in `engine/<area>/<name>.py` and wiring it in `engine/<area>/__init__.py`.
 - **Bring your own model**: `LLM_PROVIDER` and `EMBEDDING_PROVIDER` switch between `gemini` (default) and `openai_compat` (anything OpenAI-API-shaped — Ollama, vLLM, OpenRouter, OpenAI Inc.). See README "Switching models" for the env block + the embedding-dim lookup table.
 - Test emails must use `example.com` (or another RFC 2606 reserved test domain) — Pydantic's `EmailStr` rejects `.test` / `.local` / `.localhost` as reserved special-use TLDs.
 
@@ -254,7 +260,6 @@ For project MCP tools, prefer:
 
 - **No CI.** No `.github/workflows/`.
 - **Coverage is still sparse outside smoke + `tests/unit/`.** The unit suite now covers several backend services, MCP/OAuth helpers, retrieval policy, text patching, and route boundaries, but there is still no broad integration test matrix.
-- **No CI.** No `.github/workflows/`.
 - **No password reset / email verification / 2FA / SSO at the app level.** In cloud deploy, IAP handles identity at the LB; in-app cookie auth still operates on top.
 - **Membership invite-by-email requires the invitee to already exist** (returns 404 if not). No pending-invitation flow.
 - **Single store per project.** `is_default` flag and `store_id` query parameter are reserved for multi-store-per-project; the routes don't expose multi-store yet.
