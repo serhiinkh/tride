@@ -1,3 +1,5 @@
+import { useMemo } from "react";
+
 import { Navigate, Outlet, useLocation } from "react-router-dom";
 
 import { useAuth } from "@/hooks/useAuth";
@@ -21,6 +23,20 @@ export function RequireAuth() {
 }
 
 export function AuthLoadingScreen({ className }: { className?: string }) {
+  const hints = [
+    "Good things take a second.",
+    "Brewing something good…",
+    "Waking up the hamsters…",
+    "Convincing the bits to cooperate…",
+    "Teaching electrons to move faster…",
+    "Almost there — pinky promise.",
+    "Patience is a virtue. So is fast Wi-Fi.",
+    "Summoning your session from the void…",
+    "Just a heartbeat away.",
+    "Loading awesomeness — please hold.",
+  ];
+  const hint = useMemo(() => hints[Math.floor(Math.random() * hints.length)], []);
+
   return (
     <div
       className={cn(
@@ -33,7 +49,7 @@ export function AuthLoadingScreen({ className }: { className?: string }) {
         <div>
           <p className="text-sm font-medium">Checking session</p>
           <p className="mt-1 text-xs text-muted-foreground">
-            Cloud startup can take a moment after deploy.
+            {hint}
           </p>
         </div>
       </div>
