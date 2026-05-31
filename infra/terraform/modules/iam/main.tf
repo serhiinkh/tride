@@ -40,3 +40,11 @@ resource "google_service_account" "embed" {
   account_id   = "embed-sa"
   display_name = "Private embedding service account"
 }
+
+# Docling parse service — runs in a dedicated Cloud Run service to keep
+# api + worker images slim. Only needs GCS read access.
+resource "google_service_account" "parse" {
+  project      = var.project_id
+  account_id   = "parse-sa"
+  display_name = "Parse (Docling) service account"
+}

@@ -8,6 +8,12 @@ variable "paused" {
   default     = false
 }
 
+variable "parse_image_tag" {
+  description = "Docker image tag for the parse service. Build separately with: make push-parse"
+  type        = string
+  default     = "latest"
+}
+
 variable "region" {
   type    = string
   default = "us-central1"

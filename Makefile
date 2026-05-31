@@ -1,4 +1,4 @@
-.PHONY: help install install-gcp gcp up down migrate reset-db seed-admin dev api worker web build typecheck lint skills smoke unit eval push deploy pause resume
+.PHONY: help install install-gcp gcp up down migrate reset-db seed-admin dev api worker web build typecheck lint skills smoke unit eval push push-parse deploy pause resume
 
 # Shared dev admin — used by `make seed-admin` AND by the smoke-test fixtures so
 # both can coexist on the same DB. Override via env or `make seed-admin EMAIL=… PASSWORD=…`.
@@ -145,6 +145,15 @@ push:
 	  --project=$(GCP_PROJECT) .
 	gcloud builds submit \
 	  --config=apps/web/cloudbuild.yaml \
+	  --substitutions=_TAG=$(GIT_SHA) \
+	  --project=$(GCP_PROJECT) .
+
+## Parse image changes rarely (Docling ML models baked in; ~3 GB build).
+## Run separately so normal `make push` stays fast.
+push-parse:
+	@echo "Building and pushing parse image at commit $(GIT_SHA)..."
+	gcloud builds submit \
+	  --config=apps/parse/cloudbuild.yaml \
 	  --substitutions=_TAG=$(GIT_SHA) \
 	  --project=$(GCP_PROJECT) .
 

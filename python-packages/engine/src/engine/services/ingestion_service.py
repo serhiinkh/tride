@@ -13,6 +13,7 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
+from engine.config import get_settings
 from engine.ingestion.docling_pipeline import (
     DocumentTooLargeError,
     parse_and_chunk,
@@ -66,12 +67,23 @@ class IngestionService:
             return
 
         try:
-            data = self._storage.get(file_row.storage_key)
-            parsed = parse_and_chunk(
-                filename=file_row.filename,
-                data=data,
-                chunking_strategy=sf.chunking_strategy,
-            )
+            parse_url = get_settings().parse_service_url
+            if parse_url:
+                from engine.ingestion.parse_client import parse_and_chunk_remote  # lazy: cloud-only
+
+                parsed = parse_and_chunk_remote(
+                    storage_key=file_row.storage_key,
+                    filename=file_row.filename,
+                    chunking_strategy=sf.chunking_strategy,
+                    service_url=parse_url,
+                )
+            else:
+                data = self._storage.get(file_row.storage_key)
+                parsed = parse_and_chunk(
+                    filename=file_row.filename,
+                    data=data,
+                    chunking_strategy=sf.chunking_strategy,
+                )
         except DocumentTooLargeError as e:
             # Expected denial — log a short warning, no traceback.
             log.warning(

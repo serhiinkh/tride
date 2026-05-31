@@ -3,6 +3,7 @@ members = [
     "apps/api",
     "apps/worker",
     "apps/cli",
+    "apps/parse",
     "python-packages/engine",
 ]
 

@@ -1,4 +1,7 @@
 # syntax=docker/dockerfile:1
+# Docling system deps (libgl1, poppler-utils, tesseract-ocr) and model
+# pre-warming were moved to apps/parse. This image only needs build-essential
+# for C-extension packages (psycopg, cryptography).
 FROM python:3.12-slim AS base
 
 ENV PYTHONUNBUFFERED=1 \
@@ -9,10 +12,6 @@ ENV PYTHONUNBUFFERED=1 \
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
         build-essential \
-        libgl1 \
-        libglib2.0-0 \
-        poppler-utils \
-        tesseract-ocr \
     && rm -rf /var/lib/apt/lists/*
 
 RUN pip install uv
@@ -32,10 +31,6 @@ COPY apps/worker/src apps/worker/src
 
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --package worker --frozen
-
-COPY scripts/warm_docling.py /tmp/warm_docling.py
-RUN --mount=type=cache,target=/root/.cache/uv \
-    uv run --package worker python /tmp/warm_docling.py
 
 # Same reasoning as api/Dockerfile: bypass `uv run` so the container
 # doesn't re-sync the workspace on every cold start.

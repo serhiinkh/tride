@@ -21,3 +21,7 @@ output "inference_sa_email" {
 output "embed_sa_email" {
   value = google_service_account.embed.email
 }
+
+output "parse_sa_email" {
+  value = google_service_account.parse.email
+}

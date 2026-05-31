@@ -25,6 +25,7 @@ locals {
   web_name       = "web"
   inference_name = "inference"
   embed_name     = "embed"
+  parse_name     = "parse"
 
   # Predict Cloud Run URLs from the naming convention so a single
   # `terraform apply` can wire Pub/Sub OIDC + service-to-service env
@@ -34,6 +35,7 @@ locals {
   predicted_worker_url    = "https://${local.worker_name}-${data.google_project.this.number}.${var.region}.run.app"
   predicted_inference_url = "https://${local.inference_name}-${data.google_project.this.number}.${var.region}.run.app"
   predicted_embed_url     = "https://${local.embed_name}-${data.google_project.this.number}.${var.region}.run.app"
+  predicted_parse_url     = "https://${local.parse_name}-${data.google_project.this.number}.${var.region}.run.app"
   nip_io_domain           = "tride-${replace(google_compute_global_address.lb_ip.address, ".", "-")}.nip.io"
   effective_app_domain    = var.app_domain != "" ? var.app_domain : local.nip_io_domain
 }
@@ -140,6 +142,7 @@ module "artifact_registry" {
     module.iam.web_sa_email,
     module.iam.inference_sa_email,
     module.iam.embed_sa_email,
+    module.iam.parse_sa_email,
   ]
 
   depends_on = [google_project_service.apis]
@@ -153,6 +156,9 @@ module "files_bucket" {
   writer_sa_emails = [
     module.iam.api_sa_email,
     module.iam.worker_sa_email,
+  ]
+  reader_sa_emails = [
+    module.iam.parse_sa_email,
   ]
   force_destroy = true # dev only
 
@@ -414,6 +420,7 @@ locals {
   web_image       = "${module.artifact_registry.image_prefix}/web:${var.web_image_tag}"
   inference_image = "${module.artifact_registry.image_prefix}/inference:${var.inference_image_tag}"
   embed_image     = "${module.artifact_registry.image_prefix}/embed:${var.embed_image_tag}"
+  parse_image     = "${module.artifact_registry.image_prefix}/parse:${var.parse_image_tag}"
 }
 
 # --- Cloud Run services ---
@@ -554,6 +561,7 @@ module "worker" {
   env = merge(local.shared_env, {
     INTERNAL_JOBS_ONLY = "true"
     DATABASE_USER      = trimsuffix(module.iam.worker_sa_email, ".gserviceaccount.com")
+    PARSE_SERVICE_URL  = local.predicted_parse_url
   })
   secret_env = local.shared_secret_env
 
@@ -661,6 +669,45 @@ resource "google_cloud_run_v2_service_iam_member" "worker_invokes_embed" {
   role       = "roles/run.invoker"
   member     = "serviceAccount:${module.iam.worker_sa_email}"
   depends_on = [module.embed]
+}
+
+# parse: private Docling Cloud Run service. Worker delegates parse+chunk
+# here via OIDC so api + worker images stay slim (~200 MB vs 3.2 GB).
+module "parse" {
+  source                = "../../modules/cloud-run-service"
+  project_id            = var.project_id
+  region                = var.region
+  name                  = local.parse_name
+  image                 = local.parse_image
+  service_account_email = module.iam.parse_sa_email
+  ingress               = "INGRESS_TRAFFIC_INTERNAL_ONLY"
+  allow_unauthenticated = false
+  cpu                   = "4"
+  memory                = "8Gi"
+  concurrency           = 1
+  max_instances         = 3
+  cpu_always_allocated  = false
+  timeout_seconds       = 600
+  vpc_network           = google_compute_network.private.name
+  vpc_subnetwork        = google_compute_subnetwork.serverless.name
+
+  env = {
+    GCS_BUCKET = module.files_bucket.name
+    LOG_FORMAT = "json"
+    LOG_LEVEL  = "INFO"
+  }
+
+  depends_on = [module.files_bucket]
+}
+
+# Worker SA needs roles/run.invoker on the parse service to attach OIDC tokens.
+resource "google_cloud_run_v2_service_iam_member" "worker_invokes_parse" {
+  project    = var.project_id
+  location   = var.region
+  name       = local.parse_name
+  role       = "roles/run.invoker"
+  member     = "serviceAccount:${module.iam.worker_sa_email}"
+  depends_on = [module.parse]
 }
 
 # --- External HTTPS LB + IAP (always; protects api + web) ---

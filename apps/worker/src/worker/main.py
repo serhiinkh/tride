@@ -52,7 +52,8 @@ def main() -> None:
     queue = get_queue()
     if not isinstance(queue, RedisQueue):
         raise RuntimeError("local worker only supports the redis queue backend")
-    _prewarm_docling()
+    if not get_settings().parse_service_url:
+        _prewarm_docling()
     _start_connected_source_scheduler(queue)
     queue.run_worker()
 
