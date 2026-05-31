@@ -47,10 +47,7 @@ export function AuthLoadingScreen({ className }: { className?: string }) {
       <div className="space-y-3 text-center">
         <div className="mx-auto size-8 animate-spin rounded-full border-2 border-muted border-t-primary" />
         <div>
-          <p className="text-sm font-medium">Checking session</p>
-          <p className="mt-1 text-xs text-muted-foreground">
-            {hint}
-          </p>
+          <p className="text-sm font-medium">{hint}</p>
         </div>
       </div>
     </div>

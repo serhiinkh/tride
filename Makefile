@@ -1,4 +1,4 @@
-.PHONY: help install install-gcp gcp up down migrate reset-db seed-admin dev api worker web build typecheck lint skills smoke unit eval push push-parse deploy pause resume
+.PHONY: help install install-gcp gcp up down migrate reset-db seed-admin dev api worker web build typecheck lint skills smoke unit eval push push-parse deploy deploy-parse pause resume
 
 # Shared dev admin — used by `make seed-admin` AND by the smoke-test fixtures so
 # both can coexist on the same DB. Override via env or `make seed-admin EMAIL=… PASSWORD=…`.
@@ -7,7 +7,6 @@ TRIDE_ADMIN_PASSWORD ?= tride-admin-password-12345
 
 # Current git commit SHA (short) — used as the image tag for cloud deploys.
 GIT_SHA     := $(shell git rev-parse --short HEAD)
-GCP_PROJECT := $(shell grep '^project_id' infra/terraform/environments/dev/terraform.tfvars 2>/dev/null | awk -F'"' '{print $$2}')
 GCP_REGION  := us-central1
 
 # Auto-load .env so targets that cd into a subdir still see DATABASE_URL etc.
@@ -17,6 +16,11 @@ ifneq (,$(wildcard .env))
 include .env
 export
 endif
+
+# GCP_PROJECT is the canonical variable name used in all make targets.
+# .env exposes it as GCP_PROJECT_ID; we alias it here so both names work.
+GCP_PROJECT ?= $(GCP_PROJECT_ID)
+PARSE_IMAGE  = us-central1-docker.pkg.dev/$(GCP_PROJECT)/tride/parse
 
 # Sensible fallbacks if .env is missing (fresh clone before `cp .env.example .env`).
 DATABASE_URL ?= postgresql+psycopg://tride:tride@localhost:15432/tride
@@ -156,6 +160,14 @@ push-parse:
 	  --config=apps/parse/cloudbuild.yaml \
 	  --substitutions=_TAG=$(GIT_SHA) \
 	  --project=$(GCP_PROJECT) .
+
+## Build, push, and redeploy only the parse service. Use when Docling or
+## parse service code changes (changes rarely vs api/web).
+deploy-parse: push-parse
+	gcloud run deploy parse \
+	  --image=$(PARSE_IMAGE):$(GIT_SHA) \
+	  --region=us-central1 \
+	  --project=$(GCP_PROJECT)
 
 deploy: push
 	cd infra/terraform/environments/dev && \

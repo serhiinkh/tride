@@ -35,7 +35,6 @@ locals {
   predicted_worker_url    = "https://${local.worker_name}-${data.google_project.this.number}.${var.region}.run.app"
   predicted_inference_url = "https://${local.inference_name}-${data.google_project.this.number}.${var.region}.run.app"
   predicted_embed_url     = "https://${local.embed_name}-${data.google_project.this.number}.${var.region}.run.app"
-  predicted_parse_url     = "https://${local.parse_name}-${data.google_project.this.number}.${var.region}.run.app"
   nip_io_domain           = "tride-${replace(google_compute_global_address.lb_ip.address, ".", "-")}.nip.io"
   effective_app_domain    = var.app_domain != "" ? var.app_domain : local.nip_io_domain
 }
@@ -561,7 +560,7 @@ module "worker" {
   env = merge(local.shared_env, {
     INTERNAL_JOBS_ONLY = "true"
     DATABASE_USER      = trimsuffix(module.iam.worker_sa_email, ".gserviceaccount.com")
-    PARSE_SERVICE_URL  = local.predicted_parse_url
+    PARSE_SERVICE_URL  = module.parse.uri
   })
   secret_env = local.shared_secret_env
 
@@ -680,7 +679,7 @@ module "parse" {
   name                  = local.parse_name
   image                 = local.parse_image
   service_account_email = module.iam.parse_sa_email
-  ingress               = "INGRESS_TRAFFIC_INTERNAL_ONLY"
+  ingress               = "INGRESS_TRAFFIC_ALL"
   allow_unauthenticated = false
   cpu                   = "4"
   memory                = "8Gi"
