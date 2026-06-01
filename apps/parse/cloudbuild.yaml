@@ -7,7 +7,8 @@ substitutions:
 options:
   logging: CLOUD_LOGGING_ONLY
 
-# Conservative timeout — the official Docling Serve CPU base image is large.
+# Conservative timeout — the official Docling Serve CPU base image is large,
+# and the build warms any missing Docling/OCR/tokenizer artifacts.
 timeout: 2400s
 
 steps:

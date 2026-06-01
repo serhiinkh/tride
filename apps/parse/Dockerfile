@@ -13,4 +13,11 @@ EXPOSE 8080
 COPY --chown=1001:0 python-packages/engine/src python-packages/engine/src
 COPY --chown=1001:0 apps/parse/src apps/parse/src
 
+COPY --chown=1001:0 scripts/warm_parse_models.py /tmp/warm_parse_models.py
+RUN python /tmp/warm_parse_models.py
+
+ENV HF_HUB_OFFLINE=1 \
+    TRANSFORMERS_OFFLINE=1 \
+    HF_DATASETS_OFFLINE=1
+
 CMD ["python", "-m", "uvicorn", "parse.main:app", "--host", "0.0.0.0", "--port", "8080"]
