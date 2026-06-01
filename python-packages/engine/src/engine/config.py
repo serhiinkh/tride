@@ -128,9 +128,8 @@ class Settings(BaseSettings):
     # exposes internal job endpoints and does not mount browser/API/MCP routes.
     internal_jobs_only: bool = False
 
-    # Remote Docling parse service. When non-empty the worker delegates
-    # parse+chunk to this URL (Cloud Run internal service) instead of running
-    # Docling in-process. Unset for local dev — falls back to in-process path.
+    # Remote Docling parse service. Required for ingestion. Local dev points to
+    # Docker Compose; cloud points to the private parse Cloud Run service.
     parse_service_url: str = ""
 
 

@@ -14,10 +14,8 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from engine.config import get_settings
-from engine.ingestion.docling_pipeline import (
-    DocumentTooLargeError,
-    parse_and_chunk,
-)
+from engine.ingestion.docling_pipeline import DocumentTooLargeError
+from engine.ingestion.parse_client import parse_and_chunk_remote
 from engine.models import Chunk
 from engine.providers import get_embedding_provider
 from engine.queues import get_queue
@@ -26,7 +24,6 @@ from engine.repositories import (
     FileRepository,
     StoreFileRepository,
 )
-from engine.storage import get_file_storage
 
 log = logging.getLogger(__name__)
 
@@ -42,7 +39,6 @@ class IngestionService:
         self._store_files = StoreFileRepository(session)
         self._files = FileRepository(session)
         self._chunks = ChunkRepository(session)
-        self._storage = get_file_storage()
         self._embedding = get_embedding_provider()
         self._queue = get_queue()
 
@@ -66,24 +62,19 @@ class IngestionService:
             self._session.commit()
             return
 
-        try:
-            parse_url = get_settings().parse_service_url
-            if parse_url:
-                from engine.ingestion.parse_client import parse_and_chunk_remote  # lazy: cloud-only
+        parse_url = get_settings().parse_service_url
+        if not parse_url:
+            self._store_files.mark_failed(store_file_id, "PARSE_SERVICE_URL must be set")
+            self._session.commit()
+            return
 
-                parsed = parse_and_chunk_remote(
-                    storage_key=file_row.storage_key,
-                    filename=file_row.filename,
-                    chunking_strategy=sf.chunking_strategy,
-                    service_url=parse_url,
-                )
-            else:
-                data = self._storage.get(file_row.storage_key)
-                parsed = parse_and_chunk(
-                    filename=file_row.filename,
-                    data=data,
-                    chunking_strategy=sf.chunking_strategy,
-                )
+        try:
+            parsed = parse_and_chunk_remote(
+                storage_key=file_row.storage_key,
+                filename=file_row.filename,
+                chunking_strategy=sf.chunking_strategy,
+                service_url=parse_url,
+            )
         except DocumentTooLargeError as e:
             # Expected denial — log a short warning, no traceback.
             log.warning(

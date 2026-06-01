@@ -25,7 +25,7 @@ from engine.logging import (
     configure_logging,
     parse_cloud_trace_context,
 )
-from engine import ingestion  # noqa: F401  -- registers task handlers (worker mode needs them)
+from engine.ingestion import handlers  # noqa: F401  -- registers task handlers
 
 configure_logging()
 

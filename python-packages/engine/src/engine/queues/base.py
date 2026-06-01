@@ -24,7 +24,7 @@ def register(
 def dispatch(name: str, payload: dict[str, Any]) -> None:
     handler = TASKS.get(name)
     if handler is None:
-        import engine.ingestion  # noqa: F401  -- loads built-in task handlers on demand
+        from engine.ingestion import handlers  # noqa: F401  -- loads built-in task handlers
 
         handler = TASKS.get(name)
     if handler is None:

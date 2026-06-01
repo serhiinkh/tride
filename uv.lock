@@ -4911,15 +4911,11 @@ name = "worker"
 version = "0.1.0"
 source = { editable = "apps/worker" }
 dependencies = [
-    { name = "docling" },
     { name = "engine" },
 ]
 
 [package.metadata]
-requires-dist = [
-    { name = "docling", specifier = ">=2.0" },
-    { name = "engine", editable = "python-packages/engine" },
-]
+requires-dist = [{ name = "engine", editable = "python-packages/engine" }]
 
 [[package]]
 name = "xlsxwriter"

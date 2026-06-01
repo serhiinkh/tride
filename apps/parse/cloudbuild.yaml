@@ -7,7 +7,7 @@ substitutions:
 options:
   logging: CLOUD_LOGGING_ONLY
 
-# Conservative timeout — warm_docling downloads ~2.2 GB of model weights.
+# Conservative timeout — the official Docling Serve CPU base image is large.
 timeout: 2400s
 
 steps:

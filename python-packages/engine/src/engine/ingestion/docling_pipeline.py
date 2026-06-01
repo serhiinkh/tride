@@ -1,6 +1,6 @@
 """Docling-backed document parser + chunker.
 
-Stage 1 of ingestion. Heavy on CPU + model load; runs only inside the worker.
+Stage 1 of ingestion. Heavy on CPU + model load; runs inside the parse service.
 Returns plain dicts so callers don't depend on Docling types.
 """
 

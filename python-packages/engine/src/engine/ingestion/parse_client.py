@@ -1,11 +1,9 @@
 """HTTP client for the remote Docling parse service.
 
-Called by IngestionService when `settings.parse_service_url` is set (cloud).
-Falls back to in-process `parse_and_chunk` when the setting is empty (local dev).
+Called by IngestionService. `PARSE_SERVICE_URL` is required for ingestion.
 
-Auth: GCP OIDC — Cloud Run validates the token; no app-level auth on the
-parse service side. Token minting reuses the same lazy-import pattern from
-`engine.providers.openai_compat`.
+Auth: local HTTP parse URLs are unauthenticated. HTTPS parse URLs use GCP OIDC
+so Cloud Run can validate the token before requests reach the service.
 """
 
 from __future__ import annotations
@@ -29,16 +27,13 @@ def parse_and_chunk_remote(
 ) -> list[ParsedChunk]:
     """Call the remote parse service and return chunks.
 
-    The parse service fetches the file from GCS itself using the storage_key,
-    so the caller does not need to read the raw bytes.
+    The parse service fetches the file from configured storage using the
+    storage_key, so the caller does not need to read the raw bytes.
 
     Raises:
         DocumentTooLargeError: forwarded from the service's 422 response.
         httpx.HTTPStatusError: on other non-2xx responses.
     """
-    audience = _audience(service_url)
-    headers = {"Authorization": f"Bearer {_oidc_token(audience)}"}
-
     payload = {
         "storage_key": storage_key,
         "filename": filename,
@@ -46,7 +41,7 @@ def parse_and_chunk_remote(
     }
 
     with httpx.Client(timeout=600) as client:
-        resp = client.post(f"{service_url}/parse", json=payload, headers=headers)
+        resp = client.post(f"{service_url}/parse", json=payload, headers=_auth_headers(service_url))
 
     if resp.status_code == 422:
         detail = resp.json().get("detail", {})
@@ -71,6 +66,13 @@ def parse_and_chunk_remote(
 def _audience(service_url: str) -> str:
     parsed = urlparse(service_url)
     return f"{parsed.scheme}://{parsed.netloc}"
+
+
+def _auth_headers(service_url: str) -> dict[str, str]:
+    parsed = urlparse(service_url)
+    if parsed.scheme != "https":
+        return {}
+    return {"Authorization": f"Bearer {_oidc_token(_audience(service_url))}"}
 
 
 def _oidc_token(audience: str) -> str:

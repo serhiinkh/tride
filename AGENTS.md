@@ -11,7 +11,7 @@ All operator workflows go through the root `Makefile`. The Makefile auto-loads `
 
 ```bash
 make install              # uv sync + pnpm install + restore agent skills
-make up / make down       # Postgres + Redis (docker compose)
+make up / make down       # Postgres + Redis + parse (docker compose)
 make migrate              # alembic upgrade head (run from python-packages/engine/)
 make dev                  # API on :18000 with autoreload (depends on: up, migrate)
 make worker               # Redis-queue worker
@@ -159,9 +159,9 @@ grep -rn "from engine.models\|from engine.repositories\|from sqlalchemy" apps/ap
 
 ## Two-stage ingestion (worker side)
 
-`FileService.upload()` creates a `File` row + a `StoreFile` row + enqueues an `ingest_job` — all in one transaction (one HTTP request). Locally, `make worker` runs Docling in-process. In cloud, `PARSE_SERVICE_URL` makes the worker delegate Docling parse+chunk work to the private `parse` Cloud Run service so the API/worker image stays slim and parse CPU/memory can scale independently. The worker pipeline is two-staged for Cloud Run + Pub/Sub timing limits:
+`FileService.upload()` creates a `File` row + a `StoreFile` row + enqueues an `ingest_job` — all in one transaction (one HTTP request). Locally and in cloud, `PARSE_SERVICE_URL` makes the worker delegate Docling parse+chunk work to a parse service. The local service runs in Docker Compose on `localhost:18081`; cloud uses the private `parse` Cloud Run service. `PARSE_SERVICE_URL` is required for ingestion. The worker pipeline is two-staged for Cloud Run + Pub/Sub timing limits:
 
-1. **`ingest_job`** (`IngestionService.parse_and_chunk_store_file` in `engine/services/ingestion_service.py`) — locks the StoreFile, parses + chunks via in-process Docling or the remote parse service, persists `chunks` rows with `embedding=NULL`, sets `pending_chunk_count = N`, enqueues `ceil(N/100)` `embed_batch_job`s.
+1. **`ingest_job`** (`IngestionService.parse_and_chunk_store_file` in `engine/services/ingestion_service.py`) — locks the StoreFile, parses + chunks via the parse service, persists `chunks` rows with `embedding=NULL`, sets `pending_chunk_count = N`, enqueues `ceil(N/100)` `embed_batch_job`s.
 2. **`embed_batch_job`** — embeds up to 100 chunks per invocation. Each invocation atomically decrements `pending_chunk_count`; the one that drives it to 0 flips StoreFile status to `completed`.
 
 Both stages are idempotent (row lock + `pending_chunk_count IS NULL` guard for stage 1; `embedding IS NOT NULL` skip for stage 2). Pub/Sub at-least-once redelivery cannot double-write.

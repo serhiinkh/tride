@@ -88,8 +88,8 @@ make install                           # uv sync + pnpm install + restore agent 
 make migrate                           # apply alembic schema
 
 # in three separate terminals:
-make dev                               # FastAPI on :18000 (also brings up postgres+redis)
-make worker                            # local Redis-queue worker
+make dev                               # FastAPI on :18000 (also brings up postgres+redis+parse)
+make worker                            # local Redis-queue worker; delegates parsing to parse service
 make web                               # Vite dev server on :15173 (proxies API to :18000)
 
 # bootstrap the first user (becomes admin):
@@ -120,8 +120,9 @@ Common values are usable both locally and in cloud:
 - `LOCAL_STORAGE_DIR` and `GCS_BUCKET` define file byte storage. If
   `GCS_BUCKET` is set, Tride uses Google Cloud Storage; otherwise it stores
   files on local disk.
-- `PARSE_SERVICE_URL` is normally empty locally. Cloud Terraform sets it so
-  the worker delegates Docling parse+chunk work to the private parse service.
+- `PARSE_SERVICE_URL` points to the local compose parse service by default
+  (`http://localhost:18081`). Cloud Terraform sets it to the private parse
+  Cloud Run URL.
 - `GEMINI_*`, `OPENAI_*`, `LLM_PROVIDER`, and `EMBEDDING_PROVIDER` choose the
   model provider. See [Switching models](#switching-models-bring-your-own).
 - `GOOGLE_DRIVE_*` values are only needed when enabling the local Google Drive
@@ -544,14 +545,14 @@ Either flip on a fresh DB or re-ingest after the switch.
 
 ### Two-stage ingestion
 
-Docling parsing can take many seconds on large PDFs. Locally, the Redis worker
-runs Docling in-process. In cloud, the worker delegates parse+chunk work to the
-private `parse` Cloud Run service via `PARSE_SERVICE_URL`; that keeps the
-api/worker image slim and lets parse CPU/memory scale independently. In both
-modes ingestion is split:
+Docling parsing can take many seconds on large PDFs. Locally and in cloud, the
+worker delegates parse+chunk work to a parse service via `PARSE_SERVICE_URL`.
+The local service runs in Docker Compose on `localhost:18081`, while cloud uses
+a private Cloud Run service. `PARSE_SERVICE_URL` is required for ingestion. In
+all modes ingestion is split:
 
-1. **`ingest_job`**: parse + chunk via in-process Docling or the remote parse
-   service, persist chunks (no embeddings yet), enqueue N `embed_batch_job`s
+1. **`ingest_job`**: parse + chunk via the parse service, persist chunks
+   (no embeddings yet), enqueue N `embed_batch_job`s
 2. **`embed_batch_job`**: embed up to 100 chunks per invocation. The last
    batch flips the attachment status to `completed`.
 
@@ -594,11 +595,12 @@ Big PPTX/PDF parses can take minutes. The push subscription is configured
 to the maximum 10-minute deadline, and `ingest_job` is idempotent under
 row lock to be safe.
 
-### Docling weights baked into image
+### Docling base image
 
-The parse Dockerfile runs a tiny dummy PDF `convert()` at build time so Docling
-model weights land in the parse image layer — no HuggingFace pull on first parse
-request. API and worker images do not carry those weights in cloud.
+The parse image is built from the official Docling Serve CPU image. Tride layers
+only its storage-aware `/parse` wrapper on top, so local and cloud parse
+containers share the same Docling runtime without reinstalling CUDA-oriented
+PyTorch packages.
 
 ## Production-readiness notes
 
@@ -664,7 +666,7 @@ packages/                      # JS/TS shared (stubs for now)
 
 contracts/                     # OpenAPI contract (regenerated from FastAPI)
 infra/terraform/               # GCP modules + dev/prod environments
-docker-compose.yml             # local Postgres + Redis
+docker-compose.yml             # local Postgres + Redis + parse
 pyproject.toml                 # uv workspace root
 package.json + pnpm-workspace.yaml + turbo.json
 ```

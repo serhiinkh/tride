@@ -5,9 +5,6 @@ description = "Local Redis-queue worker for the RAG engine"
 requires-python = ">=3.12"
 dependencies = [
     "engine",
-    # Docling is only needed here for the local in-process fallback
-    # (when PARSE_SERVICE_URL is not set). In cloud the parse service handles it.
-    "docling>=2.0",
 ]
 
 [build-system]

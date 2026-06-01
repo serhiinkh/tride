@@ -30,5 +30,24 @@ services:
       timeout: 3s
       retries: 10
 
+  parse:
+    build:
+      context: .
+      dockerfile: apps/parse/Dockerfile
+    environment:
+      LOCAL_STORAGE_DIR: /opt/app-root/src/data/files
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      LOG_FORMAT: ${LOG_FORMAT:-text}
+    ports:
+      # Host port from PARSE_PORT (derived from PARSE_SERVICE_URL by Makefile).
+      - "${PARSE_PORT:-18081}:8080"
+    volumes:
+      - ./data/files:/opt/app-root/src/data/files
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/healthz', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
 volumes:
   pg_data:

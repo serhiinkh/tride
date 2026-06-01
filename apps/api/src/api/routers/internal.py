@@ -14,7 +14,7 @@ from fastapi import APIRouter, HTTPException, Request, status
 
 from engine.logging import bind_trace_context, clear_trace_context, trace_context_from_dict
 from engine.queues.base import dispatch
-from engine import ingestion  # noqa: F401  -- registers task handlers
+from engine.ingestion import handlers  # noqa: F401  -- registers task handlers
 
 log = logging.getLogger(__name__)
 

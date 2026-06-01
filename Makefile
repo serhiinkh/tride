@@ -27,6 +27,7 @@ DATABASE_URL ?= postgresql+psycopg://tride:tride@localhost:15432/tride
 REDIS_URL    ?= redis://localhost:16379/0
 API_URL      ?= http://localhost:18000
 WEB_URL      ?= http://localhost:15173
+PARSE_SERVICE_URL ?= http://localhost:18081
 
 # Derive the bare ports the dev servers + compose port mappings need.
 # `lastword + subst` parses `proto://host:port[/path]` by splitting on `:` and
@@ -34,11 +35,12 @@ WEB_URL      ?= http://localhost:15173
 # pure Make functions, fast and quotable.
 API_PORT      := $(firstword $(subst /, ,$(lastword $(subst :, ,$(API_URL)))))
 WEB_PORT      := $(firstword $(subst /, ,$(lastword $(subst :, ,$(WEB_URL)))))
+PARSE_PORT    := $(firstword $(subst /, ,$(lastword $(subst :, ,$(PARSE_SERVICE_URL)))))
 POSTGRES_PORT := $(firstword $(subst /, ,$(lastword $(subst :, ,$(DATABASE_URL)))))
 REDIS_PORT    := $(firstword $(subst /, ,$(lastword $(subst :, ,$(REDIS_URL)))))
 # Re-export the derived ports so docker compose's `${POSTGRES_PORT}` /
-# `${REDIS_PORT}` interpolations in docker-compose.yml see them.
-export POSTGRES_PORT REDIS_PORT API_PORT WEB_PORT
+# `${REDIS_PORT}` / `${PARSE_PORT}` interpolations in docker-compose.yml see them.
+export POSTGRES_PORT REDIS_PORT PARSE_PORT API_PORT WEB_PORT
 
 # `seed-admin` curls the API; honor whatever .env said the API URL is.
 TRIDE_API_URL ?= $(API_URL)
@@ -49,8 +51,8 @@ help:
 	@echo "  make install-gcp Run install, then interactively configure GCP deploy inputs"
 	@echo "  make gcp        Interactively configure GCP deploy inputs"
 	@echo "  make skills     Restore agent skills from skills-lock.json"
-	@echo "  make up         Start Postgres + Redis (docker compose)"
-	@echo "  make down       Stop Postgres + Redis"
+	@echo "  make up         Start Postgres + Redis + parse (docker compose)"
+	@echo "  make down       Stop Postgres + Redis + parse"
 	@echo "  make migrate    Run alembic migrations"
 	@echo "  make reset-db   DESTRUCTIVE: drop public schema + re-migrate from scratch"
 	@echo "  make seed-admin Create the shared dev admin (idempotent; needs make dev running)"
