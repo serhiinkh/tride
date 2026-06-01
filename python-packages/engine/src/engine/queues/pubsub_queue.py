@@ -45,6 +45,4 @@ def _trace_context_attributes(trace_context: dict[str, Any]) -> dict[str, str]:
         attrs["span_id"] = str(trace_context["span_id"])
     if trace_context.get("sampled") is not None:
         attrs["trace_sampled"] = "true" if trace_context["sampled"] else "false"
-    if trace_context.get("request_id"):
-        attrs["request_id"] = str(trace_context["request_id"])
     return attrs

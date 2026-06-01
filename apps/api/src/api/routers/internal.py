@@ -60,7 +60,6 @@ def _trace_context_from_attributes(attributes: Any) -> dict[str, Any] | None:
         "trace_id": attributes.get("trace_id") or attributes.get("traceId"),
         "span_id": attributes.get("span_id") or attributes.get("spanId"),
         "sampled": _parse_bool(sampled),
-        "request_id": attributes.get("request_id"),
     }
 
 
