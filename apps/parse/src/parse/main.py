@@ -13,10 +13,15 @@ from __future__ import annotations
 
 import logging
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel
 
-from engine.logging import configure_logging
+from engine.logging import (
+    bind_trace_context,
+    clear_trace_context,
+    configure_logging,
+    parse_cloud_trace_context,
+)
 from engine.ingestion.docling_pipeline import DocumentTooLargeError, parse_and_chunk
 from engine.storage import get_file_storage
 
@@ -24,6 +29,15 @@ configure_logging()
 log = logging.getLogger(__name__)
 
 app = FastAPI(title="parse")
+
+
+@app.middleware("http")
+async def trace_context_middleware(request: Request, call_next):
+    bind_trace_context(parse_cloud_trace_context(request.headers.get("x-cloud-trace-context")))
+    try:
+        return await call_next(request)
+    finally:
+        clear_trace_context()
 
 
 class ParseRequest(BaseModel):

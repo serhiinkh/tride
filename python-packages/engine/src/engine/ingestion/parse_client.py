@@ -14,6 +14,7 @@ from urllib.parse import urlparse
 import httpx
 
 from engine.ingestion.docling_pipeline import DocumentTooLargeError, ParsedChunk
+from engine.logging import trace_context_header
 
 log = logging.getLogger(__name__)
 
@@ -41,7 +42,7 @@ def parse_and_chunk_remote(
     }
 
     with httpx.Client(timeout=600) as client:
-        resp = client.post(f"{service_url}/parse", json=payload, headers=_auth_headers(service_url))
+        resp = client.post(f"{service_url}/parse", json=payload, headers=_headers(service_url))
 
     if resp.status_code == 422:
         detail = resp.json().get("detail", {})
@@ -66,6 +67,14 @@ def parse_and_chunk_remote(
 def _audience(service_url: str) -> str:
     parsed = urlparse(service_url)
     return f"{parsed.scheme}://{parsed.netloc}"
+
+
+def _headers(service_url: str) -> dict[str, str]:
+    headers = _auth_headers(service_url)
+    trace_header = trace_context_header()
+    if trace_header:
+        headers["X-Cloud-Trace-Context"] = trace_header
+    return headers
 
 
 def _auth_headers(service_url: str) -> dict[str, str]:
