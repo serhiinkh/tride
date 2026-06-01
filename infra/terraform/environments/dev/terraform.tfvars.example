@@ -31,5 +31,8 @@ google_drive_client_secret  = "paste-your-drive-oauth-client-secret"
 jwt_secret             = ""
 connector_token_secret = ""
 
-# image_tag is overridden after `gcloud builds submit`:
-#   terraform apply -var image_tag=$(git rev-parse --short HEAD)
+# Initial Cloud Run image tags. App deploys are handled by Make/gcloud and do
+# not update this file; Terraform ignores later Cloud Run image drift.
+image_tag       = "latest"
+web_image_tag   = "latest"
+parse_image_tag = "latest"

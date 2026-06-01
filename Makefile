@@ -1,13 +1,17 @@
-.PHONY: help install install-gcp gcp up down migrate reset-db seed-admin dev api worker web build typecheck lint skills smoke unit eval push push-parse deploy deploy-parse pause resume
+.PHONY: help install install-gcp gcp up down migrate reset-db seed-admin dev api worker web build typecheck lint skills smoke unit eval push push-parse deploy deploy-all deploy-api deploy-web deploy-parse apply-infra pause resume
 
 # Shared dev admin — used by `make seed-admin` AND by the smoke-test fixtures so
 # both can coexist on the same DB. Override via env or `make seed-admin EMAIL=… PASSWORD=…`.
 TRIDE_ADMIN_EMAIL    ?= admin@example.com
 TRIDE_ADMIN_PASSWORD ?= tride-admin-password-12345
 
-# Current git commit SHA (short) — used as the image tag for cloud deploys.
-GIT_SHA     := $(shell git rev-parse --short HEAD)
-GCP_REGION  := us-central1
+# Deploy image tag. Always include a timestamp so `make deploy` can publish and
+# roll out uncommitted worktree changes without requiring a commit.
+GIT_SHA       := $(shell git rev-parse --short HEAD)
+DEFAULT_DEPLOY_TAG := $(GIT_SHA)-$(shell date -u +%Y%m%d%H%M%S)
+DEPLOY_TAG   ?= $(DEFAULT_DEPLOY_TAG)
+GCP_REGION    := us-central1
+TF_ENV_DIR    := infra/terraform/environments/dev
 
 # Auto-load .env so targets that cd into a subdir still see DATABASE_URL etc.
 # This is the SINGLE source of truth for ports — see docs/PORTS.md. To switch
@@ -20,7 +24,10 @@ endif
 # GCP_PROJECT is the canonical variable name used in all make targets.
 # .env exposes it as GCP_PROJECT_ID; we alias it here so both names work.
 GCP_PROJECT ?= $(GCP_PROJECT_ID)
-PARSE_IMAGE  = us-central1-docker.pkg.dev/$(GCP_PROJECT)/tride/parse
+IMAGE_PREFIX = $(GCP_REGION)-docker.pkg.dev/$(GCP_PROJECT)/tride
+API_IMAGE    = $(IMAGE_PREFIX)/api:$(DEPLOY_TAG)
+WEB_IMAGE    = $(IMAGE_PREFIX)/web:$(DEPLOY_TAG)
+PARSE_IMAGE  = $(IMAGE_PREFIX)/parse:$(DEPLOY_TAG)
 
 # Sensible fallbacks if .env is missing (fresh clone before `cp .env.example .env`).
 DATABASE_URL ?= postgresql+psycopg://tride:tride@localhost:15432/tride
@@ -63,8 +70,11 @@ help:
 	@echo "  make build      pnpm turbo build"
 	@echo "  make typecheck  pnpm turbo typecheck"
 	@echo "  make lint       ruff check + ruff format --check"
-	@echo "  make push       Build + push api and web images tagged with current git SHA ($(GIT_SHA))"
-	@echo "  make deploy     push + terraform apply with that SHA as image_tag"
+	@echo "  make deploy     Build api+web+parse images tagged $(DEPLOY_TAG), then update Cloud Run"
+	@echo "  make deploy-api Build api image tagged $(DEPLOY_TAG), then update api+worker"
+	@echo "  make deploy-web Build web image tagged $(DEPLOY_TAG), then update web"
+	@echo "  make deploy-parse Build parse image tagged $(DEPLOY_TAG), then update parse"
+	@echo "  make apply-infra Apply Terraform infrastructure/config changes"
 	@echo "  make smoke      Run smoke tests against the running stack (needs make dev + make worker)"
 	@echo "  make unit       Run pure unit tests (no running stack required)"
 	@echo "  make eval       Run agent eval suite — see tests/eval/questions.yaml (needs make dev + a project)"
@@ -144,38 +154,110 @@ lint:
 	uv run --group dev ruff format --check .
 
 push:
-	@echo "Building and pushing images at commit $(GIT_SHA)..."
+	@echo "Building and pushing api/web images with tag $(DEPLOY_TAG)..."
 	gcloud builds submit \
 	  --config=apps/api/cloudbuild.yaml \
-	  --substitutions=_TAG=$(GIT_SHA) \
+	  --substitutions=_TAG=$(DEPLOY_TAG) \
 	  --project=$(GCP_PROJECT) .
 	gcloud builds submit \
 	  --config=apps/web/cloudbuild.yaml \
-	  --substitutions=_TAG=$(GIT_SHA) \
+	  --substitutions=_TAG=$(DEPLOY_TAG) \
 	  --project=$(GCP_PROJECT) .
 
-## Parse image changes rarely (Docling ML models baked in; ~3 GB build).
+## Parse image changes rarely and is large enough to keep out of normal deploys.
 ## Run separately so normal `make push` stays fast.
 push-parse:
-	@echo "Building and pushing parse image at commit $(GIT_SHA)..."
+	@echo "Building and pushing parse image with tag $(DEPLOY_TAG)..."
 	gcloud builds submit \
 	  --config=apps/parse/cloudbuild.yaml \
-	  --substitutions=_TAG=$(GIT_SHA) \
+	  --substitutions=_TAG=$(DEPLOY_TAG) \
 	  --project=$(GCP_PROJECT) .
 
-## Build, push, and redeploy only the parse service. Use when Docling or
-## parse service code changes (changes rarely vs api/web).
-deploy-parse: push-parse
-	gcloud run deploy parse \
-	  --image=$(PARSE_IMAGE):$(GIT_SHA) \
-	  --region=us-central1 \
+## Default cloud deploy. Build all deployable images from the current checkout
+## and update Cloud Run to those exact immutable tags. Terraform is not part of
+## app deployment; it owns infrastructure/config shape.
+deploy:
+	@echo "Deploying api/web/parse with tag $(DEPLOY_TAG)"
+	gcloud builds submit \
+	  --config=apps/api/cloudbuild.yaml \
+	  --substitutions=_TAG=$(DEPLOY_TAG) \
+	  --project=$(GCP_PROJECT) .
+	gcloud builds submit \
+	  --config=apps/web/cloudbuild.yaml \
+	  --substitutions=_TAG=$(DEPLOY_TAG) \
+	  --project=$(GCP_PROJECT) .
+	gcloud builds submit \
+	  --config=apps/parse/cloudbuild.yaml \
+	  --substitutions=_TAG=$(DEPLOY_TAG) \
+	  --project=$(GCP_PROJECT) .
+	gcloud run services update api \
+	  --image=$(API_IMAGE) \
+	  --region=$(GCP_REGION) \
+	  --project=$(GCP_PROJECT)
+	gcloud run services update worker \
+	  --image=$(API_IMAGE) \
+	  --region=$(GCP_REGION) \
+	  --project=$(GCP_PROJECT)
+	gcloud run jobs update migrate \
+	  --image=$(API_IMAGE) \
+	  --region=$(GCP_REGION) \
+	  --project=$(GCP_PROJECT)
+	gcloud run services update web \
+	  --image=$(WEB_IMAGE) \
+	  --region=$(GCP_REGION) \
+	  --project=$(GCP_PROJECT)
+	gcloud run services update parse \
+	  --image=$(PARSE_IMAGE) \
+	  --region=$(GCP_REGION) \
 	  --project=$(GCP_PROJECT)
 
-deploy: push
-	cd infra/terraform/environments/dev && \
-	  terraform apply -auto-approve \
-	    -var image_tag=$(GIT_SHA) \
-	    -var web_image_tag=$(GIT_SHA)
+deploy-all: deploy
+
+deploy-api:
+	@echo "Deploying api/worker with tag $(DEPLOY_TAG)"
+	gcloud builds submit \
+	  --config=apps/api/cloudbuild.yaml \
+	  --substitutions=_TAG=$(DEPLOY_TAG) \
+	  --project=$(GCP_PROJECT) .
+	gcloud run services update api \
+	  --image=$(API_IMAGE) \
+	  --region=$(GCP_REGION) \
+	  --project=$(GCP_PROJECT)
+	gcloud run services update worker \
+	  --image=$(API_IMAGE) \
+	  --region=$(GCP_REGION) \
+	  --project=$(GCP_PROJECT)
+	gcloud run jobs update migrate \
+	  --image=$(API_IMAGE) \
+	  --region=$(GCP_REGION) \
+	  --project=$(GCP_PROJECT)
+
+deploy-web:
+	@echo "Deploying web with tag $(DEPLOY_TAG)"
+	gcloud builds submit \
+	  --config=apps/web/cloudbuild.yaml \
+	  --substitutions=_TAG=$(DEPLOY_TAG) \
+	  --project=$(GCP_PROJECT) .
+	gcloud run services update web \
+	  --image=$(WEB_IMAGE) \
+	  --region=$(GCP_REGION) \
+	  --project=$(GCP_PROJECT)
+
+## Parse changes rarely; this target rolls only the parse Cloud Run service so
+## api/web do not get unnecessary new revisions.
+deploy-parse:
+	@echo "Deploying parse with tag $(DEPLOY_TAG)"
+	gcloud builds submit \
+	  --config=apps/parse/cloudbuild.yaml \
+	  --substitutions=_TAG=$(DEPLOY_TAG) \
+	  --project=$(GCP_PROJECT) .
+	gcloud run services update parse \
+	  --image=$(PARSE_IMAGE) \
+	  --region=$(GCP_REGION) \
+	  --project=$(GCP_PROJECT)
+
+apply-infra:
+	cd $(TF_ENV_DIR) && terraform apply -auto-approve
 
 ## Stop Cloud SQL + disable worker always-on CPU. Data is preserved; storage still billed.
 pause:

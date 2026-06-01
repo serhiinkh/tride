@@ -106,6 +106,9 @@ resource "google_cloud_run_v2_service" "this" {
       # min_instance_count/manual_instance_count and otherwise creates
       # perpetual no-op diffs after apply.
       template[0].scaling[0],
+      # Image rollout is handled by Make/gcloud deploy targets. Terraform owns
+      # service shape (IAM, env, VPC, scaling), not per-build revisions.
+      template[0].containers[0].image,
     ]
   }
 }

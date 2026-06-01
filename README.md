@@ -459,23 +459,19 @@ terraform apply -target=module.artifact_registry
 
 cd ../../../..
 
-# Build the api/web images. The cloud worker reuses the api image with
-# INTERNAL_JOBS_ONLY=true.
-gcloud builds submit --config apps/api/cloudbuild.yaml --substitutions _TAG=$(git rev-parse --short HEAD) .
-gcloud builds submit --config apps/web/cloudbuild.yaml --substitutions _TAG=$(git rev-parse --short HEAD) .
+# Build the current checkout and update Cloud Run images. The cloud worker
+# reuses the api image with INTERNAL_JOBS_ONLY=true. Image tags always include
+# the short git SHA plus a UTC timestamp, so developers can deploy and test
+# uncommitted local changes without making a commit first.
+make deploy
 
-# Build the dedicated Docling parse image. It is larger and changes less often,
-# so `make push-parse` keeps it separate from the normal api/web push path.
-gcloud builds submit --config apps/parse/cloudbuild.yaml --substitutions _TAG=$(git rev-parse --short HEAD) .
+# Terraform owns infrastructure/config shape. Make deploy targets own image
+# rollout; Terraform ignores later Cloud Run image drift.
 
-cd infra/terraform/environments/dev
-
-# Wire the freshly-built tags. Get tags from `gcloud artifacts docker
-# images list us-central1-docker.pkg.dev/<project>/tride/api`.
-terraform apply \
-  -var image_tag=$(git -C ../../../.. rev-parse --short HEAD) \
-  -var web_image_tag=$(git -C ../../../.. rev-parse --short HEAD) \
-  -var parse_image_tag=$(git -C ../../../.. rev-parse --short HEAD)
+# Optional targeted deploys for faster iteration:
+make deploy-api
+make deploy-web
+make deploy-parse
 
 # Run schema migrations after the api image is live.
 gcloud run jobs execute migrate --region us-central1 --wait
@@ -584,10 +580,12 @@ indexes. HNSW indexes benefit from memory; a rough rule is **~1.5-2 GB index per
 ### Cloud logging
 
 Cloud deploys set `LOG_FORMAT=json`. Application logs omit their own timestamp
-so Cloud Logging owns the timestamp, emit `severity` and `message`, and attach
-`logging.googleapis.com/trace` when `X-Cloud-Trace-Context` is present. Queue
-publishers carry that trace context through Pub/Sub payloads so worker logs can
-be correlated with the request that enqueued the job.
+so Cloud Logging owns the timestamp, emit `severity`, `message`, and a plain
+`traceId` in `jsonPayload`, and attach `logging.googleapis.com/trace` for
+Cloud Logging correlation. Queue publishers carry that trace context through
+Pub/Sub payloads and message attributes, and worker-to-parse requests forward it
+with `X-Cloud-Trace-Context`, so API, worker, and parse logs can be filtered by
+the same trace ID.
 
 ### Pub/Sub `ack_deadline_seconds = 600`
 
@@ -598,9 +596,10 @@ row lock to be safe.
 ### Docling base image
 
 The parse image is built from the official Docling Serve CPU image. Tride layers
-only its storage-aware `/parse` wrapper on top, so local and cloud parse
-containers share the same Docling runtime without reinstalling CUDA-oriented
-PyTorch packages.
+its storage-aware `/parse` wrapper on top and warms the PDF/OCR/layout/chunking
+paths during the image build, so local and cloud parse containers share the
+same Docling runtime without reinstalling CUDA-oriented PyTorch packages or
+downloading model artifacts during Cloud Run cold starts.
 
 ## Production-readiness notes
 

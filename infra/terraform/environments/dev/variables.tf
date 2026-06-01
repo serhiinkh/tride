@@ -9,7 +9,7 @@ variable "paused" {
 }
 
 variable "parse_image_tag" {
-  description = "Docker image tag for the parse service. Build separately with: make push-parse"
+  description = "Initial Docker image tag for the parse service. Make deploy targets update Cloud Run images outside Terraform."
   type        = string
   default     = "latest"
 }
@@ -32,15 +32,15 @@ variable "jwt_secret" {
 }
 
 variable "image_tag" {
-  description = "Tag of the api/worker image in Artifact Registry. Defaults to a placeholder so the first apply can create infra before any image is built."
+  description = "Initial Docker image tag for api/worker. Make deploy targets update Cloud Run images outside Terraform."
   type        = string
-  default     = "bootstrap"
+  default     = "latest"
 }
 
 variable "web_image_tag" {
-  description = "Tag of the web (SPA) image in Artifact Registry."
+  description = "Initial Docker image tag for the web SPA. Make deploy targets update Cloud Run images outside Terraform."
   type        = string
-  default     = "bootstrap"
+  default     = "latest"
 }
 
 # --- LB + IAP (always deployed; protects the app from scanners/bots) ---

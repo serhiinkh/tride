@@ -20,9 +20,11 @@ make smoke                # Run smoke tests against the running stack (needs mak
 make eval                 # Run agent eval suite (curated questions + LLM-judge; needs make dev + a project)
 make typecheck            # turbo typecheck across JS workspace
 make lint                 # ruff check + ruff format --check
-make push / make deploy   # Build api/web images and apply Terraform with the current git SHA
-make push-parse           # Build the dedicated Docling parse image
-make deploy-parse         # Redeploy only the parse Cloud Run service
+make deploy               # Build api+web+parse images and update Cloud Run
+make deploy-api           # Build/deploy api image (also updates worker)
+make deploy-web           # Build/deploy web image only
+make deploy-parse         # Build/deploy parse image only
+make apply-infra          # Apply Terraform infrastructure/config changes
 make pause / make resume  # Stop/start cost-heavy cloud resources for the dev environment
 make skills               # Restore agent skills from skills-lock.json
 ```
