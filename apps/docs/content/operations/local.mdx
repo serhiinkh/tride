@@ -1,0 +1,71 @@
+---
+title: Local Development
+description: Run Tride locally.
+---
+
+# Local Development
+
+Use the root Makefile for local workflows.
+
+## Prerequisites
+
+Install Docker, Python 3.12+, `uv`, Node 20+, and `pnpm`.
+
+Create a local environment file:
+
+```bash
+cp .env.example .env
+```
+
+For the default Gemini path, set `GEMINI_API_KEY`. For an
+OpenAI-compatible provider, configure the `OPENAI_*` values instead.
+
+## Start the Stack
+
+Run the core services:
+
+```bash
+make dev
+make worker
+make web
+```
+
+`make dev` depends on `make up` and `make migrate`, so it starts Postgres,
+Redis, and the local parse service before running the API.
+
+The web app runs on the configured `WEB_URL`, and the API runs on `API_URL`.
+The parse service runs on `http://localhost:18081`.
+
+## Seed the Admin User
+
+After a fresh database reset, seed the shared local admin:
+
+```bash
+make seed-admin
+```
+
+Default local credentials are documented in the repository `AGENTS.md`.
+
+## Run the Docs Site
+
+The docs app is a separate workspace:
+
+```bash
+make docs
+```
+
+It runs on port `15174` by default.
+
+## Test the Stack
+
+With API, worker, and web running:
+
+```bash
+make smoke
+```
+
+For chat-agent quality checks, seed a representative project corpus and run:
+
+```bash
+make eval
+```

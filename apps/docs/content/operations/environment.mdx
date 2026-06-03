@@ -1,0 +1,79 @@
+---
+title: Environment Configuration
+description: Understand the local and cloud environment variables.
+---
+
+# Environment Configuration
+
+Tride keeps `.env.example` compact. It lists the values the processes read, and
+the explanations live here.
+
+## Common Values
+
+These values can be used locally and in cloud.
+
+`API_URL`, `WEB_URL`, `DOCS_URL`
+: Local origins for the API, web app, and docs app. The default ports follow the
+  Tride local port map.
+
+`DATABASE_URL`
+: Local PostgreSQL connection string. In cloud, Tride uses Cloud SQL IAM auth
+  when `CLOUD_SQL_CONNECTION_NAME` is set.
+
+`CLOUD_SQL_CONNECTION_NAME`
+: Enables the Cloud SQL Python Connector with IAM database authentication over
+  private IP. If this is empty, the app falls back to `DATABASE_URL`.
+
+`QUEUE_BACKEND`
+: Selects the queue adapter. Local development uses `redis`; cloud uses
+  `pubsub`.
+
+`LOCAL_STORAGE_DIR`, `GCS_BUCKET`
+: File byte storage. When `GCS_BUCKET` is set, Tride uses Google Cloud Storage.
+  Otherwise it stores files on local disk.
+
+`PARSE_SERVICE_URL`
+: Required for ingestion. The worker delegates parsing and chunking to this
+  service. Local Docker Compose exposes it at `http://localhost:18081`; cloud
+  Terraform points it at the private parse Cloud Run URL.
+
+`GEMINI_API_KEY`, `GCP_PROJECT_ID`, `GOOGLE_CLOUD_PROJECT`, `GCP_REGION`
+: Provider and cloud project configuration. Local Gemini API-key development
+  needs `GEMINI_API_KEY`; cloud Vertex AI deployments use service-account
+  identity instead.
+
+`LLM_PROVIDER`, `EMBEDDING_PROVIDER`, `OPENAI_*`
+: Bring-your-own-model configuration for Gemini or OpenAI-compatible providers.
+  See [Model Providers](./model-providers).
+
+`CONNECTOR_TOKEN_SECRET`, `GOOGLE_DRIVE_*`
+: Google Drive connector configuration. These are only needed when Drive sync is
+  enabled.
+
+## Cloud-Specific Values
+
+Terraform normally sets these for Cloud Run services:
+
+- `CLOUD_SQL_CONNECTION_NAME`
+- `GCS_BUCKET`
+- `PUBSUB_*`
+- `PARSE_SERVICE_URL`
+- `GCP_PROJECT_ID`
+- `GOOGLE_CLOUD_PROJECT`
+- `LOG_FORMAT=json`
+
+Secrets are plain environment values from the app's point of view. In cloud,
+Terraform wires Secret Manager values into Cloud Run environment variables.
+
+## Gemini API Key for Local Development
+
+For the default local stack, create a Gemini API key in Google AI Studio:
+
+1. Open [Google AI Studio](https://aistudio.google.com/apikey).
+2. Sign in with a Google account.
+3. Create an API key for a Google Cloud project.
+4. Paste it into `.env` as `GEMINI_API_KEY`.
+
+Restrict the key to the Generative Language API. For local development, broad
+application restrictions are acceptable if needed, but the API restriction
+should not allow every Google API.

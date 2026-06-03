@@ -16,6 +16,7 @@ make migrate              # alembic upgrade head (run from python-packages/engin
 make dev                  # API on :18000 with autoreload (depends on: up, migrate)
 make worker               # Redis-queue worker
 make web                  # Vite dev server on :15173 (proxies /v1, /healthz, /_internal to :18000)
+make docs                 # Nextra docs dev server on :15174
 make smoke                # Run smoke tests against the running stack (needs make dev + make worker)
 make eval                 # Run agent eval suite (curated questions + LLM-judge; needs make dev + a project)
 make typecheck            # turbo typecheck across JS workspace
@@ -38,6 +39,7 @@ uv run --package cli python -m cli.main --help     # cli is currently a stub
 ```
 
 For local dev, run `make dev`, `make worker`, `make web` in three terminals.
+Run `make docs` in a fourth terminal when editing the documentation site.
 
 ## Bootstrap a fresh install
 
@@ -60,7 +62,7 @@ Subsequent registrations require an admin's session cookie.
 This is a `uv` + `pnpm` monorepo with two parallel workspace systems:
 
 - **uv workspace** (`pyproject.toml` at root): five Python packages — `api`, `worker`, `parse`, `cli`, `engine`
-- **pnpm workspace** (`pnpm-workspace.yaml`): one app (`apps/web`) + three stub packages (`packages/{ui,tsconfig,eslint-config}`)
+- **pnpm workspace** (`pnpm-workspace.yaml`): two apps (`apps/web`, `apps/docs`) + three stub packages (`packages/{ui,tsconfig,eslint-config}`)
 
 Each Python app uses src layout: `apps/<app>/src/<app>/` and `python-packages/engine/src/engine/`. The directory after `src/` is the importable Python package (`from api.routers.projects import …`, `from engine.models import …`).
 

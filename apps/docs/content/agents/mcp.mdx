@@ -1,0 +1,52 @@
+---
+title: MCP
+description: Connect agent clients to Tride with MCP.
+---
+
+# MCP
+
+Tride exposes project knowledge through MCP so agent clients can search, inspect context, create suggested updates, and apply user-confirmed updates when authorized.
+
+The endpoint is Streamable HTTP at `/mcp` and is protected by OAuth. MCP clients
+dynamically register, open a browser consent flow, and receive access to exactly
+one project selected during consent.
+
+## Connect an MCP Client
+
+1. Open project settings.
+2. Go to MCP apps.
+3. Start the OAuth authorization flow from your MCP client.
+4. Choose the Tride project the client can access.
+5. Approve the requested scopes.
+
+The client receives access only to the selected project.
+
+## Codex
+
+```bash
+codex mcp add tride --url http://localhost:18000/mcp
+codex mcp login tride --scopes search:read,files:read
+```
+
+For trusted write workflows:
+
+```bash
+codex mcp login tride --scopes search:read,files:read,files:write
+```
+
+## Claude Code
+
+```bash
+claude mcp add --transport http tride http://localhost:18000/mcp
+```
+
+Then run `/mcp` in Claude Code and authenticate in the browser.
+
+## Recommended Use
+
+Use MCP when an external agent needs project knowledge during coding, review, or documentation work.
+
+Keep write access explicit. Most clients should start with read scopes and create suggested updates instead of writing directly.
+
+Active grants appear under project settings. Users can review and revoke
+connected apps there.

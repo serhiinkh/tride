@@ -1,0 +1,45 @@
+---
+title: Repository Layout
+description: Where the major Tride code areas live.
+---
+
+# Repository Layout
+
+Tride is a `uv` and `pnpm` monorepo.
+
+```text
+apps/api/       FastAPI HTTP app and MCP server
+apps/web/       Vite React product UI
+apps/docs/      Nextra documentation site
+apps/worker/    Local Redis queue worker
+apps/parse/     Docling parse service wrapper
+apps/cli/       Operator CLI stub
+
+python-packages/engine/  Shared models, repositories, ingestion, providers,
+                         storage, queues, auth, and migrations
+
+infra/terraform/         GCP infrastructure
+contracts/               Generated API contract
+packages/                Shared JS workspace packages
+```
+
+The main boundary rule is that `engine` contains code shared by two or more
+Python apps. App-specific routers, services, UI, and process entry points stay
+inside their app package.
+
+## Important Areas
+
+| Area | Location |
+| --- | --- |
+| HTTP routers | `apps/api/src/api/routers` |
+| API services | `apps/api/src/api/services` |
+| MCP server | `apps/api/src/api/mcp` |
+| Chat graph | `apps/api/src/api/agents/graph` |
+| Search and pgvector | `apps/api/src/api/vectors` |
+| Shared ORM models | `python-packages/engine/src/engine/models` |
+| Shared repositories | `python-packages/engine/src/engine/repositories` |
+| Ingestion service | `python-packages/engine/src/engine/services` |
+| Queue handlers | `python-packages/engine/src/engine/ingestion` |
+| Terraform | `infra/terraform` |
+
+For detailed engineering conventions, read the repository `AGENTS.md`.

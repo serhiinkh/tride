@@ -1,0 +1,46 @@
+---
+title: Canonical Context
+description: Keep the project knowledge base useful for people and agents.
+---
+
+# Canonical Context
+
+Tride works best when the active project corpus contains concise, current
+knowledge instead of every historical artifact.
+
+## Canonical Documents
+
+These documents are useful to keep indexed in a Tride project:
+
+- Project overview
+- Project goals and non-goals
+- Current plan or priorities
+- Decision log
+- Architecture map
+- Engineering conventions
+- Runbooks and onboarding material
+
+Agents should be able to answer questions like:
+
+- What is this project?
+- What should we build next?
+- Why did we make this decision?
+- Which parts of the codebase handle ingestion, search, chat, OAuth, MCP, and
+  suggested updates?
+
+## Archive Stale Context
+
+Archive or remove stale files when they start dominating answers. Archived files
+remain available for human review and restore, but they should not drive normal
+search, chat, or MCP retrieval.
+
+Historical critique, brainstorming docs, old README uploads, and temporary plans
+should be clearly labeled as historical or moved out of the active corpus.
+
+## Suggested Updates
+
+Use suggested updates for corrections that should be reviewed before they become
+truth. Open suggested updates are warnings, not accepted facts.
+
+Read-scoped MCP clients can create suggested updates. Applying or dismissing
+them requires explicit write scope and intentional user confirmation.

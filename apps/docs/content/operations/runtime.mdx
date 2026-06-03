@@ -1,0 +1,72 @@
+---
+title: Runtime Architecture
+description: How ingestion, storage, queues, database access, and logging work.
+---
+
+# Runtime Architecture
+
+Tride runs as separate API, worker, web, docs, and parse processes. The same
+core flow runs locally and in cloud.
+
+## Two-Stage Ingestion
+
+Parsing large PDFs and office documents can take many seconds, so ingestion is
+split into idempotent jobs.
+
+1. `ingest_job` locks the store file, calls the parse service, persists chunks
+   without embeddings, and enqueues embedding batches.
+2. `embed_batch_job` embeds up to 100 chunks per invocation. The final batch
+   marks the store file as completed.
+
+Locally, the worker consumes Redis queue messages. In cloud, Pub/Sub push calls
+the worker Cloud Run service. Both paths route through the same queue dispatcher.
+
+## Parse Service
+
+`PARSE_SERVICE_URL` is required. The worker always delegates parsing and
+chunking to the parse service instead of importing Docling in the worker process.
+
+The parse image is based on the official Docling Serve CPU image. Tride layers a
+storage-aware `/parse` wrapper on top and warms PDF, OCR, layout, and chunking
+paths during image build so Cloud Run cold starts do not download model
+artifacts.
+
+## Storage
+
+Tride chooses storage from configuration:
+
+- `GCS_BUCKET` set: use Google Cloud Storage.
+- `GCS_BUCKET` empty: use `LOCAL_STORAGE_DIR`.
+
+Direct uploads and synced connector files use the same file records and
+ingestion pipeline, but connector-backed files keep provider metadata so users
+can distinguish source-managed knowledge from direct uploads.
+
+## Cloud SQL
+
+Cloud deployments use Cloud SQL IAM database authentication over private IP.
+Terraform disables public IPv4, creates private networking, grants service
+accounts `roles/cloudsql.instanceUser`, and enables IAM database users.
+
+When `CLOUD_SQL_CONNECTION_NAME` is set, the app uses the Cloud SQL Python
+Connector. Without it, local development falls back to `DATABASE_URL`.
+
+The dev database tier starts small to keep idle cost low. HNSW vector indexes
+need memory as corpora grow; plan to increase the tier for large projects.
+
+## Cloud Logging and Trace IDs
+
+Cloud deployments set `LOG_FORMAT=json`. Application logs omit their own
+timestamp, emit `severity`, `message`, and `traceId` in `jsonPayload`, and set
+`logging.googleapis.com/trace` for Cloud Logging correlation.
+
+The same trace context is passed through Pub/Sub payloads and message
+attributes, and worker-to-parse calls forward it with `X-Cloud-Trace-Context`.
+Use `traceId` to follow one user action across API, worker, Pub/Sub, and parse
+logs.
+
+## Pub/Sub Push
+
+The cloud push subscription uses a 600-second acknowledgement deadline because
+large PDF or PPTX parsing can take minutes. Ingestion is idempotent under row
+locks, so at-least-once redelivery should not duplicate chunks.

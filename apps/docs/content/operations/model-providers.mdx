@@ -1,0 +1,64 @@
+---
+title: Model Providers
+description: Configure Gemini or an OpenAI-compatible model provider.
+---
+
+# Model Providers
+
+The default Tride stack uses Google Gemini. You can also point Tride at any
+OpenAI-compatible endpoint, including Ollama, vLLM, OpenRouter, Together, Groq,
+or OpenAI.
+
+## OpenAI-Compatible Provider
+
+Set the providers in `.env`:
+
+```env
+LLM_PROVIDER=openai_compat
+EMBEDDING_PROVIDER=openai_compat
+
+OPENAI_BASE_URL=http://localhost:11434/v1
+OPENAI_API_KEY=ollama
+OPENAI_LLM_MODEL=qwen2.5:14b
+OPENAI_EMBED_MODEL=nomic-embed-text
+EMBEDDING_DIM=768
+```
+
+Restart the API and worker after changing providers. You can mix providers by
+setting `LLM_PROVIDER` and `EMBEDDING_PROVIDER` independently.
+
+## Recommended Agent Models
+
+The chat agent uses structured planning and synthesis, so very small models can
+struggle.
+
+| Environment | Models |
+| --- | --- |
+| Local laptop | `qwen2.5:14b`, `llama3.1:8b` |
+| Local GPU | `qwen2.5:32b`, `mistral-small:24b` |
+| Cloud OpenAI-compatible | Llama 3.3 70B, Qwen 2.5 72B, similar large instruct models |
+| OpenAI | `gpt-4o-mini`, `gpt-4o` |
+
+## Embedding Dimensions
+
+Pick the embedding dimension before the first migration. pgvector stores a fixed
+vector width, and changing models later requires re-embedding the corpus.
+
+| Model | Dimension |
+| --- | --- |
+| `gemini-embedding-001` | 768 |
+| `nomic-embed-text` | 768 |
+| `bge-base-en-v1.5` | 768 |
+| `all-mpnet-base-v2` | 768 |
+| `mxbai-embed-large` | 1024 |
+| `bge-large-en-v1.5` | 1024 |
+| `bge-m3` | 1024 |
+| `multilingual-e5-large` | 1024 |
+| `text-embedding-3-small` | 1536 |
+| `text-embedding-ada-002` | 1536 |
+| `text-embedding-3-large` | 3072 |
+| `all-minilm` | 384 |
+
+If the dimension is wrong, startup should fail loudly. To change dimensions on
+an existing project, drop the database or create a new environment and re-ingest
+the files.

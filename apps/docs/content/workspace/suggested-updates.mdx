@@ -1,0 +1,33 @@
+---
+title: Suggested Updates
+description: Review agent-proposed changes before they are applied.
+---
+
+# Suggested Updates
+
+Suggested updates are agent-proposed changes that users review before anything is applied.
+
+## Why Suggested Updates Exist
+
+Agents can identify stale content, contradictions, or missing details, but Tride keeps user control over the final write. This is especially important for non-editable sources such as PDFs and Google Drive documents.
+
+## Review a Suggested Update
+
+Open the suggested updates panel in the project. The UI shows:
+
+- A file tree of affected files.
+- A diff preview for the selected file.
+- The reason for the update.
+- Actions to apply or dismiss.
+
+For text and Markdown files, applying the update writes a new file version and queues re-ingestion. For non-editable formats, use the suggestion as review material and update the original source manually.
+
+## Apply or Dismiss
+
+**Apply**
+: Accepts the suggested patch for an editable direct-upload text file.
+
+**Dismiss**
+: Closes the suggestion without changing the file.
+
+Tride does not treat open suggestions as truth. They are warnings until a user resolves them.

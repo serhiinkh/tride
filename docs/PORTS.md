@@ -1,0 +1,16 @@
+# Local Ports
+
+Tride uses the `1xxxx` port range for local development so it avoids common
+defaults used by other projects.
+
+| Service | URL | Purpose |
+| --- | --- | --- |
+| API | `http://localhost:18000` | FastAPI HTTP surface and MCP endpoint |
+| Web | `http://localhost:15173` | Vite browser app |
+| Docs | `http://localhost:15174` | Nextra documentation site |
+| Parse | `http://localhost:18081` | Docling parse service |
+| Postgres | `localhost:15432` | Local database |
+| Redis | `localhost:16379` | Local queue backend |
+
+The root `Makefile` loads `.env` and derives process ports from URL values
+such as `API_URL`, `WEB_URL`, `DOCS_URL`, and `PARSE_SERVICE_URL`.

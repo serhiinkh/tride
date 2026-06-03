@@ -1,0 +1,46 @@
+---
+title: Tride Documentation
+description: Learn how to use Tride as a knowledge workspace for team documents, connected sources, and agent workflows.
+---
+
+# Tride Documentation
+
+Tride is a team knowledge workspace for documents, connected data sources, and AI-assisted review workflows. Use it to collect project knowledge, ask grounded questions, and let agents suggest reviewable updates without giving them uncontrolled write access.
+
+## What You Can Do
+
+- Upload files and organize them into folders.
+- Connect Google Drive folders and keep synced files visible beside uploaded files.
+- Ask questions against project knowledge with citations.
+- Review suggested updates before applying changes to editable text files.
+- Connect MCP clients for agent workflows.
+
+## Product Principles
+
+- Keep project knowledge private and deployable in the owner's environment.
+- Treat the project as the context boundary for files, chat, search, MCP, and connected apps.
+- Keep agent access read-first by default.
+- Use suggested updates for reviewable changes, especially on non-editable or source-managed files.
+- Index external sources instead of trying to become their primary editor.
+
+## Typical Flow
+
+1. Create or open a project.
+2. Add files or connect a Google Drive folder.
+3. Wait for ingestion to finish.
+4. Ask questions in chat or through an MCP client.
+5. Review suggested updates when agents find something that should change.
+
+## Main Concepts
+
+**Project**
+: The workspace boundary. Files, chats, connected sources, MCP grants, and suggested updates belong to one project.
+
+**Knowledge**
+: Uploaded files and synced files that Tride has parsed, chunked, embedded, and made searchable.
+
+**Suggested Update**
+: A reviewable change proposed by an agent. Users can inspect the diff and apply or dismiss it.
+
+**MCP App**
+: An external agent client authorized to read project knowledge, propose updates, and, with explicit write scope, apply user-confirmed suggested updates.

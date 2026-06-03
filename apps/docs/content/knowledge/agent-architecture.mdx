@@ -1,0 +1,46 @@
+---
+title: Agent Architecture
+description: How Tride chat plans, searches, reads, and synthesizes answers.
+---
+
+# Agent Architecture
+
+Chat is built as a LangGraph state graph with one job per node instead of one
+large prompt that handles every question shape.
+
+## Flow
+
+`planner`
+: Classifies the question into a typed plan. Routing is deterministic based on
+  the plan intent.
+
+`walker`
+: Lists folders and files to give overview and comparison questions the shape
+  of the corpus.
+
+`searcher`
+: Runs hybrid search through the search service and emits the citable chunks.
+
+`deep_diver`
+: Reads the most relevant files in more detail when the answer needs more than
+  search snippets.
+
+`synthesizer`
+: Streams the final answer with inline numbered citations.
+
+The runner translates LangGraph events into the same SSE event contract the web
+app already consumes.
+
+## Evaluation
+
+Run the evaluation suite against a live stack:
+
+```bash
+make eval
+```
+
+The suite sends curated questions from `tests/eval/questions.yaml`, checks
+must-mention strings, citation counts, word counts, and an LLM-as-judge rubric,
+then writes results to `tests/eval/results-<timestamp>.json`.
+
+Update the questions for the project corpus you are testing.

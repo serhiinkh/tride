@@ -1,0 +1,28 @@
+---
+title: Scopes and Safety
+description: Understand MCP OAuth scopes and write safety.
+---
+
+# Scopes and Safety
+
+Tride separates reading, suggesting, and writing.
+
+## Read Access
+
+Read-scoped clients can inspect project knowledge and create suggested updates. This is the default posture for agent workflows.
+
+Read scopes are enough for `search`, `query`, `context`, `snapshot`,
+`suggest_update`, and `list_suggested_updates`.
+
+## Write Access
+
+The `files:write` scope is required for tools that apply changes. Clients must request it explicitly during OAuth.
+
+Write scope does not make every file editable. Direct patching is limited to editable direct-upload text and Markdown files. PDF, DOCX, and connected-source documents remain suggestion-first.
+
+Write scope is required for `apply_suggested_update`,
+`dismiss_suggested_update`, `read_text_file`, and `apply_text_patch`.
+
+## User Confirmation
+
+Agents should not apply suggested updates unless the user has intentionally confirmed the action. The UI exists so humans can review diffs before writes happen.

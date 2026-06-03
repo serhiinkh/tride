@@ -1,0 +1,117 @@
+---
+title: Cloud Deployment
+description: Operate Tride in Google Cloud.
+---
+
+# Cloud Deployment
+
+Cloud deployment uses Terraform for infrastructure and Make targets for image rollouts.
+
+The dev stack deploys to one GCP project behind a Google-managed HTTPS load
+balancer with IAP. API and web are reachable through the load balancer; worker
+and parse are private Cloud Run services.
+
+## Deployment Modes
+
+**Default**
+: Uses Vertex AI Gemini from Cloud Run service accounts. No Gemini API key is
+  needed in cloud.
+
+**Private**
+: Uses internal OpenAI-compatible inference and embedding services. This is for
+  environments where model traffic should stay in the customer's cloud boundary.
+
+Changing embedding providers on an existing database is destructive unless the
+embedding dimension stays compatible and the corpus is re-ingested.
+
+## One-Time Prerequisites
+
+1. Pick a domain. For development, leave `app_domain` empty and Terraform uses
+   `tride-<lb-ip>.nip.io`.
+2. Create the Terraform state bucket in the target project. The state bucket is
+   a bootstrap prerequisite and should be separate from the app file bucket.
+3. Configure the OAuth consent screen.
+4. Create a dedicated IAP OAuth client manually and put the client ID and secret
+   in local `terraform.tfvars`.
+5. Optionally create a separate Google Drive connector OAuth client.
+
+The guided setup captures these values:
+
+```bash
+make gcp
+```
+
+On a fresh clone, use:
+
+```bash
+make install-gcp
+```
+
+The setup writes ignored local Terraform files and stores the bootstrap admin
+password in Secret Manager so it does not enter Terraform state.
+
+## Apply Infrastructure
+
+Use Terraform through the Makefile:
+
+```bash
+make apply-infra
+```
+
+Infrastructure includes Cloud Run services, Cloud SQL, storage, Pub/Sub, IAP, and related service accounts.
+
+## Deploy Images
+
+Deploy all app images:
+
+```bash
+make deploy
+```
+
+Targeted deploys are available for faster iteration:
+
+```bash
+make deploy-api
+make deploy-web
+make deploy-parse
+```
+
+Image deploys do not run Terraform. Terraform owns infrastructure shape; deploy
+targets build current code with a git-SHA-plus-timestamp tag and update Cloud
+Run revisions.
+
+## Migrations and Bootstrap
+
+After the API image is live, run:
+
+```bash
+gcloud run jobs execute migrate --region us-central1 --wait
+gcloud run jobs execute seed-admin --region us-central1 --wait
+```
+
+Then read the app URL:
+
+```bash
+terraform -chdir=infra/terraform/environments/dev output app_url
+```
+
+Only identities in the IAP allow-list can reach the app.
+
+## What Gets Deployed
+
+| Resource | Default |
+| --- | --- |
+| Cloud SQL PostgreSQL with pgvector, private IP only | Yes |
+| Private VPC and Private Service Access | Yes |
+| GCS bucket for files | Yes |
+| Pub/Sub topic and push subscription | Yes |
+| Cloud Scheduler connected-source sync trigger | Yes |
+| Secret Manager values | Yes |
+| Artifact Registry repositories | Yes |
+| API, worker, parse, and web Cloud Run services | Yes |
+| External HTTPS load balancer, managed cert, and IAP | Yes |
+| Service accounts and IAM bindings | Yes |
+
+## Logs
+
+Cloud deploys emit JSON logs with `jsonPayload.traceId`. Use that trace ID to correlate API, worker, Pub/Sub, and parse logs for one user action.

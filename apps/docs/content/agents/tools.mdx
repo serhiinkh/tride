@@ -1,0 +1,48 @@
+---
+title: MCP Tools
+description: Available MCP tools for project knowledge and suggested updates.
+---
+
+# MCP Tools
+
+The MCP server exposes project-scoped tools.
+
+## Read Tools
+
+`snapshot`
+: Returns a compact project manifest with active files and open suggested updates.
+
+`query`
+: Answers a natural-language question using project context.
+
+`search`
+: Retrieves matching source chunks.
+
+`context`
+: Expands around a chunk returned by search.
+
+`list_suggested_updates`
+: Lists suggested updates for the authorized project.
+
+## Suggested Update Tools
+
+`suggest_update`
+: Creates a reviewable suggested update for a target file. Use it for PDFs,
+  Office documents, Google Drive files, and any case where direct editing is not
+  appropriate.
+
+`apply_suggested_update`
+: Applies a user-confirmed suggested update when the client has write scope.
+
+`dismiss_suggested_update`
+: Dismisses a suggested update when the client has write scope.
+
+## Text Patch Tools
+
+`read_text_file`
+: Reads editable direct-upload text or Markdown files and returns current content plus SHA.
+
+`apply_text_patch`
+: Applies a unified diff to editable direct-upload text or Markdown files with an optimistic SHA check.
+
+Prefer suggested updates for normal agent workflows. Use direct patch tools only when the user intentionally grants write access and the file is editable.

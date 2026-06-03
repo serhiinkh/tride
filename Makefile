@@ -1,4 +1,4 @@
-.PHONY: help install install-gcp gcp up down migrate reset-db seed-admin dev api worker web build typecheck lint skills smoke unit eval push push-parse deploy deploy-all deploy-api deploy-web deploy-parse apply-infra pause resume
+.PHONY: help install install-gcp gcp up down migrate reset-db seed-admin dev api worker web docs build typecheck lint skills smoke unit eval push push-parse deploy deploy-all deploy-api deploy-web deploy-parse apply-infra pause resume
 
 # Shared dev admin — used by `make seed-admin` AND by the smoke-test fixtures so
 # both can coexist on the same DB. Override via env or `make seed-admin EMAIL=… PASSWORD=…`.
@@ -34,6 +34,7 @@ DATABASE_URL ?= postgresql+psycopg://tride:tride@localhost:15432/tride
 REDIS_URL    ?= redis://localhost:16379/0
 API_URL      ?= http://localhost:18000
 WEB_URL      ?= http://localhost:15173
+DOCS_URL     ?= http://localhost:15174
 PARSE_SERVICE_URL ?= http://localhost:18081
 
 # Derive the bare ports the dev servers + compose port mappings need.
@@ -42,12 +43,13 @@ PARSE_SERVICE_URL ?= http://localhost:18081
 # pure Make functions, fast and quotable.
 API_PORT      := $(firstword $(subst /, ,$(lastword $(subst :, ,$(API_URL)))))
 WEB_PORT      := $(firstword $(subst /, ,$(lastword $(subst :, ,$(WEB_URL)))))
+DOCS_PORT     := $(firstword $(subst /, ,$(lastword $(subst :, ,$(DOCS_URL)))))
 PARSE_PORT    := $(firstword $(subst /, ,$(lastword $(subst :, ,$(PARSE_SERVICE_URL)))))
 POSTGRES_PORT := $(firstword $(subst /, ,$(lastword $(subst :, ,$(DATABASE_URL)))))
 REDIS_PORT    := $(firstword $(subst /, ,$(lastword $(subst :, ,$(REDIS_URL)))))
 # Re-export the derived ports so docker compose's `${POSTGRES_PORT}` /
 # `${REDIS_PORT}` / `${PARSE_PORT}` interpolations in docker-compose.yml see them.
-export POSTGRES_PORT REDIS_PORT PARSE_PORT API_PORT WEB_PORT
+export POSTGRES_PORT REDIS_PORT PARSE_PORT API_PORT WEB_PORT DOCS_PORT
 
 # `seed-admin` curls the API; honor whatever .env said the API URL is.
 TRIDE_API_URL ?= $(API_URL)
@@ -67,6 +69,7 @@ help:
 	@echo "  make api        Alias for make dev"
 	@echo "  make worker     Start the worker with autoreload"
 	@echo "  make web        Start Vite dev server on $(WEB_URL)"
+	@echo "  make docs       Start Nextra docs dev server on $(DOCS_URL)"
 	@echo "  make build      pnpm turbo build"
 	@echo "  make typecheck  pnpm turbo typecheck"
 	@echo "  make lint       ruff check + ruff format --check"
@@ -142,6 +145,9 @@ worker:
 
 web:
 	pnpm --filter @tride/web dev
+
+docs:
+	pnpm --filter @tride/docs dev -- --port $(DOCS_PORT)
 
 build:
 	pnpm turbo build

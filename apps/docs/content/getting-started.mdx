@@ -1,0 +1,66 @@
+---
+title: Getting Started
+description: First steps for using Tride.
+---
+
+# Getting Started
+
+## Run Locally
+
+Copy the example environment file and install dependencies:
+
+```bash
+cp .env.example .env
+make install
+make migrate
+```
+
+For the default local model path, add `GEMINI_API_KEY` to `.env`. See
+[Environment Configuration](./operations/environment) for details.
+
+Run the app in separate terminals:
+
+```bash
+make dev
+make worker
+make web
+```
+
+Open [http://localhost:15173](http://localhost:15173).
+
+## Sign In
+
+Open the Tride web app and sign in. In a fresh local setup, the first user becomes the admin. In cloud deployments, Google IAP controls who can reach the app before Tride authentication starts.
+
+## Create a Project
+
+A project is the top-level container for everything you add to Tride. Create one project per product, client, team, or knowledge boundary.
+
+Use project slugs that are stable and readable. The slug appears in URLs and is used by project-scoped API routes.
+
+## Add Knowledge
+
+Start with a small, useful corpus:
+
+- Product requirements
+- Architecture notes
+- Technical design docs
+- Runbooks
+- Decision records
+- Team onboarding material
+
+After upload or sync, Tride parses the file and indexes chunks for search. Large PDFs and office files may take longer because parsing happens asynchronously.
+
+## Ask Your First Question
+
+Open a project chat and ask a concrete question. Good questions name the artifact or topic:
+
+```text
+What are the deployment prerequisites for this project?
+```
+
+```text
+Which documents describe MCP write access?
+```
+
+Tride answers with citations so you can inspect the source material instead of trusting a detached summary.

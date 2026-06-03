@@ -1,0 +1,36 @@
+---
+title: Files and Folders
+description: Upload, organize, and inspect project files.
+---
+
+# Files and Folders
+
+Files are the core knowledge source in Tride. You can upload direct files, organize them into folders, and browse synced connected-source files in the same file area.
+
+## Upload Files
+
+Use the file browser to upload files into the current folder. Tride stores the original file, creates a project file record, and starts ingestion.
+
+Supported files depend on the parser pipeline, but the common path is:
+
+- Text and Markdown
+- PDF
+- Office documents
+- Other formats supported by the parse service
+
+## Folder Organization
+
+Folders are project-scoped. Use them to group files by product area, source, client, or workflow stage.
+
+Moving or deleting files updates the browser view after the action completes. Folder deletion affects the folder subtree.
+
+## File Status
+
+Ingestion runs asynchronously. A file can be visible before it is fully searchable. If a document is still processing, wait for the worker and parse service to finish before relying on chat answers from that file.
+
+Archived files remain available for review and restore, but they should not
+drive normal search, chat, or MCP retrieval.
+
+## Editable Text Files
+
+Direct-upload text and Markdown files can be updated through suggested updates. Binary formats such as PDF and DOCX are proposal-only: Tride can show the suggested change, but it cannot safely rewrite the original binary document.
