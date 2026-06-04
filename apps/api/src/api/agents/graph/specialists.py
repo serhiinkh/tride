@@ -19,13 +19,15 @@ from __future__ import annotations
 
 import logging
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from langchain_core.runnables import RunnableConfig
 from langgraph.types import StreamWriter
 
 from api.agents.graph.state import AgentState, Evidence
 from api.agents.graph.tools import build_citations, make_context, run_tool
+from api.services.file_service import FileNotFoundError as TrideFileNotFoundError
+from api.services.file_service import FileService
 from engine.dto import ToolEventDTO
 
 log = logging.getLogger(__name__)
@@ -190,17 +192,26 @@ def deep_diver_node(
     )
     tool_events: list[ToolEventDTO] = []
 
-    file_ids = _file_ids_from_walker(state)
-    if not file_ids:
+    candidate_file_ids = _file_ids_from_walker(state)
+    if not candidate_file_ids:
         # No walker pass — try to pull dominant file_ids from prior
         # searcher evidence (deep_dive intent path).
-        file_ids = _file_ids_from_searcher(state, limit=2)
+        candidate_file_ids = _file_ids_from_searcher(state, limit=DEEP_DIVE_MAX_FILES)
 
-    if not file_ids:
+    if not candidate_file_ids:
         log.info("graph.deep_diver: no file ids to read, no-op")
         return {"evidence": [], "tool_events": tool_events}
 
-    file_ids = file_ids[:DEEP_DIVE_MAX_FILES]
+    file_ids = _ready_file_ids(
+        session=session,
+        project_id=state.project_id,
+        file_ids=candidate_file_ids,
+        limit=DEEP_DIVE_MAX_FILES,
+    )
+    if not file_ids:
+        log.info("graph.deep_diver: no completed files with indexed chunks to read, no-op")
+        return {"evidence": [], "tool_events": tool_events}
+
     chunks_per_file: list[dict[str, Any]] = []
     for fid in file_ids:
         result = run_tool(
@@ -262,3 +273,60 @@ def _file_ids_from_searcher(state: AgentState, *, limit: int) -> list[str]:
                 by_file[fid] = by_file.get(fid, 0) + 1
     ranked = sorted(by_file.items(), key=lambda kv: kv[1], reverse=True)
     return [fid for fid, _ in ranked[:limit]]
+
+
+def _ready_file_ids(
+    *,
+    session: Any,
+    project_id: UUID,
+    file_ids: list[str],
+    limit: int,
+) -> list[str]:
+    """Return candidate files that are safe for a deep read.
+
+    `get_file_chunks` is a visible tool call. Calling it for files that
+    are still ingesting, failed, unsupported, or have no indexed chunks
+    creates noisy `0 chunks` entries in the UI. Keep the readiness check
+    internal so the tool strip only shows useful deep reads.
+    """
+    files = FileService(session)
+    out: list[str] = []
+    seen: set[str] = set()
+    for file_id in file_ids:
+        if file_id in seen:
+            continue
+        seen.add(file_id)
+        parsed = _safe_uuid(file_id)
+        if parsed is None:
+            log.info("graph.deep_diver: skipping invalid file id %r", file_id)
+            continue
+        try:
+            file_dto = files.get(project_id, parsed)
+        except TrideFileNotFoundError:
+            log.info("graph.deep_diver: skipping missing file %s", file_id)
+            continue
+        if not any(attachment.status == "completed" for attachment in file_dto.attachments):
+            log.info(
+                "graph.deep_diver: skipping file %s because ingestion is not completed",
+                file_id,
+            )
+            continue
+        if not files.list_chunks(
+            project_id=project_id,
+            file_id=parsed,
+            limit=1,
+            active_only=True,
+        ):
+            log.info("graph.deep_diver: skipping file %s because it has no indexed chunks", file_id)
+            continue
+        out.append(file_id)
+        if len(out) >= limit:
+            break
+    return out
+
+
+def _safe_uuid(value: str) -> UUID | None:
+    try:
+        return UUID(str(value))
+    except (TypeError, ValueError):
+        return None
