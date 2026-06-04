@@ -466,7 +466,6 @@ locals {
     JWT_COOKIE_SECURE                  = "true"
     GOOGLE_DRIVE_CLIENT_ID             = var.google_drive_client_id
     GOOGLE_DRIVE_PICKER_API_KEY        = google_apikeys_key.google_drive_picker.key_string
-    GOOGLE_DRIVE_REDIRECT_URI          = "https://${local.effective_app_domain}/v1/connectors/google-drive/callback"
     GOOGLE_DRIVE_SYNC_INTERVAL_MINUTES = tostring(var.google_drive_sync_interval_minutes)
     # Pins the first admin to a specific email during the open-register
     # window. Without this, anyone IAP admits could race to become admin.

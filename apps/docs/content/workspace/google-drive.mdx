@@ -41,8 +41,49 @@ GOOGLE_DRIVE_CLIENT_SECRET=...
 GOOGLE_DRIVE_PICKER_API_KEY=...
 ```
 
-Cloud deployments use the same connector flow with the deployed app origin and
-callback URL.
+Cloud deployments use the same connector flow with the deployed app origin.
+Tride derives the callback URL from `API_BASE_URL`.
+
+## Cloud Setup
+
+Terraform cannot create Google OAuth clients for the connector. Create the Drive
+connector OAuth client manually, then pass its client ID and secret through
+`terraform.tfvars`.
+
+Manual Google Cloud setup:
+
+1. Enable Google Drive API and Google Picker API in the deployment project.
+2. Create a separate Web OAuth client named something like
+   `Tride Google Drive Connector`.
+3. Add the deployed app origin:
+
+```text
+https://<app-domain>
+```
+
+4. Add the connector callback:
+
+```text
+https://<app-domain>/v1/connectors/google-drive/callback
+```
+
+5. Set the values in `infra/terraform/environments/dev/terraform.tfvars`:
+
+```hcl
+google_drive_client_id     = "..."
+google_drive_client_secret = "..."
+```
+
+Then apply infrastructure:
+
+```bash
+make apply-infra
+```
+
+Terraform manages the restricted Google Picker browser API key, Cloud Run
+environment variables, and Secret Manager value for the OAuth client secret.
+Do not reuse the IAP OAuth client; the Drive connector needs its own OAuth
+client.
 
 ## Sync Behavior
 
