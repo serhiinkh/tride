@@ -2,8 +2,7 @@
 
 Talks to anything that exposes the OpenAI Chat Completions / Embeddings
 API surface: OpenAI Inc., Ollama, vLLM, OpenRouter, Together, Groq,
-Anyscale, Fireworks, LM Studio, etc. One adapter, many backends — see
-README "Switching models" for setup.
+Anyscale, Fireworks, LM Studio, etc. One adapter, many backends.
 
 Mirrors the [GeminiLLM][engine.providers.gemini.GeminiLLM] pattern so
 the two providers behave identically from the agent's perspective:
@@ -91,7 +90,7 @@ def _warn_if_dim_mismatch(model: str, configured_dim: int) -> None:
         # just something we haven't catalogued. Trust the user.
         log.info(
             "openai_compat: %r is not in our known-dim table; trusting "
-            "EMBEDDING_DIM=%d. See README 'Switching models' to verify.",
+            "EMBEDDING_DIM=%d. Verify the model dimension before migrating.",
             model,
             configured_dim,
         )
@@ -100,8 +99,8 @@ def _warn_if_dim_mismatch(model: str, configured_dim: int) -> None:
         log.error(
             "openai_compat: EMBEDDING_DIM=%d does NOT match %r's expected "
             "output dim of %d. Vector inserts will fail. Either set "
-            "EMBEDDING_DIM=%d in .env (and re-migrate against an empty DB) "
-            "or pick a different model. See README 'Switching models'.",
+            "EMBEDDING_DIM=%d in .env or terraform.tfvars (and re-migrate "
+            "against an empty DB) or pick a different model.",
             configured_dim,
             model,
             expected,

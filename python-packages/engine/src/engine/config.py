@@ -41,7 +41,7 @@ class Settings(BaseSettings):
     # Chat Completions / Embeddings API: OpenAI itself, Ollama, vLLM,
     # OpenRouter, Together, Groq, Anyscale, Fireworks. Picked when
     # LLM_PROVIDER and/or EMBEDDING_PROVIDER is set to "openai_compat".
-    # See README "Switching models" for the full setup story.
+    # See docs "Model Providers" for the full setup story.
     #
     # Two layers of settings:
     #

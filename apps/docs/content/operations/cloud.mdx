@@ -17,9 +17,16 @@ and parse are private Cloud Run services.
 : Uses Vertex AI Gemini from Cloud Run service accounts. No Gemini API key is
   needed in cloud.
 
+**Custom OpenAI-Compatible**
+: Uses an external or self-hosted OpenAI-compatible endpoint configured through
+  Terraform variables. Use this for OpenAI, OpenRouter, Together, Groq, vLLM,
+  Ollama behind a gateway, or a company-hosted model service.
+
 **Private**
 : Uses internal OpenAI-compatible inference and embedding services. This is for
   environments where model traffic should stay in the customer's cloud boundary.
+  This deploys Tride-managed inference and embedding Cloud Run services and
+  takes precedence over the custom provider setting.
 
 Changing embedding providers on an existing database is destructive unless the
 embedding dimension stays compatible and the corpus is re-ingested.
@@ -49,6 +56,53 @@ make install-gcp
 
 The setup writes ignored local Terraform files and stores the bootstrap admin
 password in Secret Manager so it does not enter Terraform state.
+
+## Custom Cloud Model
+
+For cloud deployments, model configuration belongs in
+`infra/terraform/environments/dev/terraform.tfvars`. Terraform passes non-secret
+values as Cloud Run environment variables and stores API keys in Secret Manager.
+
+Use the guided setup:
+
+```bash
+make gcp
+```
+
+When prompted for the cloud model provider, choose `openai_compat`.
+
+Manual `terraform.tfvars` example:
+
+```hcl
+cloud_model_provider = "openai_compat"
+
+cloud_openai_base_url      = "https://api.openai.com/v1"
+cloud_openai_api_key       = "..."
+cloud_openai_llm_model     = "gpt-4o-mini"
+cloud_openai_embed_model   = "text-embedding-3-small"
+cloud_openai_embedding_dim = 1536
+cloud_openai_llm_auth_mode   = "static"
+cloud_openai_embed_auth_mode = "static"
+```
+
+If chat and embeddings are served by different endpoints:
+
+```hcl
+cloud_openai_base_url = "https://gateway.example.com/v1"
+
+cloud_openai_llm_base_url   = "https://llm.example.com/v1"
+cloud_openai_llm_api_key    = "..."
+cloud_openai_llm_model      = "qwen2.5-72b-instruct"
+
+cloud_openai_embed_base_url = "https://embed.example.com/v1"
+cloud_openai_embed_api_key  = "..."
+cloud_openai_embed_model    = "bge-large-en-v1.5"
+cloud_openai_embedding_dim  = 1024
+```
+
+Use `oidc_gcp` auth mode only when the target is an IAM-protected internal
+Cloud Run service that accepts Google OIDC tokens. External providers normally
+use `static`.
 
 ## Apply Infrastructure
 

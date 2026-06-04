@@ -191,3 +191,120 @@ variable "embed_image_tag" {
   type        = string
   default     = "latest"
 }
+
+# --- Custom cloud model provider (OpenAI-compatible, opt-in) ---
+
+variable "cloud_model_provider" {
+  description = <<-EOT
+    Model provider for cloud deployments when use_private_inference=false.
+    "gemini" uses Vertex AI Gemini through service-account credentials.
+    "openai_compat" points api/worker at the OpenAI-compatible values below
+    and stores API keys in Secret Manager.
+
+    use_private_inference=true takes precedence and wires the built-in private
+    inference/embed Cloud Run services instead.
+  EOT
+  type        = string
+  default     = "gemini"
+
+  validation {
+    condition     = contains(["gemini", "openai_compat"], var.cloud_model_provider)
+    error_message = "cloud_model_provider must be either gemini or openai_compat."
+  }
+}
+
+variable "cloud_gemini_llm_model" {
+  description = "Gemini LLM model used by cloud Vertex AI deployments."
+  type        = string
+  default     = "gemini-2.5-flash"
+}
+
+variable "cloud_gemini_embed_model" {
+  description = "Gemini embedding model used by cloud Vertex AI deployments."
+  type        = string
+  default     = "gemini-embedding-001"
+}
+
+variable "cloud_openai_base_url" {
+  description = "Shared OpenAI-compatible base URL for cloud custom model deployments."
+  type        = string
+  default     = "https://api.openai.com/v1"
+}
+
+variable "cloud_openai_api_key" {
+  description = "Shared API key for cloud OpenAI-compatible deployments. Stored in Secret Manager when set."
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
+variable "cloud_openai_llm_model" {
+  description = "Chat/completions model for cloud OpenAI-compatible deployments."
+  type        = string
+  default     = "gpt-4o-mini"
+}
+
+variable "cloud_openai_embed_model" {
+  description = "Embedding model for cloud OpenAI-compatible deployments."
+  type        = string
+  default     = "text-embedding-3-small"
+}
+
+variable "cloud_openai_embedding_dim" {
+  description = "Embedding dimension for the cloud OpenAI-compatible embedding model. Must be set before first migration."
+  type        = number
+  default     = 1536
+
+  validation {
+    condition     = var.cloud_openai_embedding_dim > 0
+    error_message = "cloud_openai_embedding_dim must be greater than zero."
+  }
+}
+
+variable "cloud_openai_llm_base_url" {
+  description = "Optional per-role LLM base URL. Empty falls back to cloud_openai_base_url."
+  type        = string
+  default     = ""
+}
+
+variable "cloud_openai_llm_api_key" {
+  description = "Optional per-role LLM API key. Empty falls back to cloud_openai_api_key."
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
+variable "cloud_openai_embed_base_url" {
+  description = "Optional per-role embedding base URL. Empty falls back to cloud_openai_base_url."
+  type        = string
+  default     = ""
+}
+
+variable "cloud_openai_embed_api_key" {
+  description = "Optional per-role embedding API key. Empty falls back to cloud_openai_api_key."
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
+variable "cloud_openai_llm_auth_mode" {
+  description = "Auth mode for the cloud OpenAI-compatible LLM endpoint."
+  type        = string
+  default     = "static"
+
+  validation {
+    condition     = contains(["static", "oidc_gcp"], var.cloud_openai_llm_auth_mode)
+    error_message = "cloud_openai_llm_auth_mode must be static or oidc_gcp."
+  }
+}
+
+variable "cloud_openai_embed_auth_mode" {
+  description = "Auth mode for the cloud OpenAI-compatible embedding endpoint."
+  type        = string
+  default     = "static"
+
+  validation {
+    condition     = contains(["static", "oidc_gcp"], var.cloud_openai_embed_auth_mode)
+    error_message = "cloud_openai_embed_auth_mode must be static or oidc_gcp."
+  }
+}

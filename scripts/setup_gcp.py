@@ -103,6 +103,20 @@ def main() -> int:
     )
     save_cache(existing)
 
+    print()
+    print("Cloud model provider")
+    print("Use Vertex AI Gemini by default, or point Tride at an")
+    print("OpenAI-compatible endpoint such as OpenAI, OpenRouter, Together,")
+    print("Groq, vLLM, Ollama, or a private gateway.")
+    cloud_model_provider = prompt_choice(
+        "Cloud model provider",
+        existing.get("cloud_model_provider", "gemini"),
+        ["gemini", "openai_compat"],
+    )
+    model_config = collect_model_config(existing, cloud_model_provider)
+    existing.update(model_config)
+    save_cache(existing)
+
     write_backend(project_id)
     write_tfvars(
         project_id=project_id,
@@ -114,6 +128,7 @@ def main() -> int:
         admin_email=admin_email,
         drive_client_id=drive_client_id,
         drive_client_secret=drive_client_secret,
+        model_config=model_config,
     )
 
     print()
@@ -300,6 +315,28 @@ def prompt_required(label: str, default: str = "") -> str:
         print("Value is required.")
 
 
+def prompt_choice(label: str, default: str, choices: list[str]) -> str:
+    choices_text = "|".join(choices)
+    while True:
+        value = prompt(f"{label} ({choices_text})", default)
+        if value in choices:
+            return value
+        print(f"Choose one of: {', '.join(choices)}")
+
+
+def prompt_int(label: str, default: int) -> int:
+    while True:
+        raw = prompt(label, str(default))
+        try:
+            value = int(raw)
+        except ValueError:
+            print("Enter a whole number.")
+            continue
+        if value > 0:
+            return value
+        print("Value must be greater than zero.")
+
+
 def secret_required(label: str) -> str:
     while True:
         value = getpass.getpass(f"{label}: ").strip()
@@ -314,6 +351,13 @@ def secret_or_keep(label: str, current: str) -> str:
         return secret_required(label)
     value = getpass.getpass(f"{label} [Enter to keep existing]: ").strip()
     return value or current
+
+
+def secret_optional_or_keep(label: str, current: str) -> str:
+    if current:
+        value = getpass.getpass(f"{label} [Enter to keep existing]: ").strip()
+        return value or current
+    return getpass.getpass(f"{label} [optional]: ").strip()
 
 
 def yes_no(label: str, *, default: bool) -> bool:
@@ -397,6 +441,10 @@ def load_existing() -> dict:
             raw = raw.strip()
             if raw.startswith("["):
                 values[key] = [_unescape(item) for item in re.findall(r'"((?:[^"\\]|\\.)*)"', raw)]
+            elif raw in {"true", "false"}:
+                values[key] = raw == "true"
+            elif re.match(r"^-?\d+$", raw):
+                values[key] = int(raw)
             else:
                 match = re.match(r'"((?:[^"\\]|\\.)*)"', raw)
                 if match:
@@ -440,6 +488,7 @@ def write_tfvars(
     admin_email: str,
     drive_client_id: str,
     drive_client_secret: str,
+    model_config: dict,
 ) -> None:
     lines = [
         f"project_id = {hcl_string(project_id)}",
@@ -457,8 +506,118 @@ def write_tfvars(
         "",
         'jwt_secret             = ""',
         'connector_token_secret = ""',
+        "",
+        f"cloud_model_provider = {hcl_string(model_config['cloud_model_provider'])}",
+        f"cloud_gemini_llm_model   = {hcl_string(model_config['cloud_gemini_llm_model'])}",
+        f"cloud_gemini_embed_model = {hcl_string(model_config['cloud_gemini_embed_model'])}",
+        "",
+        f"cloud_openai_base_url      = {hcl_string(model_config['cloud_openai_base_url'])}",
+        f"cloud_openai_api_key       = {hcl_string(model_config['cloud_openai_api_key'])}",
+        f"cloud_openai_llm_model     = {hcl_string(model_config['cloud_openai_llm_model'])}",
+        f"cloud_openai_embed_model   = {hcl_string(model_config['cloud_openai_embed_model'])}",
+        f"cloud_openai_embedding_dim = {model_config['cloud_openai_embedding_dim']}",
+        f"cloud_openai_llm_base_url    = {hcl_string(model_config['cloud_openai_llm_base_url'])}",
+        f"cloud_openai_llm_api_key     = {hcl_string(model_config['cloud_openai_llm_api_key'])}",
+        f"cloud_openai_embed_base_url  = {hcl_string(model_config['cloud_openai_embed_base_url'])}",
+        f"cloud_openai_embed_api_key   = {hcl_string(model_config['cloud_openai_embed_api_key'])}",
+        f"cloud_openai_llm_auth_mode   = {hcl_string(model_config['cloud_openai_llm_auth_mode'])}",
+        f"cloud_openai_embed_auth_mode = {hcl_string(model_config['cloud_openai_embed_auth_mode'])}",
+        "",
+        "use_private_inference = false",
+        'inference_image_tag   = "latest"',
+        'embed_image_tag       = "latest"',
     ]
     TFVARS_FILE.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def collect_model_config(existing: dict, cloud_model_provider: str) -> dict:
+    config = {
+        "cloud_model_provider": cloud_model_provider,
+        "cloud_gemini_llm_model": existing.get("cloud_gemini_llm_model", "gemini-2.5-flash"),
+        "cloud_gemini_embed_model": existing.get(
+            "cloud_gemini_embed_model", "gemini-embedding-001"
+        ),
+        "cloud_openai_base_url": existing.get(
+            "cloud_openai_base_url", "https://api.openai.com/v1"
+        ),
+        "cloud_openai_api_key": existing.get("cloud_openai_api_key", ""),
+        "cloud_openai_llm_model": existing.get("cloud_openai_llm_model", "gpt-4o-mini"),
+        "cloud_openai_embed_model": existing.get(
+            "cloud_openai_embed_model", "text-embedding-3-small"
+        ),
+        "cloud_openai_embedding_dim": existing.get("cloud_openai_embedding_dim", 1536),
+        "cloud_openai_llm_base_url": existing.get("cloud_openai_llm_base_url", ""),
+        "cloud_openai_llm_api_key": existing.get("cloud_openai_llm_api_key", ""),
+        "cloud_openai_embed_base_url": existing.get("cloud_openai_embed_base_url", ""),
+        "cloud_openai_embed_api_key": existing.get("cloud_openai_embed_api_key", ""),
+        "cloud_openai_llm_auth_mode": existing.get("cloud_openai_llm_auth_mode", "static"),
+        "cloud_openai_embed_auth_mode": existing.get("cloud_openai_embed_auth_mode", "static"),
+    }
+
+    if cloud_model_provider == "gemini":
+        config["cloud_gemini_llm_model"] = prompt(
+            "Cloud Gemini LLM model", config["cloud_gemini_llm_model"]
+        )
+        config["cloud_gemini_embed_model"] = prompt(
+            "Cloud Gemini embedding model", config["cloud_gemini_embed_model"]
+        )
+        return config
+
+    config["cloud_openai_base_url"] = prompt_required(
+        "OpenAI-compatible base URL", config["cloud_openai_base_url"]
+    )
+    config["cloud_openai_api_key"] = secret_optional_or_keep(
+        "OpenAI-compatible API key", config["cloud_openai_api_key"]
+    )
+    config["cloud_openai_llm_model"] = prompt_required(
+        "LLM model", config["cloud_openai_llm_model"]
+    )
+    config["cloud_openai_embed_model"] = prompt_required(
+        "Embedding model", config["cloud_openai_embed_model"]
+    )
+    config["cloud_openai_embedding_dim"] = prompt_int(
+        "Embedding dimension", int(config["cloud_openai_embedding_dim"])
+    )
+    config["cloud_openai_llm_auth_mode"] = prompt_choice(
+        "LLM auth mode",
+        config["cloud_openai_llm_auth_mode"],
+        ["static", "oidc_gcp"],
+    )
+    config["cloud_openai_embed_auth_mode"] = prompt_choice(
+        "Embedding auth mode",
+        config["cloud_openai_embed_auth_mode"],
+        ["static", "oidc_gcp"],
+    )
+
+    separate_endpoints = yes_no(
+        "Use separate LLM and embedding endpoints?",
+        default=bool(
+            config["cloud_openai_llm_base_url"]
+            or config["cloud_openai_embed_base_url"]
+            or config["cloud_openai_llm_api_key"]
+            or config["cloud_openai_embed_api_key"]
+        ),
+    )
+    if separate_endpoints:
+        config["cloud_openai_llm_base_url"] = prompt(
+            "LLM base URL (empty = shared)", config["cloud_openai_llm_base_url"]
+        )
+        config["cloud_openai_llm_api_key"] = secret_optional_or_keep(
+            "LLM API key", config["cloud_openai_llm_api_key"]
+        )
+        config["cloud_openai_embed_base_url"] = prompt(
+            "Embedding base URL (empty = shared)", config["cloud_openai_embed_base_url"]
+        )
+        config["cloud_openai_embed_api_key"] = secret_optional_or_keep(
+            "Embedding API key", config["cloud_openai_embed_api_key"]
+        )
+    else:
+        config["cloud_openai_llm_base_url"] = ""
+        config["cloud_openai_llm_api_key"] = ""
+        config["cloud_openai_embed_base_url"] = ""
+        config["cloud_openai_embed_api_key"] = ""
+
+    return config
 
 
 def hcl_string(value: str) -> str:

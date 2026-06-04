@@ -31,6 +31,40 @@ google_drive_client_secret  = "paste-your-drive-oauth-client-secret"
 jwt_secret             = ""
 connector_token_secret = ""
 
+# Cloud model provider.
+# Default cloud deploys use Vertex AI Gemini via service-account identity.
+# Set cloud_model_provider = "openai_compat" to use OpenAI, OpenRouter,
+# Together, Groq, vLLM, Ollama, or another OpenAI-compatible endpoint.
+cloud_model_provider = "gemini"
+
+# Gemini cloud defaults.
+cloud_gemini_llm_model   = "gemini-2.5-flash"
+cloud_gemini_embed_model = "gemini-embedding-001"
+
+# OpenAI-compatible cloud settings. Used only when cloud_model_provider is
+# "openai_compat" and use_private_inference is false.
+cloud_openai_base_url      = "https://api.openai.com/v1"
+cloud_openai_api_key       = ""
+cloud_openai_llm_model     = "gpt-4o-mini"
+cloud_openai_embed_model   = "text-embedding-3-small"
+cloud_openai_embedding_dim = 1536
+
+# Optional per-role overrides when chat and embeddings are served by different
+# endpoints. Empty values fall back to the shared cloud_openai_* values.
+cloud_openai_llm_base_url    = ""
+cloud_openai_llm_api_key     = ""
+cloud_openai_embed_base_url  = ""
+cloud_openai_embed_api_key   = ""
+cloud_openai_llm_auth_mode   = "static" # static | oidc_gcp
+cloud_openai_embed_auth_mode = "static" # static | oidc_gcp
+
+# Built-in private inference mode. This takes precedence over
+# cloud_model_provider and deploys Tride-managed inference/embed Cloud Run
+# services in the project. Use only on a fresh DB or after planned re-ingest.
+use_private_inference = false
+inference_image_tag   = "latest"
+embed_image_tag       = "latest"
+
 # Initial Cloud Run image tags. App deploys are handled by Make/gcloud and do
 # not update this file; Terraform ignores later Cloud Run image drift.
 image_tag       = "latest"

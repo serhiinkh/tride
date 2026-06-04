@@ -1,14 +1,13 @@
 # Tride dev environment.
 #
-# Two deployment modes from the same stack, chosen by var.use_private_inference:
+# Cloud model paths:
 #
-# - false (default): Gemini-based. api + worker + web (behind LB+IAP).
-#   Cheap, fast. Cost: ~$50-150/mo idle for an internal team.
-#
-# - true: adds inference (RTX Pro 6000, llama3.3:70b) and embed
-#   (CPU, bge-large) Cloud Run services. api/worker env switches to
-#   openai_compat pointing at internal URLs via OIDC. For privacy-
-#   sensitive deployments. Cost: ~$200-400/mo idle plus inference time.
+# - Default: Vertex AI Gemini. Cheap, fast, no API key in cloud.
+# - Custom OpenAI-compatible: api/worker use external or self-hosted
+#   OpenAI-compatible endpoints configured by terraform.tfvars.
+# - Private inference: adds inference (RTX Pro 6000, llama3.3:70b) and
+#   embed (CPU, bge-large) Cloud Run services. This takes precedence over
+#   cloud_model_provider and wires api/worker to internal URLs via OIDC.
 #
 # Network protection layers (in order of how requests are blocked):
 #  1. IAP at the LB — only Google identities in iap_allowed_members
@@ -265,6 +264,48 @@ module "secret_google_drive_client_secret" {
   depends_on = [google_project_service.apis]
 }
 
+module "secret_openai_api_key" {
+  count        = !var.use_private_inference && var.cloud_model_provider == "openai_compat" && var.cloud_openai_api_key != "" ? 1 : 0
+  source       = "../../modules/secret-manager"
+  project_id   = var.project_id
+  secret_id    = "openai-api-key"
+  secret_value = var.cloud_openai_api_key
+  accessor_sa_emails = [
+    module.iam.api_sa_email,
+    module.iam.worker_sa_email,
+  ]
+
+  depends_on = [google_project_service.apis]
+}
+
+module "secret_openai_llm_api_key" {
+  count        = !var.use_private_inference && var.cloud_model_provider == "openai_compat" && var.cloud_openai_llm_api_key != "" ? 1 : 0
+  source       = "../../modules/secret-manager"
+  project_id   = var.project_id
+  secret_id    = "openai-llm-api-key"
+  secret_value = var.cloud_openai_llm_api_key
+  accessor_sa_emails = [
+    module.iam.api_sa_email,
+    module.iam.worker_sa_email,
+  ]
+
+  depends_on = [google_project_service.apis]
+}
+
+module "secret_openai_embed_api_key" {
+  count        = !var.use_private_inference && var.cloud_model_provider == "openai_compat" && var.cloud_openai_embed_api_key != "" ? 1 : 0
+  source       = "../../modules/secret-manager"
+  project_id   = var.project_id
+  secret_id    = "openai-embed-api-key"
+  secret_value = var.cloud_openai_embed_api_key
+  accessor_sa_emails = [
+    module.iam.api_sa_email,
+    module.iam.worker_sa_email,
+  ]
+
+  depends_on = [google_project_service.apis]
+}
+
 module "pubsub" {
   source             = "../../modules/pubsub"
   project_id         = var.project_id
@@ -350,6 +391,21 @@ resource "google_cloud_run_v2_service_iam_member" "iap_web_invoker" {
 # --- Env composition: model-mode flips the LLM/embed env block ---
 
 locals {
+  custom_openai_env = merge(
+    {
+      LLM_PROVIDER           = "openai_compat"
+      EMBEDDING_PROVIDER     = "openai_compat"
+      EMBEDDING_DIM          = tostring(var.cloud_openai_embedding_dim)
+      OPENAI_BASE_URL        = var.cloud_openai_base_url
+      OPENAI_LLM_MODEL       = var.cloud_openai_llm_model
+      OPENAI_EMBED_MODEL     = var.cloud_openai_embed_model
+      OPENAI_LLM_AUTH_MODE   = var.cloud_openai_llm_auth_mode
+      OPENAI_EMBED_AUTH_MODE = var.cloud_openai_embed_auth_mode
+    },
+    var.cloud_openai_llm_base_url != "" ? { OPENAI_LLM_BASE_URL = var.cloud_openai_llm_base_url } : {},
+    var.cloud_openai_embed_base_url != "" ? { OPENAI_EMBED_BASE_URL = var.cloud_openai_embed_base_url } : {}
+  )
+
   model_env = var.use_private_inference ? {
     LLM_PROVIDER           = "openai_compat"
     EMBEDDING_PROVIDER     = "openai_compat"
@@ -360,15 +416,36 @@ locals {
     OPENAI_LLM_AUTH_MODE   = "oidc_gcp"
     OPENAI_EMBED_AUTH_MODE = "oidc_gcp"
     EMBEDDING_DIM          = "1024"
-    } : {
+    } : var.cloud_model_provider == "openai_compat" ? local.custom_openai_env : {
     LLM_PROVIDER       = "gemini"
     EMBEDDING_PROVIDER = "gemini"
-    GEMINI_LLM_MODEL   = "gemini-2.5-flash"
-    GEMINI_EMBED_MODEL = "gemini-embedding-001"
+    GEMINI_LLM_MODEL   = var.cloud_gemini_llm_model
+    GEMINI_EMBED_MODEL = var.cloud_gemini_embed_model
     VERTEX_AI_PROJECT  = var.project_id
     VERTEX_AI_LOCATION = var.region
     EMBEDDING_DIM      = "768"
   }
+
+  model_secret_env = merge(
+    try(module.secret_openai_api_key[0].secret_id, null) != null ? {
+      OPENAI_API_KEY = {
+        secret_id = module.secret_openai_api_key[0].secret_id
+        version   = "latest"
+      }
+    } : {},
+    try(module.secret_openai_llm_api_key[0].secret_id, null) != null ? {
+      OPENAI_LLM_API_KEY = {
+        secret_id = module.secret_openai_llm_api_key[0].secret_id
+        version   = "latest"
+      }
+    } : {},
+    try(module.secret_openai_embed_api_key[0].secret_id, null) != null ? {
+      OPENAI_EMBED_API_KEY = {
+        secret_id = module.secret_openai_embed_api_key[0].secret_id
+        version   = "latest"
+      }
+    } : {}
+  )
 
   shared_env = merge(local.model_env, {
     MAX_FILE_BYTES                     = "52428800"
@@ -396,7 +473,7 @@ locals {
     BOOTSTRAP_ADMIN_EMAIL = var.bootstrap_admin_email
   })
 
-  shared_secret_env = {
+  shared_secret_env = merge(local.model_secret_env, {
     CONNECTOR_TOKEN_SECRET = {
       secret_id = module.secret_connector_token.secret_id
       version   = "latest"
@@ -405,7 +482,7 @@ locals {
       secret_id = module.secret_google_drive_client_secret.secret_id
       version   = "latest"
     }
-  }
+  })
 
   api_secret_env = merge(local.shared_secret_env, {
     JWT_SECRET = {

@@ -38,6 +38,7 @@ Key docs:
 - [Google Drive](apps/docs/content/workspace/google-drive.mdx)
 - [MCP](apps/docs/content/agents/mcp.mdx)
 - [MCP Tools](apps/docs/content/agents/tools.mdx)
+- [Model Providers](apps/docs/content/operations/model-providers.mdx)
 - [Cloud Deployment](apps/docs/content/operations/cloud.mdx)
 - [Runtime Architecture](apps/docs/content/operations/runtime.mdx)
 

@@ -9,6 +9,10 @@ The default Tride stack uses Google Gemini. You can also point Tride at any
 OpenAI-compatible endpoint, including Ollama, vLLM, OpenRouter, Together, Groq,
 or OpenAI.
 
+Local model configuration lives in `.env`. Cloud model configuration lives in
+Terraform variables so Cloud Run services, Secret Manager, migrations, and
+workers stay consistent.
+
 ## OpenAI-Compatible Provider
 
 Set the providers in `.env`:
@@ -26,6 +30,38 @@ EMBEDDING_DIM=768
 
 Restart the API and worker after changing providers. You can mix providers by
 setting `LLM_PROVIDER` and `EMBEDDING_PROVIDER` independently.
+
+## Cloud Custom Provider
+
+Cloud deployments should not be patched manually in the Cloud Run console. Set
+the provider in `terraform.tfvars` and apply infrastructure:
+
+```hcl
+cloud_model_provider = "openai_compat"
+cloud_openai_base_url = "https://api.openai.com/v1"
+cloud_openai_api_key = "..."
+cloud_openai_llm_model = "gpt-4o-mini"
+cloud_openai_embed_model = "text-embedding-3-small"
+cloud_openai_embedding_dim = 1536
+```
+
+Then run:
+
+```bash
+make apply-infra
+```
+
+The API key is stored in Secret Manager and exposed only to the API and worker
+service accounts. Non-secret values become Cloud Run environment variables.
+
+If the cloud endpoint is an internal IAM-protected Cloud Run service, use:
+
+```hcl
+cloud_openai_llm_auth_mode = "oidc_gcp"
+cloud_openai_embed_auth_mode = "oidc_gcp"
+```
+
+External providers normally use `static`.
 
 ## Recommended Agent Models
 
