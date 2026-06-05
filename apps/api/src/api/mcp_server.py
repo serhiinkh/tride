@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 from uuid import UUID
 
@@ -18,6 +19,8 @@ from starlette.routing import Route
 from api.auth.oauth_provider import MCP_READ_SCOPES, MCP_SCOPES, TrideOAuthProvider
 from api.services import (
     ChunkNotFoundError,
+    DocumentDiscoveryNotFoundError,
+    DocumentDiscoveryService,
     EditableTextDecodeError,
     EditableTextUnsupportedError,
     FileConflictError,
@@ -162,6 +165,106 @@ def create_mcp_app() -> Starlette:
             "generated_at": dto.generated_at.isoformat(),
             "summary": dto.markdown,
         }
+        return _tool_result(result)
+
+    @mcp.tool(name="list_tree")
+    async def list_tree(
+        source_id: str | None = None,
+        parent_item_id: str | None = None,
+        limit: int = 100,
+    ) -> CallToolResult:
+        """Browse project files or a connected-source folder without reading chunks."""
+        project_id = _current_project_id()
+        requested_source_id = _parse_uuid(source_id, "source_id") if source_id else None
+        requested_parent_item_id = (
+            _parse_uuid(parent_item_id, "parent_item_id") if parent_item_id else None
+        )
+        if requested_source_id is None and requested_parent_item_id is not None:
+            raise ValueError("parent_item_id requires source_id")
+        try:
+            with get_sessionmaker()() as session:
+                service = DocumentDiscoveryService(session)
+                if requested_source_id is None:
+                    dto = service.list_project_tree(project_id, limit=limit)
+                    result = {
+                        "mode": "project_root",
+                        "sources": dto.sources,
+                        "folders": dto.folders,
+                        "files": dto.files,
+                        "total_file_count": dto.total_file_count,
+                    }
+                    result["summary"] = _format_project_tree_summary(result)
+                else:
+                    dto = service.list_connected_source_tree(
+                        project_id=project_id,
+                        source_id=requested_source_id,
+                        parent_item_id=requested_parent_item_id,
+                    )
+                    result = {
+                        "mode": "connected_source",
+                        "source": dto.source,
+                        "current_folder": dto.current_folder,
+                        "breadcrumbs": dto.breadcrumbs,
+                        "folders": dto.folders,
+                        "files": dto.files,
+                    }
+                    result["summary"] = _format_connected_tree_summary(result)
+        except DocumentDiscoveryNotFoundError as e:
+            raise ValueError("tree node not found for authorized project") from e
+        return _tool_result(result)
+
+    @mcp.tool(name="read_document_card")
+    async def read_document_card(file_id: str) -> CallToolResult:
+        """Return one document's metadata, source path, summary, and ingestion status."""
+        project_id = _current_project_id()
+        requested_file_id = _parse_uuid(file_id, "file_id")
+        try:
+            with get_sessionmaker()() as session:
+                dto = DocumentDiscoveryService(session).read_document_card(
+                    project_id=project_id,
+                    file_id=requested_file_id,
+                )
+        except DocumentDiscoveryNotFoundError as e:
+            raise ValueError("file not found for authorized project") from e
+        result = {
+            "file": dto.file,
+            "source": dto.source,
+            "metadata": dto.metadata,
+            "attachments": dto.attachments,
+        }
+        result["summary"] = _format_document_card_summary(result)
+        return _tool_result(result)
+
+    @mcp.tool(name="search_documents")
+    async def search_documents(
+        query: str,
+        limit: int = 20,
+        document_kind: str | None = None,
+        event_at_start: str | None = None,
+        event_at_end: str | None = None,
+        order_latest: bool = True,
+    ) -> CallToolResult:
+        """Search document-level metadata before reading source chunks."""
+        project_id = _current_project_id()
+        try:
+            with get_sessionmaker()() as session:
+                dto = DocumentDiscoveryService(session).search_documents(
+                    project_id=project_id,
+                    query=query,
+                    limit=limit,
+                    document_kind=document_kind,
+                    event_at_start=_parse_optional_datetime(event_at_start, "event_at_start"),
+                    event_at_end=_parse_optional_datetime(event_at_end, "event_at_end"),
+                    order_latest=order_latest,
+                )
+        except ValueError:
+            raise
+        result = {
+            "query": dto.query,
+            "filters": dto.filters,
+            "documents": dto.documents,
+        }
+        result["summary"] = _format_document_search_summary(result)
         return _tool_result(result)
 
     @mcp.tool(name="suggest_update")
@@ -394,6 +497,15 @@ def _parse_uuid(value: str, name: str) -> UUID:
         raise ValueError(f"{name} must be a UUID") from e
 
 
+def _parse_optional_datetime(value: str | None, name: str) -> datetime | None:
+    if value in (None, ""):
+        return None
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError as e:
+        raise ValueError(f"{name} must be an ISO-8601 datetime") from e
+
+
 def _suggested_update_status_filter(status: str | None) -> str | None:
     if status in (None, "", "all"):
         return None
@@ -553,6 +665,122 @@ def _format_suggested_updates_summary(
             f"file={item['target_file_id']}: {item['title']}"
         )
     return "\n".join(lines)
+
+
+def _format_project_tree_summary(result: JsonObject) -> str:
+    files = result["files"]
+    folders = result["folders"]
+    sources = result["sources"]
+    total_file_count = result["total_file_count"]
+    lines = [
+        (
+            f"Project root has {len(sources)} connected sources, {len(folders)} folders, "
+            f"and {total_file_count} active files."
+        )
+    ]
+    if sources:
+        lines.append("Connected sources:")
+        for source in sources[:10]:
+            lines.append(
+                f"- source={source['source_id']} provider={source['provider']} "
+                f"status={source['status']} name={source['display_name']}"
+            )
+    if folders:
+        lines.append("Folders:")
+        for folder in folders[:10]:
+            lines.append(f"- {folder['folder_path']} ({folder['file_count']} files)")
+    if files:
+        lines.append("Files:")
+        for file in files[:10]:
+            lines.append(_format_document_line(file))
+    lines.append("Use list_tree(source_id=...) to browse a connected source folder.")
+    lines.append("Use read_document_card(file_id=...) before reading chunks.")
+    return "\n".join(lines)
+
+
+def _format_connected_tree_summary(result: JsonObject) -> str:
+    source = result["source"]
+    current = result.get("current_folder")
+    folders = result["folders"]
+    files = result["files"]
+    location = current["display_path"] if current else source.get("root_name") or "/"
+    lines = [
+        (
+            f"{source['display_name']} at {location}: "
+            f"{len(folders)} folders and {len(files)} files."
+        )
+    ]
+    if folders:
+        lines.append("Folders:")
+        for folder in folders[:20]:
+            ignored = " ignored" if folder.get("ignored") else ""
+            lines.append(
+                f"- folder={folder['item_id']} name={folder['name']} "
+                f"path={folder['display_path']}{ignored}"
+            )
+    if files:
+        lines.append("Files:")
+        for file in files[:20]:
+            lines.append(_format_document_line(file))
+    lines.append(
+        "Use list_tree(source_id=..., parent_item_id=folder_id) to enter a folder."
+    )
+    lines.append("Use read_document_card(file_id=...) for document-level metadata.")
+    return "\n".join(lines)
+
+
+def _format_document_card_summary(result: JsonObject) -> str:
+    file = result["file"]
+    metadata = result.get("metadata")
+    attachments = result["attachments"]
+    lines = [f"{file['filename']} ({file['file_id']})"]
+    lines.append(f"Path: {file.get('folder_path') or '/'}")
+    if metadata:
+        kind = metadata.get("document_kind") or "unknown"
+        event_at = metadata.get("event_at") or "none"
+        lines.append(f"Metadata: kind={kind} event_at={event_at}")
+        topics = metadata.get("topics") or []
+        if topics:
+            lines.append(f"Topics: {', '.join(topics[:8])}")
+    else:
+        lines.append("Metadata: not extracted yet.")
+    if file.get("summary"):
+        lines.append(f"Summary: {file['summary']}")
+    for attachment in attachments:
+        lines.append(
+            f"Attachment {attachment['store_file_id']}: status={attachment['status']} "
+            f"chunks={attachment['chunk_count']}"
+        )
+    lines.append("Use search/context for chunk-level evidence when needed.")
+    return "\n".join(lines)
+
+
+def _format_document_search_summary(result: JsonObject) -> str:
+    docs = result["documents"]
+    query = result["query"]
+    if not docs:
+        return (
+            f'No document metadata matched "{query}". '
+            "If this project was just indexed, run metadata backfill or wait for summarization."
+        )
+    lines = [f'Found {len(docs)} document metadata matches for "{query}".']
+    for doc in docs:
+        parts = []
+        if doc.get("document_kind"):
+            parts.append(f"kind={doc['document_kind']}")
+        if doc.get("event_at"):
+            parts.append(f"event_at={doc['event_at']}")
+        detail = f" ({', '.join(parts)})" if parts else ""
+        lines.append(f"- file={doc['file_id']} {doc['filename']}{detail}")
+    lines.append("Use read_document_card(file_id=...) to inspect a match before chunk search.")
+    return "\n".join(lines)
+
+
+def _format_document_line(file: JsonObject) -> str:
+    label = f" label={file['label']}" if file.get("label") else ""
+    status = f" status={file['status']}" if file.get("status") else ""
+    path = f" path={file['folder_path']}" if file.get("folder_path") else ""
+    return f"- file={file['file_id']} {file['filename']}{status}{label}{path}"
 
 
 def _format_hit_line(hit: JsonObject) -> str:

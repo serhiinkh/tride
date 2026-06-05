@@ -62,6 +62,14 @@ class DocumentMetadataRepository:
             is not None
         )
 
+    def get_by_file_id(self, project_id: UUID, file_id: UUID) -> DocumentMetadata | None:
+        return self._s.execute(
+            select(DocumentMetadata).where(
+                DocumentMetadata.project_id == project_id,
+                DocumentMetadata.file_id == file_id,
+            )
+        ).scalar_one_or_none()
+
     def find_candidates(
         self,
         *,

@@ -1,7 +1,7 @@
 from collections.abc import Iterable
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from engine.models import Chunk, File, StoreFile
@@ -67,6 +67,13 @@ class ChunkRepository:
         if active_only:
             stmt = stmt.join(File, File.id == StoreFile.file_id).where(File.archived_at.is_(None))
         return list(self._s.execute(stmt).scalars())
+
+    def count_by_store_file(self, store_file_id: UUID) -> int:
+        return int(
+            self._s.execute(
+                select(func.count()).select_from(Chunk).where(Chunk.store_file_id == store_file_id)
+            ).scalar_one()
+        )
 
     def find_around(
         self,

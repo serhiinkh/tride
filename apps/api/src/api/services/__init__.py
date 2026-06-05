@@ -8,6 +8,10 @@ from api.services.connected_source_browser_service import (
     ConnectedSourceBrowserNotFoundError,
     ConnectedSourceBrowserService,
 )
+from api.services.document_discovery_service import (
+    DocumentDiscoveryNotFoundError,
+    DocumentDiscoveryService,
+)
 from api.services.file_service import (
     ChunkNotFoundError,
     DefaultStoreMissingError,
@@ -57,6 +61,8 @@ __all__ = [
     "ConnectedSourceBrowserService",
     "ChunkNotFoundError",
     "DefaultStoreMissingError",
+    "DocumentDiscoveryNotFoundError",
+    "DocumentDiscoveryService",
     "EditableTextDecodeError",
     "EditableTextUnsupportedError",
     "FileConflictError",
