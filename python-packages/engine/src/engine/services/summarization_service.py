@@ -16,6 +16,8 @@ from __future__ import annotations
 import json
 import logging
 import re
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from typing import Any
 from uuid import UUID
 
@@ -23,8 +25,11 @@ from sqlalchemy.orm import Session
 
 from engine.providers import get_llm_provider
 from engine.providers.base import LLMProvider
+from engine.models import DocumentMetadata
 from engine.repositories import (
     ChunkRepository,
+    ConnectedSourceItemRepository,
+    DocumentMetadataRepository,
     FileRepository,
     StoreFileRepository,
 )
@@ -59,7 +64,7 @@ LABEL_TAXONOMY = [
 
 _SYSTEM_PROMPT = (
     "You are a librarian for an engineering team's knowledge base. For each "
-    "document you receive, produce a JSON object with two fields:\n\n"
+    "document you receive, produce a JSON object with generic document metadata.\n\n"
     "summary: 3-4 sentences extracting the key SUBJECT and concrete FACTS "
     "from the document — the system/topic it's about, who it's for, and "
     "3-5 specific things it says (named technologies, roles, processes, "
@@ -73,8 +78,36 @@ _SYSTEM_PROMPT = (
     "'Security Requirements', 'API Reference' is more useful than calling "
     "them all 'System Architecture'. Prefer reusing labels from the "
     "suggested taxonomy when a doc clearly fits one.\n\n"
+    "document_kind: broad reusable document kind, such as meeting_notes, "
+    "transcript, specification, report, resume, contract, spreadsheet, "
+    "email_thread, ticket_export, reference, or unknown.\n\n"
+    "artifact_role: the document's role, such as decision_record, plan, "
+    "requirements, implementation_note, review, transcript, reference, or "
+    "unknown.\n\n"
+    "event_at: ISO 8601 timestamp for the event the document describes, "
+    "or null when not applicable/unknown. effective_at: ISO 8601 timestamp "
+    "for when the document became valid/relevant, or null.\n\n"
+    "entities: array of important people, organizations, products, systems, "
+    "vendors, or teams. topics: array of high-level topics. status_signals: "
+    "array of status words present in the document, such as blocked, active, "
+    "completed, proposed, deprecated, approved.\n\n"
+    "confidence: number from 0 to 1 for metadata confidence.\n\n"
     "Output strict JSON only."
 )
+
+
+@dataclass(frozen=True)
+class SummaryResult:
+    summary: str
+    label: str
+    document_kind: str | None
+    artifact_role: str | None
+    event_at: datetime | None
+    effective_at: datetime | None
+    entities: list[str]
+    topics: list[str]
+    status_signals: list[str]
+    confidence: float | None
 
 
 class SummarizationService:
@@ -85,6 +118,8 @@ class SummarizationService:
         self._session = session
         self._llm = llm or get_llm_provider()
         self._chunks = ChunkRepository(session)
+        self._connected_items = ConnectedSourceItemRepository(session)
+        self._document_metadata = DocumentMetadataRepository(session)
         self._store_files = StoreFileRepository(session)
         self._files = FileRepository(session)
 
@@ -104,7 +139,11 @@ class SummarizationService:
         if sf is None:
             log.warning("summarize_job: store_file %s not found", store_file_id)
             return
-        if sf.summary is not None and not force:
+        if (
+            sf.summary is not None
+            and self._document_metadata.exists_for_file(sf.file_id)
+            and not force
+        ):
             log.info(
                 "summarize_job: store_file %s already summarized (skip)",
                 store_file_id,
@@ -139,7 +178,7 @@ class SummarizationService:
 
         try:
             raw = self._llm.generate(_SYSTEM_PROMPT, prompt)
-            summary, label = _parse_response(raw)
+            result = _parse_response(raw)
         except Exception as e:  # noqa: BLE001
             # Summary is "nice to have" — a missing one only degrades
             # the chat agent's overview answers. The file is fully
@@ -160,13 +199,40 @@ class SummarizationService:
             self._session.commit()
             return
 
-        self._store_files.set_summary_label(store_file_id, summary, label)
+        self._store_files.set_summary_label(store_file_id, result.summary, result.label)
+        source_item = self._connected_items.get_by_file_id(file_row.id)
+        deterministic_event_at = _infer_datetime_from_text(
+            f"{file_row.filename} {file_row.folder_path}"
+        )
+        self._document_metadata.upsert(
+            DocumentMetadata(
+                file_id=file_row.id,
+                project_id=file_row.project_id,
+                document_kind=result.document_kind,
+                artifact_role=result.artifact_role,
+                event_at=result.event_at or deterministic_event_at,
+                effective_at=result.effective_at,
+                source_created_at=file_row.created_at,
+                source_modified_at=source_item.external_modified_at if source_item else None,
+                entities=result.entities,
+                topics=result.topics,
+                status_signals=result.status_signals,
+                metadata_text=_metadata_text(
+                    filename=file_row.filename,
+                    folder_path=file_row.folder_path,
+                    summary=result.summary,
+                    label=result.label,
+                    result=result,
+                ),
+                confidence=result.confidence,
+            )
+        )
         self._session.commit()
         log.info(
             "summarize_job: store_file %s summarized (label=%r, %d chars)",
             store_file_id,
-            label,
-            len(summary),
+            result.label,
+            len(result.summary),
         )
 
 
@@ -192,27 +258,43 @@ def _build_prompt(*, filename: str, folder_path: str, chunks: list[str]) -> str:
         f"Document content (first {len(chunks)} chunks):\n\n{body}\n\n"
         "---\n\n"
         "Now produce a JSON object describing the document above. The "
-        "object MUST have EXACTLY these two keys (no others):\n"
+        "object MUST have EXACTLY these keys (no others):\n"
         '  - "summary": a 3-4 sentence string describing the subject and '
         "its key facts.\n"
-        '  - "label": a short categorical label (under 4 words).\n\n'
+        '  - "label": a short categorical label (under 4 words).\n'
+        '  - "document_kind": a generic kind string.\n'
+        '  - "artifact_role": a generic role string.\n'
+        '  - "event_at": ISO 8601 timestamp string or null.\n'
+        '  - "effective_at": ISO 8601 timestamp string or null.\n'
+        '  - "entities": array of strings.\n'
+        '  - "topics": array of strings.\n'
+        '  - "status_signals": array of strings.\n'
+        '  - "confidence": number from 0 to 1.\n\n'
         "IMPORTANT: even if the document above contains structured data "
         "(transactions, records, tables, CSV rows, JSON arrays), do NOT "
         "mirror that structure in your output. The output is ALWAYS the "
-        "same two-key envelope describing the document.\n\n"
+        "same envelope describing the document.\n\n"
         "Example of a valid response (note the only keys are "
-        '"summary" and "label"):\n'
+        "the requested metadata keys):\n"
         '{"summary": "Q3 budget review covering departmental spend across '
         "engineering, sales, and marketing. Highlights overruns in cloud "
         "infrastructure ($120K) and underspend in marketing campaigns. "
         'Includes the proposed Q4 reallocation.", '
-        '"label": "Budget Report"}\n\n'
+        '"label": "Budget Report", '
+        '"document_kind": "report", '
+        '"artifact_role": "review", '
+        '"event_at": null, '
+        '"effective_at": "2026-10-01T00:00:00Z", '
+        '"entities": ["engineering", "sales", "marketing"], '
+        '"topics": ["budget", "cloud infrastructure"], '
+        '"status_signals": ["proposed"], '
+        '"confidence": 0.82}\n\n'
         "Output ONLY the JSON object now. No preamble, no commentary, "
         "no code fences."
     )
 
 
-def _parse_response(raw: str) -> tuple[str, str]:
+def _parse_response(raw: str) -> SummaryResult:
     """Extract summary + label from the model's JSON response.
 
     Tolerant of:
@@ -247,4 +329,115 @@ def _parse_response(raw: str) -> tuple[str, str]:
     label = str(data.get("label", "")).strip()[:64]  # column is VARCHAR(64)
     if not summary or not label:
         raise ValueError(f"empty summary or label: {data!r}")
-    return summary, label
+    return SummaryResult(
+        summary=summary,
+        label=label,
+        document_kind=_optional_string(data.get("document_kind")),
+        artifact_role=_optional_string(data.get("artifact_role")),
+        event_at=_parse_datetime(data.get("event_at")),
+        effective_at=_parse_datetime(data.get("effective_at")),
+        entities=_string_list(data.get("entities")),
+        topics=_string_list(data.get("topics")),
+        status_signals=_string_list(data.get("status_signals")),
+        confidence=_parse_confidence(data.get("confidence")),
+    )
+
+
+def _optional_string(value: Any) -> str | None:
+    if value is None:
+        return None
+    text = str(value).strip().lower().replace(" ", "_")[:128]
+    return text or None
+
+
+def _string_list(value: Any) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    out: list[str] = []
+    seen: set[str] = set()
+    for item in value:
+        text = str(item).strip()
+        key = text.casefold()
+        if not text or key in seen:
+            continue
+        seen.add(key)
+        out.append(text[:128])
+    return out[:30]
+
+
+def _parse_datetime(value: Any) -> datetime | None:
+    if value in (None, "", "null"):
+        return None
+    text = str(value).strip()
+    if text.endswith("Z"):
+        text = f"{text[:-1]}+00:00"
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=timezone.utc)
+    return parsed
+
+
+def _parse_confidence(value: Any) -> float | None:
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError):
+        return None
+    return max(0.0, min(1.0, parsed))
+
+
+def _infer_datetime_from_text(text: str) -> datetime | None:
+    match = re.search(
+        r"(?P<year>20\d{2})[-_](?P<month>\d{2})[-_](?P<day>\d{2})"
+        r"(?:\s+(?P<hour>\d{1,2})[:_](?P<minute>\d{2})"
+        r"(?:\s+GMT(?P<offset_sign>[+-])(?P<offset_hour>\d{2}):(?P<offset_minute>\d{2}))?)?",
+        text,
+    )
+    if match is None:
+        return None
+    parts = match.groupdict()
+    hour = int(parts["hour"] or 0)
+    minute = int(parts["minute"] or 0)
+    tz = timezone.utc
+    if parts["offset_sign"] and parts["offset_hour"] and parts["offset_minute"]:
+        offset_minutes = int(parts["offset_hour"]) * 60 + int(parts["offset_minute"])
+        if parts["offset_sign"] == "-":
+            offset_minutes = -offset_minutes
+        tz = timezone(timedelta(minutes=offset_minutes))
+    parsed = datetime(
+        int(parts["year"]),
+        int(parts["month"]),
+        int(parts["day"]),
+        hour,
+        minute,
+        tzinfo=tz,
+    )
+    return parsed
+
+
+def _metadata_text(
+    *,
+    filename: str,
+    folder_path: str,
+    summary: str,
+    label: str,
+    result: SummaryResult,
+) -> str:
+    pieces = [
+        filename,
+        folder_path,
+        label,
+        result.document_kind or "",
+        result.artifact_role or "",
+        summary,
+        " ".join(result.entities),
+        " ".join(result.topics),
+        " ".join(result.status_signals),
+    ]
+    if result.event_at:
+        pieces.append(result.event_at.isoformat())
+    if result.effective_at:
+        pieces.append(result.effective_at.isoformat())
+    return " ".join(piece for piece in pieces if piece).strip()

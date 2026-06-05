@@ -28,6 +28,7 @@ class PgVectorStore:
         project_id: UUID,
         store_ids: list[UUID],
         filter: dict[str, Any] | None = None,
+        file_ids: list[UUID] | None = None,
     ) -> int:
         if not store_ids:
             return 0
@@ -47,6 +48,10 @@ class PgVectorStore:
         )
         if attr_clause is not None:
             query = query.where(attr_clause)
+        if file_ids is not None:
+            if not file_ids:
+                return 0
+            query = query.where(StoreFile.file_id.in_(file_ids))
         return int(session.execute(query).scalar_one())
 
     def search(
@@ -60,10 +65,13 @@ class PgVectorStore:
         top_k: int = 5,
         score_threshold: float = 0.0,
         filter: dict[str, Any] | None = None,
+        file_ids: list[UUID] | None = None,
         candidates_per_ranker: int = 50,
         rrf_k: int = 60,
     ) -> list[Hit]:
         if not store_ids:
+            return []
+        if file_ids is not None and not file_ids:
             return []
 
         attr_clause = compile_filter(filter, StoreFile.attributes) if filter else None
@@ -90,6 +98,8 @@ class PgVectorStore:
         )
         if attr_clause is not None:
             vec_q = vec_q.where(attr_clause)
+        if file_ids is not None:
+            vec_q = vec_q.where(StoreFile.file_id.in_(file_ids))
         vec_subq = vec_q.subquery("vec")
 
         # ---- lexical (BM25-ish) ranker ----
@@ -114,6 +124,8 @@ class PgVectorStore:
         )
         if attr_clause is not None:
             lex_q = lex_q.where(attr_clause)
+        if file_ids is not None:
+            lex_q = lex_q.where(StoreFile.file_id.in_(file_ids))
         lex_subq = lex_q.subquery("lex")
 
         # ---- RRF fusion via FULL OUTER JOIN ----

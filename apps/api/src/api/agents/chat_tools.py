@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session
 # agents.graph.runner → graph.specialists → chat_tools → api.services.
 from api.services.file_service import FileService
 from api.services.folder_service import FolderService
+from api.services.document_scope_service import build_document_scope
 from api.services.search_service import SearchService
 from api.vectors import Hit
 from engine.providers.base import ToolSpec
@@ -146,11 +147,36 @@ def tool_search(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     top_k = int(args.get("top_k", SEARCH_DEFAULT_TOP_K))
     top_k = max(1, min(top_k, SEARCH_DEFAULT_TOP_K * 2))
 
-    hits = SearchService(ctx.session).smart_search(
+    document_scope = build_document_scope(
+        ctx.session,
         project_id=ctx.project_id,
         user_query=query,
+    )
+    if document_scope is not None and document_scope.answer_mode == "document_list":
+        return {
+            "query": query,
+            "retrieval_strategy": "document_metadata",
+            "results": [
+                {
+                    "id": index + 1,
+                    "filename": candidate.filename,
+                    "folder_path": candidate.folder_path,
+                    "label": candidate.document_kind,
+                    "page_no": None,
+                    "score": 1.0,
+                    "content": _document_candidate_content(candidate),
+                    "_file_id": str(candidate.file_id),
+                }
+                for index, candidate in enumerate(document_scope.candidates[:MAX_FILES_PER_LIST])
+            ],
+        }
+
+    hits = SearchService(ctx.session).smart_search(
+        project_id=ctx.project_id,
+        user_query=document_scope.evidence_query if document_scope else query,
         history_lines=ctx.history_lines,
         top_k=top_k,
+        file_ids=document_scope.file_ids if document_scope else None,
     )
 
     files = _files_by_id(ctx.session, ctx.project_id, [h.file_id for h in hits])
@@ -171,7 +197,20 @@ def tool_search(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
                 "content": h.content,
             }
         )
-    return {"query": query, "results": results}
+    out: dict[str, Any] = {"query": query, "results": results}
+    if document_scope is not None:
+        out["retrieval_strategy"] = "metadata_scoped_hybrid"
+        out["candidate_files"] = [
+            {
+                "file_id": str(candidate.file_id),
+                "filename": candidate.filename,
+                "folder_path": candidate.folder_path,
+                "document_kind": candidate.document_kind,
+                "event_at": candidate.event_at.isoformat() if candidate.event_at else None,
+            }
+            for candidate in document_scope.candidates
+        ]
+    return out
 
 
 def tool_list_folders(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
@@ -272,6 +311,26 @@ def _safe_uuid(raw: Any) -> UUID | None:
         return UUID(str(raw))
     except (ValueError, TypeError):
         return None
+
+
+def _document_candidate_content(candidate) -> str:
+    parts = [
+        f"Document: {candidate.filename}",
+        f"Folder: {candidate.folder_path}",
+    ]
+    if candidate.document_kind:
+        parts.append(f"Kind: {candidate.document_kind}")
+    if candidate.artifact_role:
+        parts.append(f"Role: {candidate.artifact_role}")
+    if candidate.event_at:
+        parts.append(f"Event at: {candidate.event_at.isoformat()}")
+    if candidate.effective_at:
+        parts.append(f"Effective at: {candidate.effective_at.isoformat()}")
+    if candidate.source_modified_at:
+        parts.append(f"Source modified at: {candidate.source_modified_at.isoformat()}")
+    if candidate.metadata_text:
+        parts.append(f"Metadata: {candidate.metadata_text}")
+    return "\n".join(parts)
 
 
 def _files_by_id(session: Session, project_id: UUID, file_ids: list[UUID]) -> dict[UUID, Any]:

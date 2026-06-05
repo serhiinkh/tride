@@ -83,10 +83,36 @@ def test_search_service_passes_adaptive_candidate_depth_to_vector_store() -> Non
 
     assert len(hits) == 7
     assert vector_store.count_calls == [
-        {"project_id": project_id, "store_ids": [store_id], "filter": None}
+        {"project_id": project_id, "store_ids": [store_id], "filter": None, "file_ids": None}
     ]
     assert vector_store.search_calls[0]["top_k"] == 280
     assert vector_store.search_calls[0]["candidates_per_ranker"] == 280
+
+
+def test_search_service_passes_file_scope_to_vector_store() -> None:
+    project_id = uuid4()
+    store_id = uuid4()
+    file_id = uuid4()
+    vector_store = FakeVectorStore(
+        eligible_count=1,
+        hits=[_hit(file_id=file_id, score=1)],
+    )
+    service = _search_service(
+        store_id=store_id,
+        vector_store=vector_store,
+    )
+
+    hits = service.search(
+        project_id=project_id,
+        store_id=store_id,
+        query="recall limits",
+        top_k=1,
+        file_ids=[file_id],
+    )
+
+    assert len(hits) == 1
+    assert vector_store.count_calls[0]["file_ids"] == [file_id]
+    assert vector_store.search_calls[0]["file_ids"] == [file_id]
 
 
 class FakeEmbeddingProvider:
@@ -117,12 +143,14 @@ class FakeVectorStore:
         project_id: UUID,
         store_ids: list[UUID],
         filter: dict[str, Any] | None = None,
+        file_ids: list[UUID] | None = None,
     ) -> int:
         self.count_calls.append(
             {
                 "project_id": project_id,
                 "store_ids": store_ids,
                 "filter": filter,
+                "file_ids": file_ids,
             }
         )
         return self._eligible_count

@@ -4,7 +4,7 @@ from uuid import UUID
 from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
-from engine.models import StoreFile
+from engine.models import DocumentMetadata, StoreFile
 
 
 class StoreFileRepository:
@@ -133,11 +133,20 @@ class StoreFileRepository:
         )
 
     def list_completed_without_summary(self, project_id: UUID | None = None) -> list[StoreFile]:
-        """Backfill target: files that have never been successfully
-        summarized. Includes both never-attempted and
-        attempted-then-failed (so a single backfill run sweeps both).
+        """Backfill target: files missing either a summary or a document
+        metadata card. Includes both never-attempted and
+        attempted-then-failed summarization rows (so a single backfill
+        run sweeps both), plus older summarized rows that predate
+        document metadata extraction.
         `project_id=None` scans every project."""
-        stmt = select(StoreFile).where(StoreFile.status == "completed", StoreFile.summary.is_(None))
+        stmt = (
+            select(StoreFile)
+            .outerjoin(DocumentMetadata, DocumentMetadata.file_id == StoreFile.file_id)
+            .where(
+                StoreFile.status == "completed",
+                (StoreFile.summary.is_(None) | DocumentMetadata.file_id.is_(None)),
+            )
+        )
         if project_id is not None:
             stmt = stmt.where(StoreFile.project_id == project_id)
         return list(self._s.execute(stmt).scalars())

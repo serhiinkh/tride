@@ -1,14 +1,14 @@
-"""Backfill: generate summary + label for completed StoreFiles.
+"""Backfill: generate summary, label, and document metadata for completed StoreFiles.
 
 Usage:
-    # all files missing a summary (never-attempted + previously failed)
+    # all files missing summary/label or document metadata
     uv run --package api python -m api.commands.summarize_backfill --all
 
     # only files where summarization was attempted and FAILED — useful
     # after the parser becomes more tolerant or the LLM model changes
     uv run --package api python -m api.commands.summarize_backfill --all --retry-failed
 
-    # re-summarize EVERY completed file, overwriting existing summaries
+    # re-summarize EVERY completed file, overwriting existing summaries/metadata
     uv run --package api python -m api.commands.summarize_backfill --all --force
 
     # restrict any of the above to a single project
@@ -42,7 +42,7 @@ def _setup_logging() -> None:
 def main() -> int:
     _setup_logging()
     parser = argparse.ArgumentParser(
-        description="Backfill summary + label on existing completed files."
+        description="Backfill summary, label, and document metadata on completed files."
     )
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--all", action="store_true", help="Scan every project.")
@@ -53,7 +53,7 @@ def main() -> int:
         action="store_true",
         help=(
             "Re-summarize files that ALREADY have a summary. Use after "
-            "the summary prompt changes to refresh prior runs."
+            "the metadata prompt changes to refresh prior runs."
         ),
     )
     mode_group.add_argument(
@@ -89,7 +89,7 @@ def main() -> int:
         elif args.retry_failed:
             msg = "Nothing to retry — no files have a recorded summary_error."
         else:
-            msg = "Nothing to backfill — every completed file already has a summary."
+            msg = "Nothing to backfill — every completed file already has metadata."
         print(msg)
         return 0
 
@@ -98,7 +98,7 @@ def main() -> int:
     elif args.retry_failed:
         label = "Retrying failed summarization for"
     else:
-        label = "Backfilling summary + label for"
+        label = "Backfilling summary + metadata for"
     print(f"{label} {total} file(s)…")
     ok = 0
     failed = 0

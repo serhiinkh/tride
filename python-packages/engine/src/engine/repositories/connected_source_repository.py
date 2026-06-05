@@ -91,6 +91,11 @@ class ConnectedSourceItemRepository:
             )
         ).scalar_one_or_none()
 
+    def get_by_file_id(self, file_id: UUID) -> ConnectedSourceItem | None:
+        return self._s.execute(
+            select(ConnectedSourceItem).where(ConnectedSourceItem.file_id == file_id)
+        ).scalar_one_or_none()
+
     def list_children(
         self,
         connected_source_id: UUID,

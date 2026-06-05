@@ -26,6 +26,7 @@ class VectorStore(Protocol):
         project_id: UUID,
         store_ids: list[UUID],
         filter: dict[str, Any] | None = None,
+        file_ids: list[UUID] | None = None,
     ) -> int: ...
 
     def search(
@@ -39,6 +40,7 @@ class VectorStore(Protocol):
         top_k: int = 5,
         score_threshold: float = 0.0,
         filter: dict[str, Any] | None = None,
+        file_ids: list[UUID] | None = None,
         candidates_per_ranker: int = 50,
         rrf_k: int = 60,
     ) -> list[Hit]: ...

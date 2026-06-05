@@ -5,6 +5,10 @@ from engine.repositories.connected_source_repository import (
     ConnectedSourceItemRepository,
     ConnectedSourceRepository,
 )
+from engine.repositories.document_metadata_repository import (
+    DocumentCandidate,
+    DocumentMetadataRepository,
+)
 from engine.repositories.file_repository import FileRepository
 from engine.repositories.folder_repository import FolderRepository
 from engine.repositories.project_member_repository import ProjectMemberRepository
@@ -19,6 +23,8 @@ __all__ = [
     "ChunkRepository",
     "ConnectedSourceItemRepository",
     "ConnectedSourceRepository",
+    "DocumentCandidate",
+    "DocumentMetadataRepository",
     "FileRepository",
     "FolderRepository",
     "ProjectMemberRepository",

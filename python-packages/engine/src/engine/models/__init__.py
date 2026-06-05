@@ -10,6 +10,7 @@ from engine.models.chat import Chat
 from engine.models.chat_message import ChatMessage, ChatMessageRole
 from engine.models.chunk import Chunk
 from engine.models.connected_source import ConnectedSource, ConnectedSourceItem
+from engine.models.document_metadata import DocumentMetadata
 from engine.models.file import File
 from engine.models.folder import Folder
 from engine.models.oauth import (
@@ -34,6 +35,7 @@ __all__ = [
     "Chunk",
     "ConnectedSource",
     "ConnectedSourceItem",
+    "DocumentMetadata",
     "File",
     "Folder",
     "OAuthAccessToken",

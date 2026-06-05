@@ -143,6 +143,7 @@ class SearchService:
         filter: dict[str, Any] | None = None,
         store_id: UUID | None = None,
         max_results_per_file: int | None = _DEFAULT_MAX_RESULTS_PER_FILE,
+        file_ids: list[UUID] | None = None,
     ) -> list[Hit]:
         target_store = self._resolve_store(project_id, store_id)
         hits = self._search_pool(
@@ -152,6 +153,7 @@ class SearchService:
             top_k=top_k,
             score_threshold=score_threshold,
             filter=filter,
+            file_ids=file_ids,
         )
         return _select_diverse_hits(
             hits,
@@ -168,12 +170,14 @@ class SearchService:
         top_k: int,
         score_threshold: float,
         filter: dict[str, Any] | None,
+        file_ids: list[UUID] | None = None,
     ) -> list[Hit]:
         eligible_count = self._vector_store.count_eligible_chunks(
             self._session,
             project_id=project_id,
             store_ids=[store_id],
             filter=filter,
+            file_ids=file_ids,
         )
         candidates_per_ranker = _adaptive_candidates_per_ranker(eligible_count, top_k)
         if candidates_per_ranker == 0:
@@ -189,6 +193,7 @@ class SearchService:
             top_k=candidates_per_ranker,
             score_threshold=score_threshold,
             filter=filter,
+            file_ids=file_ids,
             candidates_per_ranker=candidates_per_ranker,
         )
         return hits
@@ -204,6 +209,7 @@ class SearchService:
         filter: dict[str, Any] | None = None,
         store_id: UUID | None = None,
         max_results_per_file: int | None = _DEFAULT_MAX_RESULTS_PER_FILE,
+        file_ids: list[UUID] | None = None,
     ) -> list[Hit]:
         """Conversation-aware retrieval with query rewriting.
 
@@ -234,6 +240,7 @@ class SearchService:
                     top_k=top_k,
                     score_threshold=score_threshold,
                     filter=filter,
+                    file_ids=file_ids,
                 )
             except Exception:  # noqa: BLE001
                 log.exception("smart_search: variant %r failed, skipping", q)
