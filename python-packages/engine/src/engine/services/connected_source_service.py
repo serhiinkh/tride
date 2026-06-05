@@ -270,6 +270,7 @@ class ConnectedSourceService:
                 credentials=credentials,
                 root_external_id=source.root_external_id,
             )
+            self._raise_if_source_deleted(source.id)
             source.encrypted_credentials = encrypt_text(json.dumps(credentials))
             source.credential_metadata = _credential_metadata(credentials)
             seen_external_ids: set[str] = set()
@@ -278,6 +279,7 @@ class ConnectedSourceService:
             )
 
             for connector_folder in connector_folders:
+                self._raise_if_source_deleted(source.id)
                 seen_external_ids.add(connector_folder.external_id)
                 item = self._items.get_by_external_id(
                     source.id,
@@ -304,6 +306,7 @@ class ConnectedSourceService:
                 )
 
             for connector_file in connector_files:
+                self._raise_if_source_deleted(source.id)
                 seen_external_ids.add(connector_file.external_id)
                 item = self._items.get_by_external_id(source.id, connector_file.external_id)
                 is_ignored = (
@@ -332,6 +335,7 @@ class ConnectedSourceService:
                 if latest != credentials:
                     credentials = latest
 
+            self._raise_if_source_deleted(source.id)
             self._archive_missing_items(source, seen_external_ids, now)
             source.credential_metadata = _credential_metadata(credentials)
             source.status = "active"
@@ -340,8 +344,13 @@ class ConnectedSourceService:
             source.last_error = None
             source.updated_at = now
             self._session.commit()
+        except ConnectedSourceNotFoundError:
+            self._session.rollback()
+            raise
         except Exception as exc:
             self._session.rollback()
+            if not self._sources.exists(connected_source_id):
+                raise ConnectedSourceNotFoundError(str(connected_source_id)) from exc
             source = self._sources.get_by_id(connected_source_id)
             if source is not None:
                 source.status = "error"
@@ -354,6 +363,10 @@ class ConnectedSourceService:
         for store_file_id in ingest_store_file_ids:
             self._queue.enqueue("ingest_job", {"store_file_id": str(store_file_id)})
         return self._to_dto(source)
+
+    def _raise_if_source_deleted(self, source_id: UUID) -> None:
+        if not self._sources.exists(source_id):
+            raise ConnectedSourceNotFoundError(str(source_id))
 
     def _sync_ignored_folder(
         self,
@@ -539,6 +552,7 @@ class ConnectedSourceService:
             credentials=credentials,
             file=connector_file,
         )
+        self._raise_if_source_deleted(source.id)
         source.encrypted_credentials = encrypt_text(json.dumps(credentials))
 
         store = self._stores.get_default_for_project(source.project_id)

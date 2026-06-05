@@ -25,6 +25,13 @@ class ConnectedSourceRepository:
     def get_by_id(self, source_id: UUID) -> ConnectedSource | None:
         return self._s.get(ConnectedSource, source_id)
 
+    def exists(self, source_id: UUID) -> bool:
+        return (
+            self._s.execute(select(ConnectedSource.id).where(ConnectedSource.id == source_id))
+            .scalar_one_or_none()
+            is not None
+        )
+
     def list_by_project(self, project_id: UUID) -> list[ConnectedSource]:
         return list(
             self._s.execute(

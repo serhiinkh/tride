@@ -8,11 +8,14 @@ import cycle: `engine.services` → `IngestionService` → `engine.ingestion`
 (via `docling_pipeline`) → `__init__` → `handlers` → `engine.services`.
 """
 
+import logging
 from typing import Any
 from uuid import UUID
 
 from engine.db import get_sessionmaker
 from engine.queues import register
+
+log = logging.getLogger(__name__)
 
 
 @register("ingest_job")
@@ -50,12 +53,18 @@ def summarize_job(payload: dict[str, Any]) -> None:
 
 @register("connected_source_sync_job")
 def connected_source_sync_job(payload: dict[str, Any]) -> None:
-    from engine.services import ConnectedSourceService  # lazy: see module docstring
+    from engine.services import (  # lazy: see module docstring
+        ConnectedSourceNotFoundError,
+        ConnectedSourceService,
+    )
 
     connected_source_id = UUID(payload["connected_source_id"])
     sessionmaker = get_sessionmaker()
     with sessionmaker() as session:
-        ConnectedSourceService(session).sync_source(connected_source_id)
+        try:
+            ConnectedSourceService(session).sync_source(connected_source_id)
+        except ConnectedSourceNotFoundError:
+            log.info("skipping sync for deleted connected source %s", connected_source_id)
 
 
 @register("connected_sources_due_job")

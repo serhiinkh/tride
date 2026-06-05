@@ -5,9 +5,14 @@ from datetime import datetime, timezone
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
+import pytest
+
 from engine.connectors.base import ConnectorFile, ConnectorFolder, DownloadedConnectorFile
 from engine.connectors.crypto import encrypt_text
-from engine.services.connected_source_service import ConnectedSourceService
+from engine.services.connected_source_service import (
+    ConnectedSourceNotFoundError,
+    ConnectedSourceService,
+)
 
 
 def test_sync_source_creates_connector_file_and_queues_ingestion() -> None:
@@ -199,6 +204,36 @@ def test_sync_source_skips_files_inside_ignored_folder() -> None:
     assert ignored_file.ignored_at is not None
 
 
+def test_sync_source_aborts_if_source_is_deleted_after_provider_listing() -> None:
+    project_id = uuid4()
+    source = _source(project_id=project_id)
+    session = FakeSession()
+    queue = FakeQueue()
+    files = FakeFileRepository()
+    store_files = FakeStoreFileRepository()
+    items = FakeConnectedSourceItemRepository()
+    service = ConnectedSourceService(
+        session,
+        providers={"google_drive": FakeProvider()},
+    )
+    service._sources = FakeConnectedSourceRepository(source, exists_values=[False])  # noqa: SLF001
+    service._items = items  # noqa: SLF001
+    service._files = files  # noqa: SLF001
+    service._stores = FakeStoreRepository()  # noqa: SLF001
+    service._store_files = store_files  # noqa: SLF001
+    service._storage = FakeStorage()  # noqa: SLF001
+    service._queue = queue  # noqa: SLF001
+
+    with pytest.raises(ConnectedSourceNotFoundError):
+        service.sync_source(source.id)
+
+    assert items.added == []
+    assert files.added == []
+    assert store_files.added == []
+    assert queue.enqueued == []
+    assert session.rollback_count == 1
+
+
 class FakeProvider:
     provider = "google_drive"
     scopes = ("https://www.googleapis.com/auth/drive.readonly",)
@@ -248,19 +283,25 @@ class FakeProvider:
 
 
 class FakeSession:
+    def __init__(self) -> None:
+        self.commit_count = 0
+        self.rollback_count = 0
+        self.flush_count = 0
+
     def commit(self) -> None:
-        pass
+        self.commit_count += 1
 
     def rollback(self) -> None:
-        pass
+        self.rollback_count += 1
 
     def flush(self) -> None:
-        pass
+        self.flush_count += 1
 
 
 class FakeConnectedSourceRepository:
-    def __init__(self, source) -> None:
+    def __init__(self, source, *, exists_values: list[bool] | None = None) -> None:
         self.source = source
+        self.exists_values = exists_values or []
 
     def get_by_id(self, source_id: UUID):
         return self.source if source_id == self.source.id else None
@@ -269,6 +310,13 @@ class FakeConnectedSourceRepository:
         if self.source.project_id == project_id and self.source.id == source_id:
             return self.source
         return None
+
+    def exists(self, source_id: UUID) -> bool:
+        if source_id != self.source.id:
+            return False
+        if self.exists_values:
+            return self.exists_values.pop(0)
+        return True
 
 
 class FakeConnectedSourceItemRepository:
