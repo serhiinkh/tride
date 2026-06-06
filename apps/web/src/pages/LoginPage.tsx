@@ -1,7 +1,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { forwardRef } from "react";
 import { useForm } from "react-hook-form";
-import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { z } from "zod";
 
@@ -83,13 +82,6 @@ export function LoginPage() {
           {login.isPending ? "Signing in…" : "Sign in"}
         </Button>
       </form>
-
-      <p className="mt-4 text-center text-xs text-muted-foreground">
-        No account?{" "}
-        <Link to="/register" className="text-primary hover:underline">
-          Register
-        </Link>
-      </p>
     </Card>
   );
 }
