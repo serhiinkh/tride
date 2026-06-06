@@ -31,7 +31,7 @@ def test_login_returns_user_and_sets_cookie(api_url: str, admin_session: httpx.C
     body = r.json()
     assert body["email"] == ADMIN_EMAIL
     assert body["is_admin"] is True
-    assert "rag_session" in admin_session.cookies
+    assert "session" in admin_session.cookies
 
 
 def test_me_returns_admin_when_authenticated(admin_session: httpx.Client) -> None:

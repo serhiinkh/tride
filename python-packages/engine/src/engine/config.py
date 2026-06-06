@@ -86,7 +86,7 @@ class Settings(BaseSettings):
     # browser session JWT (set JWT_SECRET in env for stable sessions across restarts)
     jwt_secret: str = ""
     jwt_expiry_minutes: int = 60 * 24 * 7  # one week
-    jwt_cookie_name: str = "rag_session"
+    jwt_cookie_name: str = "session"
     jwt_cookie_secure: bool = False  # flip to True behind HTTPS
 
     # Base URL of the web UI (used for invitation links). In dev the Vite
