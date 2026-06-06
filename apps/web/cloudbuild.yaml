@@ -3,6 +3,7 @@ substitutions:
   _REPO: tride
   _IMAGE: web
   _TAG: latest
+  _DOCS_URL: http://localhost:15174
 
 options:
   logging: CLOUD_LOGGING_ONLY
@@ -23,6 +24,7 @@ steps:
       - build
       - --cache-from=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_IMAGE}:latest
       - --build-arg=BUILDKIT_INLINE_CACHE=1
+      - --build-arg=DOCS_URL=${_DOCS_URL}
       - --tag=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_IMAGE}:${_TAG}
       - --tag=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_IMAGE}:$BUILD_ID
       - --tag=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_IMAGE}:latest

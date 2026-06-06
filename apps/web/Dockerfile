@@ -24,6 +24,9 @@ RUN pnpm install --frozen-lockfile --filter=@tride/web...
 COPY apps/web apps/web
 COPY packages packages
 
+ARG DOCS_URL=http://localhost:15174
+ENV DOCS_URL=${DOCS_URL}
+
 RUN pnpm --filter=@tride/web build
 
 # ---- runtime ----

@@ -147,7 +147,7 @@ web:
 	pnpm --filter @tride/web dev
 
 docs:
-	pnpm --filter @tride/docs dev -- --port $(DOCS_PORT)
+	pnpm --filter @tride/docs dev
 
 build:
 	pnpm turbo build
@@ -167,7 +167,7 @@ push:
 	  --project=$(GCP_PROJECT) .
 	gcloud builds submit \
 	  --config=apps/web/cloudbuild.yaml \
-	  --substitutions=_TAG=$(DEPLOY_TAG) \
+	  --substitutions=_TAG=$(DEPLOY_TAG),_DOCS_URL=$(DOCS_URL) \
 	  --project=$(GCP_PROJECT) .
 
 ## Parse image changes rarely and is large enough to keep out of normal deploys.
@@ -190,7 +190,7 @@ deploy:
 	  --project=$(GCP_PROJECT) .
 	gcloud builds submit \
 	  --config=apps/web/cloudbuild.yaml \
-	  --substitutions=_TAG=$(DEPLOY_TAG) \
+	  --substitutions=_TAG=$(DEPLOY_TAG),_DOCS_URL=$(DOCS_URL) \
 	  --project=$(GCP_PROJECT) .
 	gcloud builds submit \
 	  --config=apps/parse/cloudbuild.yaml \
@@ -242,7 +242,7 @@ deploy-web:
 	@echo "Deploying web with tag $(DEPLOY_TAG)"
 	gcloud builds submit \
 	  --config=apps/web/cloudbuild.yaml \
-	  --substitutions=_TAG=$(DEPLOY_TAG) \
+	  --substitutions=_TAG=$(DEPLOY_TAG),_DOCS_URL=$(DOCS_URL) \
 	  --project=$(GCP_PROJECT) .
 	gcloud run services update web \
 	  --image=$(WEB_IMAGE) \

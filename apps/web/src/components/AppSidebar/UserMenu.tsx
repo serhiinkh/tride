@@ -1,4 +1,4 @@
-import { LogOut, User as UserIcon } from "lucide-react";
+import { BookOpen, ExternalLink, LogOut, User as UserIcon } from "lucide-react";
 
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { Button } from "@/components/ui/button";
@@ -10,6 +10,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useAuth, useLogout } from "@/hooks/useAuth";
+
+const DOCS_URL = __TRIDE_DOCS_URL__;
 
 /**
  * Pinned at the bottom of the sidebar: current user, theme switcher, sign out.
@@ -42,6 +44,14 @@ export function UserMenu() {
               {user.email}
             </div>
           </div>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem asChild className="gap-2">
+            <a href={DOCS_URL} target="_blank" rel="noreferrer">
+              <BookOpen className="h-4 w-4" />
+              Documentation
+              <ExternalLink className="ml-auto h-3.5 w-3.5 text-muted-foreground" />
+            </a>
+          </DropdownMenuItem>
           <DropdownMenuSeparator />
           <div className="px-2 pb-1.5 pt-1">
             <div className="mb-1 text-[11px] uppercase text-muted-foreground">
