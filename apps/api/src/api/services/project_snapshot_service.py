@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from api.dto import FileDTO, StoreFileDTO
 from api.repositories import SuggestedUpdateRepository
 from api.services.file_service import FileService
+from engine.repositories import ProjectRepository
 
 
 @dataclass(frozen=True)
@@ -42,6 +43,7 @@ class ProjectSnapshotDTO:
 class ProjectSnapshotService:
     def __init__(self, session: Session) -> None:
         self._files = FileService(session)
+        self._projects = ProjectRepository(session)
         self._suggested_updates = SuggestedUpdateRepository(session)
 
     def build(self, project_id: UUID) -> ProjectSnapshotDTO:
@@ -52,18 +54,21 @@ class ProjectSnapshotService:
             if dto.archived_at is None
         ]
         files.sort(key=lambda item: (item.folder_path.lower(), item.filename.lower()))
-        warnings = [
-            SnapshotWarningDTO(
-                kind="open_suggested_update",
-                message=f"Open suggested update: {suggested_update.title}",
-                target_file_id=suggested_update.target_file_id,
-                suggested_update_id=suggested_update.id,
-            )
-            for suggested_update in self._suggested_updates.list_by_project(
-                project_id,
-                status="open",
-            )
-        ]
+        warnings = _knowledge_review_warnings(self._projects.get(project_id), generated_at)
+        warnings.extend(
+            [
+                SnapshotWarningDTO(
+                    kind="open_suggested_update",
+                    message=f"Open suggested update: {suggested_update.title}",
+                    target_file_id=suggested_update.target_file_id,
+                    suggested_update_id=suggested_update.id,
+                )
+                for suggested_update in self._suggested_updates.list_by_project(
+                    project_id,
+                    status="open",
+                )
+            ]
+        )
         return ProjectSnapshotDTO(
             markdown=_render_markdown(files, warnings, generated_at),
             files=files,
@@ -93,6 +98,42 @@ def _best_attachment(attachments: list[StoreFileDTO]) -> StoreFileDTO | None:
     if attachments:
         return max(attachments, key=lambda item: item.created_at)
     return None
+
+
+def _knowledge_review_warnings(
+    project: object | None,
+    generated_at: datetime,
+) -> list[SnapshotWarningDTO]:
+    if project is None:
+        return []
+    interval_days = getattr(project, "knowledge_review_interval_days", 3)
+    if interval_days <= 0:
+        return []
+    last_run_at = getattr(project, "knowledge_review_last_run_at", None)
+    if last_run_at is None:
+        return [
+            SnapshotWarningDTO(
+                kind="knowledge_review_due",
+                message=(
+                    "Knowledge review has never been run for this project. "
+                    "Run run_knowledge_review when project docs may be stale."
+                ),
+            )
+        ]
+    if last_run_at.tzinfo is None:
+        last_run_at = last_run_at.replace(tzinfo=timezone.utc)
+    elapsed_days = (generated_at - last_run_at).days
+    if elapsed_days < interval_days:
+        return []
+    return [
+        SnapshotWarningDTO(
+            kind="knowledge_review_due",
+            message=(
+                f"Knowledge review last ran {elapsed_days} days ago, "
+                f"exceeding the {interval_days}-day interval."
+            ),
+        )
+    ]
 
 
 def _render_markdown(

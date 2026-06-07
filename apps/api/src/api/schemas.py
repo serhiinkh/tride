@@ -70,6 +70,7 @@ class ProjectCreate(BaseModel):
 class ProjectUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=255)
     description: str | None = None
+    knowledge_review_interval_days: int | None = Field(default=None, ge=0, le=365)
 
 
 class ProjectOut(BaseModel):
@@ -78,6 +79,8 @@ class ProjectOut(BaseModel):
     slug: str
     description: str | None
     created_by_user_id: UUID
+    knowledge_review_interval_days: int
+    knowledge_review_last_run_at: datetime | None
     created_at: datetime
     your_role: str | None = None  # populated for routes that know the requester's role
 

@@ -34,6 +34,7 @@ def test_snapshot_lists_active_files_with_citations_and_summaries() -> None:
             ),
         ]
     )
+    service._projects = FakeProjectRepository(_project())
     service._suggested_updates = FakeSuggestedUpdateRepository([])
 
     snapshot = service.build(project_id)
@@ -65,6 +66,7 @@ def test_snapshot_includes_open_suggested_updates_as_warnings() -> None:
             )
         ]
     )
+    service._projects = FakeProjectRepository(_project())
     service._suggested_updates = FakeSuggestedUpdateRepository(
         [
             SimpleNamespace(
@@ -87,12 +89,63 @@ def test_snapshot_reports_empty_active_project() -> None:
     project_id = uuid4()
     service = ProjectSnapshotService.__new__(ProjectSnapshotService)
     service._files = FakeFileService([])
+    service._projects = FakeProjectRepository(_project())
     service._suggested_updates = FakeSuggestedUpdateRepository([])
 
     snapshot = service.build(project_id)
 
     assert snapshot.files == []
     assert "- No active files found." in snapshot.markdown
+
+
+def test_snapshot_warns_when_knowledge_review_never_ran() -> None:
+    project_id = uuid4()
+    service = ProjectSnapshotService.__new__(ProjectSnapshotService)
+    service._files = FakeFileService([])
+    service._projects = FakeProjectRepository(
+        _project(interval_days=3, last_run_at=None),
+    )
+    service._suggested_updates = FakeSuggestedUpdateRepository([])
+
+    snapshot = service.build(project_id)
+
+    assert snapshot.warnings[0].kind == "knowledge_review_due"
+    assert "Knowledge review has never been run" in snapshot.markdown
+
+
+def test_snapshot_warns_when_knowledge_review_is_overdue() -> None:
+    project_id = uuid4()
+    service = ProjectSnapshotService.__new__(ProjectSnapshotService)
+    service._files = FakeFileService([])
+    service._projects = FakeProjectRepository(
+        _project(
+            interval_days=3,
+            last_run_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+        ),
+    )
+    service._suggested_updates = FakeSuggestedUpdateRepository([])
+
+    snapshot = service.build(project_id)
+
+    assert snapshot.warnings[0].kind == "knowledge_review_due"
+    assert "exceeding the 3-day interval" in snapshot.markdown
+
+
+def test_snapshot_skips_knowledge_review_warning_when_recent() -> None:
+    project_id = uuid4()
+    service = ProjectSnapshotService.__new__(ProjectSnapshotService)
+    service._files = FakeFileService([])
+    service._projects = FakeProjectRepository(
+        _project(
+            interval_days=3,
+            last_run_at=datetime.now(timezone.utc),
+        ),
+    )
+    service._suggested_updates = FakeSuggestedUpdateRepository([])
+
+    snapshot = service.build(project_id)
+
+    assert not [warning for warning in snapshot.warnings if warning.kind == "knowledge_review_due"]
 
 
 class FakeFileService:
@@ -118,6 +171,25 @@ class FakeSuggestedUpdateRepository:
     ) -> list[SimpleNamespace]:
         self.list_args = (project_id, status)
         return self._suggested_updates
+
+
+class FakeProjectRepository:
+    def __init__(self, project: SimpleNamespace) -> None:
+        self._project = project
+
+    def get(self, project_id: UUID) -> SimpleNamespace:
+        return self._project
+
+
+def _project(
+    *,
+    interval_days: int = 0,
+    last_run_at: datetime | None = datetime(2026, 5, 16, tzinfo=timezone.utc),
+) -> SimpleNamespace:
+    return SimpleNamespace(
+        knowledge_review_interval_days=interval_days,
+        knowledge_review_last_run_at=last_run_at,
+    )
 
 
 def _file(

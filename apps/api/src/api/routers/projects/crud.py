@@ -70,6 +70,7 @@ def update_project(
                 project_id=member.project_id,
                 name=body.name,
                 description=body.description,
+                knowledge_review_interval_days=body.knowledge_review_interval_days,
                 requester_role=member.role.value,
             )
         )
@@ -95,6 +96,8 @@ def _to_out(dto: ProjectDTO) -> ProjectOut:
         slug=dto.slug,
         description=dto.description,
         created_by_user_id=dto.created_by_user_id,
+        knowledge_review_interval_days=dto.knowledge_review_interval_days,
+        knowledge_review_last_run_at=dto.knowledge_review_last_run_at,
         created_at=dto.created_at,
         your_role=dto.your_role,
     )

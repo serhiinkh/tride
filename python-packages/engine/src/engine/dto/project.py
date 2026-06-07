@@ -12,6 +12,8 @@ class ProjectDTO(BaseModel):
     slug: str
     description: str | None
     created_by_user_id: UUID
+    knowledge_review_interval_days: int
+    knowledge_review_last_run_at: datetime | None
     created_at: datetime
     # The role of the user who fetched this project. Set by the service layer
     # when the requester's membership is known. None when constructed outside

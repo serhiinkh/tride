@@ -1,3 +1,4 @@
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import select
@@ -42,3 +43,6 @@ class ProjectRepository:
 
     def delete(self, project: Project) -> None:
         self._s.delete(project)
+
+    def mark_knowledge_review_run(self, project: Project, reviewed_at: datetime) -> None:
+        project.knowledge_review_last_run_at = reviewed_at

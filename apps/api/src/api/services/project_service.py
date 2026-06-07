@@ -109,6 +109,7 @@ class ProjectService:
         project_id: UUID,
         name: str | None = None,
         description: str | None = None,
+        knowledge_review_interval_days: int | None = None,
         requester_role: str | None = None,
     ) -> ProjectDTO:
         row = self._projects.get(project_id)
@@ -118,6 +119,8 @@ class ProjectService:
             row.name = name
         if description is not None:
             row.description = description
+        if knowledge_review_interval_days is not None:
+            row.knowledge_review_interval_days = knowledge_review_interval_days
         self._session.commit()
         return self._to_dto(row, role=requester_role)
 

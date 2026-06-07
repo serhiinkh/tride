@@ -30,6 +30,10 @@ from api.services.folder_service import (
     FolderNotFoundError,
     FolderService,
 )
+from api.services.knowledge_review_service import (
+    KnowledgeReviewProjectNotFoundError,
+    KnowledgeReviewService,
+)
 from api.services.project_service import (
     CannotRemoveLastOwnerError,
     InvalidProjectSlugError,
@@ -74,6 +78,8 @@ __all__ = [
     "FolderNameInvalidError",
     "FolderNotFoundError",
     "FolderService",
+    "KnowledgeReviewProjectNotFoundError",
+    "KnowledgeReviewService",
     "InvalidProjectSlugError",
     "MemberAlreadyExistsError",
     "ProjectNotFoundError",

@@ -27,6 +27,8 @@ from api.services import (
     FileNotFoundError,
     FileService,
     FileTooLargeError,
+    KnowledgeReviewProjectNotFoundError,
+    KnowledgeReviewService,
     ProjectSnapshotService,
     SuggestedUpdateInvalidError,
     SuggestedUpdateNotFoundError,
@@ -306,6 +308,45 @@ def create_mcp_app() -> Starlette:
         result["summary"] = (
             f"Recorded suggested update {dto.id} for file {dto.target_file_id}. "
             "A user can resolve or dismiss it in the project API."
+        )
+        return _tool_result(result)
+
+    @mcp.tool(name="run_knowledge_review")
+    async def run_knowledge_review(
+        change_summary: str,
+        target_file_ids: list[str] | None = None,
+        max_updates: int = 3,
+    ) -> CallToolResult:
+        """Run a user-initiated knowledge review and create Suggested Updates."""
+        token = _current_access_token()
+        project_id = _current_project_id()
+        parsed_target_file_ids = (
+            [_parse_uuid(file_id, "target_file_ids") for file_id in target_file_ids]
+            if target_file_ids
+            else None
+        )
+        try:
+            with get_sessionmaker()() as session:
+                dto = KnowledgeReviewService(session).run(
+                    project_id=project_id,
+                    change_summary=change_summary,
+                    target_file_ids=parsed_target_file_ids,
+                    max_updates=max_updates,
+                    source_client_id=token.client_id,
+                    source_user_id=getattr(token, "user_id", None),
+                )
+        except KnowledgeReviewProjectNotFoundError as e:
+            raise ValueError("project not found for authorized token") from e
+        result = {
+            "reviewed_at": dto.reviewed_at.isoformat(),
+            "suggested_updates": [
+                _normalise_suggested_update(suggested_update)
+                for suggested_update in dto.suggested_updates
+            ],
+        }
+        result["summary"] = (
+            f"Knowledge review completed at {dto.reviewed_at.isoformat()}. "
+            f"Created {len(dto.suggested_updates)} suggested update(s)."
         )
         return _tool_result(result)
 
@@ -705,10 +746,7 @@ def _format_connected_tree_summary(result: JsonObject) -> str:
     files = result["files"]
     location = current["display_path"] if current else source.get("root_name") or "/"
     lines = [
-        (
-            f"{source['display_name']} at {location}: "
-            f"{len(folders)} folders and {len(files)} files."
-        )
+        (f"{source['display_name']} at {location}: {len(folders)} folders and {len(files)} files.")
     ]
     if folders:
         lines.append("Folders:")
@@ -722,9 +760,7 @@ def _format_connected_tree_summary(result: JsonObject) -> str:
         lines.append("Files:")
         for file in files[:20]:
             lines.append(_format_document_line(file))
-    lines.append(
-        "Use list_tree(source_id=..., parent_item_id=folder_id) to enter a folder."
-    )
+    lines.append("Use list_tree(source_id=..., parent_item_id=folder_id) to enter a folder.")
     lines.append("Use read_document_card(file_id=...) for document-level metadata.")
     return "\n".join(lines)
 
