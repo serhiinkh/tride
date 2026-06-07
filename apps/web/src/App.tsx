@@ -7,6 +7,7 @@ import { ChatEmptyState } from "@/components/chat/ChatEmptyState";
 import { ChatView } from "@/pages/ChatView";
 import { LoginPage } from "@/pages/LoginPage";
 import { OAuthConsentPage } from "@/pages/OAuthConsentPage";
+import { DashboardPage } from "@/pages/DashboardPage";
 import { ProjectChatTab } from "@/pages/ProjectChatTab";
 import { ProjectFilesTab } from "@/pages/ProjectFilesTab";
 import { ProjectLayout } from "@/pages/ProjectLayout";
@@ -34,9 +35,10 @@ export function App() {
         <Route element={<AppShell />}>
           <Route path="/projects" element={<ProjectsPage />} />
 
-          {/* Per-project layout with URL-based tabs. Chat is the default landing tab. */}
+          {/* Per-project layout with URL-based tabs. Dashboard is the project landing tab. */}
           <Route path="/projects/:projectId" element={<ProjectLayout />}>
-            <Route index element={<Navigate to="chat" replace />} />
+            <Route index element={<Navigate to="dashboard" replace />} />
+            <Route path="dashboard" element={<DashboardPage />} />
             <Route path="chat" element={<ProjectChatTab />}>
               <Route index element={<ChatEmptyState />} />
               <Route path=":chatId" element={<ChatView />} />

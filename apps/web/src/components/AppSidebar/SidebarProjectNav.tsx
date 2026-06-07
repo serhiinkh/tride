@@ -1,4 +1,5 @@
 import {
+  LayoutDashboard,
   FileText,
   MessageSquare,
   Settings as SettingsIcon,
@@ -9,6 +10,7 @@ import { NavLink, useParams } from "react-router-dom";
 import { cn } from "@/lib/utils";
 
 const NAV = [
+  { to: "dashboard", label: "Dashboard", Icon: LayoutDashboard },
   { to: "files", label: "Data", Icon: FileText },
   { to: "chat", label: "Chat", Icon: MessageSquare },
   { to: "members", label: "Members", Icon: Users },

@@ -80,13 +80,19 @@ export type Project = {
   slug: string;
   description: string | null;
   created_by_user_id: string;
+  knowledge_review_interval_days: number;
+  knowledge_review_last_run_at: string | null;
   created_at: string;
   /** The current user's role in this project (set by the API for the requester). */
   your_role: ProjectRole | null;
 };
 
 export type ProjectCreateInput = { name: string; slug?: string; description?: string };
-export type ProjectUpdateInput = { name?: string; description?: string };
+export type ProjectUpdateInput = {
+  name?: string;
+  description?: string;
+  knowledge_review_interval_days?: number;
+};
 
 export type AttachmentStatus = "in_progress" | "completed" | "failed";
 
