@@ -44,3 +44,18 @@ truth. Open suggested updates are warnings, not accepted facts.
 
 Read-scoped MCP clients can create suggested updates. Applying or dismissing
 them requires explicit write scope and intentional user confirmation.
+
+## Knowledge Review
+
+Run a knowledge review when an important project change lands and canonical
+documents may now be stale. For example, after a Google Drive connector ships,
+the review can find documents that still describe Google Drive as future work
+and create Suggested Updates for those files.
+
+Knowledge Review is user-initiated. It does not automatically rewrite project
+truth. It creates reviewable Suggested Updates with a problem, rationale, and
+diff so a human can decide whether to apply or dismiss the change.
+
+Project snapshots warn agents when Knowledge Review has never run or when the
+last review is older than the configured review interval. The default interval
+is 3 days; setting the interval to 0 disables the freshness warning.

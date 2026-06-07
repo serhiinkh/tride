@@ -10,7 +10,8 @@ The MCP server exposes project-scoped tools.
 ## Read Tools
 
 `snapshot`
-: Returns a compact project manifest with active files and open suggested updates.
+: Returns a compact project manifest with active files, open suggested updates,
+  and knowledge review freshness warnings.
 
 `query`
 : Answers a natural-language question using project context.
@@ -23,6 +24,12 @@ The MCP server exposes project-scoped tools.
 
 `list_suggested_updates`
 : Lists suggested updates for the authorized project.
+
+`run_knowledge_review`
+: Runs a user-initiated review after a project change and creates Suggested
+  Updates for active editable documents that still describe stale knowledge.
+  The tool records when the review ran so future snapshots can warn when the
+  review has never run or is overdue.
 
 ## Suggested Update Tools
 
