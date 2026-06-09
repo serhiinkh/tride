@@ -65,7 +65,15 @@ def create_mcp_app() -> Starlette:
 
     @mcp.tool(name="search")
     async def search(query: str, top_k: int = 5) -> CallToolResult:
-        """Search the authorized project and return ranked source chunks."""
+        """Retrieve ranked source chunks from the authorized project using hybrid lexical + vector search.
+
+        Returns the raw chunks (with file_id, chunk_id, content, score). Use when
+        you need the underlying evidence to reason over. For a natural-language
+        question that should return a synthesized answer instead of raw chunks,
+        use `query`. For browsing what files exist without reading their text,
+        use `snapshot` or `list_tree`. To expand the neighbors around a chunk
+        returned here, pass its (file_id, chunk_id) to `context`.
+        """
         project_id = _current_project_id()
         with get_sessionmaker()() as session:
             hits = SearchService(session).search(
@@ -83,7 +91,13 @@ def create_mcp_app() -> Starlette:
 
     @mcp.tool(name="query")
     async def query(question: str, top_k: int = 5) -> CallToolResult:
-        """Answer a natural-language question using the authorized project's context."""
+        """Answer a natural-language question using the authorized project's context.
+
+        Runs hybrid retrieval over the project (like `search`) and then
+        synthesizes a written answer from the top-`top_k` chunks. Use when
+        you want a summarized answer; use `search` when you need the raw
+        chunks to reason over yourself.
+        """
         project_id = _current_project_id()
         with get_sessionmaker()() as session:
             service = SearchService(session)
@@ -104,7 +118,14 @@ def create_mcp_app() -> Starlette:
 
     @mcp.tool(name="context")
     async def context(file_id: str, chunk_id: str, window: int = 2) -> CallToolResult:
-        """Return neighboring chunks around a chunk from a prior search result."""
+        """Expand around a chunk returned by `search`: returns the `window`
+        neighboring chunks on each side, from the same file.
+
+        Pair with `search`: call search first, pick a relevant hit, then pass
+        its (file_id, chunk_id) here to read the surrounding context. To read
+        the full source text of a Markdown/text file uploaded directly to the
+        project, use `read_text_file` instead.
+        """
         project_id = _current_project_id()
         requested_file_id = UUID(file_id)
         try:
@@ -130,7 +151,14 @@ def create_mcp_app() -> Starlette:
 
     @mcp.tool(name="snapshot")
     async def snapshot() -> CallToolResult:
-        """Return a compact manifest of active files in the authorized project."""
+        """Return a compact manifest of active (non-archived) files in the
+        authorized project, plus any open Suggested Update warnings.
+
+        Use as the first call when you need a project overview: filenames,
+        summaries, labels, source types. For drill-down into one file's
+        metadata + ingestion status, use `read_document_card`. For chunk-level
+        retrieval, use `search` or `query`.
+        """
         project_id = _current_project_id()
         with get_sessionmaker()() as session:
             dto = ProjectSnapshotService(session).build(project_id)
@@ -175,7 +203,18 @@ def create_mcp_app() -> Starlette:
         parent_item_id: str | None = None,
         limit: int = 100,
     ) -> CallToolResult:
-        """Browse project files or a connected-source folder without reading chunks."""
+        """Browse the project's file tree without reading chunk text.
+
+        Modes:
+        - Both `source_id` and `parent_item_id` omitted: lists the project
+          root — connected sources, top-level folders, and top-level files.
+        - `source_id` set, `parent_item_id` omitted: lists the root of that
+          connected source (e.g. a Google Drive folder).
+        - Both set: lists items under that folder inside the connected source.
+
+        `parent_item_id` requires `source_id`. For chunk-level retrieval use
+        `search`; for one file's metadata use `read_document_card`.
+        """
         project_id = _current_project_id()
         requested_source_id = _parse_uuid(source_id, "source_id") if source_id else None
         requested_parent_item_id = (
@@ -217,7 +256,13 @@ def create_mcp_app() -> Starlette:
 
     @mcp.tool(name="read_document_card")
     async def read_document_card(file_id: str) -> CallToolResult:
-        """Return one document's metadata, source path, summary, and ingestion status."""
+        """Return one document's metadata, source path, summary, and ingestion status.
+
+        Use to inspect a single file you've already located (e.g. from `snapshot`
+        or `search`). For the file's full source text — Markdown/plain-text only —
+        use `read_text_file`. For chunk-level retrieval across the project, use
+        `search`.
+        """
         project_id = _current_project_id()
         requested_file_id = _parse_uuid(file_id, "file_id")
         try:
@@ -246,7 +291,16 @@ def create_mcp_app() -> Starlette:
         event_at_end: str | None = None,
         order_latest: bool = True,
     ) -> CallToolResult:
-        """Search document-level metadata before reading source chunks."""
+        """Search at the document level — filenames, labels, summaries, kinds,
+        and event dates — not chunk text.
+
+        Use to narrow down which files to look at before chunk-level `search`.
+        Filters: `document_kind` (e.g. `meeting_notes`, `decision`, `incident` —
+        matches the canonical kinds set during ingestion). `event_at_start` and
+        `event_at_end` are ISO 8601 timestamps (e.g. `2026-03-01T00:00:00Z`)
+        matched against each document's primary event date. `order_latest=True`
+        sorts by event date descending.
+        """
         project_id = _current_project_id()
         try:
             with get_sessionmaker()() as session:
@@ -279,7 +333,26 @@ def create_mcp_app() -> Starlette:
         rationale: str | None = None,
         citations: list[dict[str, Any]] | None = None,
     ) -> CallToolResult:
-        """Record an agent-suggested resolution for a file in the authorized project."""
+        """Propose a reviewable change to a project file.
+
+        The change is queued as an open Suggested Update; a reviewer applies it
+        via `apply_suggested_update` (writes the change) or `dismiss_suggested_update`
+        (drops it). Use this whenever an agent thinks a file needs editing —
+        do not write files directly even with `files:write` scope.
+
+        Provide either `patch` or `suggested_content` (or both, but at least one
+        is expected to be useful):
+        - `patch`: unified diff against the file's current content. Auto-applied
+          by `apply_suggested_update` when the reviewer accepts.
+        - `suggested_content`: free-form proposed replacement text or change
+          description. Not auto-applied — the reviewer reads and edits manually.
+          Use this when the change isn't expressible as a clean diff (e.g.
+          adding a whole new section, or proposing a refactor in prose).
+
+        `title` should be short and descriptive; `problem` explains what's
+        wrong with the current content; `rationale` explains why the proposed
+        fix is correct.
+        """
         token = _current_access_token()
         project_id = _current_project_id()
         try:
@@ -317,7 +390,18 @@ def create_mcp_app() -> Starlette:
         target_file_ids: list[str] | None = None,
         max_updates: int = 3,
     ) -> CallToolResult:
-        """Run a user-initiated knowledge review and create Suggested Updates."""
+        """Audit the project's knowledge base against a recent change and file
+        Suggested Updates where docs are stale or contradict the change.
+
+        Call only when the user explicitly asks for a knowledge audit — not as
+        an automated step in routine workflows. `change_summary` describes what
+        recently changed (e.g. "switched provider to Gemini", "shipped dual-DB
+        design") — be specific; vague summaries produce vague suggestions.
+        `target_file_ids` optionally restricts which docs are audited; omit to
+        audit all active project files. `max_updates` caps how many
+        Suggested Updates this run can create (default 3); raise it for a
+        broader sweep but expect noisier results.
+        """
         token = _current_access_token()
         project_id = _current_project_id()
         parsed_target_file_ids = (
@@ -352,7 +436,12 @@ def create_mcp_app() -> Starlette:
 
     @mcp.tool(name="list_suggested_updates")
     async def list_suggested_updates(status: str | None = "open") -> CallToolResult:
-        """List suggested updates in the authorized project."""
+        """List Suggested Updates in the authorized project.
+
+        `status` filters by lifecycle state: `open` (default), `applied`,
+        `dismissed`, or `null` for all. Use to find pending reviewer-actionable
+        items before calling `apply_suggested_update` / `dismiss_suggested_update`.
+        """
         project_id = _current_project_id()
         status_filter = _suggested_update_status_filter(status)
         try:
@@ -375,7 +464,15 @@ def create_mcp_app() -> Starlette:
 
     @mcp.tool(name="apply_suggested_update")
     async def apply_suggested_update(suggested_update_id: str) -> CallToolResult:
-        """Apply a user-confirmed suggested update by ID. Requires files:write."""
+        """Apply a Suggested Update to its target file and mark it `applied`.
+        Requires the `files:write` OAuth scope.
+
+        Call only after the user has explicitly confirmed the change — this
+        tool writes to project files. If the Suggested Update carries a
+        `patch`, it is applied as a unified diff; otherwise the change is
+        recorded as resolved but file content stays untouched (humans handled
+        the `suggested_content` manually).
+        """
         token = _current_access_token()
         _require_scope(token, "files:write")
         project_id = _current_project_id()
@@ -410,7 +507,12 @@ def create_mcp_app() -> Starlette:
 
     @mcp.tool(name="dismiss_suggested_update")
     async def dismiss_suggested_update(suggested_update_id: str) -> CallToolResult:
-        """Dismiss a user-confirmed suggested update by ID. Requires files:write."""
+        """Mark a Suggested Update as `dismissed` without applying it.
+        Requires the `files:write` OAuth scope.
+
+        Call only after the user has explicitly chosen to reject the proposed
+        change. The target file is not modified.
+        """
         token = _current_access_token()
         _require_scope(token, "files:write")
         project_id = _current_project_id()
@@ -435,7 +537,16 @@ def create_mcp_app() -> Starlette:
 
     @mcp.tool(name="read_text_file")
     async def read_text_file(file_id: str) -> CallToolResult:
-        """Read editable text for a direct-upload Markdown or text file."""
+        """Read the full source text of a Markdown or plain-text file uploaded
+        directly to the project (not synced from a connector). Requires
+        `files:write`.
+
+        Returns the file's UTF-8 content and current sha256. Pass that sha256
+        as `expected_sha256` to `apply_text_patch` for an optimistic-concurrency
+        check on the next write. For files synced from Google Drive or other
+        connectors, this returns an error — use `search`/`context` instead,
+        and propose changes via `suggest_update`.
+        """
         token = _current_access_token()
         _require_scope(token, "files:write")
         project_id = _current_project_id()
@@ -466,7 +577,19 @@ def create_mcp_app() -> Starlette:
         expected_sha256: str,
         patch: str,
     ) -> CallToolResult:
-        """Apply a unified diff to an editable direct-upload Markdown or text file."""
+        """Apply a unified diff to a directly-uploaded Markdown or text file.
+        Requires `files:write`.
+
+        `patch` must be a standard unified diff against the file's current
+        content. `expected_sha256` must match the file's current sha256 —
+        fetch it via `read_text_file` first; this guards against concurrent
+        edits. On success the file is updated and re-ingestion is queued.
+
+        Prefer `suggest_update` (with `patch`) and the
+        apply/dismiss-suggested_update flow for agent-driven changes — that
+        keeps a human in the loop. Use this tool only for trusted automation
+        or when the user has explicitly asked for direct patching.
+        """
         token = _current_access_token()
         _require_scope(token, "files:write")
         project_id = _current_project_id()
