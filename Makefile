@@ -1,4 +1,4 @@
-.PHONY: help install install-gcp gcp up down migrate reset-db seed-admin dev api worker web docs build typecheck lint skills smoke unit eval push push-parse deploy deploy-all deploy-api deploy-web deploy-parse apply-infra pause resume
+.PHONY: help install install-gcp gcp up down migrate reset-db seed-admin dev api worker web docs build typecheck lint skills smoke unit eval push push-parse push-inference push-embed push-private-inference deploy deploy-all deploy-api deploy-web deploy-parse deploy-inference deploy-embed apply-infra pause resume
 
 # Shared dev admin — used by `make seed-admin` AND by the smoke-test fixtures so
 # both can coexist on the same DB. Override via env or `make seed-admin EMAIL=… PASSWORD=…`.
@@ -24,10 +24,21 @@ endif
 # GCP_PROJECT is the canonical variable name used in all make targets.
 # .env exposes it as GCP_PROJECT_ID; we alias it here so both names work.
 GCP_PROJECT ?= $(GCP_PROJECT_ID)
+# Matches Terraform's var.env. Drives the models-bucket name passed to
+# the inference Cloud Build (<project>-<env>-models).
+GCP_ENV     ?= dev
 IMAGE_PREFIX = $(GCP_REGION)-docker.pkg.dev/$(GCP_PROJECT)/tride
 API_IMAGE    = $(IMAGE_PREFIX)/api:$(DEPLOY_TAG)
 WEB_IMAGE    = $(IMAGE_PREFIX)/web:$(DEPLOY_TAG)
 PARSE_IMAGE  = $(IMAGE_PREFIX)/parse:$(DEPLOY_TAG)
+INFERENCE_IMAGE = $(IMAGE_PREFIX)/inference:$(DEPLOY_TAG)
+EMBED_IMAGE     = $(IMAGE_PREFIX)/embed:$(DEPLOY_TAG)
+
+# Default inference model. Override at the make-command line to switch
+# models: `make deploy-inference INFERENCE_MODEL_REPO=meta-llama/Llama-3.3-70B-Instruct`.
+# Must match var.inference_model_repo in infra/terraform/environments/dev/terraform.tfvars
+# (or the variable default) so Cloud Run reads from the matching GCS prefix.
+INFERENCE_MODEL_REPO ?= Qwen/Qwen2.5-72B-Instruct-AWQ
 
 # Sensible fallbacks if .env is missing (fresh clone before `cp .env.example .env`).
 DATABASE_URL ?= postgresql+psycopg://tride:tride@localhost:15432/tride
@@ -77,6 +88,9 @@ help:
 	@echo "  make deploy-api Build api image tagged $(DEPLOY_TAG), then update api+worker"
 	@echo "  make deploy-web Build web image tagged $(DEPLOY_TAG), then update web"
 	@echo "  make deploy-parse Build parse image tagged $(DEPLOY_TAG), then update parse"
+	@echo "  make deploy-inference Build inference image tagged $(DEPLOY_TAG), then update inference"
+	@echo "  make deploy-embed Build embedding image tagged $(DEPLOY_TAG), then update embed"
+	@echo "  make push-private-inference Build inference+embed images as latest for first infra apply"
 	@echo "  make apply-infra Apply Terraform infrastructure/config changes"
 	@echo "  make smoke      Run smoke tests against the running stack (needs make dev + make worker)"
 	@echo "  make unit       Run pure unit tests (no running stack required)"
@@ -179,6 +193,34 @@ push-parse:
 	  --substitutions=_TAG=$(DEPLOY_TAG) \
 	  --project=$(GCP_PROJECT) .
 
+push-inference:
+	@echo "Building and pushing inference image with tag $(DEPLOY_TAG) (model $(INFERENCE_MODEL_REPO))..."
+	gcloud builds submit \
+	  --config=apps/inference/cloudbuild.yaml \
+	  --substitutions=_TAG=$(DEPLOY_TAG),_MODEL_REPO=$(INFERENCE_MODEL_REPO),_ENV=$(GCP_ENV) \
+	  --project=$(GCP_PROJECT) .
+
+push-embed:
+	@echo "Building and pushing embed image with tag $(DEPLOY_TAG)..."
+	gcloud builds submit \
+	  --config=apps/embed/cloudbuild.yaml \
+	  --substitutions=_TAG=$(DEPLOY_TAG) \
+	  --project=$(GCP_PROJECT) .
+
+## First private-inference infrastructure apply expects inference:latest and
+## embed:latest because Cloud Run services do not exist yet. After creation,
+## use deploy-inference/deploy-embed for immutable timestamped rollouts.
+push-private-inference:
+	@echo "Building and pushing private inference images with tag latest (model $(INFERENCE_MODEL_REPO))..."
+	gcloud builds submit \
+	  --config=apps/inference/cloudbuild.yaml \
+	  --substitutions=_TAG=latest,_MODEL_REPO=$(INFERENCE_MODEL_REPO),_ENV=$(GCP_ENV) \
+	  --project=$(GCP_PROJECT) .
+	gcloud builds submit \
+	  --config=apps/embed/cloudbuild.yaml \
+	  --substitutions=_TAG=latest \
+	  --project=$(GCP_PROJECT) .
+
 ## Default cloud deploy. Build all deployable images from the current checkout
 ## and update Cloud Run to those exact immutable tags. Terraform is not part of
 ## app deployment; it owns infrastructure/config shape.
@@ -262,8 +304,33 @@ deploy-parse:
 	  --region=$(GCP_REGION) \
 	  --project=$(GCP_PROJECT)
 
+deploy-inference:
+	@echo "Deploying inference with tag $(DEPLOY_TAG) (model $(INFERENCE_MODEL_REPO))"
+	gcloud builds submit \
+	  --config=apps/inference/cloudbuild.yaml \
+	  --substitutions=_TAG=$(DEPLOY_TAG),_MODEL_REPO=$(INFERENCE_MODEL_REPO),_ENV=$(GCP_ENV) \
+	  --project=$(GCP_PROJECT) .
+	gcloud run services update inference \
+	  --image=$(INFERENCE_IMAGE) \
+	  --region=$(GCP_REGION) \
+	  --project=$(GCP_PROJECT)
+
+deploy-embed:
+	@echo "Deploying embed with tag $(DEPLOY_TAG)"
+	gcloud builds submit \
+	  --config=apps/embed/cloudbuild.yaml \
+	  --substitutions=_TAG=$(DEPLOY_TAG) \
+	  --project=$(GCP_PROJECT) .
+	gcloud run services update embed \
+	  --image=$(EMBED_IMAGE) \
+	  --region=$(GCP_REGION) \
+	  --project=$(GCP_PROJECT)
+
 apply-infra:
-	cd $(TF_ENV_DIR) && terraform apply -auto-approve
+	cd $(TF_ENV_DIR) && terraform init -input=false && terraform apply
+
+apply-infra-auto:
+	cd $(TF_ENV_DIR) && terraform init -input=false && terraform apply -auto-approve
 
 ## Stop Cloud SQL + disable worker always-on CPU. Data is preserved; storage still billed.
 pause:

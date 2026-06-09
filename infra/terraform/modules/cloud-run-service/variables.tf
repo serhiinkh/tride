@@ -63,6 +63,32 @@ variable "timeout_seconds" {
   default = 300
 }
 
+variable "startup_probe_path" {
+  description = "HTTP path for an optional Cloud Run startup probe. Empty disables the explicit probe."
+  type        = string
+  default     = ""
+}
+
+variable "startup_probe_initial_delay_seconds" {
+  type    = number
+  default = 0
+}
+
+variable "startup_probe_timeout_seconds" {
+  type    = number
+  default = 10
+}
+
+variable "startup_probe_period_seconds" {
+  type    = number
+  default = 10
+}
+
+variable "startup_probe_failure_threshold" {
+  type    = number
+  default = 30
+}
+
 variable "env" {
   type    = map(string)
   default = {}
@@ -95,9 +121,18 @@ variable "vpc_subnetwork" {
 }
 
 variable "vpc_egress" {
-  description = "Cloud Run VPC egress setting."
+  description = <<-EOT
+    Cloud Run VPC egress setting. ALL_TRAFFIC routes every outbound
+    request through the VPC interface so Cloud-Run-to-Cloud-Run calls
+    in the same project are recognized as internal by the receiver's
+    INGRESS_TRAFFIC_INTERNAL_ONLY check, and so traffic to Google APIs
+    rides Google's backbone via Private Google Access. Override to
+    PRIVATE_RANGES_ONLY only when the service must reach public,
+    non-Google endpoints (e.g. api.openai.com) and the VPC has no
+    Cloud NAT.
+  EOT
   type        = string
-  default     = "PRIVATE_RANGES_ONLY"
+  default     = "ALL_TRAFFIC"
 }
 
 # --- GPU + large-image support (private inference services) ---

@@ -1,50 +1,92 @@
 # Cloud Build pipeline for the inference container.
 #
-# The build is dominated by downloading + baking ~35GB of Llama 3.3 70B
-# AWQ weights into the image. Default Cloud Build worker (e2-medium,
-# 100GB disk, 60min timeout) WILL fail — it runs out of disk during
-# the layer commit and times out waiting on HF download. So this
-# config bumps machine size, disk, and timeout to safe values.
+# Two-step flow:
+#   1. Seed: if the model weights are NOT already in
+#      gs://${_MODELS_BUCKET}/<derived-prefix>/, download from
+#      HuggingFace and upload to GCS. Otherwise, skip immediately.
+#   2. Build + push the image. The image is small (vLLM base + gcloud
+#      SDK + entrypoint.sh); weights stay in GCS and are pulled at
+#      container startup over Direct VPC + Private Google Access.
+#
+# Cost profile:
+#   - First build for a new _MODEL_REPO: 20-30 min (HF download is the
+#     long pole). Disk is bumped so the seed step doesn't blow up.
+#   - Subsequent builds: ~5 min (seed step is a single `gcloud storage ls`).
 
 substitutions:
   _REGION: us-central1
   _REPO: tride
   _IMAGE: inference
   _TAG: latest
-  _MODEL_REPO: hugging-quants/Llama-3.3-70B-Instruct-AWQ-INT4
+  # Pass _MODEL_REPO=<hf-repo> to switch models. The GCS prefix is
+  # derived from this string (see the seed step) and must match the
+  # derivation in infra/terraform/environments/dev/main.tf's
+  # `inference_model_gcs_prefix` local — keep both in sync.
+  _MODEL_REPO: Qwen/Qwen2.5-72B-Instruct-AWQ
+  # Models bucket created by Terraform: <project>-<env>-models. _ENV
+  # must match Terraform's var.env (default "dev").
+  _ENV: dev
 
-# `e2-highcpu-32` gives plenty of CPU for the parallel HF download +
-# the docker layer commit. `disk_size: 200` (GB) leaves headroom for
-# the ~35GB weights + ~15GB vLLM image + buffer for the layer tar.
+# Disk is sized for the HF download path (35-40 GB of weights + buffer).
+# After the first build seeds GCS, the seed step skips and disk is mostly
+# idle — kept at this size so a new _MODEL_REPO build doesn't fail.
 options:
   machineType: E2_HIGHCPU_32
   diskSizeGb: 200
   logging: CLOUD_LOGGING_ONLY
 
-# Total expected duration: 60-90 min for a fresh build (HF download
-# is the long pole at ~15-20 min on Cloud Build's network). Cached
-# layers cut subsequent builds to ~5 min unless _MODEL_REPO changes.
-timeout: 5400s  # 90 minutes
-
-availableSecrets:
-  secretManager:
-    - versionName: projects/$PROJECT_ID/secrets/hf-token/versions/latest
-      env: HF_TOKEN
+# Generous timeout for the first-seed path; routine builds finish in ~5 min.
+timeout: 5400s
 
 steps:
-  - name: gcr.io/cloud-builders/docker
+  # Step 1: seed GCS with the model weights if missing.
+  - id: seed-model
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: bash
+    env:
+      - MODEL_REPO=${_MODEL_REPO}
+      - MODELS_BUCKET=$PROJECT_ID-${_ENV}-models
+    args:
+      - -c
+      # NB: shell variables are written as $$VAR so Cloud Build leaves
+      # them alone — only ${_MODEL_REPO} / ${_ENV} / $PROJECT_ID get
+      # substituted at build-config parse time.
+      - |
+        set -euo pipefail
+        PREFIX="$$(echo "$$MODEL_REPO" | tr '[:upper:]' '[:lower:]' | tr '/' '_')"
+        GCS_URI="gs://$$MODELS_BUCKET/$$PREFIX"
+        echo "Checking $$GCS_URI for existing weights..."
+        if gcloud storage ls "$$GCS_URI/" >/dev/null 2>&1 && \
+           [ "$$(gcloud storage ls "$$GCS_URI/" | wc -l)" -gt 0 ]; then
+            echo "[seed-model] Weights already present at $$GCS_URI — skipping download."
+            exit 0
+        fi
+        echo "[seed-model] Weights missing; downloading $$MODEL_REPO from HuggingFace."
+        apt-get update -qq && apt-get install -y --no-install-recommends python3-pip >/dev/null
+        pip3 install --no-cache-dir --quiet --break-system-packages "huggingface_hub[cli]"
+        mkdir -p /workspace/model
+        # --max-workers 16 saturates Cloud Build's network better than the default 8.
+        # For gated/private repos, set HF_TOKEN in the build environment
+        # (e.g. via --substitutions or by adding an `availableSecrets`
+        # block backed by a Secret Manager secret).
+        hf download "$$MODEL_REPO" --local-dir /workspace/model --max-workers 16
+        echo "[seed-model] Uploading to $$GCS_URI ..."
+        gcloud storage cp --recursive /workspace/model/* "$$GCS_URI/"
+        echo "[seed-model] Done."
+
+  # Step 2: build the image (no weights baked in).
+  - id: build
+    name: gcr.io/cloud-builders/docker
     env:
       - DOCKER_BUILDKIT=1
-    secretEnv: ['HF_TOKEN']
     args:
       - build
       - --tag=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_IMAGE}:${_TAG}
       - --tag=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_IMAGE}:$BUILD_ID
-      - --build-arg=MODEL_REPO=${_MODEL_REPO}
-      - --secret=id=hf_token,env=HF_TOKEN
       - apps/inference
 
-  - name: gcr.io/cloud-builders/docker
+  - id: push
+    name: gcr.io/cloud-builders/docker
     args: [push, --all-tags, '${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_IMAGE}']
 
 images:

@@ -1,8 +1,9 @@
 resource "google_cloud_run_v2_service" "this" {
-  project  = var.project_id
-  name     = var.name
-  location = var.region
-  ingress  = var.ingress
+  project             = var.project_id
+  name                = var.name
+  location            = var.region
+  ingress             = var.ingress
+  deletion_protection = false
 
   template {
     service_account                  = var.service_account_email
@@ -65,7 +66,7 @@ resource "google_cloud_run_v2_service" "this" {
           var.gpu_type != "" ? { "nvidia.com/gpu" = "1" } : {},
           var.ephemeral_storage != "" ? { "ephemeral-storage" = var.ephemeral_storage } : {},
         )
-        cpu_idle          = !var.cpu_always_allocated
+        cpu_idle          = var.gpu_type != "" ? false : !var.cpu_always_allocated
         startup_cpu_boost = true
       }
 
@@ -86,6 +87,21 @@ resource "google_cloud_run_v2_service" "this" {
               secret  = env.value.secret_id
               version = env.value.version
             }
+          }
+        }
+      }
+
+      dynamic "startup_probe" {
+        for_each = var.startup_probe_path != "" ? [1] : []
+        content {
+          initial_delay_seconds = var.startup_probe_initial_delay_seconds
+          timeout_seconds       = var.startup_probe_timeout_seconds
+          period_seconds        = var.startup_probe_period_seconds
+          failure_threshold     = var.startup_probe_failure_threshold
+
+          http_get {
+            path = var.startup_probe_path
+            port = 8080
           }
         }
       }

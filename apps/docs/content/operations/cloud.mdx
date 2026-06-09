@@ -28,8 +28,12 @@ and parse are private Cloud Run services.
   This deploys Tride-managed inference and embedding Cloud Run services and
   takes precedence over the custom provider setting.
 
-Changing embedding providers on an existing database is destructive unless the
-embedding dimension stays compatible and the corpus is re-ingested.
+Tride keeps one database per embedding dimension (`tride_gemini` at 768-dim
+for Vertex/OpenAI providers, `tride_private` at 1024-dim for bge-large),
+so flipping `use_private_inference` between modes is non-destructive — see
+[Switching providers](./model-providers#switching-providers-without-a-destructive-reset).
+A within-mode embedding model change that alters the dimension is still
+destructive and requires a manual schema reset.
 
 ## One-Time Prerequisites
 
@@ -109,6 +113,63 @@ Use `oidc_gcp` auth mode only when the target is an IAM-protected internal
 Cloud Run service that accepts Google OIDC tokens. External providers normally
 use `static`.
 
+## Private Open Source Model
+
+Use private inference when Tride should run an open source model inside the
+same GCP project instead of calling Vertex AI or an external provider.
+
+`terraform.tfvars`:
+
+```hcl
+use_private_inference = true
+inference_image_tag   = "latest"
+embed_image_tag       = "latest"
+```
+
+This deploys:
+
+- `inference`: private vLLM OpenAI-compatible chat service using
+  Qwen2.5 72B Instruct AWQ.
+- `embed`: private OpenAI-compatible embedding service using `bge-large`.
+- API and worker environment variables pointing to those internal services with
+  `OPENAI_LLM_AUTH_MODE=oidc_gcp` and `OPENAI_EMBED_AUTH_MODE=oidc_gcp`.
+
+Apply infrastructure first (Terraform creates the GPU Cloud Run shape, a
+models GCS bucket, and a 1024-dim companion database `tride_private`),
+then build images:
+
+```bash
+make apply-infra
+make push-private-inference
+```
+
+The private inference service follows the Cloud Run GPU requirements that
+matter for vLLM startup: GPU CPU throttling is disabled, the RTX Pro 6000 CPU
+limit uses an accepted value, and the service has a long `/health` startup
+probe so traffic is held until the model is ready.
+
+Model weights live in GCS (`<project>-<env>-models`) and are downloaded by
+the container on startup over Direct VPC + Private Google Access. The first
+`make deploy-inference` for a new `inference_model_repo` seeds the bucket
+from HuggingFace inside the Cloud Build pipeline (~20-30 min one-time);
+subsequent builds detect existing weights and skip the seed step
+(~5 min total).
+
+After the services exist, targeted rollouts are available:
+
+```bash
+make deploy-inference
+make deploy-embed
+```
+
+Provider mode determines which database the app uses — `tride_gemini`
+(768-dim) when `use_private_inference = false`, `tride_private` (1024-dim)
+when `true`. Both databases live in the same Cloud SQL instance and are
+created by Terraform; the inactive one is preserved across switches so
+flipping modes does not require dropping a schema. See
+[Model Providers — Switching providers without a destructive reset](./model-providers#switching-providers-without-a-destructive-reset)
+for the full flip runbook.
+
 ## Apply Infrastructure
 
 Use Terraform through the Makefile:
@@ -133,6 +194,8 @@ Targeted deploys are available for faster iteration:
 make deploy-api
 make deploy-web
 make deploy-parse
+make deploy-inference
+make deploy-embed
 ```
 
 Image deploys do not run Terraform. Terraform owns infrastructure shape; deploy

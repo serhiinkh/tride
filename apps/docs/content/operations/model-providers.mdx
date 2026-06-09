@@ -63,6 +63,85 @@ cloud_openai_embed_auth_mode = "oidc_gcp"
 
 External providers normally use `static`.
 
+## Cloud Private Open Source Model
+
+For Tride-managed open source inference in GCP, enable private inference instead
+of configuring an external OpenAI-compatible provider:
+
+```hcl
+use_private_inference        = true
+inference_image_tag          = "latest"
+embed_image_tag              = "latest"
+inference_model_repo         = "Qwen/Qwen2.5-72B-Instruct-AWQ"
+inference_served_model_name  = "qwen2.5-72b-instruct-awq"
+inference_quantization       = "awq_marlin"
+```
+
+Then build the model images and apply infrastructure:
+
+```bash
+make apply-infra
+make push-private-inference
+```
+
+Private inference wires API and worker to internal Cloud Run services:
+
+- LLM: vLLM serving the model named by `inference_model_repo` (default:
+  Qwen2.5 72B Instruct AWQ on RTX Pro 6000 Blackwell).
+- embeddings: `bge-large`.
+- auth: Google OIDC tokens minted by the API and worker service accounts.
+
+Model weights live in a Cloud Storage bucket (`<project>-<env>-models`)
+created by Terraform. The inference container downloads them at startup over
+Direct VPC + Private Google Access (~20-40s for a 72B AWQ model). The Cloud
+Build pipeline seeds the bucket from HuggingFace on the first build for a
+new `inference_model_repo` and skips the download on subsequent builds.
+Image size stays around 10 GB and a routine `make deploy-inference` finishes
+in 5-6 minutes (vs 45-90 minutes when weights were baked in).
+
+Cloud Run GPU constraints (CPU throttling off on the GPU revision, long
+`/health` startup probe, zonal redundancy off) are encoded by the
+`cloud-run-service` module — no manual configuration needed.
+
+### Switching providers without a destructive reset
+
+The pgvector column width is fixed at the first migration, so a single
+database cannot serve both 768-dim (Gemini, OpenAI text-embedding-3-small)
+and 1024-dim (bge-large) embeddings. Terraform creates one database per
+embedding width inside the same Cloud SQL instance and points the active
+mode at the right one:
+
+| `use_private_inference` | Database          | Embedding width |
+| ----------------------- | ----------------- | --------------- |
+| `false` (default)       | `tride_gemini`    | 768             |
+| `true`                  | `tride_private`   | 1024            |
+
+To flip provider modes:
+
+```bash
+# 1. Edit infra/terraform/environments/dev/terraform.tfvars
+#    use_private_inference = true   # or false
+make apply-infra
+
+# 2. If the target DB has not been migrated yet, populate its schema once:
+gcloud run jobs execute migrate --region=us-central1 --project=<your-project> --wait
+```
+
+The inactive database is preserved untouched, so switching back later is
+instant — no `DROP SCHEMA`, no re-ingest. Each database has its own
+users/projects/files, so you re-register the admin (and re-upload any
+testing data) the first time you use a given mode. After that, flipping
+modes is just a Terraform apply.
+
+Wiping a database is only needed if you change the embedding model
+*within* a mode in a way that changes the dimension (e.g. switching from
+`gemini-embedding-001` to `text-embedding-3-large` while staying on
+the same provider mode). In that case, connect to Cloud SQL via
+`cloud-sql-proxy --auto-iam-authn`, run `DROP SCHEMA IF EXISTS public
+CASCADE; CREATE SCHEMA public; GRANT ALL ON SCHEMA public TO
+"<api-sa>@<project>.iam"; GRANT USAGE ON SCHEMA public TO PUBLIC;`,
+then re-execute the migrate job. Mode flips never need this.
+
 ## Recommended Agent Models
 
 The chat agent uses structured planning and synthesis, so very small models can
@@ -72,7 +151,7 @@ struggle.
 | --- | --- |
 | Local laptop | `qwen2.5:14b`, `llama3.1:8b` |
 | Local GPU | `qwen2.5:32b`, `mistral-small:24b` |
-| Cloud OpenAI-compatible | Llama 3.3 70B, Qwen 2.5 72B, similar large instruct models |
+| Cloud OpenAI-compatible | Qwen 2.5 72B, Llama 3.3 70B, similar large instruct models |
 | OpenAI | `gpt-4o-mini`, `gpt-4o` |
 
 ## Embedding Dimensions

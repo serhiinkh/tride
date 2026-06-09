@@ -1,53 +1,44 @@
-# vLLM serving Llama 3.3 70B Instruct (AWQ INT4) for the private-mode
+# vLLM serving Qwen2.5 72B Instruct AWQ for the private-mode
 # Cloud Run inference service.
 #
-# Image is huge (~40GB) because we bake the model weights at build time.
-# Trade: longer Cloud Build (60-90 min initial) for predictable cold
-# starts (60-90s, just VRAM load — no weight download). After the first
-# Cloud Build the layers are cached, subsequent builds are fast unless
-# the model arg changes.
+# Model weights are NOT baked into the image — they live in a GCS bucket
+# (see infra/terraform/environments/dev/main.tf: module "models_bucket")
+# and are downloaded by entrypoint.sh at container startup via
+# `gcloud storage cp` over Direct VPC + Private Google Access.
 #
-# Default model: hugging-quants/Llama-3.3-70B-Instruct-AWQ-INT4 (~35GB
-# on disk, ~50GB in VRAM). NOT gated — no HF_TOKEN needed for default
-# build. To use the official meta-llama gated repo, override MODEL_REPO
-# and pass HF_TOKEN as a build secret.
+# Trade vs the previous "bake weights" approach:
+#   - Image build: 45-90 min -> ~5 min (no HF download layer)
+#   - Image size:  ~40 GB     -> ~10 GB (vLLM + gcloud SDK only)
+#   - Cold start:  60-90 s    -> ~90-130 s (adds ~20-40s GCS download)
+# Cold start is slightly worse, but build/deploy iteration is far
+# faster. For 72B models you almost always want min_instances >= 1
+# anyway.
 
 FROM vllm/vllm-openai:latest
 
-# Tunable at build time.
-ARG MODEL_REPO=hugging-quants/Llama-3.3-70B-Instruct-AWQ-INT4
-ARG HF_TOKEN=
+# Install gcloud CLI so the entrypoint can pull weights from GCS using
+# the Cloud Run instance's service-account credentials via the metadata
+# server. ~150 MB on top of the vLLM base image.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        curl ca-certificates gnupg && \
+    curl -fsSL https://packages.cloud.google.com/apt/doc/apt-key.gpg \
+        | gpg --dearmor -o /usr/share/keyrings/cloud.google.gpg && \
+    echo "deb [signed-by=/usr/share/keyrings/cloud.google.gpg] https://packages.cloud.google.com/apt cloud-sdk main" \
+        > /etc/apt/sources.list.d/google-cloud-sdk.list && \
+    apt-get update && apt-get install -y --no-install-recommends google-cloud-cli && \
+    apt-get clean && rm -rf /var/lib/apt/lists/*
 
-# Where vLLM expects the cached model. Pre-creating + chowning avoids
-# permission issues when vllm-openai's non-root user reads it.
+# vLLM reads weights from a local directory. /models is created
+# world-writable so the vllm-openai non-root user can read what
+# entrypoint.sh writes there.
 ENV HF_HOME=/models
-RUN mkdir -p /models && chmod 0777 /models
+RUN mkdir -p /models/llm && chmod -R 0777 /models
 
-# Pull the model into the image. `huggingface-cli download` is shipped
-# in the vLLM image; uses HF_TOKEN if set (gated repos), anonymous
-# otherwise. Pinning revision=main is the easiest stable strategy;
-# bump as needed.
-RUN --mount=type=secret,id=hf_token,target=/run/secrets/hf_token,required=false \
-    if [ -f /run/secrets/hf_token ]; then \
-        export HF_TOKEN="$(cat /run/secrets/hf_token)"; \
-    fi && \
-    huggingface-cli download "$MODEL_REPO" \
-        --local-dir /models/llm \
-        --local-dir-use-symlinks False \
-        --quiet
+COPY entrypoint.sh /entrypoint.sh
+RUN chmod +x /entrypoint.sh
 
-# Cloud Run injects PORT (default 8080). vLLM's OpenAI-compatible
-# server listens here. `--gpu-memory-utilization 0.85` leaves headroom
-# for KV cache + spikes; tune up if instances stay below.
-ENV MODEL_PATH=/models/llm
 ENV VLLM_PORT=8080
 
-# Single CMD because vLLM's entrypoint takes args directly. Cloud Run
-# probes /health which vLLM exposes natively.
-CMD vllm serve "$MODEL_PATH" \
-    --host 0.0.0.0 \
-    --port "${PORT:-$VLLM_PORT}" \
-    --gpu-memory-utilization 0.85 \
-    --max-model-len 16384 \
-    --quantization awq \
-    --served-model-name llama-3.3-70b-instruct
+# Override the vllm-openai base entrypoint; entrypoint.sh handles the
+# full lifecycle (GCS download -> exec vllm serve).
+ENTRYPOINT ["/entrypoint.sh"]

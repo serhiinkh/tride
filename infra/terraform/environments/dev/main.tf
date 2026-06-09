@@ -5,7 +5,7 @@
 # - Default: Vertex AI Gemini. Cheap, fast, no API key in cloud.
 # - Custom OpenAI-compatible: api/worker use external or self-hosted
 #   OpenAI-compatible endpoints configured by terraform.tfvars.
-# - Private inference: adds inference (RTX Pro 6000, llama3.3:70b) and
+# - Private inference: adds inference (RTX Pro 6000, Qwen2.5 72B AWQ) and
 #   embed (CPU, bge-large) Cloud Run services. This takes precedence over
 #   cloud_model_provider and wires api/worker to internal URLs via OIDC.
 #
@@ -36,6 +36,12 @@ locals {
   predicted_embed_url     = "https://${local.embed_name}-${data.google_project.this.number}.${var.region}.run.app"
   nip_io_domain           = "tride-${replace(google_compute_global_address.lb_ip.address, ".", "-")}.nip.io"
   effective_app_domain    = var.app_domain != "" ? var.app_domain : local.nip_io_domain
+
+  # GCS prefix the inference container reads weights from. Derived from
+  # the HF repo so var.inference_model_repo is the single source of truth
+  # for "which model do we serve"; matches the derivation in
+  # apps/inference/cloudbuild.yaml's seed step.
+  inference_model_gcs_prefix = lower(replace(var.inference_model_repo, "/", "_"))
 }
 
 data "google_project" "this" {
@@ -163,12 +169,46 @@ module "files_bucket" {
   depends_on = [google_project_service.apis]
 }
 
+# Model weights for the private-mode inference service. The bucket is
+# only created when private inference is enabled. The first
+# `make deploy-inference` after this bucket is created seeds it from
+# HuggingFace via the cloudbuild.yaml seed step; subsequent builds
+# skip the seed when objects are already present. The inference
+# container reads from this bucket at startup over Direct VPC + Private
+# Google Access (no public-internet egress).
+module "models_bucket" {
+  count      = var.use_private_inference ? 1 : 0
+  source     = "../../modules/gcs-bucket"
+  project_id = var.project_id
+  name       = "${var.project_id}-${var.env}-models"
+  location   = var.region
+  # Both legacy ("<num>@cloudbuild.gserviceaccount.com") and current
+  # ("<num>-compute@developer.gserviceaccount.com") Cloud Build SAs are
+  # granted writer so the cloudbuild.yaml seed step can upload weights
+  # regardless of which default the project is using.
+  writer_sa_emails = [
+    "${data.google_project.this.number}@cloudbuild.gserviceaccount.com",
+    "${data.google_project.this.number}-compute@developer.gserviceaccount.com",
+  ]
+  reader_sa_emails = [
+    module.iam.inference_sa_email,
+  ]
+  force_destroy = true # dev only
+
+  depends_on = [google_project_service.apis]
+}
+
 module "cloud_sql" {
   source            = "../../modules/cloud-sql-postgres"
   project_id        = var.project_id
   region            = var.region
   private_network   = google_compute_network.private.id
   activation_policy = var.paused ? "NEVER" : "ALWAYS"
+  # Default Gemini-mode database. The pgvector column width is fixed at
+  # first migrate, so we keep one DB per embedding dimension instead of
+  # dropping/recreating the schema each time someone toggles the model
+  # provider.
+  database_name = "tride_gemini"
   iam_service_account_emails = [
     module.iam.api_sa_email,
     module.iam.worker_sa_email,
@@ -178,6 +218,28 @@ module "cloud_sql" {
     google_project_service.apis,
     google_service_networking_connection.private_vpc_connection,
   ]
+}
+
+# Companion database for private-inference mode (1024-dim bge-large
+# embeddings). Lives in the same Cloud SQL instance as tride_gemini —
+# negligible extra cost, but keeps the two providers' data fully
+# isolated so flipping use_private_inference doesn't require a schema
+# reset. Whichever DB the active provider isn't using stays untouched.
+resource "google_sql_database" "tride_private" {
+  project  = var.project_id
+  instance = module.cloud_sql.instance_name
+  name     = "tride_private"
+}
+
+locals {
+  # DB the api/worker/migrate job connect to, based on the active
+  # provider. Each DB owns its own pgvector schema at the right width:
+  # tride_gemini = vector(768) (Vertex AI / OpenAI text-embedding-3-small
+  # at 768-dim setting), tride_private = vector(1024) (bge-large).
+  # First time a DB is selected after creation, run the migrate Cloud
+  # Run job once to populate the schema; existing data in the inactive
+  # DB is preserved across switches.
+  active_database_name = var.use_private_inference ? google_sql_database.tride_private.name : module.cloud_sql.database_name
 }
 
 resource "google_project_iam_member" "api_sql_client" {
@@ -411,7 +473,7 @@ locals {
     EMBEDDING_PROVIDER     = "openai_compat"
     OPENAI_LLM_BASE_URL    = "${local.predicted_inference_url}/v1"
     OPENAI_EMBED_BASE_URL  = "${local.predicted_embed_url}/v1"
-    OPENAI_LLM_MODEL       = "llama-3.3-70b-instruct"
+    OPENAI_LLM_MODEL       = "qwen2.5-72b-instruct-awq"
     OPENAI_EMBED_MODEL     = "bge-large"
     OPENAI_LLM_AUTH_MODE   = "oidc_gcp"
     OPENAI_EMBED_AUTH_MODE = "oidc_gcp"
@@ -457,7 +519,7 @@ locals {
     WEB_BASE_URL                       = "https://${local.effective_app_domain}"
     API_BASE_URL                       = "https://${local.effective_app_domain}"
     CLOUD_SQL_CONNECTION_NAME          = module.cloud_sql.connection_name
-    DATABASE_NAME                      = module.cloud_sql.database_name
+    DATABASE_NAME                      = local.active_database_name
     DATABASE_POOL_SIZE                 = "3"
     DATABASE_MAX_OVERFLOW              = "2"
     DATABASE_POOL_RECYCLE_SECONDS      = "3300"
@@ -663,7 +725,7 @@ module "web" {
   max_instances         = 2
 }
 
-# inference: GPU-backed vLLM serving llama3.3:70b. ONLY deployed in
+# inference: GPU-backed vLLM serving Qwen2.5 72B AWQ. ONLY deployed in
 # private mode; otherwise api/worker talk to Gemini and we save the
 # RTX Pro 6000 idle cost (small, but not zero — request-based billing
 # still has a base instance fee).
@@ -677,13 +739,31 @@ module "inference" {
   service_account_email = module.iam.inference_sa_email
   ingress               = "INGRESS_TRAFFIC_INTERNAL_ONLY"
   allow_unauthenticated = false
-  cpu                   = "32"
+  cpu                   = "30"
   memory                = "96Gi"
   gpu_type              = "nvidia-rtx-pro-6000"
   concurrency           = 4
   max_instances         = 2
   timeout_seconds       = 600
   cpu_always_allocated  = false # request-based billing
+  # Direct VPC + Private Google Access lets the container pull model
+  # weights from GCS over Google's internal network (no public egress,
+  # ~1-2 GB/s in-region). Required by the GPU best-practices guide.
+  # vpc_egress defaults to ALL_TRAFFIC at the module level.
+  vpc_network    = google_compute_network.private.name
+  vpc_subnetwork = google_compute_subnetwork.serverless.name
+  env = {
+    MODEL_GCS_URI     = "gs://${module.models_bucket[0].name}/${local.inference_model_gcs_prefix}"
+    SERVED_MODEL_NAME = var.inference_served_model_name
+    MAX_MODEL_LEN     = tostring(var.inference_max_model_len)
+    QUANTIZATION      = var.inference_quantization
+  }
+  # Startup: ~20-40s weights download from GCS + ~60-90s vLLM VRAM load.
+  # 180 * 10s = 30 min failure threshold leaves plenty of headroom.
+  startup_probe_path              = "/health"
+  startup_probe_timeout_seconds   = 10
+  startup_probe_period_seconds    = 10
+  startup_probe_failure_threshold = 180
 }
 
 # embed: CPU-only Ollama serving bge-large. ONLY in private mode.

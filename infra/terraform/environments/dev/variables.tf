@@ -167,7 +167,7 @@ variable "cloud_scheduler_time_zone" {
 
 variable "use_private_inference" {
   description = <<-EOT
-    When true, deploys the inference (vLLM + llama3.3:70b on RTX Pro
+    When true, deploys the inference (vLLM + Qwen2.5 72B AWQ on RTX Pro
     6000) and embed (bge-large) Cloud Run services and points
     api/worker at them via openai_compat. When false (default),
     api/worker use Vertex AI Gemini for both LLM and embeddings.
@@ -190,6 +190,42 @@ variable "embed_image_tag" {
   description = "Tag of the embed image (only used when use_private_inference=true)."
   type        = string
   default     = "latest"
+}
+
+variable "inference_model_repo" {
+  description = <<-EOT
+    HuggingFace repo ID for the private-inference model. The first
+    Cloud Build seeds weights from this repo into the models GCS
+    bucket; subsequent builds detect existing weights and skip the
+    seed step. Changing this var triggers a new download + upload on
+    the next `make deploy-inference`.
+  EOT
+  type        = string
+  default     = "Qwen/Qwen2.5-72B-Instruct-AWQ"
+}
+
+variable "inference_served_model_name" {
+  description = "Name vLLM advertises through the OpenAI-compatible API. Clients pass this as the `model` field."
+  type        = string
+  default     = "qwen2.5-72b-instruct-awq"
+}
+
+variable "inference_max_model_len" {
+  description = "Max context window length vLLM serves for the inference model."
+  type        = number
+  default     = 16384
+}
+
+variable "inference_quantization" {
+  description = <<-EOT
+    vLLM --quantization flag value. Default "awq_marlin" uses the
+    Marlin kernel for AWQ-quantized weights — 2-4x faster decode than
+    plain "awq" on Ampere/Hopper/Blackwell GPUs. Stick with "awq" only
+    on older hardware where Marlin isn't supported, or override for a
+    different quant scheme (gptq, gptq_marlin, fp8, etc.).
+  EOT
+  type        = string
+  default     = "awq_marlin"
 }
 
 # --- Custom cloud model provider (OpenAI-compatible, opt-in) ---
