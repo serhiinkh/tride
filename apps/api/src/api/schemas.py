@@ -375,8 +375,7 @@ class SuggestedUpdateCreate(BaseModel):
     target_file_id: UUID
     title: str = Field(min_length=1, max_length=255)
     problem: str = Field(min_length=1, max_length=10_000)
-    suggested_content: str | None = None
-    patch: str | None = None
+    patch: str = Field(min_length=1)
     rationale: str | None = None
     citations: list[dict[str, Any]] = Field(default_factory=list)
 
@@ -393,7 +392,6 @@ class SuggestedUpdateOut(BaseModel):
     status: SuggestedUpdateStatus
     title: str
     problem: str
-    suggested_content: str | None = None
     patch: str | None = None
     rationale: str | None = None
     citations: list[dict[str, Any]]

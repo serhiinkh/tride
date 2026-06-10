@@ -15,7 +15,6 @@ class SuggestedUpdateDTO(BaseModel):
     status: str
     title: str
     problem: str
-    suggested_content: str | None = None
     patch: str | None = None
     rationale: str | None = None
     citations: list[dict[str, Any]]

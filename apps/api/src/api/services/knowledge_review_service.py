@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import difflib
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -136,13 +137,20 @@ class KnowledgeReviewService:
             )
             if review is None:
                 continue
+            patch = _unified_diff(
+                old_content=review.original_content,
+                new_content=review.suggested_content,
+                filename=file.filename,
+            )
+            if not patch:
+                continue
             suggested_updates.append(
                 self._suggested_updates.create(
                     project_id=project_id,
                     target_file_id=file.id,
                     title=f"Review stale knowledge in {file.filename}",
                     problem=review.problem,
-                    suggested_content=review.suggested_content,
+                    patch=patch,
                     rationale=review.rationale,
                     citations=[
                         {
@@ -222,6 +230,7 @@ class KnowledgeReviewService:
         )
         return _FileReview(
             problem=problem,
+            original_content=content,
             suggested_content=rewritten_content,
             rationale=rationale,
             matched_terms=matched_terms,
@@ -232,10 +241,30 @@ class KnowledgeReviewService:
 @dataclass(frozen=True)
 class _FileReview:
     problem: str
+    original_content: str
     suggested_content: str
     rationale: str
     matched_terms: set[str]
     stale_markers: set[str]
+
+
+def _unified_diff(*, old_content: str, new_content: str, filename: str) -> str:
+    """Generate a unified diff suitable for the suggested-update `patch` field.
+
+    Uses the file's own name for both sides so the resulting patch reads like
+    a normal `git diff` against the same file. Returns an empty string if the
+    contents are identical (no caller should be creating a patchless update).
+    """
+    old_lines = old_content.splitlines(keepends=True)
+    new_lines = new_content.splitlines(keepends=True)
+    diff = difflib.unified_diff(
+        old_lines,
+        new_lines,
+        fromfile=f"a/{filename}",
+        tofile=f"b/{filename}",
+        n=3,
+    )
+    return "".join(diff)
 
 
 def _rank_candidates(files: list[FileDTO], terms: set[str]) -> list[FileDTO]:

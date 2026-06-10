@@ -1,3 +1,4 @@
+import { applyPatch, parsePatch } from "diff";
 import {
   Check,
   ChevronDown,
@@ -371,7 +372,7 @@ function SuggestedUpdateReview({
   onApply: (item: SuggestedUpdate) => void;
   onDismiss: (item: SuggestedUpdate) => void;
 }) {
-  const canApply = Boolean(item.suggested_content || item.patch);
+  const canApply = Boolean(item.patch);
 
   return (
     <section className="flex min-w-0 flex-col">
@@ -438,25 +439,14 @@ function SuggestedUpdateDiff({
   item: SuggestedUpdate;
   file: ProjectFile | undefined;
 }) {
-  const canDiffContent = item.suggested_content !== null;
-  const text = useFileText(projectId, item.target_file_id, canDiffContent);
+  const text = useFileText(projectId, item.target_file_id, Boolean(item.patch));
   const isDarkTheme = useIsDarkTheme();
 
-  if (item.patch) {
-    return (
-      <div className="min-w-0 flex-1 overflow-hidden" aria-label={file?.filename}>
-        <pre className="max-h-[32rem] overflow-y-auto overflow-x-hidden whitespace-pre-wrap break-words p-3 text-xs leading-relaxed">
-          {item.patch}
-        </pre>
-      </div>
-    );
-  }
-
-  if (!canDiffContent) {
+  if (!item.patch) {
     return (
       <div className="min-w-0 flex-1 overflow-hidden" aria-label={file?.filename}>
         <p className="p-3 text-sm text-muted-foreground">
-          This suggested update does not include previewable content.
+          This suggested update does not include a patch.
         </p>
       </div>
     );
@@ -473,14 +463,63 @@ function SuggestedUpdateDiff({
     );
   }
 
-  if (text.isError || !text.data) {
+  // Distinguish the three ways patch rendering can fall back to raw text:
+  //   1. We never got the current file content (loading error or non-editable).
+  //   2. The patch itself is malformed (parsePatch throws — e.g. a legacy
+  //      record with no line numbers in @@). The patch text is unusable.
+  //   3. The patch parses but does not apply against the current file
+  //      (applyPatch returns false — usually because the file drifted since
+  //      the patch was created).
+  // Each case gets its own banner so the reviewer knows what went wrong.
+  const currentContent = text.data?.content ?? null;
+  type FallbackReason = "no_content" | "malformed_patch" | "stale_patch";
+  let patched: string | null = null;
+  let fallbackReason: FallbackReason | null = null;
+  if (currentContent == null) {
+    fallbackReason = "no_content";
+  } else {
+    try {
+      parsePatch(item.patch);
+    } catch (e) {
+      console.warn(
+        `[SuggestedUpdates] patch for ${item.id} is not a valid unified diff:`,
+        (e as Error).message,
+      );
+      fallbackReason = "malformed_patch";
+    }
+    if (fallbackReason == null) {
+      try {
+        const result = applyPatch(currentContent, item.patch);
+        if (result === false) {
+          fallbackReason = "stale_patch";
+        } else {
+          patched = result;
+        }
+      } catch (e) {
+        // parsePatch passed but applyPatch threw — treat as malformed.
+        console.warn(
+          `[SuggestedUpdates] patch for ${item.id} did not apply:`,
+          (e as Error).message,
+        );
+        fallbackReason = "malformed_patch";
+      }
+    }
+  }
+
+  if (patched == null) {
+    const banner =
+      fallbackReason === "no_content"
+        ? "Current file content is not available; showing raw patch."
+        : fallbackReason === "malformed_patch"
+          ? "Patch could not be parsed (likely a legacy or malformed record); showing raw patch."
+          : "Patch was created against a different version of this file and no longer applies cleanly; showing raw patch.";
     return (
       <div className="min-w-0 flex-1 overflow-hidden" aria-label={file?.filename}>
         <div className="border-b bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
-          Current file content is not available for diff preview.
+          {banner}
         </div>
         <pre className="max-h-[32rem] overflow-y-auto overflow-x-hidden whitespace-pre-wrap break-words p-3 text-xs leading-relaxed">
-          {item.suggested_content}
+          {item.patch}
         </pre>
       </div>
     );
@@ -490,8 +529,8 @@ function SuggestedUpdateDiff({
     <div className="min-w-0 flex-1 overflow-hidden" aria-label={file?.filename}>
       <div className="max-h-[32rem] min-w-0 overflow-y-auto overflow-x-hidden text-xs [&_.diff-container]:max-w-full [&_pre]:whitespace-pre-wrap [&_pre]:break-words [&_table]:w-full [&_table]:table-fixed [&_td]:max-w-0">
         <ReactDiffViewer
-          oldValue={text.data.content}
-          newValue={item.suggested_content ?? ""}
+          oldValue={currentContent ?? ""}
+          newValue={patched ?? ""}
           splitView
           compareMethod={DiffMethod.LINES}
           showDiffOnly
@@ -748,3 +787,4 @@ const diffViewerStyles: ReactDiffViewerStylesOverride = {
     fontWeight: 600,
   },
 };
+

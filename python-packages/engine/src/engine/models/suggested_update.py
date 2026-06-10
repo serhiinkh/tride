@@ -33,7 +33,6 @@ class SuggestedUpdate(Base):
     )
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     problem: Mapped[str] = mapped_column(Text, nullable=False)
-    suggested_content: Mapped[str | None] = mapped_column(Text, nullable=True)
     patch: Mapped[str | None] = mapped_column(Text, nullable=True)
     rationale: Mapped[str | None] = mapped_column(Text, nullable=True)
     citations: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False, default=list)

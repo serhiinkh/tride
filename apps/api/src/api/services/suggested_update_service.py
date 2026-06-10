@@ -8,7 +8,13 @@ from sqlalchemy.orm import Session
 
 from api.dto import SuggestedUpdateDTO
 from api.repositories import SuggestedUpdateRepository
-from api.services.file_service import FileConflictError, FileService
+from api.services.file_service import (
+    EditableTextDecodeError,
+    EditableTextUnsupportedError,
+    FileConflictError,
+    FileNotFoundError,
+    FileService,
+)
 from api.text_patch import PatchApplyError, apply_unified_diff
 from engine.models import SuggestedUpdate
 from engine.repositories import FileRepository
@@ -38,8 +44,7 @@ class SuggestedUpdateService:
         target_file_id: UUID,
         title: str,
         problem: str,
-        suggested_content: str | None = None,
-        patch: str | None = None,
+        patch: str,
         rationale: str | None = None,
         citations: list[dict[str, Any]] | None = None,
         source_client_id: str | None = None,
@@ -48,8 +53,39 @@ class SuggestedUpdateService:
         file_row = self._files.get(project_id, target_file_id)
         if file_row is None:
             raise SuggestedUpdateNotFoundError(str(target_file_id))
-        if not (suggested_content or patch):
-            raise SuggestedUpdateInvalidError("suggested_content or patch is required")
+        if not patch:
+            raise SuggestedUpdateInvalidError("patch is required")
+
+        # Validate that the patch parses as a unified diff AND applies
+        # cleanly to the current file content. This catches malformed
+        # diffs (e.g. missing line numbers in `@@`) and patches written
+        # against a stale version of the file before they enter the DB
+        # — otherwise broken records accumulate and the reviewer UI has
+        # to render them as raw text. Only enforce when the target file
+        # is an editable text file; for non-editable targets (binary,
+        # connector-synced) the patch is informational so we skip the
+        # check.
+        try:
+            content, _ = FileService(self._session).read_editable_text(
+                project_id,
+                target_file_id,
+            )
+        except (
+            FileNotFoundError,
+            EditableTextUnsupportedError,
+            EditableTextDecodeError,
+        ):
+            # Non-editable target — accept the patch without validation;
+            # the reviewer can still inspect it.
+            pass
+        else:
+            try:
+                apply_unified_diff(content, patch)
+            except PatchApplyError as e:
+                raise SuggestedUpdateInvalidError(
+                    f"patch did not apply cleanly to the current file: {e}"
+                ) from e
+
         now = _now()
         suggested_update = SuggestedUpdate(
             project_id=project_id,
@@ -58,7 +94,6 @@ class SuggestedUpdateService:
             status="open",
             title=title,
             problem=problem,
-            suggested_content=suggested_content,
             patch=patch,
             rationale=rationale,
             citations=citations or [],
@@ -91,15 +126,12 @@ class SuggestedUpdateService:
         if current_sha256 != suggested_update.target_file_sha256:
             raise FileConflictError("file changed since suggested update was created")
 
-        if suggested_update.patch:
-            try:
-                next_content = apply_unified_diff(content, suggested_update.patch)
-            except PatchApplyError as e:
-                raise SuggestedUpdateInvalidError(f"patch did not apply cleanly: {e}") from e
-        elif suggested_update.suggested_content is not None:
-            next_content = suggested_update.suggested_content
-        else:
-            raise SuggestedUpdateInvalidError("suggested_content or patch is required")
+        if not suggested_update.patch:
+            raise SuggestedUpdateInvalidError("patch is required")
+        try:
+            next_content = apply_unified_diff(content, suggested_update.patch)
+        except PatchApplyError as e:
+            raise SuggestedUpdateInvalidError(f"patch did not apply cleanly: {e}") from e
 
         files.update_editable_text(
             project_id=project_id,

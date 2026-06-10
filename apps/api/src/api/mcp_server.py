@@ -328,8 +328,7 @@ def create_mcp_app() -> Starlette:
         file_id: str,
         title: str,
         problem: str,
-        suggested_content: str | None = None,
-        patch: str | None = None,
+        patch: str,
         rationale: str | None = None,
         citations: list[dict[str, Any]] | None = None,
     ) -> CallToolResult:
@@ -340,14 +339,16 @@ def create_mcp_app() -> Starlette:
         (drops it). Use this whenever an agent thinks a file needs editing —
         do not write files directly even with `files:write` scope.
 
-        Provide either `patch` or `suggested_content` (or both, but at least one
-        is expected to be useful):
-        - `patch`: unified diff against the file's current content. Auto-applied
-          by `apply_suggested_update` when the reviewer accepts.
-        - `suggested_content`: free-form proposed replacement text or change
-          description. Not auto-applied — the reviewer reads and edits manually.
-          Use this when the change isn't expressible as a clean diff (e.g.
-          adding a whole new section, or proposing a refactor in prose).
+        `patch` is a unified diff against the file's current content (the same
+        format `git diff` produces). For surgical edits — replacing a bullet,
+        appending a section, fixing a sentence — write a small diff with only
+        the affected hunks. For a full rewrite, the patch is a single hunk that
+        replaces every line. Anything you might be tempted to express as
+        "replace the whole file with this content" should still be expressed as
+        a patch — that's what makes the change reviewable as a diff instead of
+        a wholesale overwrite. The reply includes a preview of the diff (lines
+        added / removed) so you can verify the patch is shaped the way you
+        meant before the reviewer sees it.
 
         `title` should be short and descriptive; `problem` explains what's
         wrong with the current content; `rationale` explains why the proposed
@@ -366,7 +367,6 @@ def create_mcp_app() -> Starlette:
                     target_file_id=target_file_id,
                     title=title,
                     problem=problem,
-                    suggested_content=suggested_content,
                     patch=patch,
                     rationale=rationale,
                     citations=citations,
@@ -378,9 +378,15 @@ def create_mcp_app() -> Starlette:
         except SuggestedUpdateInvalidError as e:
             raise ValueError(str(e)) from e
         result = _normalise_suggested_update(dto)
+        added, removed = _patch_line_counts(dto.patch or "")
+        result["preview"] = {
+            "lines_added": added,
+            "lines_removed": removed,
+        }
         result["summary"] = (
-            f"Recorded suggested update {dto.id} for file {dto.target_file_id}. "
-            "A user can resolve or dismiss it in the project API."
+            f"Recorded suggested update {dto.id} for file {dto.target_file_id} "
+            f"(+{added} / -{removed} lines). A user can apply or dismiss it via the "
+            f"Suggested Updates panel."
         )
         return _tool_result(result)
 
@@ -468,10 +474,10 @@ def create_mcp_app() -> Starlette:
         Requires the `files:write` OAuth scope.
 
         Call only after the user has explicitly confirmed the change — this
-        tool writes to project files. If the Suggested Update carries a
-        `patch`, it is applied as a unified diff; otherwise the change is
-        recorded as resolved but file content stays untouched (humans handled
-        the `suggested_content` manually).
+        tool writes to project files. The Suggested Update's `patch` is
+        applied as a unified diff against the file's content at the time of
+        proposal; if the file has changed since then, apply fails with a
+        conflict and the reviewer must refresh.
         """
         token = _current_access_token()
         _require_scope(token, "files:write")
@@ -711,6 +717,27 @@ def _normalise_chunk(chunk: Any) -> JsonObject:
     }
 
 
+def _patch_line_counts(patch: str) -> tuple[int, int]:
+    """Count added/removed lines in a unified diff body.
+
+    Counts content lines starting with `+` or `-` and excludes the file
+    headers (`+++`, `---`). This is a quick preview heuristic — it doesn't
+    parse the diff, just classifies lines — so the result is approximate
+    but adequate for surfacing "did the agent submit what it meant to" in
+    the suggest_update response.
+    """
+    added = 0
+    removed = 0
+    for line in patch.splitlines():
+        if line.startswith("+++") or line.startswith("---"):
+            continue
+        if line.startswith("+"):
+            added += 1
+        elif line.startswith("-"):
+            removed += 1
+    return added, removed
+
+
 def _normalise_suggested_update(suggested_update: Any) -> JsonObject:
     return {
         "suggested_update_id": str(suggested_update.id),
@@ -720,7 +747,6 @@ def _normalise_suggested_update(suggested_update: Any) -> JsonObject:
         "status": suggested_update.status,
         "title": suggested_update.title,
         "problem": suggested_update.problem,
-        "suggested_content": suggested_update.suggested_content,
         "patch": suggested_update.patch,
         "rationale": suggested_update.rationale,
         "citations": suggested_update.citations,

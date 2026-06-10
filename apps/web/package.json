@@ -26,6 +26,7 @@
     "@tanstack/react-query": "^5.100.8",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
+    "diff": "^7.0.0",
     "lucide-react": "^0.469.0",
     "react": "^18.3.1",
     "react-diff-viewer-continued": "^4.2.2",
@@ -41,6 +42,7 @@
   },
   "devDependencies": {
     "@tailwindcss/typography": "^0.5.19",
+    "@types/diff": "^7.0.0",
     "@types/node": "^22.10.2",
     "@types/react": "^18.3.18",
     "@types/react-dom": "^18.3.5",

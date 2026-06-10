@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import difflib
 from datetime import datetime, timezone
 from types import SimpleNamespace
 from uuid import UUID, uuid4
@@ -14,7 +15,20 @@ from api.services.suggested_update_service import (
 import api.services.suggested_update_service as suggested_update_service
 
 
-def test_create_suggested_update_persists_open_record_for_target_file() -> None:
+def _make_patch(old: str, new: str, filename: str = "test.md") -> str:
+    """Produce a unified diff suitable for the SuggestedUpdate.patch field."""
+    return "".join(
+        difflib.unified_diff(
+            old.splitlines(keepends=True),
+            new.splitlines(keepends=True),
+            fromfile=f"a/{filename}",
+            tofile=f"b/{filename}",
+            n=3,
+        )
+    )
+
+
+def test_create_suggested_update_persists_open_record_for_target_file(monkeypatch) -> None:
     project_id = uuid4()
     file_id = uuid4()
     client_id = "codex"
@@ -26,13 +40,18 @@ def test_create_suggested_update_persists_open_record_for_target_file() -> None:
         files=FakeFileRepository(existing_file_ids={file_id}),
         suggested_updates=suggested_updates,
     )
+    monkeypatch.setattr(
+        suggested_update_service,
+        "FileService",
+        lambda session: FakeFileService(text=("Old date\n", "a" * 64)),
+    )
 
     dto = service.create(
         project_id=project_id,
         target_file_id=file_id,
         title="Conflict",
         problem="Two sources disagree.",
-        suggested_content="Use the newer date.",
+        patch=_make_patch("Old date\n", "Use the newer date.\n"),
         rationale="The newer source is canonical.",
         citations=[{"file_id": str(file_id)}],
         source_client_id=client_id,
@@ -58,7 +77,7 @@ def test_apply_suggested_update_updates_text_and_resolves(monkeypatch) -> None:
         project_id=project_id,
         suggested_update_id=suggested_update_id,
         file_id=file_id,
-        suggested_content="Updated content\n",
+        patch=_make_patch("Original content\n", "Updated content\n"),
     )
     fake_file_service = FakeFileService(text=("Original content\n", "a" * 64))
     monkeypatch.setattr(
@@ -94,7 +113,7 @@ def test_apply_suggested_update_rejects_stale_file(monkeypatch) -> None:
         project_id=project_id,
         suggested_update_id=suggested_update_id,
         file_id=file_id,
-        suggested_content="Updated content\n",
+        patch=_make_patch("Original content\n", "Updated content\n"),
     )
     monkeypatch.setattr(
         suggested_update_service,
@@ -124,11 +143,106 @@ def test_create_suggested_update_requires_existing_target_file() -> None:
             target_file_id=uuid4(),
             title="Conflict",
             problem="Missing file.",
-            suggested_content="Update.",
+            patch=_make_patch("Old\n", "New\n"),
         )
 
 
-def test_create_suggested_update_requires_content_or_patch() -> None:
+def test_create_suggested_update_rejects_malformed_patch(monkeypatch) -> None:
+    """Patches that don't parse or don't apply against the current file
+    should be rejected at create time, not stored as broken records."""
+    file_id = uuid4()
+    service = _service(
+        session=FakeSession(),
+        files=FakeFileRepository(existing_file_ids={file_id}),
+        suggested_updates=FakeSuggestedUpdateRepository(),
+    )
+    monkeypatch.setattr(
+        suggested_update_service,
+        "FileService",
+        lambda session: FakeFileService(text=("Real content\n", "a" * 64)),
+    )
+
+    # Missing line numbers in `@@` — same shape as the legacy bug.
+    malformed_patch = (
+        "--- a/x.md\n"
+        "+++ b/x.md\n"
+        "@@\n"
+        " Real content\n"
+        "+New line\n"
+    )
+
+    with pytest.raises(SuggestedUpdateInvalidError):
+        service.create(
+            project_id=uuid4(),
+            target_file_id=file_id,
+            title="Bad",
+            problem="Malformed",
+            patch=malformed_patch,
+        )
+
+
+def test_create_suggested_update_rejects_stale_patch(monkeypatch) -> None:
+    """A patch whose context no longer matches the current file is also
+    rejected — accepting it would just create an un-applyable record."""
+    file_id = uuid4()
+    service = _service(
+        session=FakeSession(),
+        files=FakeFileRepository(existing_file_ids={file_id}),
+        suggested_updates=FakeSuggestedUpdateRepository(),
+    )
+    monkeypatch.setattr(
+        suggested_update_service,
+        "FileService",
+        lambda session: FakeFileService(text=("Current content\n", "a" * 64)),
+    )
+
+    stale_patch = _make_patch(
+        "Something completely different\n",
+        "Replacement\n",
+    )
+
+    with pytest.raises(SuggestedUpdateInvalidError):
+        service.create(
+            project_id=uuid4(),
+            target_file_id=file_id,
+            title="Stale",
+            problem="Stale",
+            patch=stale_patch,
+        )
+
+
+def test_create_suggested_update_accepts_patch_against_non_editable_file(monkeypatch) -> None:
+    """Files we can't read as editable text (e.g. binary, connector-synced)
+    skip patch validation and pass through; the reviewer can still see the
+    patch as a prose proposal."""
+    file_id = uuid4()
+    suggested_updates = FakeSuggestedUpdateRepository()
+    service = _service(
+        session=FakeSession(),
+        files=FakeFileRepository(existing_file_ids={file_id}),
+        suggested_updates=suggested_updates,
+    )
+
+    def _raise_unsupported(session):
+        class _Raiser:
+            def read_editable_text(self, *args, **kwargs):
+                raise suggested_update_service.EditableTextUnsupportedError("binary")
+
+        return _Raiser()
+
+    monkeypatch.setattr(suggested_update_service, "FileService", _raise_unsupported)
+
+    dto = service.create(
+        project_id=uuid4(),
+        target_file_id=file_id,
+        title="Note",
+        problem="Heads up about a binary file",
+        patch="--- a/x\n+++ b/x\n@@ -1 +1 @@\n-anything\n+anything else\n",
+    )
+    assert dto.status == "open"
+
+
+def test_create_suggested_update_requires_patch() -> None:
     file_id = uuid4()
     service = _service(
         session=FakeSession(),
@@ -141,7 +255,8 @@ def test_create_suggested_update_requires_content_or_patch() -> None:
             project_id=uuid4(),
             target_file_id=file_id,
             title="Conflict",
-            problem="No resolution supplied.",
+            problem="No patch supplied.",
+            patch="",
         )
 
 
@@ -299,7 +414,6 @@ def _suggested_update(
     project_id: UUID,
     suggested_update_id: UUID,
     file_id: UUID | None = None,
-    suggested_content: str = "Resolution",
     patch: str | None = None,
 ) -> SimpleNamespace:
     now = datetime(2026, 5, 22, tzinfo=timezone.utc)
@@ -311,7 +425,6 @@ def _suggested_update(
         status="open",
         title="Conflict",
         problem="Problem",
-        suggested_content=suggested_content,
         patch=patch,
         rationale=None,
         citations=[],

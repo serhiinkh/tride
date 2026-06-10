@@ -247,7 +247,6 @@ export type SuggestedUpdate = {
   status: SuggestedUpdateStatus;
   title: string;
   problem: string;
-  suggested_content: string | null;
   patch: string | null;
   rationale: string | null;
   citations: Array<Record<string, unknown>>;

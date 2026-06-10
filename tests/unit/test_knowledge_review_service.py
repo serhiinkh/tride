@@ -56,21 +56,24 @@ def test_knowledge_review_creates_suggested_update_for_stale_google_drive_doc() 
     assert created["project_id"] == project_id
     assert created["target_file_id"] == file_id
     assert created["source_client_id"] == "codex"
-    assert "Google Drive connector has been implemented." in created["suggested_content"]
-    assert "- Google Drive connector has been implemented." in created["suggested_content"]
-    assert "## Connector Follow-up" in created["suggested_content"]
-    assert (
-        "Remaining work should focus on hardening Google Drive connector"
-        in created["suggested_content"]
+    # The service now submits a unified diff in `patch`. Assertions look at
+    # the added lines (lines beginning with "+" but not the file header "+++").
+    patch = created["patch"]
+    added_lines = "\n".join(
+        line[1:] for line in patch.splitlines() if line.startswith("+") and not line.startswith("+++")
     )
-    assert (
-        "Add the first external source connector, starting with Google Drive."
-        not in created["suggested_content"]
+    removed_lines = "\n".join(
+        line[1:] for line in patch.splitlines() if line.startswith("-") and not line.startswith("---")
     )
-    assert (
-        "Google Drive commonly contains project specs and roadmaps." in created["suggested_content"]
-    )
-    assert "Knowledge Review Note" not in created["suggested_content"]
+    assert "Google Drive connector has been implemented." in added_lines
+    assert "- Google Drive connector has been implemented." in added_lines
+    assert "## Connector Follow-up" in added_lines
+    assert "Remaining work should focus on hardening Google Drive connector" in added_lines
+    assert "Add the first external source connector, starting with Google Drive." in removed_lines
+    # Lines the rewriter is expected to preserve: they should not appear in the
+    # removed half of the diff.
+    assert "Google Drive commonly contains project specs and roadmaps." not in removed_lines
+    assert "Knowledge Review Note" not in added_lines
     assert created["problem"] == "PLAN.md may have stale knowledge."
     assert created["rationale"].startswith(
         "Knowledge review found that Google Drive connector was already implemented."
@@ -152,8 +155,7 @@ class FakeSuggestedUpdateService:
             status="open",
             title=kwargs["title"],
             problem=kwargs["problem"],
-            suggested_content=kwargs["suggested_content"],
-            patch=None,
+            patch=kwargs.get("patch"),
             rationale=kwargs["rationale"],
             citations=kwargs["citations"],
             source_client_id=kwargs["source_client_id"],
