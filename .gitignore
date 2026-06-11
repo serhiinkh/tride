@@ -72,3 +72,5 @@ data/
 # Skills (lockfile is committed; content + symlinks are restored via `npx skills experimental_install`)
 .agents/
 .claude/skills/
+
+tests/eval/results-*.json
