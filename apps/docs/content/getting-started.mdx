@@ -12,7 +12,6 @@ Copy the example environment file and install dependencies:
 ```bash
 cp .env.example .env
 make install
-make migrate
 ```
 
 For the default local model path, add `GEMINI_API_KEY` to `.env`. See
@@ -25,6 +24,9 @@ make dev
 make worker
 make web
 ```
+
+`make dev` starts Postgres, Redis, the local parse service, and database
+migrations before launching the API.
 
 Open [http://localhost:15173](http://localhost:15173).
 

@@ -22,6 +22,19 @@ The MCP server exposes project-scoped tools.
 `context`
 : Expands around a chunk returned by search.
 
+`list_tree`
+: Browses the project tree without reading chunk text. It can list the project
+  root, connected source roots, and nested folders inside a connected source.
+
+`read_document_card`
+: Returns one document's source path, generated summary, document metadata,
+  attachment state, and ingestion status.
+
+`search_documents`
+: Searches at the document level using filenames, summaries, labels,
+  document kinds, and event dates. Use it to narrow which files to inspect
+  before chunk-level search.
+
 `list_suggested_updates`
 : Lists suggested updates for the authorized project.
 

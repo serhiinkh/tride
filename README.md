@@ -1,24 +1,36 @@
 # Tride
 
-Tride is a private project knowledge workspace for teams and AI agents. Add
-project documents, connect source folders, ask grounded questions, and let
-agents propose reviewable updates without giving them uncontrolled write access.
+Tride is a private AI knowledge hub for teams that need project context to stay
+current across documents, connected sources, decisions, and daily work. It
+turns scattered project material into a searchable, cited workspace where people
+and AI agents can understand what is true, what changed, and what needs review.
 
-The core idea is simple: keep project knowledge persistent, cited, and scoped to
-one project boundary so people and coding agents can use the same source of
-truth.
+The core idea is simple: keep project knowledge persistent, source-grounded,
+and scoped to one project boundary so product, engineering, QA, and AI agents
+can work from the same context instead of rediscovering it in separate tools.
+Tride can run locally or in your own cloud environment, including a fully
+private GCP deployment with Cloud Run, Cloud SQL, private storage, and optional
+self-hosted open-source inference.
 
 ## What It Does
 
 - **Project knowledge**: upload files, organize folders, or sync Google Drive
   folders into one project corpus.
+- **Project dashboard**: inspect project-level charts for file growth, chat
+  activity, labels, file age, and assistant coverage.
 - **Grounded chat**: ask questions against parsed documents and inspect numbered
   citations.
-- **Agent access**: connect MCP clients with project-scoped OAuth grants.
+- **Agent access**: connect MCP clients with project-scoped OAuth grants,
+  progressive document discovery, and cited retrieval tools.
 - **Suggested updates**: let agents propose changes, then review diffs before
   anything is applied.
-- **Local or cloud**: run on a laptop with Docker, or deploy to GCP with Cloud
-  Run, Cloud SQL, GCS, Pub/Sub, and IAP.
+- **Knowledge review**: run user-initiated reviews that find stale canonical
+  docs and create Suggested Updates.
+- **Private deployment**: run on a laptop with Docker, or deploy to your own
+  GCP project with Cloud Run, Cloud SQL, GCS, Pub/Sub, IAP, and optional
+  self-hosted open-source inference.
+- **Model flexibility**: use Gemini, an external OpenAI-compatible provider, or
+  private vLLM/embedding services inside your cloud project.
 
 ## Documentation
 
@@ -36,8 +48,10 @@ Key docs:
 - [Local Development](apps/docs/content/operations/local.mdx)
 - [Environment Configuration](apps/docs/content/operations/environment.mdx)
 - [Google Drive](apps/docs/content/workspace/google-drive.mdx)
+- [Suggested Updates](apps/docs/content/workspace/suggested-updates.mdx)
 - [MCP](apps/docs/content/agents/mcp.mdx)
 - [MCP Tools](apps/docs/content/agents/tools.mdx)
+- [Canonical Context](apps/docs/content/knowledge/canonical-context.mdx)
 - [Model Providers](apps/docs/content/operations/model-providers.mdx)
 - [Cloud Deployment](apps/docs/content/operations/cloud.mdx)
 - [Runtime Architecture](apps/docs/content/operations/runtime.mdx)
@@ -52,8 +66,10 @@ and `pnpm`.
 ```bash
 cp .env.example .env
 make install
-make migrate
 ```
+
+For the default Gemini model path, add `GEMINI_API_KEY` to `.env`. For other
+providers, see [Model Providers](apps/docs/content/operations/model-providers.mdx).
 
 Run the app in separate terminals:
 
@@ -80,10 +96,15 @@ make dev             # FastAPI API on :18000
 make worker          # Local Redis worker
 make web             # Vite web app on :15173
 make docs            # Nextra docs on :15174
+make unit            # Unit tests
 make smoke           # End-to-end smoke tests against a running stack
+make eval            # Agent eval suite against a representative project corpus
 make typecheck       # Typecheck JS workspaces
 make lint            # Python lint and format check
+make install-gcp     # Install dependencies and configure GCP deployment inputs
 make deploy          # Build and deploy api + web + parse images
+make deploy-inference  # Build and deploy private inference image
+make deploy-embed    # Build and deploy private embedding image
 make apply-infra     # Apply Terraform infrastructure changes
 ```
 
