@@ -1,5 +1,5 @@
 {
-  "name": "rag-monorepo",
+  "name": "tride-monorepo",
   "private": true,
   "scripts": {
     "dev": "turbo dev",

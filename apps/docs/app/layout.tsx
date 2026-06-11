@@ -41,7 +41,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <Layout
           pageMap={await getPageMap()}
           navbar={<Navbar logo={<TrideDocsLogo />} />}
-          docsRepositoryBase="https://github.com/serhii/RAG/tree/main/apps/docs"
+          docsRepositoryBase="https://github.com/serhiinkh/tride/tree/main/apps/docs"
           editLink={null}
           feedback={{ content: null }}
         >

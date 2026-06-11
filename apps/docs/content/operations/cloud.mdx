@@ -63,8 +63,9 @@ On a fresh clone, use:
 make install-gcp
 ```
 
-The setup writes ignored local Terraform files and stores the bootstrap admin
-password in Secret Manager so it does not enter Terraform state.
+The setup writes ignored local Terraform files and can pin which email may
+claim the first admin account. The first admin still registers through the web
+app after the deployment is live.
 
 ## Custom Cloud Model
 
@@ -208,7 +209,6 @@ After the API image is live, run:
 
 ```bash
 gcloud run jobs execute migrate --region us-central1 --wait
-gcloud run jobs execute seed-admin --region us-central1 --wait
 ```
 
 Then read the app URL:
@@ -217,7 +217,9 @@ Then read the app URL:
 terraform -chdir=infra/terraform/environments/dev output app_url
 ```
 
-Only identities in the IAP allow-list can reach the app.
+Open the app URL and register the first admin user. If
+`bootstrap_admin_email` is set, only that email can claim the first admin
+account. Only identities in the IAP allow-list can reach the app.
 
 ## What Gets Deployed
 

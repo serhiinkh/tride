@@ -79,14 +79,12 @@ make worker
 make web
 ```
 
-Then seed or register the first admin user:
-
-```bash
-make seed-admin
-```
-
 Open [http://localhost:15173](http://localhost:15173), create a project, add
 documents, wait for ingestion to complete, and ask a question in chat.
+
+On a fresh database, the first user you register in the browser becomes the
+admin. `make seed-admin` is available as a local automation shortcut for smoke
+tests and repeatable dev environments.
 
 ## Common Commands
 
@@ -124,7 +122,6 @@ python-packages/engine/  Shared models, repositories, ingestion, providers,
                          storage, queues, auth, and migrations
 
 infra/terraform/         GCP infrastructure
-contracts/               Generated API contract
 packages/                Shared JS workspace packages
 ```
 

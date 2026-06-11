@@ -36,9 +36,13 @@ Redis, and the local parse service before running the API.
 The web app runs on the configured `WEB_URL`, and the API runs on `API_URL`.
 The parse service runs on `http://localhost:18081`.
 
-## Seed the Admin User
+## First Admin User
 
-After a fresh database reset, seed the shared local admin:
+In a fresh local database, open the web app and register the first user in the
+browser. That user becomes the admin.
+
+For repeatable local automation and smoke tests, you can seed the shared dev
+admin instead:
 
 ```bash
 make seed-admin
