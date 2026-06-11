@@ -99,6 +99,7 @@ function BootstrapFlow() {
         title="Create the first account"
         subtitle="The first user on a fresh install becomes admin."
         cta="Continue"
+        showSignInLink={false}
         onSubmit={(data) => setEmail(data.email)}
       />
     );
@@ -168,11 +169,13 @@ function EmailStep({
   title,
   subtitle,
   cta,
+  showSignInLink = true,
   onSubmit,
 }: {
   title: string;
   subtitle: string;
   cta: string;
+  showSignInLink?: boolean;
   onSubmit: (data: EmailForm) => void;
 }) {
   const form = useForm<EmailForm>({
@@ -202,12 +205,14 @@ function EmailStep({
         </Button>
       </form>
 
-      <p className="mt-4 text-center text-xs text-muted-foreground">
-        Already have an account?{" "}
-        <Link to="/login" className="text-primary hover:underline">
-          Sign in
-        </Link>
-      </p>
+      {showSignInLink && (
+        <p className="mt-4 text-center text-xs text-muted-foreground">
+          Already have an account?{" "}
+          <Link to="/login" className="text-primary hover:underline">
+            Sign in
+          </Link>
+        </p>
+      )}
     </Card>
   );
 }

@@ -1,6 +1,8 @@
 import { zodResolver } from "@hookform/resolvers/zod";
+import { useQuery } from "@tanstack/react-query";
 import { forwardRef } from "react";
 import { useForm } from "react-hook-form";
+import { Navigate, useLocation } from "react-router-dom";
 import { toast } from "sonner";
 import { z } from "zod";
 
@@ -9,7 +11,7 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useLogin } from "@/hooks/useAuth";
-import { ApiError } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 
 const schema = z.object({
   email: z.string().email("invalid email"),
@@ -19,10 +21,21 @@ type FormData = z.infer<typeof schema>;
 
 export function LoginPage() {
   const login = useLogin();
+  const location = useLocation();
+  const status = useQuery({
+    queryKey: ["auth", "registration-status"],
+    queryFn: api.auth.registrationStatus,
+    staleTime: Infinity,
+    retry: false,
+  });
   const form = useForm<FormData>({
     resolver: zodResolver(schema),
     defaultValues: { email: "", password: "" },
   });
+
+  if (status.data?.bootstrap) {
+    return <Navigate to="/register" replace state={location.state} />;
+  }
 
   const onSubmit = (data: FormData) =>
     login.mutate(data, {
