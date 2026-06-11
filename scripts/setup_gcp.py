@@ -537,9 +537,7 @@ def collect_model_config(existing: dict, cloud_model_provider: str) -> dict:
         "cloud_gemini_embed_model": existing.get(
             "cloud_gemini_embed_model", "gemini-embedding-001"
         ),
-        "cloud_openai_base_url": existing.get(
-            "cloud_openai_base_url", "https://api.openai.com/v1"
-        ),
+        "cloud_openai_base_url": existing.get("cloud_openai_base_url", "https://api.openai.com/v1"),
         "cloud_openai_api_key": existing.get("cloud_openai_api_key", ""),
         "cloud_openai_llm_model": existing.get("cloud_openai_llm_model", "gpt-4o-mini"),
         "cloud_openai_embed_model": existing.get(

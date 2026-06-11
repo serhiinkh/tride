@@ -27,8 +27,9 @@ class ConnectedSourceRepository:
 
     def exists(self, source_id: UUID) -> bool:
         return (
-            self._s.execute(select(ConnectedSource.id).where(ConnectedSource.id == source_id))
-            .scalar_one_or_none()
+            self._s.execute(
+                select(ConnectedSource.id).where(ConnectedSource.id == source_id)
+            ).scalar_one_or_none()
             is not None
         )
 

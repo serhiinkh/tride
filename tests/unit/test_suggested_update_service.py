@@ -163,13 +163,7 @@ def test_create_suggested_update_rejects_malformed_patch(monkeypatch) -> None:
     )
 
     # Missing line numbers in `@@` — same shape as the legacy bug.
-    malformed_patch = (
-        "--- a/x.md\n"
-        "+++ b/x.md\n"
-        "@@\n"
-        " Real content\n"
-        "+New line\n"
-    )
+    malformed_patch = "--- a/x.md\n+++ b/x.md\n@@\n Real content\n+New line\n"
 
     with pytest.raises(SuggestedUpdateInvalidError):
         service.create(

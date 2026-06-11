@@ -106,7 +106,9 @@ class DocumentDiscoveryService:
     ) -> ProjectDocumentTreeDTO:
         bounded_limit = _bounded_limit(limit, default=100, maximum=500)
         files = self._files.list(project_id, active_only=True)
-        sources = [_normalise_source(source) for source in self._sources.list_by_project(project_id)]
+        sources = [
+            _normalise_source(source) for source in self._sources.list_by_project(project_id)
+        ]
         folders = _folder_summaries(files)
         return ProjectDocumentTreeDTO(
             sources=sources,
@@ -221,7 +223,9 @@ class DocumentDiscoveryService:
             "pending_chunk_count": attachment.pending_chunk_count,
             "label": attachment.label,
             "summary": attachment.summary,
-            "completed_at": attachment.completed_at.isoformat() if attachment.completed_at else None,
+            "completed_at": attachment.completed_at.isoformat()
+            if attachment.completed_at
+            else None,
             "error": attachment.error,
         }
 
@@ -272,7 +276,10 @@ def _bounded_limit(value: int, *, default: int, maximum: int) -> int:
 
 
 def _best_attachment(attachments: list[StoreFileDTO]) -> StoreFileDTO | None:
-    return next((item for item in attachments if item.status == "completed"), attachments[0] if attachments else None)
+    return next(
+        (item for item in attachments if item.status == "completed"),
+        attachments[0] if attachments else None,
+    )
 
 
 def _folder_summaries(files: list[FileDTO]) -> list[dict]:

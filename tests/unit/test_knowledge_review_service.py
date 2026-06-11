@@ -60,10 +60,14 @@ def test_knowledge_review_creates_suggested_update_for_stale_google_drive_doc() 
     # the added lines (lines beginning with "+" but not the file header "+++").
     patch = created["patch"]
     added_lines = "\n".join(
-        line[1:] for line in patch.splitlines() if line.startswith("+") and not line.startswith("+++")
+        line[1:]
+        for line in patch.splitlines()
+        if line.startswith("+") and not line.startswith("+++")
     )
     removed_lines = "\n".join(
-        line[1:] for line in patch.splitlines() if line.startswith("-") and not line.startswith("---")
+        line[1:]
+        for line in patch.splitlines()
+        if line.startswith("-") and not line.startswith("---")
     )
     assert "Google Drive connector has been implemented." in added_lines
     assert "- Google Drive connector has been implemented." in added_lines
