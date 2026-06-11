@@ -6,8 +6,8 @@ http://127.0.0.1:18000 (Tride's 5-digit `1xxxx` port scheme — see
 docs/PORTS.md) and can be overridden via SMOKE_API_URL.
 
 Auth is cookie-based. The session-scoped `admin_session` fixture logs in (or
-bootstraps if needed) using the **shared dev admin** credentials. Manual UI
-work uses the same admin via `make seed-admin`, so smoke and manual dev
+bootstraps if needed) using the local dev admin credentials. Manual UI
+work can use the same admin via `make seed-admin`, so smoke and manual dev
 coexist on the same DB without one blocking the other.
 
 Override the credentials with TRIDE_ADMIN_EMAIL / TRIDE_ADMIN_PASSWORD env
@@ -24,7 +24,7 @@ import httpx
 import pytest
 
 ADMIN_EMAIL = os.environ.get("TRIDE_ADMIN_EMAIL", "admin@example.com")
-ADMIN_PASSWORD = os.environ.get("TRIDE_ADMIN_PASSWORD", "tride-admin-password-12345")
+ADMIN_PASSWORD = os.environ.get("TRIDE_ADMIN_PASSWORD", "local-dev-admin-password")
 
 
 @pytest.fixture(scope="session")

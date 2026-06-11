@@ -60,7 +60,7 @@ API_URL = os.environ.get(
     ),
 )
 ADMIN_EMAIL = os.environ.get("TRIDE_ADMIN_EMAIL", "admin@example.com")
-ADMIN_PASSWORD = os.environ.get("TRIDE_ADMIN_PASSWORD", "tride-admin-password-12345")
+ADMIN_PASSWORD = os.environ.get("TRIDE_ADMIN_PASSWORD", "local-dev-admin-password")
 QUESTIONS_PATH = Path(__file__).parent / "questions.yaml"
 RESULTS_DIR = Path(__file__).parent
 

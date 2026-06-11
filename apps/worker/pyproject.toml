@@ -1,7 +1,7 @@
 [project]
 name = "worker"
 version = "0.1.0"
-description = "Local Redis-queue worker for the RAG engine"
+description = "Local Redis-queue worker for Tride"
 requires-python = ">=3.12"
 dependencies = [
     "engine",

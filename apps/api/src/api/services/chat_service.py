@@ -1,7 +1,7 @@
 """Chat lifecycle: create / list / get / delete / rename.
 
-`send_message` (the RAG glue) is added in Phase B; keep this module focused on
-ownership + persistence for now.
+`send_message` owns the agent-backed chat retrieval flow; keep this module
+focused on ownership + persistence around that flow.
 
 Chats are **private to their creator** within a project. The router enforces
 project membership; this service additionally enforces `chat.user_id ==
@@ -127,7 +127,7 @@ class ChatService:
         self._session.commit()
         return ChatDTO.model_validate(chat)
 
-    # --- send message (RAG glue) ---
+    # --- send message (agent-backed retrieval) ---
 
     def send_message(
         self,

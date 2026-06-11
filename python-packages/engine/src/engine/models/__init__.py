@@ -1,4 +1,4 @@
-"""ORM models for the RAG engine.
+"""ORM models for Tride.
 
 Importing from `engine.models` (or `engine.models.<aggregate>`) registers
 each table on `Base.metadata`. Alembic's env.py imports this package so every

@@ -1,7 +1,7 @@
 [project]
 name = "cli"
 version = "0.1.0"
-description = "Operator CLI for the RAG engine (workspaces, API keys, admin tasks)"
+description = "Operator CLI for Tride"
 requires-python = ">=3.12"
 dependencies = [
     "engine",

@@ -127,3 +127,9 @@ packages/                Shared JS workspace packages
 
 For implementation conventions, architecture boundaries, and agent workflow
 rules, read [AGENTS.md](AGENTS.md) before editing.
+
+## Contributing and Security
+
+- [Contributing](CONTRIBUTING.md)
+- [Security Policy](SECURITY.md)
+- [License](LICENSE)

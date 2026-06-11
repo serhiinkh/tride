@@ -1,4 +1,4 @@
-"""Smoke tests for chat message send (the RAG glue).
+"""Smoke tests for chat message send (agent-backed retrieval).
 
 These hit Gemini for real — they fail loudly if `GEMINI_API_KEY` isn't set.
 The full-citation test additionally needs a running worker (`make worker`)

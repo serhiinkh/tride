@@ -47,11 +47,7 @@ Auth is browser-only: HttpOnly cookie session, JWT inside. There's no API-key au
 
 When IAP admits more than a handful of users (e.g. `domain:example.com`), the API's `BOOTSTRAP_ADMIN_EMAIL` env var **pins** which email may claim the admin slot — anyone else who reaches the empty app gets a 403 from `/v1/auth/register`. Unset means first-IAP-visitor-wins (only safe for narrow allow-lists; what local dev uses). Terraform passes `var.bootstrap_admin_email` through to this env var.
 
-The shared dev admin (used by both manual UI dev and the smoke suite) lives at:
-- Email:    `admin@example.com`
-- Password: `tride-admin-password-12345`
-
-After `make reset-db` (or on first local install) run `make seed-admin` to create it. The target curls `/v1/auth/register` (idempotent: logs in first; only registers if login fails). Override with `TRIDE_ADMIN_EMAIL=… TRIDE_ADMIN_PASSWORD=… make seed-admin`.
+After `make reset-db` (or on first local install) run `make seed-admin` to create a local-only admin. The target curls `/v1/auth/register` (idempotent: logs in first; only registers if login fails). It uses the `TRIDE_ADMIN_EMAIL` / `TRIDE_ADMIN_PASSWORD` defaults from the root `Makefile`; override them in your shell or `.env` when needed.
 
 Smoke tests use the same admin (read from `tests/smoke/conftest.py`'s `ADMIN_EMAIL` / `ADMIN_PASSWORD`, which honor the same `TRIDE_ADMIN_*` env vars). This means manual dev + `make smoke` coexist on the same DB without conflicts.
 
@@ -210,7 +206,7 @@ Citation indexing: only the searcher emits `Evidence.citations` (CitationDTOs). 
 - Alembic config + versions live in `python-packages/engine/alembic/`, not at repo root.
 - `alembic/env.py` imports `engine.db.Base` and `engine.models` (the `__init__.py` registers every model on `Base.metadata`). **If you add a new ORM class, also add it to `engine/models/__init__.py`** — otherwise alembic autogenerate produces empty migrations.
 - The HNSW vector index, GIN index on `chunks.content_tsv`, and GIN index on `store_files.attributes` are created by hand in the migrations (not declared on the ORM). `alembic check` will always report them as "should remove" — that's expected noise; do not "fix" it by removing the indexes.
-- Migration `0003_projects.py` is destructive — drops `workspaces`, `api_keys`, `vector_stores`, etc. and recreates the schema around projects + store. To apply on an existing dev DB: `docker compose exec postgres psql -U rag -d rag -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public;"` then `make migrate`.
+- Migration `0003_projects.py` is destructive — drops the old workspace/API-key/vector-store schema and recreates the schema around projects + store. On an existing dev DB, prefer `make reset-db`; it recreates the `public` schema, restores the `vector` extension in that schema, and then runs migrations.
 
 ## Project MCP dogfooding
 

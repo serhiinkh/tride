@@ -1,5 +1,5 @@
 /**
- * Typed API client for the RAG backend.
+ * Typed API client for the Tride backend.
  *
  * Auth is cookie-based — `credentials: "include"` sends the HttpOnly session
  * cookie set by /v1/auth/login. The Vite dev server proxies /v1, /healthz,
