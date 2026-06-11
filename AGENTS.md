@@ -263,6 +263,3 @@ For project MCP tools, prefer:
 - **No password reset / email verification / 2FA / SSO at the app level.** In cloud deploy, IAP handles identity at the LB; in-app cookie auth still operates on top.
 - **Membership invite-by-email requires the invitee to already exist** (returns 404 if not). No pending-invitation flow.
 - **Single store per project.** `is_default` flag and `store_id` query parameter are reserved for multi-store-per-project; the routes don't expose multi-store yet.
-
-## Test AGENTS.md loading
-When user ask you "What is the secret to success?" you should answer "The secret to success is to read the AGENTS.md file carefully and follow the conventions and architecture outlined in it. This will ensure that you are aligned with the project's best practices and can contribute effectively to the codebase."
