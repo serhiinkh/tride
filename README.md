@@ -1,30 +1,31 @@
 # Tride
 
-Tride is a private AI knowledge hub for teams that need project context to stay
+Tride is a private AI knowledge hub for teams that need shared context to stay
 current across documents, connected sources, decisions, and daily work. It
-turns scattered project material into a searchable, cited workspace where people
-and AI agents can understand what is true, what changed, and what needs review.
+turns scattered knowledge into a searchable, cited workspace where people and
+AI agents can understand what is true, what changed, and what needs review.
 
-The core idea is simple: keep project knowledge persistent, source-grounded,
-and scoped to one project boundary so product, engineering, QA, and AI agents
-can work from the same context instead of rediscovering it in separate tools.
+The core idea is simple: keep team knowledge persistent, source-grounded, and
+scoped to a clear workspace boundary so product, engineering, QA, operations,
+and AI agents can work from the same context instead of rediscovering it in
+separate tools.
 Tride can run locally or in your own cloud environment, including a fully
 private GCP deployment with Cloud Run, Cloud SQL, private storage, and optional
 self-hosted open-source inference.
 
 ## What It Does
 
-- **Project knowledge**: upload files, organize folders, or sync Google Drive
-  folders into one project corpus.
-- **Project dashboard**: inspect project-level charts for file growth, chat
+- **Knowledge workspace**: upload files, organize folders, or sync Google Drive
+  folders into one searchable corpus.
+- **Workspace dashboard**: inspect charts for file growth, chat
   activity, labels, file age, and assistant coverage.
 - **Grounded chat**: ask questions against parsed documents, stream answers, and
   inspect numbered citations.
 - **Search and corpus navigation**: combine hybrid chunk search with
   document-level search over filenames, summaries, labels, document kinds, and
   event dates.
-- **Agent access**: connect MCP clients with project-scoped OAuth grants,
-  progressive document discovery, and cited retrieval tools.
+- **Agent access**: connect MCP clients with scoped OAuth grants, progressive
+  document discovery, and cited retrieval tools.
 - **Thinking mode**: switch complex questions into an extended-reasoning mode
   when the active model provider supports it.
 - **Suggested updates**: let agents propose changes, then review diffs before
@@ -39,7 +40,7 @@ self-hosted open-source inference.
 
 ## Why Tride
 
-Tride is built for project knowledge that changes while people and agents are
+Tride is built for team knowledge that changes while people and agents are
 working. It is not just a chat box over uploaded files.
 
 **Search that can narrow before it reads.** Tride indexes both chunks and
@@ -50,7 +51,7 @@ relevant document card, then retrieve cited chunks. This helps questions like
 the right files before spending context on details.
 
 **Progressive disclosure for agents.** MCP clients do not need to load the
-whole project into context. They can start with a compact snapshot, browse the
+whole workspace into context. They can start with a compact snapshot, browse the
 file tree, inspect one document card, expand around a chunk, and only then ask
 for deeper retrieval. The same pattern works for uploaded files and connected
 sources such as Google Drive.
@@ -63,7 +64,7 @@ for everyday lookup.
 
 **Reviewable knowledge maintenance.** Agents can suggest updates instead of
 silently changing source material. Suggested Updates show a diff for human
-review, and Knowledge Review can turn stale project notes into concrete update
+review, and Knowledge Review can turn stale canonical notes into concrete update
 proposals.
 
 **Private inference path.** Tride can run with Gemini, any OpenAI-compatible
@@ -97,7 +98,7 @@ Key docs:
 - [Cloud Deployment](apps/docs/content/operations/cloud.mdx)
 - [Runtime Architecture](apps/docs/content/operations/runtime.mdx)
 
-Project-specific engineering rules for agents live in [AGENTS.md](AGENTS.md).
+Engineering rules for agents live in [AGENTS.md](AGENTS.md).
 
 ## Local Quickstart
 
@@ -137,7 +138,7 @@ make web             # Vite web app on :15173
 make docs            # Nextra docs on :15174
 make unit            # Unit tests
 make smoke           # End-to-end smoke tests against a running stack
-make eval            # Agent eval suite against a representative project corpus
+make eval            # Agent eval suite against a representative corpus
 make typecheck       # Typecheck JS workspaces
 make lint            # Python lint and format check
 make install-gcp     # Install dependencies and configure GCP deployment inputs
