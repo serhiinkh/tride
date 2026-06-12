@@ -18,10 +18,15 @@ self-hosted open-source inference.
   folders into one project corpus.
 - **Project dashboard**: inspect project-level charts for file growth, chat
   activity, labels, file age, and assistant coverage.
-- **Grounded chat**: ask questions against parsed documents and inspect numbered
-  citations.
+- **Grounded chat**: ask questions against parsed documents, stream answers, and
+  inspect numbered citations.
+- **Search and corpus navigation**: combine hybrid chunk search with
+  document-level search over filenames, summaries, labels, document kinds, and
+  event dates.
 - **Agent access**: connect MCP clients with project-scoped OAuth grants,
   progressive document discovery, and cited retrieval tools.
+- **Thinking mode**: switch complex questions into an extended-reasoning mode
+  when the active model provider supports it.
 - **Suggested updates**: let agents propose changes, then review diffs before
   anything is applied.
 - **Knowledge review**: run user-initiated reviews that find stale canonical
@@ -31,6 +36,42 @@ self-hosted open-source inference.
   self-hosted open-source inference.
 - **Model flexibility**: use Gemini, an external OpenAI-compatible provider, or
   private vLLM/embedding services inside your cloud project.
+
+## Why Tride
+
+Tride is built for project knowledge that changes while people and agents are
+working. It is not just a chat box over uploaded files.
+
+**Search that can narrow before it reads.** Tride indexes both chunks and
+document-level metadata. Agents can first search the corpus by document title,
+summary, label, document kind, source path, or event date, then open the most
+relevant document card, then retrieve cited chunks. This helps questions like
+"last meeting", "open design docs", or "what changed in the roadmap" land on
+the right files before spending context on details.
+
+**Progressive disclosure for agents.** MCP clients do not need to load the
+whole project into context. They can start with a compact snapshot, browse the
+file tree, inspect one document card, expand around a chunk, and only then ask
+for deeper retrieval. The same pattern works for uploaded files and connected
+sources such as Google Drive.
+
+**Grounded answers with visible work.** Chat is a LangGraph workflow with
+separate planning, search, deep-reading, and synthesis steps. The UI streams
+tool calls, citations, and final text. Thinking mode can surface provider
+reasoning for harder questions when supported, while standard mode stays fast
+for everyday lookup.
+
+**Reviewable knowledge maintenance.** Agents can suggest updates instead of
+silently changing source material. Suggested Updates show a diff for human
+review, and Knowledge Review can turn stale project notes into concrete update
+proposals.
+
+**Private inference path.** Tride can run with Gemini, any OpenAI-compatible
+endpoint, or Tride-managed private inference in GCP. The private path runs vLLM
+and embedding services behind Cloud Run IAM, keeps model traffic inside the
+cloud project, stores model weights in GCS, and supports separate databases for
+different embedding dimensions so provider switches do not require destructive
+resets.
 
 ## Documentation
 
