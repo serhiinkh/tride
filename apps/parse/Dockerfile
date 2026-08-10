@@ -2,7 +2,8 @@
 # Tride parse service wrapper. The official Docling Serve CPU image already
 # carries Docling, its system dependencies, and model artifacts; this image only
 # layers Tride's storage-aware /parse API on top.
-FROM quay.io/docling-project/docling-serve-cpu@sha256:300c0210c4bb09b81355cd2d270732abf6e16b07e1e2dd9cb3bea97cd3d18cf3
+ARG DOCLING_SERVE_CPU_IMAGE=quay.io/docling-project/docling-serve-cpu:latest
+FROM ${DOCLING_SERVE_CPU_IMAGE}
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
