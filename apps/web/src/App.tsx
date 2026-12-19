@@ -9,7 +9,6 @@ import { DashboardPage } from "@/pages/DashboardPage";
 import { ProjectChatTab } from "@/pages/ProjectChatTab";
 import { ProjectFilesTab } from "@/pages/ProjectFilesTab";
 import { ProjectLayout } from "@/pages/ProjectLayout";
-import { ProjectMembersTab } from "@/pages/ProjectMembersTab";
 import { ProjectSettingsTab } from "@/pages/ProjectSettingsTab";
 import { ProjectsPage } from "@/pages/ProjectsPage";
 import { RegisterPage } from "@/pages/RegisterPage";
@@ -45,7 +44,7 @@ export function App() {
               path="files/c/:sourceId/f/:connectedFolderItemId"
               element={<ProjectFilesTab />}
             />
-            <Route path="members" element={<ProjectMembersTab />} />
+            <Route path="members" element={<Navigate to="../settings/members" replace />} />
             <Route path="settings">
               <Route index element={<Navigate to="general" replace />} />
               <Route path=":settingsSection" element={<ProjectSettingsTab />} />
