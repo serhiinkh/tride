@@ -29,7 +29,7 @@ export function FilesBreadcrumb({ projectId, folders, currentFolder }: Props) {
       />
       {trail.map((folder, i) => (
         <Fragment key={folder.id}>
-          <ChevronRight className="size-3.5 flex-shrink-0 text-muted-foreground" />
+          <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
           <Crumb
             to={`/projects/${projectId}/files/f/${folder.id}`}
             active={i === trail.length - 1}
@@ -54,7 +54,7 @@ function Crumb({ to, active, label }: { to: string; active: boolean; label: stri
       to={to}
       className={cn(
         "truncate text-muted-foreground hover:text-foreground",
-        "focus-visible:outline-none focus-visible:underline",
+        "focus-visible:outline-hidden focus-visible:underline",
       )}
     >
       {label}

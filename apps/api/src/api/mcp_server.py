@@ -10,7 +10,7 @@ from mcp.server.auth.settings import (
     ClientRegistrationOptions,
     RevocationOptions,
 )
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 from mcp.types import CallToolResult, TextContent
 from starlette.applications import Starlette
 from starlette.responses import JSONResponse
@@ -46,10 +46,9 @@ def create_mcp_app() -> Starlette:
     settings = get_settings()
     api_base = settings.api_base_url.rstrip("/")
     provider = TrideOAuthProvider()
-    mcp = FastMCP(
+    mcp = MCPServer(
         "Project Context",
         auth_server_provider=provider,
-        stateless_http=True,
         auth=AuthSettings(
             issuer_url=api_base,
             resource_server_url=f"{api_base}/mcp",
@@ -635,7 +634,7 @@ def create_mcp_app() -> Starlette:
         )
         return _tool_result(result)
 
-    app = mcp.streamable_http_app()
+    app = mcp.streamable_http_app(stateless_http=True)
     _add_supported_scope_metadata_route(app, api_base)
     return app
 
@@ -686,7 +685,7 @@ def _tool_result(result: JsonObject) -> CallToolResult:
     summary = str(result.get("summary", ""))
     return CallToolResult(
         content=[TextContent(type="text", text=summary)],
-        structuredContent={key: value for key, value in result.items() if key != "summary"},
+        structured_content={key: value for key, value in result.items() if key != "summary"},
     )
 
 

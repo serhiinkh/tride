@@ -38,10 +38,10 @@ export function AssistantMarkdown({ content, citations, onCiteClick }: Props) {
       if (typeof child === "string") {
         return splitCitations(child, citations, onCiteClick);
       }
-      if (isValidElement(child)) {
-        const props = child.props as { children?: ReactNode };
+      if (isValidElement<{ children?: ReactNode }>(child)) {
+        const props = child.props;
         if (props.children !== undefined) {
-          return cloneElement(child, child.props, transform(props.children));
+          return cloneElement(child, undefined, transform(props.children));
         }
       }
       return child;
@@ -152,7 +152,7 @@ function CitationBadge({
       onClick={onClick}
       title={tooltip}
       aria-label={`Source ${n}: ${tooltip}`}
-      className="ml-0.5 inline-flex h-4 min-w-[1rem] items-center justify-center rounded bg-primary/15 px-1 text-[10px] font-medium leading-none text-primary transition-colors hover:bg-primary/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="ml-0.5 inline-flex h-4 min-w-[1rem] items-center justify-center rounded bg-primary/15 px-1 text-[10px] font-medium leading-none text-primary transition-colors hover:bg-primary/30 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
     >
       {n}
     </button>

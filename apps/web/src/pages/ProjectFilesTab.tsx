@@ -788,7 +788,7 @@ function ConnectedSourceRootRow({
         }}
         className="flex min-w-0 flex-1 cursor-pointer items-center gap-3"
       >
-        <div className="flex size-9 flex-shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+        <div className="flex size-9 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
           <Cloud className="size-4" />
         </div>
         <div className="min-w-0 flex-1">
@@ -914,7 +914,7 @@ function ConnectedFolderRow({
         }}
         className="flex min-w-0 flex-1 cursor-pointer items-center gap-3"
       >
-        <div className="flex size-9 flex-shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+        <div className="flex size-9 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
           <FolderIcon className="size-4" />
         </div>
         <div className="min-w-0 flex-1">
@@ -1011,7 +1011,7 @@ function ConnectedFileRow({
         ignored && "opacity-65",
       )}
     >
-      <div className="flex size-9 flex-shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+      <div className="flex size-9 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
         <FileText className="size-4" />
       </div>
       <div className="min-w-0 flex-1">
@@ -1024,7 +1024,7 @@ function ConnectedFileRow({
       </div>
 
       {attachment?.label && (
-        <div className="flex-shrink-0">
+        <div className="shrink-0">
           <LabelChip label={attachment.label} summary={attachment.summary} />
         </div>
       )}
@@ -1034,7 +1034,7 @@ function ConnectedFileRow({
         </Badge>
       )}
       {attachment && (
-        <div className="flex-shrink-0">
+        <div className="shrink-0">
           <StatusBadge status={attachment.status} />
         </div>
       )}
@@ -1112,7 +1112,7 @@ function ConnectedFilesBreadcrumb({
   return (
     <nav className="flex items-center gap-1 text-sm" aria-label="Connected data breadcrumb">
       <Crumb to={`/projects/${projectId}/files`} active={false} label="Files" />
-      <ChevronRight className="size-3.5 flex-shrink-0 text-muted-foreground" />
+      <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
       <Crumb
         to={`/projects/${projectId}/files/c/${source.id}`}
         active={breadcrumbs.length === 0}
@@ -1120,7 +1120,7 @@ function ConnectedFilesBreadcrumb({
       />
       {breadcrumbs.map((folder, index) => (
         <span key={folder.id} className="contents">
-          <ChevronRight className="size-3.5 flex-shrink-0 text-muted-foreground" />
+          <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
           <Crumb
             to={`/projects/${projectId}/files/c/${source.id}/f/${folder.id}`}
             active={index === breadcrumbs.length - 1}
@@ -1151,7 +1151,7 @@ function Crumb({
   return (
     <Link
       to={to}
-      className="truncate text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:underline"
+      className="truncate text-muted-foreground hover:text-foreground focus-visible:outline-hidden focus-visible:underline"
     >
       {label}
     </Link>

@@ -91,7 +91,7 @@ export function Composer({ onSend, disabled }: Props) {
             rows={1}
             // pb-12 reserves room for the absolutely-positioned controls
             // so text never sits underneath them.
-            className="block max-h-48 w-full resize-none bg-transparent px-4 pb-12 pt-3 text-base text-foreground placeholder:text-muted-foreground focus:outline-none"
+            className="block max-h-48 w-full resize-none bg-transparent px-4 pb-12 pt-3 text-base text-foreground placeholder:text-muted-foreground focus:outline-hidden"
           />
 
           {/* Mode picker — sticky per composer instance. */}

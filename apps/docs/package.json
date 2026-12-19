@@ -4,24 +4,24 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "next dev --port 15174",
-    "build": "next build",
+    "dev": "next dev --webpack --port 15174",
+    "build": "next build --webpack",
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "lint": "echo \"no lint configured\""
   },
   "dependencies": {
-    "next": "^15.0.0",
-    "nextra": "4.4.0",
-    "nextra-theme-docs": "4.4.0",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1"
+    "next": "^16.5.3",
+    "nextra": "4.6.1",
+    "nextra-theme-docs": "4.6.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@tride/tsconfig": "workspace:*",
-    "@types/node": "^22.10.2",
-    "@types/react": "^18.3.18",
-    "@types/react-dom": "^18.3.5",
-    "typescript": "^5.7.2"
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "typescript": "^7.1.2"
   }
 }

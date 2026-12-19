@@ -6,13 +6,14 @@
 FROM node:22-alpine AS builder
 
 # Corepack ships with Node 22; pnpm is the workspace's package manager.
-RUN corepack enable && corepack prepare pnpm@latest --activate
+RUN corepack enable && corepack prepare pnpm@12.30.1 --activate
 
 WORKDIR /workspace
 
 # Copy lockfile + workspace manifests first to maximize cache hits on
 # dependency installs. Only the JS workspace pieces are needed.
 COPY pnpm-workspace.yaml pnpm-lock.yaml package.json turbo.json ./
+COPY patches patches
 COPY apps/web/package.json apps/web/
 COPY packages/ui/package.json packages/ui/
 COPY packages/tsconfig/package.json packages/tsconfig/

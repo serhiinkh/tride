@@ -85,10 +85,10 @@ function ChatTitleDropdown({ projectId, chat }: { projectId: string; chat: Chat 
             text instead of stretching across the whole header row. */}
         <button
           type="button"
-          className="inline-flex max-w-md items-center gap-1.5 rounded px-2 py-1 text-left text-base font-medium hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="inline-flex max-w-md items-center gap-1.5 rounded px-2 py-1 text-left text-base font-medium hover:bg-accent/50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
         >
           <span className="truncate">{chat.title}</span>
-          <ChevronDown className="size-4 flex-shrink-0 text-muted-foreground" />
+          <ChevronDown className="size-4 shrink-0 text-muted-foreground" />
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-80 p-1">
@@ -167,12 +167,12 @@ function ChatRow({
     >
       <Check
         className={cn(
-          "size-3.5 flex-shrink-0",
+          "size-3.5 shrink-0",
           isCurrent ? "opacity-100" : "opacity-0",
         )}
       />
       <span className="flex-1 truncate">{chat.title}</span>
-      <div className="ml-auto flex flex-shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+      <div className="ml-auto flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
         <RowIconButton
           label="Rename"
           onClick={(e) => {
@@ -219,7 +219,7 @@ function RowIconButton({
       disabled={disabled}
       onClick={onClick}
       className={cn(
-        "inline-flex size-6 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        "inline-flex size-6 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-background focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
         destructive
           ? "hover:text-destructive"
           : "hover:text-foreground",
@@ -288,7 +288,7 @@ function RowRenameInput({
             onDone();
           }
         }}
-        className="w-full rounded bg-background px-2 py-1 text-sm outline-none ring-1 ring-ring"
+        className="w-full rounded bg-background px-2 py-1 text-sm outline-hidden ring-1 ring-ring"
       />
     </div>
   );

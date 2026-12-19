@@ -24,7 +24,7 @@ export function SourcePanel({ projectId, citation, index, onClose }: Props) {
   const downloadHref = `/v1/projects/${projectId}/files/${citation.file_id}/download`;
 
   return (
-    <aside className="flex h-full w-96 flex-shrink-0 flex-col border-l border-border">
+    <aside className="flex h-full w-96 shrink-0 flex-col border-l border-border">
       <header className="flex items-center gap-2 px-3 py-2">
         <Button
           variant="ghost"
@@ -39,7 +39,7 @@ export function SourcePanel({ projectId, citation, index, onClose }: Props) {
         <span className="rounded bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
           [{index}]
         </span>
-        <FileText className="size-4 flex-shrink-0 text-muted-foreground" />
+        <FileText className="size-4 shrink-0 text-muted-foreground" />
         <a
           href={downloadHref}
           download={citation.filename}
@@ -47,7 +47,7 @@ export function SourcePanel({ projectId, citation, index, onClose }: Props) {
           className="group inline-flex min-w-0 flex-1 items-center gap-1 text-sm font-medium text-foreground hover:text-primary"
         >
           <span className="truncate">{citation.filename}</span>
-          <Download className="size-3.5 flex-shrink-0 opacity-0 transition-opacity group-hover:opacity-100" />
+          <Download className="size-3.5 shrink-0 opacity-0 transition-opacity group-hover:opacity-100" />
         </a>
       </header>
 

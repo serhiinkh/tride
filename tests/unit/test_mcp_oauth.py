@@ -1,6 +1,13 @@
 from __future__ import annotations
 
+import json
+from contextlib import nullcontext
+from uuid import uuid4
+
 from starlette.testclient import TestClient
+
+from api import mcp_server
+from api.auth.oauth_provider import TrideAccessToken, TrideOAuthProvider
 
 from api.auth.oauth_provider import _client_metadata_with_supported_scopes
 from api.main import create_app
@@ -61,3 +68,59 @@ def test_main_app_mounts_mcp_without_shadowing_api_routes() -> None:
 
     assert response.status_code == 401
     assert "oauth-protected-resource/mcp" in response.headers["www-authenticate"]
+
+
+def test_mcp_authenticated_tool_result_keeps_wire_format(monkeypatch) -> None:
+    project_id = uuid4()
+
+    async def load_access_token(self, token: str):
+        if token != "unit-test-token":
+            return None
+        return TrideAccessToken(
+            token=token,
+            client_id="unit-test-client",
+            scopes=["search:read", "files:read"],
+            user_id=uuid4(),
+            project_id=project_id,
+        )
+
+    class SearchService:
+        def __init__(self, session):
+            pass
+
+        def search(self, **kwargs):
+            assert kwargs["project_id"] == project_id
+            assert kwargs["query"] == "upgrade check"
+            return []
+
+    monkeypatch.setattr(TrideOAuthProvider, "load_access_token", load_access_token)
+    monkeypatch.setattr(mcp_server, "get_sessionmaker", lambda: lambda: nullcontext(None))
+    monkeypatch.setattr(mcp_server, "SearchService", SearchService)
+    headers = {
+        "Authorization": "Bearer unit-test-token",
+        "Accept": "application/json, text/event-stream",
+        "MCP-Protocol-Version": "2025-11-25",
+    }
+    with TestClient(create_mcp_app(), base_url="http://localhost:18000") as client:
+        response = client.post(
+            "/mcp",
+            headers=headers,
+            json={
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {"name": "search", "arguments": {"query": "upgrade check"}},
+            },
+        )
+    assert response.status_code == 200
+    if response.headers["content-type"].startswith("text/event-stream"):
+        data = next(line[6:] for line in response.text.splitlines() if line.startswith("data: "))
+        body = json.loads(data)
+    else:
+        body = response.json()
+    result = body["result"]
+    assert result.get("isError", False) is False
+    assert result["structuredContent"]["hits"] == []
+    assert result["structuredContent"]["query"] == "upgrade check"
+    assert result["content"][0]["type"] == "text"
+    assert result["content"][0]["text"]

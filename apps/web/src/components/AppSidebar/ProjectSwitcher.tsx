@@ -36,10 +36,10 @@ export function ProjectSwitcher() {
             className="w-full justify-between font-normal"
           >
             <span className="flex min-w-0 items-center gap-2">
-              <FolderKanban className="h-3.5 w-3.5 flex-shrink-0 text-muted-foreground" />
+              <FolderKanban className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
               <span className="truncate">{label}</span>
             </span>
-            <ChevronsUpDown className="h-3.5 w-3.5 flex-shrink-0 text-muted-foreground" />
+            <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" className="w-60">
@@ -63,7 +63,7 @@ export function ProjectSwitcher() {
               >
                 <Check
                   className={cn(
-                    "h-3.5 w-3.5 flex-shrink-0",
+                    "h-3.5 w-3.5 shrink-0",
                     p.id === projectId || p.slug === projectId
                       ? "opacity-100"
                       : "opacity-0",

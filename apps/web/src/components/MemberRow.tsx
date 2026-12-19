@@ -58,7 +58,7 @@ export function MemberRow({ projectId, member, currentUserId, canRemove }: Props
 
   return (
     <div className="flex items-center gap-3 border-b border-border px-4 py-3 last:border-b-0">
-      <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-primary/10 font-medium text-primary">
+      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 font-medium text-primary">
         {initial}
       </div>
 
@@ -84,14 +84,14 @@ export function MemberRow({ projectId, member, currentUserId, canRemove }: Props
       {member.is_pending ? (
         <Badge
           variant="outline"
-          className="flex-shrink-0 border-amber-500/40 text-amber-500"
+          className="shrink-0 border-amber-500/40 text-amber-500"
         >
           pending
         </Badge>
       ) : (
         <Badge
           variant={member.role === "owner" ? "default" : "outline"}
-          className="flex-shrink-0"
+          className="shrink-0"
         >
           {member.role}
         </Badge>

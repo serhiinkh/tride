@@ -6,7 +6,7 @@ import react from "@vitejs/plugin-react";
 // to loadEnv loads ALL keys (the default `VITE_` prefix filter would
 // hide our shared API_URL / WEB_URL). See docs/PORTS.md for the
 // single-source-of-truth rationale.
-const REPO_ROOT = path.resolve(__dirname, "../..");
+const REPO_ROOT = path.resolve(import.meta.dirname, "../..");
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, REPO_ROOT, "");
@@ -22,7 +22,7 @@ export default defineConfig(({ mode }) => {
     },
     resolve: {
       alias: {
-        "@": path.resolve(__dirname, "./src"),
+        "@": path.resolve(import.meta.dirname, "./src"),
       },
     },
     server: {
