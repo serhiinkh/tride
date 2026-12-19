@@ -251,6 +251,7 @@ class FileOut(BaseModel):
     created_at: datetime
     archived_at: datetime | None = None
     attachments: list[AttachmentOut]
+    tags: list[str] = Field(default_factory=list)
 
 
 class FileAttributesUpdate(BaseModel):

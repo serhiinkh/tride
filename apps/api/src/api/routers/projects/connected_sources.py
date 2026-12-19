@@ -374,6 +374,7 @@ def _file_dto_to_out(dto) -> FileOut:
         external_id=dto.external_id,
         created_at=dto.created_at,
         archived_at=dto.archived_at,
+        tags=dto.tags,
         attachments=[
             AttachmentOut(
                 id=a.id,

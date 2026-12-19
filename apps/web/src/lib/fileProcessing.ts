@@ -1,4 +1,19 @@
-import type { Attachment } from "@/lib/api";
+import type { Attachment, ProjectFile } from "@/lib/api";
+
+const METADATA_REFRESH_WINDOW_MS = 120_000;
+
+/** Summaries and tags arrive after indexing. Keep a bounded refresh window. */
+export function fileRefreshInterval(files: ProjectFile[], now = Date.now()): number | false {
+  const attachments = files.flatMap((file) => file.attachments);
+  if (attachments.some((item) => item.status === "in_progress")) return 2000;
+  const awaitingMetadata = attachments.some((item) => {
+    if (item.status !== "completed" || item.summary || item.summary_error || !item.completed_at) return false;
+    const age = now - Date.parse(item.completed_at);
+    return age >= 0 && age < METADATA_REFRESH_WINDOW_MS;
+  });
+  if (awaitingMetadata) return 2000;
+  return attachments.some((item) => item.status === "failed") ? 10000 : false;
+}
 
 export function processingAttachment(attachments: Attachment[]): Attachment | undefined {
   return attachments.find((item) => item.status === "failed")
