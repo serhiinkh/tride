@@ -7,7 +7,7 @@ defaults used by other projects.
 | --- | --- | --- |
 | API | `http://localhost:18000` | FastAPI HTTP surface and MCP endpoint |
 | Web | `http://localhost:15173` | Vite browser app |
-| Docs | `http://localhost:15174` | Nextra documentation site |
+| Docs | `http://localhost:15174` | Fumadocs documentation site |
 | Parse | `http://localhost:18081` | Docling parse service |
 | Postgres | `localhost:15432` | Local database |
 | Redis | `localhost:16379` | Local queue backend |

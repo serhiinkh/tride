@@ -1,3 +1,7 @@
-import { useMDXComponents as getDocsMDXComponents } from 'nextra-theme-docs'
+import defaultComponents from 'fumadocs-ui/mdx';
+import type { MDXComponents } from 'mdx/types';
+import { Mermaid } from './components/mermaid';
 
-export const useMDXComponents = getDocsMDXComponents
+export function getMDXComponents(components?: MDXComponents): MDXComponents {
+  return { ...defaultComponents, Mermaid, ...components };
+}

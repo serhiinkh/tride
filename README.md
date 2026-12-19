@@ -76,7 +76,7 @@ resets.
 
 ## Documentation
 
-The full user and operator documentation lives in the Nextra docs app.
+The full user and operator documentation lives in the Fumadocs docs app.
 
 ```bash
 make docs
@@ -86,24 +86,24 @@ Open [http://localhost:15174](http://localhost:15174) locally.
 
 Key docs:
 
-- [Getting Started](apps/docs/content/getting-started.mdx)
-- [Local Development](apps/docs/content/operations/local.mdx)
-- [Environment Configuration](apps/docs/content/operations/environment.mdx)
-- [Google Drive](apps/docs/content/workspace/google-drive.mdx)
-- [Suggested Updates](apps/docs/content/workspace/suggested-updates.mdx)
-- [MCP](apps/docs/content/agents/mcp.mdx)
-- [MCP Tools](apps/docs/content/agents/tools.mdx)
-- [Canonical Context](apps/docs/content/knowledge/canonical-context.mdx)
-- [Model Providers](apps/docs/content/operations/model-providers.mdx)
-- [Cloud Deployment](apps/docs/content/operations/cloud.mdx)
-- [Runtime Architecture](apps/docs/content/operations/runtime.mdx)
+- [Getting Started](apps/docs/content/docs/getting-started.mdx)
+- [Local Development](apps/docs/content/docs/operations/local.mdx)
+- [Environment Configuration](apps/docs/content/docs/operations/environment.mdx)
+- [Google Drive](apps/docs/content/docs/workspace/google-drive.mdx)
+- [Suggested Updates](apps/docs/content/docs/workspace/suggested-updates.mdx)
+- [MCP](apps/docs/content/docs/agents/mcp.mdx)
+- [MCP Tools](apps/docs/content/docs/agents/tools.mdx)
+- [Canonical Context](apps/docs/content/docs/knowledge/canonical-context.mdx)
+- [Model Providers](apps/docs/content/docs/operations/model-providers.mdx)
+- [Cloud Deployment](apps/docs/content/docs/operations/cloud.mdx)
+- [Runtime Architecture](apps/docs/content/docs/operations/runtime.mdx)
 
 Engineering rules for agents live in [AGENTS.md](AGENTS.md).
 
 ## Local Quickstart
 
 Requires Docker, Python 3.12+, [`uv` 0.14.0+](https://docs.astral.sh/uv/),
-Node 22.12+ (22 LTS is used in CI), and pnpm 12.30.1 via Corepack.
+Node 22.19+ (22 LTS is used in CI), and pnpm 12.30.1 via Corepack.
 
 ```bash
 cp .env.example .env
@@ -111,7 +111,7 @@ make install
 ```
 
 For the default Gemini model path, add `GEMINI_API_KEY` to `.env`. For other
-providers, see [Model Providers](apps/docs/content/operations/model-providers.mdx).
+providers, see [Model Providers](apps/docs/content/docs/operations/model-providers.mdx).
 
 Run the app in separate terminals:
 
@@ -135,7 +135,7 @@ make up              # Postgres + Redis + parse service
 make dev             # FastAPI API on :18000
 make worker          # Local Redis worker
 make web             # Vite web app on :15173
-make docs            # Nextra docs on :15174
+make docs            # Fumadocs docs on :15174
 make unit            # Unit tests
 make smoke           # End-to-end smoke tests against a running stack
 make eval            # Agent eval suite against a representative corpus
@@ -155,7 +155,7 @@ See [docs/PORTS.md](docs/PORTS.md) for the local port map.
 ```text
 apps/api/       FastAPI HTTP app and MCP server
 apps/web/       Vite React product UI
-apps/docs/      Nextra documentation site
+apps/docs/      Fumadocs documentation site
 apps/worker/    Local Redis queue worker
 apps/parse/     Docling parse service wrapper
 apps/cli/       Operator CLI stub

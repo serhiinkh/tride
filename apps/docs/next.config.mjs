@@ -1,7 +1,10 @@
-import nextra from 'nextra'
+import { createMDX } from 'fumadocs-mdx/next';
 
-const withNextra = nextra({})
+const withMDX = createMDX();
 
-export default withNextra({
-  reactStrictMode: true
-})
+export default withMDX({
+  reactStrictMode: true,
+  // Project instructions and dependency maintenance live at the repository root.
+  agentRules: false,
+  experimental: { agentUpgrade: false },
+});

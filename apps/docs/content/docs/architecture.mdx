@@ -1,0 +1,58 @@
+---
+title: Architecture
+description: How Tride's local services connect and process an uploaded document.
+---
+
+# Architecture
+
+Tride separates the browser UI, HTTP API, background ingestion worker, and parser.
+This diagram shows their logical connections in local development. Cloud deployment
+uses Cloud Run, Cloud SQL, Pub/Sub, and Cloud Storage for the corresponding roles.
+
+## Service connections
+
+```mermaid
+flowchart TD
+  Browser[Browser] --> Web[React web UI]
+  Web --> API[FastAPI]
+  Client[MCP client] --> API
+  API --> DB[(PostgreSQL and pgvector)]
+  API --> Queue[Redis queue]
+  API --> Storage[File storage]
+  API --> Models[Model providers]
+  Queue --> Worker[Ingestion worker]
+  Worker --> Storage
+  Worker --> Parser[Docling parser]
+  Worker --> Models
+  Worker --> DB
+```
+
+The API handles authentication, project access, file management, retrieval, and
+chat. Uploaded files are stored before ingestion is queued. The worker retrieves
+the stored bytes, calls the parser, creates embeddings, and saves searchable
+chunks in PostgreSQL.
+
+## From upload to searchable knowledge
+
+```mermaid
+sequenceDiagram
+  participant UI as Web UI
+  participant API as FastAPI
+  participant Q as Redis
+  participant W as Worker
+  participant P as Parser
+  participant DB as PostgreSQL
+  UI->>API: Upload a file
+  API->>API: Store bytes and create file records
+  API->>Q: Enqueue ingestion
+  API-->>UI: Return file status
+  W->>Q: Consume job
+  W->>P: Parse stored file
+  P-->>W: Structured text
+  W->>W: Chunk text and request embeddings
+  W->>DB: Save chunks and completion status
+  UI->>API: Refresh file status
+```
+
+See [Local Development](/operations/local) for startup commands and
+[API Reference](/api-reference) for the HTTP contract.

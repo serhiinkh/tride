@@ -3,6 +3,20 @@
 Reviewed 2026-12-19 on `chore/dependency-updates`. Validation below was
 performed locally before committing. No cloud deployment was performed.
 
+## Documentation framework migration (2026-12-19)
+
+The subsequent Fumadocs migration replaces Nextra in `apps/docs` while preserving
+its URLs and local port 15174. Nextra, its theme patch, its private Twoslash
+TypeScript 6 compiler, MathJax, and unused KaTeX/minimatch overrides were removed.
+The selector-parser override remains for `@tailwindcss/typography` in the web app.
+The historical upgrade findings below describe the preceding dependency update;
+they are not instructions to restore removed workarounds.
+
+Docs now use Fumadocs UI/Core 17.0.2, MDX 16.1.5, OpenAPI 13.0.0, and a
+server-side Mermaid SVG renderer. Node 22.19+ is required (local validation uses
+22.24.0). See [apps/docs/README.md](../apps/docs/README.md) for reproduction,
+schema export, supported diagrams, and current validation.
+
 ## Upgrade scope
 
 The user approved updating to current stable major versions and testing locally.

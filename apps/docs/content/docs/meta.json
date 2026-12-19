@@ -1,0 +1,12 @@
+{
+  "pages": [
+    "index",
+    "getting-started",
+    "workspace",
+    "knowledge",
+    "agents",
+    "operations",
+    "architecture",
+    "api-reference"
+  ]
+}

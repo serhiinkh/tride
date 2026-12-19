@@ -1,0 +1,34 @@
+---
+title: API Reference
+description: HTTP endpoints, parameters, request bodies, and responses generated from Tride's FastAPI schema.
+---
+
+# API Reference
+
+Browse the endpoint groups in the sidebar for request parameters, body schemas,
+response types, and code examples. The reference is generated from Tride's
+FastAPI contract and ships with the documentation release.
+
+## Authentication
+
+Tride uses an HttpOnly session cookie for browser authentication. Sign in through
+the application; authenticated endpoints also enforce project membership or
+administrator access where required. MCP clients use a separate OAuth flow.
+
+The current OpenAPI schema does not declare the browser-cookie security scheme.
+This does not make protected endpoints public. Refer to the authentication and
+membership requirements above when reading the generated endpoint pages.
+
+## Base URL
+
+Use your deployment's API URL. Local development defaults to
+`http://localhost:18000`. The documentation host is separate from the API host.
+Code examples use placeholder server URLs when the schema has no server defined.
+
+## Schema and updates
+
+[Download the OpenAPI schema](/openapi.json).
+
+The JSON snapshot is exported from the application without starting the API,
+connecting to the database, or running migrations. CI checks it against the
+current source. Request execution is disabled in this reference preview.

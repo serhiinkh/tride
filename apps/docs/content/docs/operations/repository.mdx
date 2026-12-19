@@ -10,7 +10,7 @@ Tride is a `uv` and `pnpm` monorepo.
 ```text
 apps/api/       FastAPI HTTP app and MCP server
 apps/web/       Vite React product UI
-apps/docs/      Nextra documentation site
+apps/docs/      Fumadocs documentation site
 apps/worker/    Local Redis queue worker
 apps/parse/     Docling parse service wrapper
 apps/cli/       Operator CLI stub
@@ -32,7 +32,7 @@ inside their app package.
 | --- | --- |
 | HTTP routers | `apps/api/src/api/routers` |
 | API services | `apps/api/src/api/services` |
-| MCP server | `apps/api/src/api/mcp` |
+| MCP server | `apps/api/src/api/mcp_server.py` |
 | Chat graph | `apps/api/src/api/agents/graph` |
 | Search and pgvector | `apps/api/src/api/vectors` |
 | Shared ORM models | `python-packages/engine/src/engine/models` |

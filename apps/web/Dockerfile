@@ -13,7 +13,6 @@ WORKDIR /workspace
 # Copy lockfile + workspace manifests first to maximize cache hits on
 # dependency installs. Only the JS workspace pieces are needed.
 COPY pnpm-workspace.yaml pnpm-lock.yaml package.json turbo.json ./
-COPY patches patches
 COPY apps/web/package.json apps/web/
 COPY packages/ui/package.json packages/ui/
 COPY packages/tsconfig/package.json packages/tsconfig/
