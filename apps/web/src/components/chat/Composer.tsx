@@ -11,7 +11,7 @@ import { type ChatMode } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 type Props = {
-  onSend: (content: string, mode: ChatMode) => void;
+  onSend: (content: string, mode: ChatMode) => void | boolean | Promise<boolean>;
   disabled: boolean;
 };
 
@@ -55,10 +55,10 @@ export function Composer({ onSend, disabled }: Props) {
   }, [value]);
 
   const canSend = !disabled && value.trim().length > 0;
-  const submit = () => {
+  const submit = async () => {
     if (!canSend) return;
-    onSend(value.trim(), mode);
-    setValue("");
+    const accepted = await onSend(value.trim(), mode);
+    if (accepted !== false) setValue("");
   };
 
   const ModeIcon = MODE_ICON[mode];
@@ -68,6 +68,8 @@ export function Composer({ onSend, disabled }: Props) {
       <div className="mx-auto max-w-prose">
         <div className="relative rounded-2xl border border-border bg-muted/30 transition-colors focus-within:border-ring/50 focus-within:bg-background">
           <textarea
+            aria-label="Message"
+            disabled={disabled}
             ref={ref}
             value={value}
             onChange={(e) => setValue(e.target.value)}

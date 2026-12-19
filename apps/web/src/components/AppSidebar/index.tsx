@@ -5,6 +5,7 @@ import { useMatch } from "react-router-dom";
 import { CreateProjectDialog } from "@/components/CreateProjectDialog";
 import { ProjectSwitcher } from "@/components/AppSidebar/ProjectSwitcher";
 import { SidebarProjectNav } from "@/components/AppSidebar/SidebarProjectNav";
+import { SidebarChats } from "@/components/AppSidebar/SidebarChats";
 import { UserMenu } from "@/components/AppSidebar/UserMenu";
 import { TrideLogo } from "@/components/TrideLogo";
 import { Button } from "@/components/ui/button";
@@ -84,8 +85,7 @@ export function AppSidebar({ open, onToggle }: Props) {
       <ProjectSwitcher />
       <SidebarProjectNav />
 
-      {/* Spacer so UserMenu pins to the bottom. */}
-      <div className="flex-1" />
+      <SidebarChats />
 
       <Separator />
       <UserMenu />
