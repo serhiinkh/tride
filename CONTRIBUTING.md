@@ -91,7 +91,7 @@ GitHub Actions runs on PRs and pushes to `main`:
 - **JavaScript typecheck and build**: workspace TypeScript checks and web/docs builds.
 - **Conventional PR title**: title validation on PR events, including title edits.
 
-CI uses Python 3.12, uv 0.8.10, Node 22, pnpm 9, and frozen lockfile installs.
+CI uses Python 3.12, uv 0.14.0, Node 22, pnpm 12.30.1, and frozen lockfile installs.
 It requires no application secrets, running database, Redis, or parse service.
 Smoke tests and model evaluations remain separate because they need a live stack.
 Web/docs lint scripts are currently placeholders and are not represented as a
@@ -100,7 +100,7 @@ passing frontend lint check.
 To reproduce the Python check environment without installing the full parser:
 
 ```bash
-uv sync --frozen --package api
+uv sync --frozen --package api --group dev
 uv run --no-sync ruff check .
 uv run --no-sync ruff format --check .
 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 uv run --no-sync pytest tests/unit -q
@@ -108,6 +108,36 @@ HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 uv run --no-sync pytest tests/unit -q
 
 The root development group includes Docling's chunking dependencies. Text-chunking
 unit tests use a small in-memory tokenizer and do not download pretrained models.
+
+## Dependency maintenance
+
+The free `pnpm audit` and PyPA `pip-audit` scanners run for pull requests,
+pushes to `main`, every Monday, and manual workflow dispatches. Python auditing
+exports every workspace and dependency group without installing the parser or
+models. Dependabot checks npm/pnpm, uv, and GitHub Actions weekly; compatible
+minor/patch updates are grouped and major updates remain separate for review.
+These checks become active when their configuration reaches the default branch.
+
+To reproduce the scans:
+
+```bash
+pnpm audit --audit-level low
+uv export --all-packages --all-groups --no-emit-workspace --frozen \
+  --format requirements-txt --output-file /tmp/tride-requirements-audit.txt
+uvx --from pip-audit==2.10.1 pip-audit \
+  --requirement /tmp/tride-requirements-audit.txt --require-hashes \
+  --disable-pip --progress-spinner off
+```
+
+Keep both lockfiles committed and use the repository's pinned pnpm version via
+Corepack. pnpm enforces a 24-hour minimum release age, including frozen installs;
+allow new releases to age instead of disabling the protection. A few transitive
+security overrides, a private TypeScript 6 compiler for Twoslash, and the Nextra
+layout patch are documented in [dependency maintenance](docs/DEPENDENCIES.md).
+Review and remove these workarounds when upstream supports the current versions.
+
+Scanners detect published dependency advisories. They do not prove application
+security or cover OS/container packages, external model images, or private code.
 
 ## Architecture
 

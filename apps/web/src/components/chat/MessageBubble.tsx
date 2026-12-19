@@ -74,7 +74,7 @@ export function MessageBubble({ message, onCiteClick, onEdit }: Props) {
         <button
           type="button"
           onClick={() => setEditing(true)}
-          className="inline-flex size-7 flex-shrink-0 items-center justify-center rounded text-muted-foreground opacity-0 transition-opacity hover:bg-muted hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover:opacity-100"
+          className="inline-flex size-7 shrink-0 items-center justify-center rounded text-muted-foreground opacity-0 transition-opacity hover:bg-muted hover:text-foreground focus-visible:opacity-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring group-hover:opacity-100"
           aria-label="Edit message"
           title="Edit message"
         >
@@ -136,7 +136,7 @@ function UserMessageEditor({
             }
           }}
           rows={2}
-          className="w-full resize-none rounded-lg border bg-background px-3.5 py-2 text-base text-foreground shadow-sm focus:outline-none focus:ring-2 focus:ring-ring"
+          className="w-full resize-none rounded-lg border bg-background px-3.5 py-2 text-base text-foreground shadow-xs focus:outline-hidden focus:ring-2 focus:ring-ring"
           aria-label="Edit message"
         />
         <div className="flex items-center justify-end gap-2">

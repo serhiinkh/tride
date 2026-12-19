@@ -102,8 +102,8 @@ Engineering rules for agents live in [AGENTS.md](AGENTS.md).
 
 ## Local Quickstart
 
-Requires Docker, Python 3.12+, [`uv`](https://docs.astral.sh/uv/), Node 20+,
-and `pnpm`.
+Requires Docker, Python 3.12+, [`uv` 0.14.0+](https://docs.astral.sh/uv/),
+Node 22.12+ (22 LTS is used in CI), and pnpm 12.30.1 via Corepack.
 
 ```bash
 cp .env.example .env

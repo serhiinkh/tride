@@ -94,7 +94,7 @@ export function FolderRow({
             : "hover:bg-muted/30",
       )}
     >
-      <div className="flex size-9 flex-shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+      <div className="flex size-9 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
         <FolderIcon className="size-4" />
       </div>
       <div className="min-w-0 flex-1">

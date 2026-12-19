@@ -37,8 +37,8 @@ export function SelectionCheckbox({
         onChange(!checked);
       }}
       className={cn(
-        "flex size-4 flex-shrink-0 items-center justify-center rounded border transition-all",
-        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        "flex size-4 shrink-0 items-center justify-center rounded border transition-all",
+        "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
         checked
           ? "border-primary bg-primary text-primary-foreground"
           : "border-border bg-background hover:border-primary/50",

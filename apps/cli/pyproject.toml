@@ -5,7 +5,7 @@ description = "Operator CLI for Tride"
 requires-python = ">=3.12"
 dependencies = [
     "engine",
-    "typer>=0.15",
+    "typer>=0.27.3",
 ]
 
 [build-system]

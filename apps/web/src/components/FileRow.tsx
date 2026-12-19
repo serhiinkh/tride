@@ -101,7 +101,7 @@ export function FileRow({
           selected ? "bg-primary/10 hover:bg-primary/15" : "hover:bg-muted/30",
         )}
       >
-        <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
           <FileText className="h-4 w-4" />
         </div>
 
@@ -123,7 +123,7 @@ export function FileRow({
         </div>
 
         {attachment?.label && (
-          <div className="flex-shrink-0">
+          <div className="shrink-0">
             <LabelChip label={attachment.label} summary={attachment.summary} />
           </div>
         )}
@@ -135,7 +135,7 @@ export function FileRow({
         )}
 
         {attachment && (
-          <div className="flex-shrink-0">
+          <div className="shrink-0">
             <StatusBadge status={attachment.status} />
           </div>
         )}

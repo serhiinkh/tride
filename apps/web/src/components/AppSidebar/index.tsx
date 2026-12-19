@@ -26,7 +26,7 @@ export function AppSidebar({ open, onToggle }: Props) {
 
   if (!open) {
     return (
-      <aside className="flex h-screen w-12 flex-shrink-0 flex-col border-r border-border bg-muted/10">
+      <aside className="flex h-screen w-12 shrink-0 flex-col border-r border-border bg-muted/10">
         <Button
           variant="ghost"
           size="icon"
@@ -44,7 +44,7 @@ export function AppSidebar({ open, onToggle }: Props) {
   return (
     <aside
       className={cn(
-        "flex h-screen w-64 flex-shrink-0 flex-col border-r border-border bg-muted/10",
+        "flex h-screen w-64 shrink-0 flex-col border-r border-border bg-muted/10",
       )}
     >
       <div className="flex items-center justify-between p-3">
