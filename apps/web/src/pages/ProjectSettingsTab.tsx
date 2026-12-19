@@ -9,6 +9,7 @@ import { z } from "zod";
 import { DeleteProjectDialog } from "@/components/DeleteProjectDialog";
 import { PageContainer } from "@/components/PageContainer";
 import { PageHeader } from "@/components/PageHeader";
+import { ProjectMembersSection } from "@/components/ProjectMembersSection";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -86,9 +87,10 @@ const schema = z.object({
   description: z.string().max(2000).optional(),
 });
 type FormData = z.infer<typeof schema>;
-type SettingsSection = "general" | "sources" | "mcp-apps";
+type SettingsSection = "general" | "members" | "sources" | "mcp-apps";
 const SETTINGS_SECTIONS = new Set<SettingsSection>([
   "general",
+  "members",
   "sources",
   "mcp-apps",
 ]);
@@ -168,15 +170,20 @@ export function ProjectSettingsTab() {
       <div className="max-w-5xl space-y-4">
         <PageHeader
           title="Settings"
-          description="Project configuration, data sources, and connected MCP application access."
+          description="Project details, members, data sources, and connected apps."
         />
         <div className="grid gap-6 md:grid-cols-[12rem_1fr]">
-          <nav className="flex gap-1 md:flex-col" aria-label="Settings sections">
+          <nav className="flex flex-wrap gap-1 md:flex-col" aria-label="Settings sections">
             <SettingsNavButton
               active={activeSection === "general"}
               onClick={() => navigate(`/projects/${projectId}/settings/general`)}
 
               label="General"
+            />
+            <SettingsNavButton
+              active={activeSection === "members"}
+              onClick={() => navigate(`/projects/${projectId}/settings/members`)}
+              label="Members"
             />
             <SettingsNavButton
               active={activeSection === "sources"}
@@ -192,6 +199,7 @@ export function ProjectSettingsTab() {
             />
           </nav>
           <div className="min-w-0 space-y-6">
+            {activeSection === "members" && <ProjectMembersSection />}
             {activeSection === "general" && (
               <>
                 <Card className="p-6">
@@ -326,6 +334,7 @@ function SettingsNavButton({
     <button
       type="button"
       onClick={onClick}
+      aria-current={active ? "page" : undefined}
       className={[
         "flex h-9 items-center gap-2 rounded-md px-3 text-sm font-medium transition-colors",
         active
