@@ -56,7 +56,9 @@ export function useConnectedSourceItems(
     refetchInterval: (query) => {
       const data = query.state.data;
       if (!data) return false;
-      return data.source.status === "syncing" ? 2000 : false;
+      const attachments = data.files.flatMap((file) => file.attachments);
+      if (data.source.status === "syncing" || attachments.some((a) => a.status === "in_progress")) return 2000;
+      return attachments.some((a) => a.status === "failed") ? 10000 : false;
     },
   });
 }

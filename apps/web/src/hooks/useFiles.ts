@@ -29,8 +29,8 @@ const fileTextKey = (projectId: string, fileId: string) =>
 
 /**
  * Lists files in a project, optionally scoped to a folder. Polls every 2s
- * while any attachment is `in_progress` so ingestion status flips to
- * `completed` without manual refresh; stops once everything is settled.
+ * while any attachment is `in_progress`, or every 10s for failed attachments
+ * so a retry from another session becomes visible. Stops when all are ready.
  */
 export function useFiles(projectId: string | undefined, scope: FilesScope = {}) {
   return useQuery<ProjectFile[], ApiError>({
@@ -43,7 +43,9 @@ export function useFiles(projectId: string | undefined, scope: FilesScope = {}) 
       const hasInFlight = data.some((f) =>
         f.attachments.some((a) => a.status === "in_progress"),
       );
-      return hasInFlight ? 2000 : false;
+      if (hasInFlight) return 2000;
+      return data.some((file) => file.attachments.some((a) => a.status === "failed"))
+        ? 10000 : false;
     },
   });
 }
@@ -55,6 +57,22 @@ export function useUploadFile(projectId: string) {
     onSuccess: () => {
       // Invalidate every files query for this project (any folder scope).
       qc.invalidateQueries({ queryKey: filesAllKey(projectId) });
+    },
+  });
+}
+
+export function useRetryFile(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation<ProjectFile, ApiError, string>({
+    mutationFn: (fileId) => api.files.retry(projectId, fileId),
+    onSuccess: (updated) => {
+      qc.setQueriesData<ProjectFile[]>({ queryKey: filesAllKey(projectId) }, (files) =>
+        files?.map((file) => file.id === updated.id ? updated : file),
+      );
+    },
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: filesAllKey(projectId) });
+      void qc.invalidateQueries({ queryKey: ["projects", projectId, "connected-sources"] });
     },
   });
 }

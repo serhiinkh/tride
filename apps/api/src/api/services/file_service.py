@@ -110,6 +110,10 @@ class FileConflictError(RuntimeError):
     """Raised when optimistic locking or project-level SHA uniqueness fails."""
 
 
+class FileRetryUnavailableError(RuntimeError):
+    """Raised when a retry could not be submitted to the processing queue."""
+
+
 class FileNameInvalidError(ValueError):
     """Raised when a filename is empty, too long, or changes file type."""
 
@@ -139,6 +143,30 @@ class FileService:
         self._storage = get_file_storage()
         self._queue = get_queue()
         self._folder_display_cache: dict[UUID, dict[UUID, str]] = {}
+
+    def retry_processing(self, project_id: UUID, file_id: UUID) -> FileDTO:
+        row = self._files.get(project_id, file_id)
+        if row is None:
+            raise FileNotFoundError(str(file_id))
+        if row.archived_at is not None:
+            raise FileConflictError("Restore this file before retrying processing.")
+        attachments = self._store_files.lock_by_file(project_id, file_id)
+        failed = [attachment for attachment in attachments if attachment.status == "failed"]
+        if not failed:
+            raise FileConflictError("Only failed files can be retried.")
+        try:
+            for attachment in failed:
+                self._store_files.prepare_retry(attachment)
+                # The worker locks this row too. It cannot run until commit,
+                # and ignores messages from a request that was rolled back.
+                self._queue.enqueue("retry_ingest_job", {"store_file_id": str(attachment.id)})
+        except Exception as exc:
+            self._session.rollback()
+            raise FileRetryUnavailableError(
+                "Processing could not be scheduled. Try again."
+            ) from exc
+        self._session.commit()
+        return self._to_dto(row, attachments)
 
     def upload(
         self,

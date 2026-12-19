@@ -53,6 +53,22 @@ class StoreFileRepository:
             ).scalars()
         )
 
+    def lock_by_file(self, project_id: UUID, file_id: UUID) -> list[StoreFile]:
+        return list(
+            self._s.scalars(
+                select(StoreFile)
+                .where(StoreFile.project_id == project_id, StoreFile.file_id == file_id)
+                .order_by(StoreFile.id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+        )
+
+    def prepare_retry(self, store_file: StoreFile) -> None:
+        store_file.status = "in_progress"
+        store_file.error = None
+        store_file.completed_at = None
+
     def list_attached_store_ids_for_file(self, project_id: UUID, file_id: UUID) -> list[UUID]:
         return list(
             self._s.execute(

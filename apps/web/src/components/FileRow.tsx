@@ -4,7 +4,7 @@ import type { MouseEvent as ReactMouseEvent } from "react";
 
 import { DeleteFileDialog } from "@/components/DeleteFileDialog";
 import { LabelChip } from "@/components/files/LabelChip";
-import { StatusBadge } from "@/components/StatusBadge";
+import { FileProcessingFeedback } from "@/components/files/FileProcessingFeedback";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -86,7 +86,7 @@ export function FileRow({
           }
         }}
         className={cn(
-          "group flex items-center gap-3 border-b border-border px-4 py-3 last:border-b-0 transition-colors",
+          "@container/file-row group flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border px-4 py-3 last:border-b-0 transition-colors",
           interactive && "cursor-pointer",
           archived && "opacity-60",
           selected ? "bg-primary/10 hover:bg-primary/15" : "hover:bg-muted/30",
@@ -124,11 +124,7 @@ export function FileRow({
           </Badge>
         )}
 
-        {attachment && (
-          <div className="shrink-0">
-            <StatusBadge status={attachment.status} />
-          </div>
-        )}
+        <FileProcessingFeedback projectId={projectId} file={file} canRetry={canDelete} />
 
         {showMenu && (
           <DropdownMenu>
