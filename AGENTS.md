@@ -5,6 +5,16 @@ This file is the single source of truth for backend/frontend conventions. It is 
 ## Specialized Guides
 - **Frontend (React/Next.js):** `.agents/skills/vercel-react-best-practices/AGENTS.md`
 
+## Contribution workflow
+
+Follow [CONTRIBUTING.md](CONTRIBUTING.md) when preparing changes for review.
+PR descriptions use **Why / What / Test** as defined in the
+[PR template](.github/pull_request_template.md). Describe the final change and
+report actual validation results, including any checks not run and why.
+Use Conventional Commit subjects and PR titles as described in `CONTRIBUTING.md`.
+Before finalizing a change, run the relevant CI checks or explain any checks
+that could not run. PR validation does not deploy services or execute migrations.
+
 ## Common commands
 
 All operator workflows go through the root `Makefile`. The Makefile auto-loads `.env`, so targets that `cd` into subdirectories (e.g. `make migrate`) still see `DATABASE_URL` etc.
@@ -256,9 +266,12 @@ For project MCP tools, prefer:
 - `engine/auth/passwords.py` — bcrypt hash + verify for user passwords.
 - `engine/auth/tokens.py` — `issue_jwt(user_id)` + `verify_jwt(token)` for browser sessions. Reads `JWT_SECRET` from settings; generates an ephemeral one in dev with a warning.
 
-## Things deliberately not done yet
+## Current limitations
 
-- **No CI.** No `.github/workflows/`.
+- **Basic CI exists** in `.github/workflows/`: Python lint/format/unit tests,
+  JavaScript typecheck/build, and Conventional PR titles. Live-stack smoke tests,
+  model evaluations, and deployment/migration automation are separate workflows
+  not currently configured in GitHub Actions.
 - **Coverage is still sparse outside smoke + `tests/unit/`.** The unit suite now covers several backend services, MCP/OAuth helpers, retrieval policy, text patching, and route boundaries, but there is still no broad integration test matrix.
 - **No password reset / email verification / 2FA / SSO at the app level.** In cloud deploy, IAP handles identity at the LB; in-app cookie auth still operates on top.
 - **Membership invite-by-email requires the invitee to already exist** (returns 404 if not). No pending-invitation flow.

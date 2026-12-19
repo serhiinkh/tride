@@ -34,6 +34,81 @@ make unit
 Use `make smoke` when the change affects end-to-end API, ingestion, auth, or
 chat behavior. It requires `make dev` and `make worker` to be running.
 
+## Pull Requests
+
+Keep each pull request focused on one outcome. Use the
+[pull request template](.github/pull_request_template.md):
+
+- **Why**: explain the problem or need and why the change matters.
+- **What**: describe the resulting behavior and key changes. Include screenshots
+  and compatibility, migration, or rollout notes when relevant.
+- **Test**: list checks actually run and their results, including manual
+  verification. Explain anything not tested and why.
+
+Scale the detail to the change. Documentation-only changes can describe link and
+content review instead of application tests. Review the final diff before requesting
+review, and never report an unrun check as passing.
+
+## Commits and PR Titles
+
+Use [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/)
+for commit subjects and PR titles:
+
+```text
+<type>(<optional-scope>): <description>
+
+fix(web): hide duplicate project action in empty state
+feat(api): add search filters
+docs: clarify local installation
+```
+
+Allowed types: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`,
+`build`, `ci`, `chore`, and `revert`. Use a lowercase scope when useful, such
+as `web`, `api`, `engine`, `worker`, `parse`, `infra`, or `docs`. Describe
+the change clearly in a non-empty, single-line subject without leading or
+trailing whitespace.
+
+An incompatible change uses `!` before the colon and a `BREAKING CHANGE:`
+footer explaining the impact and migration. These markers document a breaking
+change; they do not authorize one. Compatibility policy still applies.
+
+CI validates PR titles on creation, edits, and code updates. Check one locally:
+
+```bash
+python3 scripts/check_pr_title.py "fix(web): hide duplicate project action"
+```
+
+Commit subjects follow the same convention, but CI does not rewrite or lint
+historical commits. Prefer squash merging with the PR title as the final commit
+subject. Repository merge settings and branch protections are configured
+separately; adding these workflows does not enable them.
+
+## Continuous Integration
+
+GitHub Actions runs on PRs and pushes to `main`:
+
+- **Python lint and unit tests**: Ruff lint/format checks and the complete unit suite.
+- **JavaScript typecheck and build**: workspace TypeScript checks and web/docs builds.
+- **Conventional PR title**: title validation on PR events, including title edits.
+
+CI uses Python 3.12, uv 0.8.10, Node 22, pnpm 9, and frozen lockfile installs.
+It requires no application secrets, running database, Redis, or parse service.
+Smoke tests and model evaluations remain separate because they need a live stack.
+Web/docs lint scripts are currently placeholders and are not represented as a
+passing frontend lint check.
+
+To reproduce the Python check environment without installing the full parser:
+
+```bash
+uv sync --frozen --package api
+uv run --no-sync ruff check .
+uv run --no-sync ruff format --check .
+HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 uv run --no-sync pytest tests/unit -q
+```
+
+The root development group includes Docling's chunking dependencies. Text-chunking
+unit tests use a small in-memory tokenizer and do not download pretrained models.
+
 ## Architecture
 
 Read `AGENTS.md` before changing backend or frontend structure. It documents
