@@ -42,6 +42,32 @@ class ChunkRepository:
             ).scalars()
         )
 
+    def list_unembedded_ids(self, store_file_id: UUID) -> list[UUID]:
+        return list(
+            self._s.scalars(
+                select(Chunk.id)
+                .where(Chunk.store_file_id == store_file_id, Chunk.embedding.is_(None))
+                .order_by(Chunk.id)
+            )
+        )
+
+    def lock_unembedded_by_ids(self, store_file_id: UUID, chunk_ids: Iterable[UUID]) -> list[Chunk]:
+        # A concurrent delivery waits here, then sees the committed embedding
+        # and skips the row. Each chunk decrements pending work only once.
+        return list(
+            self._s.scalars(
+                select(Chunk)
+                .where(
+                    Chunk.store_file_id == store_file_id,
+                    Chunk.id.in_(list(chunk_ids)),
+                    Chunk.embedding.is_(None),
+                )
+                .order_by(Chunk.id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+        )
+
     def list_by_file(
         self,
         project_id: UUID,

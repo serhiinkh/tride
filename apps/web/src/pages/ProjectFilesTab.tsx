@@ -25,7 +25,7 @@ import { FileRow, isEditableDirectUpload } from "@/components/FileRow";
 import { PageContainer } from "@/components/PageContainer";
 import { PageHeader } from "@/components/PageHeader";
 import { SimpleTextFileEditor } from "@/components/SimpleTextFileEditor";
-import { StatusBadge } from "@/components/StatusBadge";
+import { FileProcessingFeedback } from "@/components/files/FileProcessingFeedback";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -585,6 +585,8 @@ export function ProjectFilesTab() {
                 connectedFileEntries.map((entry) => (
                   <ConnectedFileRow
                     key={entry.item.id}
+                    projectId={projectId!}
+                    canRetry={canModify && !entry.item.ignored_at}
                     entry={entry}
                     isUpdating={
                       (ignoreConnectedItem.isPending &&
@@ -1007,11 +1009,15 @@ function ConnectedFolderRow({
 }
 
 function ConnectedFileRow({
+  projectId,
+  canRetry,
   entry,
   isUpdating,
   onIgnore,
   onRestore,
 }: {
+  projectId: string;
+  canRetry: boolean;
   entry: ConnectedSourceFileEntry;
   isUpdating: boolean;
   onIgnore: () => void;
@@ -1025,7 +1031,7 @@ function ConnectedFileRow({
   return (
     <div
       className={cn(
-        "group flex items-center gap-3 border-b border-border px-4 py-3 last:border-b-0 transition-colors hover:bg-muted/30",
+        "@container/file-row group flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border px-4 py-3 last:border-b-0 transition-colors hover:bg-muted/30",
         ignored && "opacity-65",
       )}
     >
@@ -1051,11 +1057,7 @@ function ConnectedFileRow({
           Ignored
         </Badge>
       )}
-      {attachment && (
-        <div className="shrink-0">
-          <StatusBadge status={attachment.status} />
-        </div>
-      )}
+      <FileProcessingFeedback projectId={projectId} file={file} canRetry={canRetry} />
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button
