@@ -40,6 +40,17 @@ must be restored before retrying. Retry does not restart connected-source sync.
 Archived files remain available for review and restore, but they should not
 drive normal search, chat, or MCP retrieval.
 
+## Automatic Tags
+
+Tride generates tags from each file's content after indexing. Tags appear
+beneath the file name and include its document category and relevant topics.
+Existing topic metadata is also shown, so files do not need to be uploaded again.
+
+The list shows two tags initially. Select **+N more** to see the rest, then
+**Show fewer** to collapse them. Tags are automatic and cannot be edited manually.
+New tag generation prefers relevant names already used in the project.
+Tags use sentence case and preserve common acronyms such as API and SQL.
+
 ## Editable Text Files
 
 Direct-upload text and Markdown files can be updated through suggested updates. Binary formats such as PDF and DOCX are proposal-only: Tride can show the suggested change, but it cannot safely rewrite the original binary document.

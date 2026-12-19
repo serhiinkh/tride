@@ -11,6 +11,7 @@ def test_connector_file_display_path_uses_synced_source_path() -> None:
     project_id = uuid4()
     file_id = uuid4()
     service = FileService.__new__(FileService)
+    service._topics_cache = {file_id: []}
 
     dto = service._to_dto(  # noqa: SLF001
         SimpleNamespace(
@@ -40,6 +41,7 @@ def test_root_direct_upload_still_displays_project_root() -> None:
     project_id = uuid4()
     file_id = uuid4()
     service = FileService.__new__(FileService)
+    service._topics_cache = {file_id: []}
 
     dto = service._to_dto(  # noqa: SLF001
         SimpleNamespace(

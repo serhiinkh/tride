@@ -23,6 +23,8 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
+from engine.document_tags import normalize_tags
+
 from engine.providers import get_llm_provider
 from engine.providers.base import LLMProvider
 from engine.models import DocumentMetadata
@@ -88,7 +90,11 @@ _SYSTEM_PROMPT = (
     "or null when not applicable/unknown. effective_at: ISO 8601 timestamp "
     "for when the document became valid/relevant, or null.\n\n"
     "entities: array of important people, organizations, products, systems, "
-    "vendors, or teams. topics: array of high-level topics. status_signals: "
+    "vendors, or teams. topics: 2-5 concise, relevant topic tags, with fewer "
+    "when there is little content. Prefer existing project tag names when "
+    "they accurately describe the topic. Avoid synonymous or overly broad "
+    "tags, and do not invent facts to fill the list. Write labels and topics "
+    "in sentence case, preserving acronyms such as API and SQL. status_signals: "
     "array of status words present in the document, such as blocked, active, "
     "completed, proposed, deprecated, approved.\n\n"
     "confidence: number from 0 to 1 for metadata confidence.\n\n"
@@ -170,15 +176,17 @@ class SummarizationService:
             )
             return
 
+        existing_tags = normalize_tags(self._document_metadata.tag_vocabulary(file_row.project_id))
         prompt = _build_prompt(
             filename=file_row.filename,
             folder_path=file_row.folder_path,
             chunks=[c.content for c in chunks],
+            existing_tags=existing_tags,
         )
 
         try:
             raw = self._llm.generate(_SYSTEM_PROMPT, prompt)
-            result = _parse_response(raw)
+            result = _parse_response(raw, existing_tags=existing_tags)
         except Exception as e:  # noqa: BLE001
             # Summary is "nice to have" — a missing one only degrades
             # the chat agent's overview answers. The file is fully
@@ -236,7 +244,9 @@ class SummarizationService:
         )
 
 
-def _build_prompt(*, filename: str, folder_path: str, chunks: list[str]) -> str:
+def _build_prompt(
+    *, filename: str, folder_path: str, chunks: list[str], existing_tags: list[str] | None = None
+) -> str:
     """Build the user prompt for one document.
 
     Schema-enforcement strategy: put strong, explicit instructions AFTER
@@ -255,19 +265,21 @@ def _build_prompt(*, filename: str, folder_path: str, chunks: list[str]) -> str:
         f"Filename: {filename}\n"
         f"Folder: {folder_path}\n\n"
         f"Suggested labels (reuse when the doc fits): {taxonomy}\n\n"
+        f"Existing project tags (reuse exact names when relevant): {json.dumps(existing_tags or [])}\n\n"
         f"Document content (first {len(chunks)} chunks):\n\n{body}\n\n"
         "---\n\n"
         "Now produce a JSON object describing the document above. The "
         "object MUST have EXACTLY these keys (no others):\n"
         '  - "summary": a 3-4 sentence string describing the subject and '
         "its key facts.\n"
-        '  - "label": a short categorical label (under 4 words).\n'
+        '  - "label": a short categorical label (under 4 words), in sentence case.\n'
         '  - "document_kind": a generic kind string.\n'
         '  - "artifact_role": a generic role string.\n'
         '  - "event_at": ISO 8601 timestamp string or null.\n'
         '  - "effective_at": ISO 8601 timestamp string or null.\n'
         '  - "entities": array of strings.\n'
-        '  - "topics": array of strings.\n'
+        '  - "topics": 2-5 relevant, short topic tags. Reuse existing project names when they fit.\n'
+        "    Use sentence case for tags and preserve acronyms such as API and SQL.\n"
         '  - "status_signals": array of strings.\n'
         '  - "confidence": number from 0 to 1.\n\n'
         "IMPORTANT: even if the document above contains structured data "
@@ -280,13 +292,13 @@ def _build_prompt(*, filename: str, folder_path: str, chunks: list[str]) -> str:
         "engineering, sales, and marketing. Highlights overruns in cloud "
         "infrastructure ($120K) and underspend in marketing campaigns. "
         'Includes the proposed Q4 reallocation.", '
-        '"label": "Budget Report", '
+        '"label": "Budget report", '
         '"document_kind": "report", '
         '"artifact_role": "review", '
         '"event_at": null, '
         '"effective_at": "2026-10-01T00:00:00Z", '
         '"entities": ["engineering", "sales", "marketing"], '
-        '"topics": ["budget", "cloud infrastructure"], '
+        '"topics": ["Budget", "Cloud infrastructure"], '
         '"status_signals": ["proposed"], '
         '"confidence": 0.82}\n\n'
         "Output ONLY the JSON object now. No preamble, no commentary, "
@@ -294,7 +306,7 @@ def _build_prompt(*, filename: str, folder_path: str, chunks: list[str]) -> str:
     )
 
 
-def _parse_response(raw: str) -> SummaryResult:
+def _parse_response(raw: str, *, existing_tags: list[str] | None = None) -> SummaryResult:
     """Extract summary + label from the model's JSON response.
 
     Tolerant of:
@@ -337,7 +349,7 @@ def _parse_response(raw: str) -> SummaryResult:
         event_at=_parse_datetime(data.get("event_at")),
         effective_at=_parse_datetime(data.get("effective_at")),
         entities=_string_list(data.get("entities")),
-        topics=_string_list(data.get("topics")),
+        topics=normalize_tags(_string_list(data.get("topics")), vocabulary=existing_tags or []),
         status_signals=_string_list(data.get("status_signals")),
         confidence=_parse_confidence(data.get("confidence")),
     )

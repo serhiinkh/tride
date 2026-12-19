@@ -20,7 +20,7 @@ import { NewFolderDialog } from "@/components/files/NewFolderDialog";
 import { RenameFileDialog } from "@/components/files/RenameFileDialog";
 import { RenameFolderDialog } from "@/components/files/RenameFolderDialog";
 import { SuggestedUpdatesPanel } from "@/components/files/SuggestedUpdatesPanel";
-import { LabelChip } from "@/components/files/LabelChip";
+import { FileTags } from "@/components/files/FileTags";
 import { FileRow, isEditableDirectUpload } from "@/components/FileRow";
 import { PageContainer } from "@/components/PageContainer";
 import { PageHeader } from "@/components/PageHeader";
@@ -64,6 +64,7 @@ import { useFolders } from "@/hooks/useFolders";
 import { useProject } from "@/hooks/useProjects";
 import { useRowSelection } from "@/hooks/useRowSelection";
 import { uploadDropped } from "@/lib/folderUpload";
+import { fileTags } from "@/lib/fileTags";
 import { cn, formatBytes, formatRelative } from "@/lib/utils";
 import {
   type ConnectedSource,
@@ -1040,18 +1041,14 @@ function ConnectedFileRow({
       </div>
       <div className="min-w-0 flex-1">
         <div className="truncate text-sm font-medium">{file.filename}</div>
-        <div className="mt-0.5 flex items-center gap-2 text-xs text-muted-foreground">
+        <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          <FileTags tags={fileTags(file)} summary={attachment?.summary} />
           <span>{formatBytes(file.byte_size)}</span>
           <span aria-hidden="true">·</span>
           <span>{ignored ? "Ignored file" : `Synced ${formatRelative(file.created_at)}`}</span>
         </div>
       </div>
 
-      {attachment?.label && (
-        <div className="shrink-0">
-          <LabelChip label={attachment.label} summary={attachment.summary} />
-        </div>
-      )}
       {ignored && (
         <Badge variant="secondary" className="shrink-0">
           Ignored

@@ -1033,6 +1033,13 @@
             "default": "direct_upload",
             "title": "Source Type",
             "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
           }
         },
         "required": [

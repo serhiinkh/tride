@@ -120,6 +120,8 @@ export type Attachment = {
 };
 
 export type ProjectFile = {
+  /** Automatic category and topic tags. Optional for older API versions. */
+  tags?: string[];
   id: string;
   project_id: string;
   folder_id: string | null;

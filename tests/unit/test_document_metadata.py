@@ -32,7 +32,7 @@ def test_parse_response_accepts_generic_document_metadata() -> None:
     assert parsed.event_at is not None
     assert parsed.event_at.isoformat() == "2026-06-03T12:12:00-03:00"
     assert parsed.entities == ["FieldSense", "Rahul Sahu"]
-    assert parsed.topics == ["deployment", "charts"]
+    assert parsed.topics == ["Deployment", "Charts"]
     assert parsed.status_signals == ["blocked"]
     assert parsed.confidence == 0.9
 

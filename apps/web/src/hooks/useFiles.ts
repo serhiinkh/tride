@@ -9,6 +9,7 @@ import {
   type FileUploadInput,
   type ProjectFile,
 } from "@/lib/api";
+import { fileRefreshInterval } from "@/lib/fileProcessing";
 
 type FilesScope = { folderId?: string; rootOnly?: boolean };
 
@@ -30,7 +31,8 @@ const fileTextKey = (projectId: string, fileId: string) =>
 /**
  * Lists files in a project, optionally scoped to a folder. Polls every 2s
  * while any attachment is `in_progress`, or every 10s for failed attachments
- * so a retry from another session becomes visible. Stops when all are ready.
+ * so a retry from another session becomes visible. A short refresh window
+ * after completion lets automatically generated summaries and tags arrive.
  */
 export function useFiles(projectId: string | undefined, scope: FilesScope = {}) {
   return useQuery<ProjectFile[], ApiError>({
@@ -40,12 +42,7 @@ export function useFiles(projectId: string | undefined, scope: FilesScope = {}) 
     refetchInterval: (query) => {
       const data = query.state.data;
       if (!data) return false;
-      const hasInFlight = data.some((f) =>
-        f.attachments.some((a) => a.status === "in_progress"),
-      );
-      if (hasInFlight) return 2000;
-      return data.some((file) => file.attachments.some((a) => a.status === "failed"))
-        ? 10000 : false;
+      return fileRefreshInterval(data);
     },
   });
 }
