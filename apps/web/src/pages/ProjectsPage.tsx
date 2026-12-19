@@ -11,6 +11,7 @@ import { useProjects } from "@/hooks/useProjects";
 export function ProjectsPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const { data: projects, isLoading, isError, error } = useProjects();
+  const isEmpty = !isLoading && !isError && !projects?.length;
 
   return (
     <PageContainer>
@@ -22,10 +23,12 @@ export function ProjectsPage() {
             Each project is a workspace for sources you can ask questions about.
           </p>
         </div>
-        <Button onClick={() => setCreateOpen(true)}>
-          <Plus className="mr-1.5 h-4 w-4" />
-          New project
-        </Button>
+        {!isEmpty && (
+          <Button onClick={() => setCreateOpen(true)}>
+            <Plus data-icon="inline-start" />
+            New project
+          </Button>
+        )}
       </div>
 
       {isLoading ? (

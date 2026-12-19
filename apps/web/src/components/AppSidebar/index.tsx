@@ -1,5 +1,6 @@
 import { PanelLeftClose, PanelLeftOpen, Plus } from "lucide-react";
 import { useState } from "react";
+import { useMatch } from "react-router-dom";
 
 import { CreateProjectDialog } from "@/components/CreateProjectDialog";
 import { ProjectSwitcher } from "@/components/AppSidebar/ProjectSwitcher";
@@ -23,6 +24,7 @@ type Props = {
  */
 export function AppSidebar({ open, onToggle }: Props) {
   const [createOpen, setCreateOpen] = useState(false);
+  const isProjectsPage = useMatch("/projects") !== null;
 
   if (!open) {
     return (
@@ -53,16 +55,18 @@ export function AppSidebar({ open, onToggle }: Props) {
           <span className="text-base font-semibold tracking-tight">Tride</span>
         </div>
         <div className="flex items-center gap-0.5">
-          <Button
-            variant="ghost"
-            size="icon"
-            className="size-7"
-            onClick={() => setCreateOpen(true)}
-            title="New project"
-            aria-label="New project"
-          >
-            <Plus className="size-4" />
-          </Button>
+          {!isProjectsPage && (
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-7"
+              onClick={() => setCreateOpen(true)}
+              title="New project"
+              aria-label="New project"
+            >
+              <Plus className="size-4" />
+            </Button>
+          )}
           <Button
             variant="ghost"
             size="icon"
