@@ -1,0 +1,9 @@
+{
+  "pages": [
+    "chat",
+    "search",
+    "agent-architecture",
+    "canonical-context"
+  ],
+  "title": "Knowledge"
+}

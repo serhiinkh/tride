@@ -1,0 +1,11 @@
+{
+  "pages": [
+    "local",
+    "environment",
+    "model-providers",
+    "runtime",
+    "cloud",
+    "repository"
+  ],
+  "title": "Operations"
+}

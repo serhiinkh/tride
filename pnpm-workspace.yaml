@@ -7,16 +7,4 @@ minimumReleaseAgeStrict: true
 
 overrides:
   # Remove vulnerable transitive versions until their parents update their ranges.
-  "katex@<0.18.2": "^0.19.1"
   "postcss-selector-parser@<6.1.5": "^6.1.5"
-  "minimatch@>=7.0.0 <11.0.8": "^11.0.8"
-  # Twoslash uses the TypeScript compiler API and currently supports TS 5/6.
-  "twoslash>typescript": "^6.0.3"
-  "twoslash>typescript:peer": "-"
-
-packageExtensions:
-  "twoslash@0.3.9":
-    dependencies:
-      typescript: "^6.0.3"
-patchedDependencies:
-  nextra-theme-docs@4.6.1: patches/nextra-theme-docs@4.6.1.patch

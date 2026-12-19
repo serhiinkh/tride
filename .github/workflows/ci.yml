@@ -37,6 +37,10 @@ jobs:
         run: uv run --no-sync ruff check .
       - name: Check Python formatting
         run: uv run --no-sync ruff format --check .
+      - name: Check documentation API schema
+        env:
+          INTERNAL_JOBS_ONLY: "false"
+        run: uv run --no-sync python scripts/export_openapi.py --check
       - name: Run unit tests
         run: uv run --no-sync pytest tests/unit -q
 

@@ -131,13 +131,28 @@ uvx --from pip-audit==2.10.1 pip-audit \
 
 Keep both lockfiles committed and use the repository's pinned pnpm version via
 Corepack. pnpm enforces a 24-hour minimum release age, including frozen installs;
-allow new releases to age instead of disabling the protection. A few transitive
-security overrides, a private TypeScript 6 compiler for Twoslash, and the Nextra
-layout patch are documented in [dependency maintenance](docs/DEPENDENCIES.md).
-Review and remove these workarounds when upstream supports the current versions.
+allow new releases to age instead of disabling the protection. The remaining transitive security override is documented in
+[dependency maintenance](docs/DEPENDENCIES.md). Review and remove it when its
+parent dependency supports the patched version.
 
 Scanners detect published dependency advisories. They do not prove application
 security or cover OS/container packages, external model images, or private code.
+
+## Documentation
+
+The Fumadocs site lives in `apps/docs`. Write MDX in `apps/docs/content/docs`;
+folder `meta.json` files control navigation. Keep existing page URLs when moving
+content. Architecture diagrams use Mermaid fences rendered to SVG during build.
+
+When API routes or DTOs change, refresh the checked-in REST schema:
+
+```bash
+make export-openapi
+```
+
+Commit `apps/docs/public/openapi.json` with the API change. CI checks the snapshot
+against the Python source. Docs builds use that local file and need no running
+API or database. See [the docs app guide](apps/docs/README.md).
 
 ## Architecture
 

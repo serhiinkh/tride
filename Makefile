@@ -1,4 +1,4 @@
-.PHONY: help install install-gcp gcp up down migrate reset-db seed-admin dev api worker web docs build typecheck lint skills smoke unit eval push push-parse push-inference push-embed push-private-inference deploy deploy-all deploy-api deploy-web deploy-parse deploy-inference deploy-embed apply-infra pause resume
+.PHONY: help install install-gcp gcp up down migrate reset-db seed-admin dev api worker web docs export-openapi build typecheck lint skills smoke unit eval push push-parse push-inference push-embed push-private-inference deploy deploy-all deploy-api deploy-web deploy-parse deploy-inference deploy-embed apply-infra pause resume
 
 # Local-only bootstrap admin used by `make seed-admin` and smoke/eval fixtures.
 # Override with TRIDE_ADMIN_EMAIL / TRIDE_ADMIN_PASSWORD in your shell or .env.
@@ -80,7 +80,8 @@ help:
 	@echo "  make api        Alias for make dev"
 	@echo "  make worker     Start the worker with autoreload"
 	@echo "  make web        Start Vite dev server on $(WEB_URL)"
-	@echo "  make docs       Start Nextra docs dev server on $(DOCS_URL)"
+	@echo "  make docs       Start Fumadocs dev server on $(DOCS_URL)"
+	@echo "  make export-openapi Export the API contract for the documentation"
 	@echo "  make build      pnpm turbo build"
 	@echo "  make typecheck  pnpm turbo typecheck"
 	@echo "  make lint       ruff check + ruff format --check"
@@ -161,7 +162,10 @@ web:
 	pnpm --filter @tride/web dev
 
 docs:
-	pnpm --filter @tride/docs dev
+	corepack pnpm --filter @tride/docs dev
+
+export-openapi:
+	INTERNAL_JOBS_ONLY=false uv run --package api python scripts/export_openapi.py
 
 build:
 	pnpm turbo build

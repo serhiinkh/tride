@@ -1,0 +1,16 @@
+@import 'tailwindcss';
+@import 'fumadocs-ui/css/neutral.css';
+@import 'fumadocs-ui/css/preset.css';
+@import 'fumadocs-openapi/css/preset.css';
+
+@source '../node_modules/fumadocs-ui/dist';
+
+
+@source '../node_modules/fumadocs-openapi/dist';
+
+.mermaid-diagram svg {
+  display: block;
+  height: auto;
+  min-width: 36rem;
+  width: 100%;
+}

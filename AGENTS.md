@@ -26,7 +26,7 @@ make migrate              # alembic upgrade head (run from python-packages/engin
 make dev                  # API on :18000 with autoreload (depends on: up, migrate)
 make worker               # Redis-queue worker
 make web                  # Vite dev server on :15173 (proxies /v1, /healthz, /_internal to :18000)
-make docs                 # Nextra docs dev server on :15174
+make docs                 # Fumadocs docs dev server on :15174
 make smoke                # Run smoke tests against the running stack (needs make dev + make worker)
 make eval                 # Run agent eval suite (curated questions + LLM-judge; needs make dev + a project)
 make typecheck            # turbo typecheck across JS workspace
