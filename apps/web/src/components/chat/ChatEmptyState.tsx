@@ -1,4 +1,3 @@
-import { ArrowUpRight, FilePlus2 } from "lucide-react";
 import { Link } from "react-router-dom";
 
 import { Button } from "@/components/ui/button";
@@ -34,9 +33,6 @@ export function ChatEmptyState({ projectId }: { projectId: string }) {
         </div>
         <Card>
           <CardHeader className="gap-3 space-y-0 p-6">
-            <div className="mb-1 flex size-10 items-center justify-center rounded-xl bg-muted text-muted-foreground">
-              <FilePlus2 className="size-5" aria-hidden="true" />
-            </div>
             <CardTitle><h2>Give your chat some context</h2></CardTitle>
             <CardDescription className="leading-relaxed">
               Add documents to build your project's knowledge. Upload files
@@ -47,7 +43,6 @@ export function ChatEmptyState({ projectId }: { projectId: string }) {
             <Button variant="outline" asChild>
               <Link to={`/projects/${projectId}/files`}>
                 Add files
-                <ArrowUpRight data-icon="inline-end" aria-hidden="true" />
               </Link>
             </Button>
           </CardFooter>

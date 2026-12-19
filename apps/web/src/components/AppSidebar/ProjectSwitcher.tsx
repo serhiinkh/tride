@@ -1,4 +1,4 @@
-import { Check, ChevronsUpDown, FolderKanban } from "lucide-react";
+import { Check, ChevronsUpDown } from "lucide-react";
 import { useNavigate, useParams } from "react-router-dom";
 
 import { Button } from "@/components/ui/button";
@@ -36,7 +36,6 @@ export function ProjectSwitcher() {
             className="w-full justify-between font-normal"
           >
             <span className="flex min-w-0 items-center gap-2">
-              <FolderKanban className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
               <span className="truncate">{label}</span>
             </span>
             <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />

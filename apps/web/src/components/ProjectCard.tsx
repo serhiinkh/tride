@@ -1,4 +1,4 @@
-import { MoreVertical, Trash2 } from "lucide-react";
+import { MoreVertical } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 
@@ -70,7 +70,7 @@ export function ProjectCard({ project }: { project: Project }) {
                     onSelect={() => setDeleteOpen(true)}
                     className="gap-2 text-destructive focus:text-destructive"
                   >
-                    <Trash2 />
+
                     Delete
                   </DropdownMenuItem>
                 </DropdownMenuGroup>
@@ -79,7 +79,6 @@ export function ProjectCard({ project }: { project: Project }) {
           </div>
         )}
       </Card>
-
       <DeleteProjectDialog
         project={project}
         open={deleteOpen}

@@ -1,10 +1,10 @@
 import { MessageSquarePlus } from "lucide-react";
-import { NavLink, useParams } from "react-router-dom";
+import { useParams } from "react-router-dom";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { useChats, useCreateChat } from "@/hooks/useChats";
-import { cn } from "@/lib/utils";
+import { SidebarChatRow } from "@/components/AppSidebar/SidebarChatRow";
 
 /** Project-scoped history; the API returns most recently updated chats first. */
 export function SidebarChats() {
@@ -45,19 +45,7 @@ export function SidebarChats() {
         ) : chats.data?.length ? (
           <ul className="flex flex-col gap-0.5">
             {chats.data.map((chat) => (
-              <li key={chat.id}>
-                <NavLink
-                  to={`/projects/${projectId}/chat/${chat.id}`}
-                  end
-                  title={chat.title}
-                  className={({ isActive }) => cn(
-                    "block truncate rounded px-2 py-2 text-sm transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-                    isActive ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
-                  )}
-                >
-                  {chat.title}
-                </NavLink>
-              </li>
+              <SidebarChatRow key={chat.id} projectId={projectId} chat={chat} />
             ))}
           </ul>
         ) : (

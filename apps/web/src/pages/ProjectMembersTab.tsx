@@ -1,4 +1,4 @@
-import { UserPlus, Users } from "lucide-react";
+import { UserPlus } from "lucide-react";
 import { useState } from "react";
 import { useParams } from "react-router-dom";
 
@@ -26,7 +26,7 @@ export function ProjectMembersTab() {
       <section className="space-y-3">
         <PageHeader
           title="Members"
-          description="People who can access this project. Owners can invite and remove members; members can upload files and search."
+          description="Manage who can access this project. Owners can add or remove members. Members can upload files and search."
           actions={
             canManage && (
               <Button size="sm" onClick={() => setAddOpen(true)}>
@@ -78,9 +78,6 @@ function EmptyMembers() {
   // but renders cleanly if it ever does.
   return (
     <Card className="flex flex-col items-center justify-center gap-3 p-12 text-center">
-      <div className="flex h-12 w-12 items-center justify-center rounded-full bg-primary/10 text-primary">
-        <Users className="h-6 w-6" />
-      </div>
       <p className="text-sm text-muted-foreground">No members yet.</p>
     </Card>
   );

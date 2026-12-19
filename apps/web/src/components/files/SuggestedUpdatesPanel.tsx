@@ -1,16 +1,5 @@
 import { applyPatch, parsePatch } from "diff";
-import {
-  Check,
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  FileText,
-  Folder,
-  GitPullRequest,
-  Info,
-  Loader2,
-  X,
-} from "lucide-react";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, FileText, Folder, Info, Loader2, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import ReactDiffViewer, {
   DiffMethod,
@@ -126,7 +115,6 @@ export function SuggestedUpdatesPanel({ projectId, files }: Props) {
         <AccordionItem value="suggested-updates" className="border-b-0">
           <AccordionTrigger className="px-4 py-3 hover:no-underline">
             <div className="flex min-w-0 items-center gap-3 text-left">
-              <GitPullRequest className="size-4 shrink-0 text-muted-foreground" />
               <div className="min-w-0">
                 <h2 className="text-sm font-semibold text-foreground">
                   Suggested Updates
@@ -136,7 +124,6 @@ export function SuggestedUpdatesPanel({ projectId, files }: Props) {
                 </p>
               </div>
             </div>
-
           </AccordionTrigger>
           <AccordionContent className="p-0">
             <div
@@ -395,7 +382,6 @@ function SuggestedUpdateReview({
             <ReasonForUpdate item={item} />
           </div>
         </div>
-
         <div className="flex shrink-0 flex-wrap items-center gap-2">
           <Button
             type="button"
@@ -424,7 +410,6 @@ function SuggestedUpdateReview({
           </Button>
         </div>
       </div>
-
       <SuggestedUpdateDiff projectId={projectId} item={item} file={file} />
     </section>
   );
@@ -509,10 +494,10 @@ function SuggestedUpdateDiff({
   if (patched == null) {
     const banner =
       fallbackReason === "no_content"
-        ? "Current file content is not available; showing raw patch."
+        ? "Current file content is unavailable. Showing the original patch instead."
         : fallbackReason === "malformed_patch"
-          ? "Patch could not be parsed (likely a legacy or malformed record); showing raw patch."
-          : "Patch was created against a different version of this file and no longer applies cleanly; showing raw patch.";
+          ? "This patch could not be read. Showing the original patch instead."
+          : "This patch no longer matches the current file. Showing the original patch instead.";
     return (
       <div className="min-w-0 flex-1 overflow-hidden" aria-label={file?.filename}>
         <div className="border-b bg-muted/30 px-3 py-2 text-xs text-muted-foreground">

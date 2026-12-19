@@ -1,12 +1,10 @@
-import { Monitor, Moon, Sun } from "lucide-react";
-
 import { useTheme, type Theme } from "@/components/ThemeProvider";
 import { cn } from "@/lib/utils";
 
-const OPTIONS: { value: Theme; label: string; Icon: typeof Sun }[] = [
-  { value: "light", label: "Light", Icon: Sun },
-  { value: "dark", label: "Dark", Icon: Moon },
-  { value: "system", label: "System", Icon: Monitor },
+const OPTIONS: { value: Theme; label: string }[] = [
+  { value: "light", label: "Light" },
+  { value: "dark", label: "Dark" },
+  { value: "system", label: "System" },
 ];
 
 /**
@@ -21,7 +19,7 @@ export function ThemeToggle() {
       aria-label="Theme"
       className="grid grid-cols-3 gap-1 rounded-md border border-border bg-background p-1"
     >
-      {OPTIONS.map(({ value, label, Icon }) => {
+      {OPTIONS.map(({ value, label }) => {
         const active = theme === value;
         return (
           <button
@@ -38,7 +36,6 @@ export function ThemeToggle() {
                 : "text-muted-foreground hover:text-foreground",
             )}
           >
-            <Icon className="h-3.5 w-3.5" />
             <span>{label}</span>
           </button>
         );

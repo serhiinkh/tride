@@ -65,6 +65,11 @@ export function useDeleteChat(projectId: string) {
   return useMutation<void, ApiError, string>({
     mutationFn: (chatId) => api.chats.delete(projectId, chatId),
     onSuccess: (_, chatId) => {
+      // Remove it immediately so the chat index cannot resume a deleted chat
+      // while the refreshed list is still in flight.
+      qc.setQueryData<Chat[]>(chatsKey(projectId), (chats) =>
+        chats?.filter((chat) => chat.id !== chatId),
+      );
       qc.invalidateQueries({ queryKey: chatsKey(projectId) });
       qc.removeQueries({ queryKey: chatKey(projectId, chatId) });
     },

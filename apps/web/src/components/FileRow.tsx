@@ -1,13 +1,4 @@
-import {
-  Archive,
-  FileText,
-  FilePenLine,
-  FolderInput,
-  MoreVertical,
-  Pencil,
-  RotateCcw,
-  Trash2,
-} from "lucide-react";
+import { FileText, MoreVertical } from "lucide-react";
 import { useState } from "react";
 import type { MouseEvent as ReactMouseEvent } from "react";
 
@@ -104,7 +95,6 @@ export function FileRow({
         <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
           <FileText className="h-4 w-4" />
         </div>
-
         <div className="min-w-0 flex-1">
           <div className="truncate text-sm font-medium">{file.filename}</div>
           <div className="mt-0.5 flex items-center gap-2 text-xs text-muted-foreground">
@@ -161,7 +151,7 @@ export function FileRow({
                 }}
                 className="gap-2"
               >
-                <Pencil className="h-4 w-4" />
+
                 Rename
               </DropdownMenuItem>
               <DropdownMenuItem
@@ -171,7 +161,7 @@ export function FileRow({
                 }}
                 className="gap-2"
               >
-                <FolderInput className="h-4 w-4" />
+
                 Move to
               </DropdownMenuItem>
               {editable && (
@@ -182,7 +172,7 @@ export function FileRow({
                   }}
                   className="gap-2"
                 >
-                  <FilePenLine className="h-4 w-4" />
+
                   Edit
                 </DropdownMenuItem>
               )}
@@ -193,11 +183,7 @@ export function FileRow({
                 }}
                 className="gap-2"
               >
-                {archived ? (
-                  <RotateCcw className="h-4 w-4" />
-                ) : (
-                  <Archive className="h-4 w-4" />
-                )}
+
                 {archived ? "Restore" : "Archive"}
               </DropdownMenuItem>
               <DropdownMenuItem
@@ -207,14 +193,13 @@ export function FileRow({
                 }}
                 className="gap-2 text-destructive focus:text-destructive"
               >
-                <Trash2 className="h-4 w-4" />
+
                 Delete
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         )}
       </div>
-
       <DeleteFileDialog
         projectId={projectId}
         file={file}

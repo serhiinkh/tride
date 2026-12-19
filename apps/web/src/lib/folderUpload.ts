@@ -73,7 +73,7 @@ export async function uploadDropped(
   if (count === 0) {
     if (skipped.length > 0) {
       toast.error(
-        `Nothing uploaded — ${skipped.length} unsupported file${skipped.length === 1 ? "" : "s"}`,
+        `No files uploaded. Skipped ${skipped.length} unsupported file${skipped.length === 1 ? "" : "s"}.`,
         { description: unsupportedSkipDescription(skipped) },
       );
     } else {
@@ -253,7 +253,7 @@ export async function uploadFiles(
   if (allowed.length === 0) {
     if (skipped.length > 0) {
       toast.error(
-        `Nothing uploaded — ${skipped.length} unsupported file${skipped.length === 1 ? "" : "s"}`,
+        `No files uploaded. Skipped ${skipped.length} unsupported file${skipped.length === 1 ? "" : "s"}.`,
         { description: unsupportedSkipDescription(skipped) },
       );
     }
@@ -312,7 +312,7 @@ export async function uploadFolderFiles(
   if (allowed.length === 0) {
     if (skipped.length > 0) {
       toast.error(
-        `Nothing uploaded — ${skipped.length} unsupported file${skipped.length === 1 ? "" : "s"}`,
+        `No files uploaded. Skipped ${skipped.length} unsupported file${skipped.length === 1 ? "" : "s"}.`,
         { description: unsupportedSkipDescription(skipped) },
       );
     }

@@ -1,22 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import {
-  CheckCircle2,
-  CheckSquare,
-  ChevronRight,
-  Cloud,
-  EyeOff,
-  ExternalLink,
-  FileText,
-  Folder as FolderIcon,
-  Loader2,
-  MoreVertical,
-  RefreshCw,
-  RotateCcw,
-  Trash2,
-  Unplug,
-  X,
-  XCircle,
-} from "lucide-react";
+import { CheckCircle2, CheckSquare, ChevronRight, Cloud, FileText, Folder as FolderIcon, Loader2, MoreVertical, Trash2, X, XCircle } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
@@ -739,9 +722,6 @@ export function ProjectFilesTab() {
 function EmptyFolder({ canUpload }: { canUpload: boolean }) {
   return (
     <Card className="flex flex-col items-center justify-center gap-3 p-12 text-center">
-      <div className="flex size-12 items-center justify-center rounded-full bg-muted text-muted-foreground">
-        <FileText className="size-6" />
-      </div>
       <div>
         <h3 className="text-base font-semibold">No data here yet</h3>
         <p className="mt-1 text-sm text-muted-foreground">
@@ -847,7 +827,7 @@ function ConnectedSourceRootRow({
                 rel="noreferrer"
                 onClick={(e) => e.stopPropagation()}
               >
-                <ExternalLink className="size-3.5" />
+
                 Open in Drive
               </a>
             </DropdownMenuItem>
@@ -860,7 +840,7 @@ function ConnectedSourceRootRow({
             }}
             className="gap-2"
           >
-            <RefreshCw className="size-3.5" />
+
             Sync
           </DropdownMenuItem>
           <DropdownMenuItem
@@ -871,7 +851,7 @@ function ConnectedSourceRootRow({
             }}
             className="gap-2 text-destructive focus:text-destructive"
           >
-            <Unplug className="size-3.5" />
+
             Disconnect
           </DropdownMenuItem>
         </DropdownMenuContent>
@@ -953,7 +933,7 @@ function ConnectedFolderRow({
               rel="noreferrer"
               onClick={(e) => e.stopPropagation()}
             >
-              <ExternalLink className="size-3.5" />
+
               Open in Drive
             </a>
           </DropdownMenuItem>
@@ -966,7 +946,7 @@ function ConnectedFolderRow({
               }}
               className="gap-2"
             >
-              <RotateCcw className="size-3.5" />
+
               Restore sync
             </DropdownMenuItem>
           ) : (
@@ -978,7 +958,7 @@ function ConnectedFolderRow({
               }}
               className="gap-2 text-destructive focus:text-destructive"
             >
-              <EyeOff className="size-3.5" />
+
               Ignore folder
             </DropdownMenuItem>
           )}
@@ -1063,7 +1043,7 @@ function ConnectedFileRow({
                 rel="noreferrer"
                 onClick={(e) => e.stopPropagation()}
               >
-                <ExternalLink className="size-3.5" />
+
                 Open in Drive
               </a>
             </DropdownMenuItem>
@@ -1077,7 +1057,7 @@ function ConnectedFileRow({
               }}
               className="gap-2"
             >
-              <RotateCcw className="size-3.5" />
+
               Restore sync
             </DropdownMenuItem>
           ) : (
@@ -1089,7 +1069,7 @@ function ConnectedFileRow({
               }}
               className="gap-2 text-destructive focus:text-destructive"
             >
-              <EyeOff className="size-3.5" />
+
               Ignore file
             </DropdownMenuItem>
           )}

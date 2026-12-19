@@ -1,12 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import {
-  ChevronDown,
-  FileText,
-  FolderPlus,
-  FolderUp,
-  Plus,
-  Upload,
-} from "lucide-react";
+import { ChevronDown, Plus } from "lucide-react";
 import {
   type ChangeEvent,
   type FormEvent,
@@ -176,7 +169,6 @@ export function DataNewMenu({
         disabled={busy}
         {...directoryInputProps}
       />
-
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button size="sm" disabled={busy}>
@@ -188,31 +180,30 @@ export function DataNewMenu({
         <DropdownMenuContent align="end" className="w-44">
           <DropdownMenuGroup>
             <DropdownMenuItem onSelect={onNewFolder} className="gap-2">
-              <FolderPlus className="size-4" />
+
               New folder
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={() => setNewFileOpen(true)} className="gap-2">
-              <FileText className="size-4" />
+
               New file
             </DropdownMenuItem>
             <DropdownMenuItem
               onSelect={() => fileInputRef.current?.click()}
               className="gap-2"
             >
-              <Upload className="size-4" />
+
               File upload
             </DropdownMenuItem>
             <DropdownMenuItem
               onSelect={() => folderInputRef.current?.click()}
               className="gap-2"
             >
-              <FolderUp className="size-4" />
+
               Folder upload
             </DropdownMenuItem>
           </DropdownMenuGroup>
         </DropdownMenuContent>
       </DropdownMenu>
-
       <Dialog
         open={newFileOpen}
         onOpenChange={(open) => {
@@ -225,7 +216,6 @@ export function DataNewMenu({
           <DialogHeader>
             <DialogTitle>New file</DialogTitle>
           </DialogHeader>
-
           <form onSubmit={createTextFile} className="flex flex-col gap-4">
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="new-file-name">Name</Label>
@@ -262,7 +252,6 @@ export function DataNewMenu({
                 <p className="text-xs text-destructive">{newFileError}</p>
               )}
             </div>
-
             <DialogFooter>
               <Button
                 type="button"

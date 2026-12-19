@@ -1,12 +1,3 @@
-import {
-  BarChart3,
-  FileText,
-  FolderPlus,
-  MessageSquare,
-  PieChart,
-  TrendingUp,
-  type LucideIcon,
-} from "lucide-react";
 import { type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 
@@ -18,7 +9,6 @@ import {
   EmptyContent,
   EmptyDescription,
   EmptyHeader,
-  EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
 import { useChats } from "@/hooks/useChats";
@@ -106,7 +96,6 @@ export function DashboardPage() {
         {isEmpty ? (
           <Empty className="border py-12">
             <EmptyHeader>
-              <EmptyMedia><FolderPlus aria-hidden="true" /></EmptyMedia>
               <EmptyTitle>Start with your first source</EmptyTitle>
               <EmptyDescription>
                 Add documents to build your project's knowledge. Once they're
@@ -116,7 +105,6 @@ export function DashboardPage() {
             <EmptyContent>
               <Button asChild>
                 <Link to={`/projects/${project.data.slug}/files`}>
-                  <FolderPlus data-icon="inline-start" aria-hidden="true" />
                   Add sources
                 </Link>
               </Button>
@@ -127,35 +115,30 @@ export function DashboardPage() {
             <ChartCard
               title="Knowledge Base Growth Over Time"
               description={`${activeProjectFiles.length} active file${plural(activeProjectFiles.length)}`}
-              icon={TrendingUp}
             >
               <VerticalBarChart data={fileGrowth} emptyLabel="No file growth yet" />
             </ChartCard>
             <ChartCard
               title="Chat Activity Trend"
               description={`${chats.data?.length ?? 0} total chat${plural(chats.data?.length ?? 0)}`}
-              icon={BarChart3}
             >
               <VerticalBarChart data={chatTrend} emptyLabel="No chat activity yet" />
             </ChartCard>
             <ChartCard
               title="Knowledge Categories"
               description="Based on generated file labels"
-              icon={FileText}
             >
               <HorizontalBarChart data={categoryData} emptyLabel="No labels generated yet" />
             </ChartCard>
             <ChartCard
               title="File Age Status"
               description="Based on when files were added to this project"
-              icon={PieChart}
             >
               <FreshnessChart data={freshness} />
             </ChartCard>
             <ChartCard
               title="Assistant Coverage"
               description="Files available to answer project questions"
-              icon={MessageSquare}
             >
               <HorizontalBarChart
                 data={assistantCoverage(activeProjectFiles)}
@@ -172,12 +155,10 @@ export function DashboardPage() {
 function ChartCard({
   title,
   description,
-  icon: Icon,
   children,
 }: {
   title: string;
   description: string;
-  icon: LucideIcon;
   children: ReactNode;
 }) {
   return (
@@ -186,9 +167,6 @@ function ChartCard({
         <div>
           <h2 className="text-sm font-semibold tracking-tight">{title}</h2>
           <p className="mt-1 text-xs text-muted-foreground">{description}</p>
-        </div>
-        <div className="flex size-8 shrink-0 items-center justify-center rounded-md border bg-muted/30 text-muted-foreground">
-          <Icon className="size-4" />
         </div>
       </div>
       {children}

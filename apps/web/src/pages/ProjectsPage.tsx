@@ -1,4 +1,4 @@
-import { FolderPlus, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import { useState } from "react";
 
 import { CreateProjectDialog } from "@/components/CreateProjectDialog";
@@ -48,7 +48,6 @@ export function ProjectsPage() {
           ))}
         </div>
       )}
-
       <CreateProjectDialog open={createOpen} onOpenChange={setCreateOpen} />
     </div>
     </PageContainer>
@@ -58,9 +57,6 @@ export function ProjectsPage() {
 function EmptyState({ onCreate }: { onCreate: () => void }) {
   return (
     <Card className="flex flex-col items-center justify-center gap-3 p-12 text-center">
-      <div className="flex h-12 w-12 items-center justify-center rounded-full bg-primary/10 text-primary">
-        <FolderPlus className="h-6 w-6" />
-      </div>
       <div>
         <h2 className="text-base font-semibold">No projects yet</h2>
         <p className="mt-1 text-sm text-muted-foreground">
@@ -68,7 +64,7 @@ function EmptyState({ onCreate }: { onCreate: () => void }) {
         </p>
       </div>
       <Button onClick={onCreate} className="mt-2">
-        <Plus className="mr-1.5 h-4 w-4" />
+
         New project
       </Button>
     </Card>

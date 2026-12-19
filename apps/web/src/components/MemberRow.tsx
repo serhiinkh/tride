@@ -1,4 +1,4 @@
-import { MailPlus, MoreVertical, UserMinus } from "lucide-react";
+import { MoreVertical } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -61,7 +61,6 @@ export function MemberRow({ projectId, member, currentUserId, canRemove }: Props
       <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 font-medium text-primary">
         {initial}
       </div>
-
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2 truncate text-sm font-medium">
           {member.name || member.email}
@@ -127,7 +126,7 @@ export function MemberRow({ projectId, member, currentUserId, canRemove }: Props
                 disabled={resend.isPending}
                 className="gap-2"
               >
-                <MailPlus className="h-4 w-4" />
+
                 Resend invite link
               </DropdownMenuItem>
             )}
@@ -137,7 +136,7 @@ export function MemberRow({ projectId, member, currentUserId, canRemove }: Props
                 onSelect={onRemove}
                 className="gap-2 text-destructive focus:text-destructive"
               >
-                <UserMinus className="h-4 w-4" />
+
                 Remove from project
               </DropdownMenuItem>
             )}

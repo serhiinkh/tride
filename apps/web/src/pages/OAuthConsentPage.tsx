@@ -1,4 +1,3 @@
-import { ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import { useParams } from "react-router-dom";
 import { toast } from "sonner";
@@ -54,9 +53,6 @@ export function OAuthConsentPage() {
     <div className="flex min-h-screen items-center justify-center bg-background p-6">
       <Card className="w-full max-w-xl p-6">
         <div className="flex items-start gap-3">
-          <div className="flex size-10 items-center justify-center rounded-md border bg-muted/30">
-            <ShieldCheck data-icon="inline-start" />
-          </div>
           <div>
             <h1 className="text-lg font-semibold tracking-tight">Authorize MCP access</h1>
             <p className="mt-1 text-sm text-muted-foreground">
@@ -64,7 +60,6 @@ export function OAuthConsentPage() {
             </p>
           </div>
         </div>
-
         <div className="mt-6 flex flex-col gap-3">
           <div>
             <p className="text-xs font-medium text-muted-foreground">Scopes</p>
@@ -76,7 +71,6 @@ export function OAuthConsentPage() {
               ))}
             </div>
           </div>
-
           <div>
             <p className="text-xs font-medium text-muted-foreground">Project</p>
             <div className="mt-2 flex flex-col gap-2">
@@ -109,7 +103,6 @@ export function OAuthConsentPage() {
             </div>
           </div>
         </div>
-
         <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
           <Button
             type="button"
