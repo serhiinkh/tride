@@ -30,6 +30,13 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyTitle,
+} from "@/components/ui/empty";
+import {
   Dialog,
   DialogContent,
   DialogDescription,
@@ -52,6 +59,7 @@ import {
   useSyncConnectedSource,
 } from "@/hooks/useConnectedSources";
 import { useFiles, useUpdateFileMetadata } from "@/hooks/useFiles";
+import { useFilePickerUpload } from "@/hooks/useFilePickerUpload";
 import { useFolders } from "@/hooks/useFolders";
 import { useProject } from "@/hooks/useProjects";
 import { useRowSelection } from "@/hooks/useRowSelection";
@@ -80,6 +88,7 @@ export function ProjectFilesTab() {
   const qc = useQueryClient();
   const navigate = useNavigate();
   const project = useProject(projectId);
+  const fileUpload = useFilePickerUpload(projectId, folderId);
   const folders = useFolders(projectId);
   const connectedSources = useConnectedSources(projectId);
   const connectedBrowser = useConnectedSourceItems(
@@ -361,6 +370,14 @@ export function ProjectFilesTab() {
 
   return (
     <PageContainer className="scrollbar-thin scrollbar-stable">
+      <input
+        ref={fileUpload.inputRef}
+        type="file"
+        multiple
+        className="hidden"
+        onChange={fileUpload.onChange}
+        disabled={fileUpload.busy || !canModify || isConnectedView}
+      />
       <DropZone onDrop={onDrop} disabled={!canModify || isConnectedView}>
         <section className="flex flex-col gap-3">
           <PageHeader
@@ -373,6 +390,8 @@ export function ProjectFilesTab() {
                   folderId={folderId}
                   onNewFolder={() => setNewFolderOpen(true)}
                   onCreatedTextFile={setEditTarget}
+                  onUploadFiles={fileUpload.open}
+                  uploadingFiles={fileUpload.busy}
                 />
               )
             }
@@ -479,7 +498,11 @@ export function ProjectFilesTab() {
               </p>
             </Card>
           ) : !hasContent ? (
-            <EmptyFolder canUpload={canModify && !isConnectedView} />
+            <EmptyFolder
+              canUpload={canModify && !isConnectedView && !!projectId}
+              onUpload={fileUpload.open}
+              uploading={fileUpload.busy}
+            />
           ) : (
             <Card className="overflow-hidden p-0">
               {isConnectedView
@@ -719,18 +742,33 @@ export function ProjectFilesTab() {
   );
 }
 
-function EmptyFolder({ canUpload }: { canUpload: boolean }) {
+function EmptyFolder({
+  canUpload,
+  onUpload,
+  uploading,
+}: {
+  canUpload: boolean;
+  onUpload: () => void;
+  uploading: boolean;
+}) {
   return (
-    <Card className="flex flex-col items-center justify-center gap-3 p-12 text-center">
-      <div>
-        <h3 className="text-base font-semibold">No data here yet</h3>
-        <p className="mt-1 text-sm text-muted-foreground">
+    <Empty className="border py-12">
+      <EmptyHeader>
+        <EmptyTitle>{canUpload ? "Add files to your project" : "No data here yet"}</EmptyTitle>
+        <EmptyDescription>
           {canUpload
-            ? "Drop files or folders anywhere here to upload."
+            ? "Upload files to give your chats useful context. You can also drag files or folders here."
             : "Ask a project owner to add some files."}
-        </p>
-      </div>
-    </Card>
+        </EmptyDescription>
+      </EmptyHeader>
+      {canUpload && (
+        <EmptyContent>
+          <Button type="button" onClick={onUpload} disabled={uploading}>
+            {uploading ? "Uploading…" : "Upload files"}
+          </Button>
+        </EmptyContent>
+      )}
+    </Empty>
   );
 }
 

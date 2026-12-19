@@ -35,13 +35,15 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { api, type ProjectFile } from "@/lib/api";
-import { uploadFiles, uploadFolderFiles } from "@/lib/folderUpload";
+import { uploadFolderFiles } from "@/lib/folderUpload";
 
 type Props = {
   projectId: string;
   folderId?: string;
   onNewFolder: () => void;
   onCreatedTextFile: (file: ProjectFile) => void;
+  onUploadFiles: () => void;
+  uploadingFiles: boolean;
 };
 
 type TextFileExtension = ".md" | ".txt";
@@ -56,11 +58,13 @@ export function DataNewMenu({
   folderId,
   onNewFolder,
   onCreatedTextFile,
+  onUploadFiles,
+  uploadingFiles,
 }: Props) {
   const qc = useQueryClient();
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
-  const [busy, setBusy] = useState(false);
+  const [working, setWorking] = useState(false);
+  const busy = working || uploadingFiles;
   const [newFileOpen, setNewFileOpen] = useState(false);
   const [newFileName, setNewFileName] = useState("Untitled");
   const [newFileExtension, setNewFileExtension] =
@@ -69,29 +73,12 @@ export function DataNewMenu({
 
   const currentFolderId = folderId ?? null;
 
-  const onFilePick = async (e: ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files ? Array.from(e.target.files) : [];
-    e.target.value = "";
-    if (files.length === 0) return;
-
-    setBusy(true);
-    try {
-      await uploadFiles(files, projectId, currentFolderId, qc);
-    } catch (err) {
-      toast.error("Upload failed", {
-        description: err instanceof Error ? err.message : String(err),
-      });
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const onFolderPick = async (e: ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files ? Array.from(e.target.files) : [];
     e.target.value = "";
     if (files.length === 0) return;
 
-    setBusy(true);
+    setWorking(true);
     try {
       await uploadFolderFiles(files, projectId, currentFolderId, qc);
     } catch (err) {
@@ -99,7 +86,7 @@ export function DataNewMenu({
         description: err instanceof Error ? err.message : String(err),
       });
     } finally {
-      setBusy(false);
+      setWorking(false);
     }
   };
 
@@ -123,7 +110,7 @@ export function DataNewMenu({
     }
     const filename = `${basename}${newFileExtension}`;
 
-    setBusy(true);
+    setWorking(true);
     setNewFileError(null);
     try {
       const file = new File(
@@ -146,20 +133,12 @@ export function DataNewMenu({
         description: err instanceof Error ? err.message : String(err),
       });
     } finally {
-      setBusy(false);
+      setWorking(false);
     }
   };
 
   return (
     <>
-      <input
-        ref={fileInputRef}
-        type="file"
-        multiple
-        className="hidden"
-        onChange={onFilePick}
-        disabled={busy}
-      />
       <input
         ref={folderInputRef}
         type="file"
@@ -188,18 +167,18 @@ export function DataNewMenu({
               New file
             </DropdownMenuItem>
             <DropdownMenuItem
-              onSelect={() => fileInputRef.current?.click()}
+              onSelect={onUploadFiles}
               className="gap-2"
             >
 
-              File upload
+              Upload files
             </DropdownMenuItem>
             <DropdownMenuItem
               onSelect={() => folderInputRef.current?.click()}
               className="gap-2"
             >
 
-              Folder upload
+              Upload folder
             </DropdownMenuItem>
           </DropdownMenuGroup>
         </DropdownMenuContent>
