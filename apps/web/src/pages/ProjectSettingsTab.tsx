@@ -1,8 +1,9 @@
 import { zodResolver } from "@hookform/resolvers/zod";
+import { MoreVertical } from "lucide-react";
 
 import { forwardRef, useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
-import { useLocation, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
 import { z } from "zod";
 
@@ -22,6 +23,12 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -303,12 +310,12 @@ export function ProjectSettingsTab() {
                 revokingClientId={revokeConnectedApp.variables?.clientId}
                 isRevoking={revokeConnectedApp.isPending}
                 onRevoke={(app) =>
-                  revokeConnectedApp.mutate(
+                  revokeConnectedApp.mutateAsync(
                     { clientId: app.client_id, projectId: app.project_id },
                     {
-                      onSuccess: () => toast.success("Connected app revoked"),
+                      onSuccess: () => toast.success("App access revoked"),
                       onError: (err) =>
-                        toast.error("Could not revoke app", { description: err.message }),
+                        toast.error("Could not revoke access", { description: err.message }),
                     },
                   )
                 }
@@ -410,7 +417,7 @@ function ConnectedSourcesCard({
           : "Google Drive folders connected",
         {
           description:
-            "Sync is queued. Files will appear in Data after the worker finishes syncing.",
+            "Sync is queued. Files will appear in Data after syncing finishes.",
         },
       );
     } catch (err) {
@@ -428,27 +435,24 @@ function ConnectedSourcesCard({
   };
 
   return (
-    <Card className="p-6">
-      <div className="flex items-start gap-3">
+    <section className="space-y-4" aria-labelledby="sources-heading">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-base font-semibold">Connected sources</h2>
+          <h2 id="sources-heading" className="text-base font-semibold">Sources</h2>
           <p className="mt-0.5 text-xs text-muted-foreground">
             External folders synced into this project.
           </p>
         </div>
-      </div>
-      <div className="mt-5 rounded-md border bg-muted/10 p-4">
         <Button
           type="button"
-          className="h-10"
+          size="sm"
           disabled={isConnectingGoogleDrive}
           onClick={connect}
         >
-
-          {isConnectingGoogleDrive ? "Connecting..." : "Connect Google Drive"}
+          {isConnectingGoogleDrive ? "Connecting…" : "Connect Google Drive"}
         </Button>
       </div>
-      <div className="mt-4 overflow-hidden rounded-md border">
+      <Card className="overflow-hidden p-0">
         {isLoading ? (
           <div className="h-24 animate-pulse bg-muted/20" />
         ) : isError ? (
@@ -456,16 +460,19 @@ function ConnectedSourcesCard({
             Failed to load connected sources: {errorMessage ?? "unknown error"}
           </p>
         ) : sources.length === 0 ? (
-          <p className="p-4 text-sm text-muted-foreground">
-            No connected sources for this project.
-          </p>
+          <div className="space-y-1 p-6">
+            <p className="text-sm font-medium">No connected sources</p>
+            <p className="text-xs text-muted-foreground">
+              Connect Google Drive folders to make their files available in project chat.
+            </p>
+          </div>
         ) : (
           sources.map((source) => (
             <div
               key={source.id}
               className="flex flex-col gap-3 border-b p-4 last:border-b-0 lg:flex-row lg:items-center lg:justify-between"
             >
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <p className="truncate text-sm font-medium">
                     {source.display_name}
@@ -475,8 +482,8 @@ function ConnectedSourcesCard({
                 <p className="mt-1 text-xs text-muted-foreground">
                   Google Drive
                   {source.last_sync_at
-                    ? ` · Synced ${formatRelative(source.last_sync_at)}`
-                    : " · Not synced yet"}
+                    ? ` · Last synced ${formatRelative(source.last_sync_at)}`
+                    : " · No successful sync yet"}
                 </p>
                 {source.last_error && (
                   <p className="mt-1 line-clamp-2 text-xs text-destructive">
@@ -484,19 +491,21 @@ function ConnectedSourcesCard({
                   </p>
                 )}
               </div>
-              <div className="flex flex-wrap gap-2">
+              <div className="flex shrink-0 flex-wrap items-center gap-2">
+                <Button asChild variant="ghost" size="sm">
+                  <Link to={`/projects/${projectId}/files/c/${source.id}`}>View files</Link>
+                </Button>
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
-                  className="h-9"
-                  disabled={syncSource.isPending && syncSource.variables === source.id}
+                  disabled={source.status === "syncing" || (syncSource.isPending && syncSource.variables === source.id)}
                   onClick={() =>
                     syncSource.mutate(source.id, {
                       onSuccess: () =>
                         toast.success("Sync queued", {
                           description:
-                            "Files and folders will update when the worker finishes.",
+                            "Files and folders will update when syncing finishes.",
                         }),
                       onError: (err) =>
                         toast.error("Could not queue sync", {
@@ -505,28 +514,28 @@ function ConnectedSourcesCard({
                     })
                   }
                 >
-
-                  Sync
+                  {source.status === "syncing" || (syncSource.isPending && syncSource.variables === source.id)
+                    ? "Syncing…" : "Sync now"}
                 </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="h-9"
-                  disabled={
-                    disconnectSource.isPending &&
-                    disconnectSource.variables === source.id
-                  }
-                  onClick={() => setDisconnectTarget(source)}
-                >
-
-                  Disconnect
-                </Button>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button type="button" variant="ghost" size="icon"
+                      className="h-8 w-8" aria-label={`Actions for ${source.display_name}`}>
+                      <MoreVertical className="size-4" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem destructive disabled={disconnectSource.isPending}
+                      onSelect={() => setDisconnectTarget(source)}>
+                      Disconnect
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
               </div>
             </div>
           ))
         )}
-      </div>
+      </Card>
       <DisconnectConnectedSourceDialog
         source={disconnectTarget}
         open={!!disconnectTarget}
@@ -550,7 +559,7 @@ function ConnectedSourcesCard({
           });
         }}
       />
-    </Card>
+    </section>
   );
 }
 
@@ -631,19 +640,26 @@ function ConnectedAppsCard({
   errorMessage?: string;
   isRevoking: boolean;
   revokingClientId?: string;
-  onRevoke: (app: OAuthConnectedApp) => void;
+  onRevoke: (app: OAuthConnectedApp) => Promise<unknown>;
 }) {
+  const [revokeTarget, setRevokeTarget] = useState<OAuthConnectedApp | null>(null);
+
   return (
-    <Card className="p-6">
-      <div className="flex items-start gap-3">
+    <section className="space-y-4" aria-labelledby="mcp-apps-heading">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-base font-semibold">Connected apps</h2>
+          <h2 id="mcp-apps-heading" className="text-base font-semibold">MCP Apps</h2>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            OAuth applications with access to this project.
+            Let external AI tools access this project through your account.
           </p>
         </div>
+        <Button asChild variant="outline" size="sm">
+          <a href={`${__TRIDE_DOCS_URL__.replace(/\/$/, "")}/agents/mcp`} target="_blank" rel="noreferrer">
+            Connection guide
+          </a>
+        </Button>
       </div>
-      <div className="mt-4 overflow-hidden rounded-md border">
+      <Card className="overflow-hidden p-0">
         {isLoading ? (
           <div className="h-24 animate-pulse bg-muted/20" />
         ) : isError ? (
@@ -651,30 +667,31 @@ function ConnectedAppsCard({
             Failed to load connected apps: {errorMessage ?? "unknown error"}
           </p>
         ) : apps.length === 0 ? (
-          <p className="p-4 text-sm text-muted-foreground">
-            No connected apps for this project.
-          </p>
+          <div className="space-y-1 p-6">
+            <p className="text-sm font-medium">No apps connected through your account</p>
+            <p className="text-xs text-muted-foreground">
+              Start the connection in your MCP client, then choose this project
+              and approve its access in Tride.
+            </p>
+          </div>
         ) : (
           apps.map((app) => (
             <div
               key={`${app.client_id}:${app.project_id}`}
               className="flex flex-col gap-3 border-b p-4 last:border-b-0 sm:flex-row sm:items-center sm:justify-between"
             >
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <p className="truncate text-sm font-medium">{app.client_name}</p>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-medium">{app.client_name}</p>
+                <div className="mt-1 flex flex-wrap items-center gap-1" aria-label="Permissions">
                   {app.scopes.map((scope) => (
-                    <span
-                      key={scope}
-                      className="rounded-full bg-secondary px-2 py-0.5 text-xs"
-                    >
+                    <Badge key={scope} variant="secondary" className="font-normal">
                       {scope}
-                    </span>
+                    </Badge>
                   ))}
                 </div>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  Granted {formatRelative(app.granted_at)}
-                  {app.last_used_at ? ` · Used ${formatRelative(app.last_used_at)}` : ""}
+                  Authorized {formatRelative(app.granted_at)}
+                  {app.last_used_at ? ` · Last used ${formatRelative(app.last_used_at)}` : " · Not used yet"}
                 </p>
               </div>
               <Button
@@ -682,15 +699,46 @@ function ConnectedAppsCard({
                 variant="outline"
                 size="sm"
                 disabled={isRevoking && revokingClientId === app.client_id}
-                onClick={() => onRevoke(app)}
+                className="shrink-0"
+                onClick={() => setRevokeTarget(app)}
               >
-                Revoke
+                Revoke access
               </Button>
             </div>
           ))
         )}
-      </div>
-    </Card>
+      </Card>
+      <Dialog open={!!revokeTarget} onOpenChange={(open) => {
+        if (!open && !isRevoking) setRevokeTarget(null);
+      }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Revoke access?</DialogTitle>
+            <DialogDescription>
+              This will stop {revokeTarget?.client_name} from accessing this project
+              through your account. Other members' connections are not affected.
+              You can reconnect from the app later.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button type="button" variant="ghost" disabled={isRevoking}
+              onClick={() => setRevokeTarget(null)}>Cancel</Button>
+            <Button type="button" variant="destructive" disabled={isRevoking}
+              onClick={async () => {
+                if (!revokeTarget) return;
+                try {
+                  await onRevoke(revokeTarget);
+                  setRevokeTarget(null);
+                } catch {
+                  // The mutation displays the error and keeps the dialog open for retry.
+                }
+              }}>
+              {isRevoking ? "Revoking…" : "Revoke access"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </section>
   );
 }
 
