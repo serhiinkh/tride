@@ -1,12 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import {
-  ChevronDown,
-  FileText,
-  FolderPlus,
-  FolderUp,
-  Plus,
-  Upload,
-} from "lucide-react";
+import { ChevronDown, Plus } from "lucide-react";
 import {
   type ChangeEvent,
   type FormEvent,
@@ -42,13 +35,15 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { api, type ProjectFile } from "@/lib/api";
-import { uploadFiles, uploadFolderFiles } from "@/lib/folderUpload";
+import { uploadFolderFiles } from "@/lib/folderUpload";
 
 type Props = {
   projectId: string;
   folderId?: string;
   onNewFolder: () => void;
   onCreatedTextFile: (file: ProjectFile) => void;
+  onUploadFiles: () => void;
+  uploadingFiles: boolean;
 };
 
 type TextFileExtension = ".md" | ".txt";
@@ -63,11 +58,13 @@ export function DataNewMenu({
   folderId,
   onNewFolder,
   onCreatedTextFile,
+  onUploadFiles,
+  uploadingFiles,
 }: Props) {
   const qc = useQueryClient();
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
-  const [busy, setBusy] = useState(false);
+  const [working, setWorking] = useState(false);
+  const busy = working || uploadingFiles;
   const [newFileOpen, setNewFileOpen] = useState(false);
   const [newFileName, setNewFileName] = useState("Untitled");
   const [newFileExtension, setNewFileExtension] =
@@ -76,29 +73,12 @@ export function DataNewMenu({
 
   const currentFolderId = folderId ?? null;
 
-  const onFilePick = async (e: ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files ? Array.from(e.target.files) : [];
-    e.target.value = "";
-    if (files.length === 0) return;
-
-    setBusy(true);
-    try {
-      await uploadFiles(files, projectId, currentFolderId, qc);
-    } catch (err) {
-      toast.error("Upload failed", {
-        description: err instanceof Error ? err.message : String(err),
-      });
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const onFolderPick = async (e: ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files ? Array.from(e.target.files) : [];
     e.target.value = "";
     if (files.length === 0) return;
 
-    setBusy(true);
+    setWorking(true);
     try {
       await uploadFolderFiles(files, projectId, currentFolderId, qc);
     } catch (err) {
@@ -106,7 +86,7 @@ export function DataNewMenu({
         description: err instanceof Error ? err.message : String(err),
       });
     } finally {
-      setBusy(false);
+      setWorking(false);
     }
   };
 
@@ -130,7 +110,7 @@ export function DataNewMenu({
     }
     const filename = `${basename}${newFileExtension}`;
 
-    setBusy(true);
+    setWorking(true);
     setNewFileError(null);
     try {
       const file = new File(
@@ -153,20 +133,12 @@ export function DataNewMenu({
         description: err instanceof Error ? err.message : String(err),
       });
     } finally {
-      setBusy(false);
+      setWorking(false);
     }
   };
 
   return (
     <>
-      <input
-        ref={fileInputRef}
-        type="file"
-        multiple
-        className="hidden"
-        onChange={onFilePick}
-        disabled={busy}
-      />
       <input
         ref={folderInputRef}
         type="file"
@@ -176,7 +148,6 @@ export function DataNewMenu({
         disabled={busy}
         {...directoryInputProps}
       />
-
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button size="sm" disabled={busy}>
@@ -188,31 +159,30 @@ export function DataNewMenu({
         <DropdownMenuContent align="end" className="w-44">
           <DropdownMenuGroup>
             <DropdownMenuItem onSelect={onNewFolder} className="gap-2">
-              <FolderPlus className="size-4" />
+
               New folder
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={() => setNewFileOpen(true)} className="gap-2">
-              <FileText className="size-4" />
+
               New file
             </DropdownMenuItem>
             <DropdownMenuItem
-              onSelect={() => fileInputRef.current?.click()}
+              onSelect={onUploadFiles}
               className="gap-2"
             >
-              <Upload className="size-4" />
-              File upload
+
+              Upload files
             </DropdownMenuItem>
             <DropdownMenuItem
               onSelect={() => folderInputRef.current?.click()}
               className="gap-2"
             >
-              <FolderUp className="size-4" />
-              Folder upload
+
+              Upload folder
             </DropdownMenuItem>
           </DropdownMenuGroup>
         </DropdownMenuContent>
       </DropdownMenu>
-
       <Dialog
         open={newFileOpen}
         onOpenChange={(open) => {
@@ -225,7 +195,6 @@ export function DataNewMenu({
           <DialogHeader>
             <DialogTitle>New file</DialogTitle>
           </DialogHeader>
-
           <form onSubmit={createTextFile} className="flex flex-col gap-4">
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="new-file-name">Name</Label>
@@ -262,7 +231,6 @@ export function DataNewMenu({
                 <p className="text-xs text-destructive">{newFileError}</p>
               )}
             </div>
-
             <DialogFooter>
               <Button
                 type="button"

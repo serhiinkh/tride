@@ -1,16 +1,16 @@
-import {
-  BarChart3,
-  FileText,
-  MessageSquare,
-  PieChart,
-  TrendingUp,
-  type LucideIcon,
-} from "lucide-react";
 import { type ReactNode } from "react";
-import { useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 
 import { PageContainer } from "@/components/PageContainer";
 import { Card } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyTitle,
+} from "@/components/ui/empty";
 import { useChats } from "@/hooks/useChats";
 import { useFiles } from "@/hooks/useFiles";
 import { useProject } from "@/hooks/useProjects";
@@ -31,7 +31,7 @@ export function DashboardPage() {
   const files = useFiles(projectId);
   const chats = useChats(projectId);
 
-  if (project.isLoading) {
+  if (project.isLoading || files.isLoading || chats.isLoading) {
     return (
       <PageContainer>
         <DashboardSkeleton />
@@ -52,7 +52,30 @@ export function DashboardPage() {
     );
   }
 
+  if (files.isError || chats.isError) {
+    return (
+      <PageContainer>
+        <Card className="flex flex-col items-start gap-3 p-6" role="alert">
+          <h1 className="text-base font-semibold">Unable to load project activity</h1>
+          <p className="text-sm text-muted-foreground">
+            Try again to see your sources and chat activity.
+          </p>
+          <Button
+            variant="outline"
+            onClick={() => {
+              void files.refetch();
+              void chats.refetch();
+            }}
+          >
+            Try again
+          </Button>
+        </Card>
+      </PageContainer>
+    );
+  }
+
   const activeProjectFiles = activeFiles(files.data ?? []);
+  const isEmpty = activeProjectFiles.length === 0 && chats.data?.length === 0;
   const fileGrowth = weeklyCounts(activeProjectFiles, (file) => file.created_at);
   const chatTrend = weeklyCounts(chats.data ?? [], (chat) => chat.updated_at);
   const categoryData = knowledgeCategories(activeProjectFiles).slice(0, 6);
@@ -60,56 +83,70 @@ export function DashboardPage() {
 
   return (
     <PageContainer>
-      <div className="space-y-6">
+      <div className="flex flex-col gap-6">
         <div>
           <h1 className="truncate text-2xl font-semibold tracking-tight">
             {project.data.name}
           </h1>
           <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
-            {project.data.description || "Project knowledge charts."}
+            {project.data.description || "Your project's knowledge and activity."}
           </p>
         </div>
 
-        <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-          <ChartCard
-            title="Knowledge Base Growth Over Time"
-            description={`${activeProjectFiles.length} active file${plural(activeProjectFiles.length)}`}
-            icon={TrendingUp}
-          >
-            <VerticalBarChart data={fileGrowth} emptyLabel="No file growth yet" />
-          </ChartCard>
-          <ChartCard
-            title="Chat Activity Trend"
-            description={`${chats.data?.length ?? 0} total chat${plural(chats.data?.length ?? 0)}`}
-            icon={BarChart3}
-          >
-            <VerticalBarChart data={chatTrend} emptyLabel="No chat activity yet" />
-          </ChartCard>
-          <ChartCard
-            title="Knowledge Categories"
-            description="Based on generated file labels"
-            icon={FileText}
-          >
-            <HorizontalBarChart data={categoryData} emptyLabel="No labels generated yet" />
-          </ChartCard>
-          <ChartCard
-            title="File Age Status"
-            description="Based on when files were added to this project"
-            icon={PieChart}
-          >
-            <FreshnessChart data={freshness} />
-          </ChartCard>
-          <ChartCard
-            title="Assistant Coverage"
-            description="Files available to answer project questions"
-            icon={MessageSquare}
-          >
-            <HorizontalBarChart
-              data={assistantCoverage(activeProjectFiles)}
-              emptyLabel="No ingested files yet"
-            />
-          </ChartCard>
-        </div>
+        {isEmpty ? (
+          <Empty className="border py-12">
+            <EmptyHeader>
+              <EmptyTitle>Start with your first source</EmptyTitle>
+              <EmptyDescription>
+                Add documents to build your project's knowledge. Once they're
+                ready, you can ask questions in Chat.
+              </EmptyDescription>
+            </EmptyHeader>
+            <EmptyContent>
+              <Button asChild>
+                <Link to={`/projects/${project.data.slug}/files`}>
+                  Add sources
+                </Link>
+              </Button>
+            </EmptyContent>
+          </Empty>
+        ) : (
+          <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+            <ChartCard
+              title="Knowledge Base Growth Over Time"
+              description={`${activeProjectFiles.length} active file${plural(activeProjectFiles.length)}`}
+            >
+              <VerticalBarChart data={fileGrowth} emptyLabel="No file growth yet" />
+            </ChartCard>
+            <ChartCard
+              title="Chat Activity Trend"
+              description={`${chats.data?.length ?? 0} total chat${plural(chats.data?.length ?? 0)}`}
+            >
+              <VerticalBarChart data={chatTrend} emptyLabel="No chat activity yet" />
+            </ChartCard>
+            <ChartCard
+              title="Knowledge Categories"
+              description="Based on generated file labels"
+            >
+              <HorizontalBarChart data={categoryData} emptyLabel="No labels generated yet" />
+            </ChartCard>
+            <ChartCard
+              title="File Age Status"
+              description="Based on when files were added to this project"
+            >
+              <FreshnessChart data={freshness} />
+            </ChartCard>
+            <ChartCard
+              title="Assistant Coverage"
+              description="Files available to answer project questions"
+            >
+              <HorizontalBarChart
+                data={assistantCoverage(activeProjectFiles)}
+                emptyLabel="No ingested files yet"
+              />
+            </ChartCard>
+          </div>
+        )}
       </div>
     </PageContainer>
   );
@@ -118,12 +155,10 @@ export function DashboardPage() {
 function ChartCard({
   title,
   description,
-  icon: Icon,
   children,
 }: {
   title: string;
   description: string;
-  icon: LucideIcon;
   children: ReactNode;
 }) {
   return (
@@ -132,9 +167,6 @@ function ChartCard({
         <div>
           <h2 className="text-sm font-semibold tracking-tight">{title}</h2>
           <p className="mt-1 text-xs text-muted-foreground">{description}</p>
-        </div>
-        <div className="flex size-8 shrink-0 items-center justify-center rounded-md border bg-muted/30 text-muted-foreground">
-          <Icon className="size-4" />
         </div>
       </div>
       {children}

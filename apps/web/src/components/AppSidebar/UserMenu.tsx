@@ -1,4 +1,4 @@
-import { BookOpen, ExternalLink, LogOut, User as UserIcon } from "lucide-react";
+import { User as UserIcon } from "lucide-react";
 
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { Button } from "@/components/ui/button";
@@ -47,9 +47,8 @@ export function UserMenu() {
           <DropdownMenuSeparator />
           <DropdownMenuItem asChild className="gap-2">
             <a href={DOCS_URL} target="_blank" rel="noreferrer">
-              <BookOpen className="h-4 w-4" />
+
               Documentation
-              <ExternalLink className="ml-auto h-3.5 w-3.5 text-muted-foreground" />
             </a>
           </DropdownMenuItem>
           <DropdownMenuSeparator />
@@ -65,7 +64,7 @@ export function UserMenu() {
             disabled={logout.isPending}
             className="gap-2"
           >
-            <LogOut className="h-4 w-4" />
+
             Sign out
           </DropdownMenuItem>
         </DropdownMenuContent>

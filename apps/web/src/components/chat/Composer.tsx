@@ -1,4 +1,4 @@
-import { ArrowUp, Brain, Check, ChevronDown, Zap } from "lucide-react";
+import { ArrowUp, Check, ChevronDown } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import {
@@ -11,7 +11,7 @@ import { type ChatMode } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 type Props = {
-  onSend: (content: string, mode: ChatMode) => void;
+  onSend: (content: string, mode: ChatMode) => void | boolean | Promise<boolean>;
   disabled: boolean;
 };
 
@@ -22,12 +22,7 @@ const MODE_LABEL: Record<ChatMode, string> = {
 
 const MODE_DESCRIPTION: Record<ChatMode, string> = {
   standard: "Fast answers for everyday questions.",
-  thinking: "Slower; the model reasons before answering.",
-};
-
-const MODE_ICON: Record<ChatMode, typeof Zap> = {
-  standard: Zap,
-  thinking: Brain,
+  thinking: "Takes more time to reason before answering.",
 };
 
 /**
@@ -55,19 +50,19 @@ export function Composer({ onSend, disabled }: Props) {
   }, [value]);
 
   const canSend = !disabled && value.trim().length > 0;
-  const submit = () => {
+  const submit = async () => {
     if (!canSend) return;
-    onSend(value.trim(), mode);
-    setValue("");
+    const accepted = await onSend(value.trim(), mode);
+    if (accepted !== false) setValue("");
   };
-
-  const ModeIcon = MODE_ICON[mode];
 
   return (
     <div className="px-6 pb-4 pt-2">
       <div className="mx-auto max-w-prose">
         <div className="relative rounded-2xl border border-border bg-muted/30 transition-colors focus-within:border-ring/50 focus-within:bg-background">
           <textarea
+            aria-label="Message"
+            disabled={disabled}
             ref={ref}
             value={value}
             onChange={(e) => setValue(e.target.value)}
@@ -108,14 +103,12 @@ export function Composer({ onSend, disabled }: Props) {
                     : "bg-transparent text-muted-foreground",
                 )}
               >
-                <ModeIcon className="size-3.5" />
                 <span>{MODE_LABEL[mode]}</span>
                 <ChevronDown className="size-3 opacity-60" />
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="w-56">
               {(Object.keys(MODE_LABEL) as ChatMode[]).map((m) => {
-                const Icon = MODE_ICON[m];
                 const selected = m === mode;
                 return (
                   <DropdownMenuItem
@@ -123,7 +116,6 @@ export function Composer({ onSend, disabled }: Props) {
                     onSelect={() => setMode(m)}
                     className="flex items-start gap-2"
                   >
-                    <Icon className="mt-0.5 size-4 shrink-0" />
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5 text-sm font-medium">
                         {MODE_LABEL[m]}
@@ -138,7 +130,6 @@ export function Composer({ onSend, disabled }: Props) {
               })}
             </DropdownMenuContent>
           </DropdownMenu>
-
           <button
             type="button"
             onClick={submit}

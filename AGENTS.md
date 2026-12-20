@@ -5,6 +5,15 @@ This file is the single source of truth for backend/frontend conventions. It is 
 ## Specialized Guides
 - **Frontend (React/Next.js):** `.agents/skills/vercel-react-best-practices/AGENTS.md`
 
+## UI design preferences
+
+- Confirm the scope with the user before broad UI changes.
+- Write user-facing text without semicolons or long dashes. Prefer short,
+  direct sentences.
+- Avoid decorative icons in dropdown items, cards, and tabs. Keep main sidebar
+  navigation icons and functional icon-only controls such as Send, Close, and
+  More. Preserve functional selection, disclosure, and status indicators.
+
 ## Contribution workflow
 
 Follow [CONTRIBUTING.md](CONTRIBUTING.md) when preparing changes for review.

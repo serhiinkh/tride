@@ -1,5 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Cloud, FolderSync, PlugZap, RefreshCw, Settings2, Unplug } from "lucide-react";
+
 import { forwardRef, useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
@@ -170,29 +170,27 @@ export function ProjectSettingsTab() {
           title="Settings"
           description="Project configuration, data sources, and connected MCP application access."
         />
-
         <div className="grid gap-6 md:grid-cols-[12rem_1fr]">
           <nav className="flex gap-1 md:flex-col" aria-label="Settings sections">
             <SettingsNavButton
               active={activeSection === "general"}
               onClick={() => navigate(`/projects/${projectId}/settings/general`)}
-              icon={<Settings2 className="size-4" />}
+
               label="General"
             />
             <SettingsNavButton
               active={activeSection === "sources"}
               onClick={() => navigate(`/projects/${projectId}/settings/sources`)}
-              icon={<Cloud className="size-4" />}
+
               label="Sources"
             />
             <SettingsNavButton
               active={activeSection === "mcp-apps"}
               onClick={() => navigate(`/projects/${projectId}/settings/mcp-apps`)}
-              icon={<PlugZap className="size-4" />}
+
               label="MCP Apps"
             />
           </nav>
-
           <div className="min-w-0 space-y-6">
             {activeSection === "general" && (
               <>
@@ -201,7 +199,6 @@ export function ProjectSettingsTab() {
                   <p className="mt-0.5 text-xs text-muted-foreground">
                     Basic project information visible to all members.
                   </p>
-
                   <form onSubmit={form.handleSubmit(onSubmit)} className="mt-4 space-y-4">
                     <FieldRow
                       id="settings-name"
@@ -262,7 +259,6 @@ export function ProjectSettingsTab() {
                         Delete this project
                       </Button>
                     </div>
-
                     <DeleteProjectDialog
                       project={project.data}
                       open={deleteOpen}
@@ -319,12 +315,10 @@ export function ProjectSettingsTab() {
 
 function SettingsNavButton({
   active,
-  icon,
   label,
   onClick,
 }: {
   active: boolean;
-  icon: React.ReactNode;
   label: string;
   onClick: () => void;
 }) {
@@ -339,7 +333,6 @@ function SettingsNavButton({
           : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
       ].join(" ")}
     >
-      {icon}
       <span>{label}</span>
     </button>
   );
@@ -408,7 +401,7 @@ function ConnectedSourcesCard({
           : "Google Drive folders connected",
         {
           description:
-            "Sync is queued. Keep the worker running; files will appear in Data shortly.",
+            "Sync is queued. Files will appear in Data after the worker finishes syncing.",
         },
       );
     } catch (err) {
@@ -428,9 +421,6 @@ function ConnectedSourcesCard({
   return (
     <Card className="p-6">
       <div className="flex items-start gap-3">
-        <div className="flex size-9 items-center justify-center rounded-md border bg-muted/30">
-          <FolderSync className="size-4" />
-        </div>
         <div>
           <h2 className="text-base font-semibold">Connected sources</h2>
           <p className="mt-0.5 text-xs text-muted-foreground">
@@ -438,7 +428,6 @@ function ConnectedSourcesCard({
           </p>
         </div>
       </div>
-
       <div className="mt-5 rounded-md border bg-muted/10 p-4">
         <Button
           type="button"
@@ -446,11 +435,10 @@ function ConnectedSourcesCard({
           disabled={isConnectingGoogleDrive}
           onClick={connect}
         >
-          <Cloud className="mr-2 size-4" />
+
           {isConnectingGoogleDrive ? "Connecting..." : "Connect Google Drive"}
         </Button>
       </div>
-
       <div className="mt-4 overflow-hidden rounded-md border">
         {isLoading ? (
           <div className="h-24 animate-pulse bg-muted/20" />
@@ -508,7 +496,7 @@ function ConnectedSourcesCard({
                     })
                   }
                 >
-                  <RefreshCw className="mr-2 size-4" />
+
                   Sync
                 </Button>
                 <Button
@@ -522,7 +510,7 @@ function ConnectedSourcesCard({
                   }
                   onClick={() => setDisconnectTarget(source)}
                 >
-                  <Unplug className="mr-2 size-4" />
+
                   Disconnect
                 </Button>
               </div>
@@ -639,9 +627,6 @@ function ConnectedAppsCard({
   return (
     <Card className="p-6">
       <div className="flex items-start gap-3">
-        <div className="flex size-9 items-center justify-center rounded-md border bg-muted/30">
-          <PlugZap className="size-4" />
-        </div>
         <div>
           <h2 className="text-base font-semibold">Connected apps</h2>
           <p className="mt-0.5 text-xs text-muted-foreground">
@@ -649,7 +634,6 @@ function ConnectedAppsCard({
           </p>
         </div>
       </div>
-
       <div className="mt-4 overflow-hidden rounded-md border">
         {isLoading ? (
           <div className="h-24 animate-pulse bg-muted/20" />

@@ -41,14 +41,21 @@ export function useChat(projectId: string | undefined, chatId: string | undefine
   });
 }
 
-export function useCreateChat(projectId: string) {
+export function useCreateChat(
+  projectId: string,
+  { navigateOnSuccess = true }: { navigateOnSuccess?: boolean } = {},
+) {
   const qc = useQueryClient();
   const navigate = useNavigate();
   return useMutation<Chat, ApiError, CreateChatInput | void>({
     mutationFn: (input) => api.chats.create(projectId, input ?? {}),
     onSuccess: (chat) => {
       qc.invalidateQueries({ queryKey: chatsKey(projectId) });
-      navigate(`/projects/${projectId}/chat/${chat.id}`);
+      qc.setQueryData<ChatWithMessages>(chatKey(projectId, chat.id), {
+        chat,
+        messages: [],
+      });
+      if (navigateOnSuccess) navigate(`/projects/${projectId}/chat/${chat.id}`);
     },
   });
 }
@@ -58,6 +65,11 @@ export function useDeleteChat(projectId: string) {
   return useMutation<void, ApiError, string>({
     mutationFn: (chatId) => api.chats.delete(projectId, chatId),
     onSuccess: (_, chatId) => {
+      // Remove it immediately so the chat index cannot resume a deleted chat
+      // while the refreshed list is still in flight.
+      qc.setQueryData<Chat[]>(chatsKey(projectId), (chats) =>
+        chats?.filter((chat) => chat.id !== chatId),
+      );
       qc.invalidateQueries({ queryKey: chatsKey(projectId) });
       qc.removeQueries({ queryKey: chatKey(projectId, chatId) });
     },
@@ -146,6 +158,8 @@ export function useStreamMessage(projectId: string, chatId: string) {
      *  (inclusive — original turn AND its assistant reply) before
      *  `content` runs as a fresh user turn. Powers edit-and-resend. */
     replaceFromMessageId?: string,
+    // A draft's first send already has its new id before the route rerenders.
+    targetChatId = chatId,
   ) => {
     if (isStreaming) return;
     setError(null);
@@ -159,7 +173,7 @@ export function useStreamMessage(projectId: string, chatId: string) {
     // history immediately. The `user` event for the new turn will land
     // back into the (now-truncated) list when the stream starts.
     if (replaceFromMessageId) {
-      truncateMessagesFrom(qc, projectId, chatId, replaceFromMessageId);
+      truncateMessagesFrom(qc, projectId, targetChatId, replaceFromMessageId);
     }
 
     const controller = new AbortController();
@@ -168,7 +182,7 @@ export function useStreamMessage(projectId: string, chatId: string) {
     try {
       for await (const ev of api.chats.streamMessage(
         projectId,
-        chatId,
+        targetChatId,
         {
           content,
           mode,
@@ -194,7 +208,7 @@ export function useStreamMessage(projectId: string, chatId: string) {
         }
 
         if (ev.event === "user") {
-          appendMessage(qc, projectId, chatId, ev.data);
+          appendMessage(qc, projectId, targetChatId, ev.data);
         } else if (ev.event === "token") {
           setStreamingChunks((prev) => [...prev, ev.data.text]);
         } else if (ev.event === "thought") {
@@ -254,7 +268,7 @@ export function useStreamMessage(projectId: string, chatId: string) {
           // we still reset on it in case a future code path needs it.
           setStreamingChunks([]);
         } else if (ev.event === "assistant") {
-          appendMessage(qc, projectId, chatId, ev.data);
+          appendMessage(qc, projectId, targetChatId, ev.data);
         } else if (ev.event === "error") {
           setError(new ApiError(0, null, ev.data.message));
         }

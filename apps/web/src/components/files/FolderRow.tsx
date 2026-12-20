@@ -1,11 +1,4 @@
-import {
-  Archive,
-  Folder as FolderIcon,
-  MoreVertical,
-  Pencil,
-  RotateCcw,
-  Trash2,
-} from "lucide-react";
+import { Folder as FolderIcon, MoreVertical } from "lucide-react";
 import { useState } from "react";
 import type { MouseEvent as ReactMouseEvent } from "react";
 
@@ -131,21 +124,17 @@ export function FolderRow({
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-40">
             <DropdownMenuItem onSelect={onRename} className="gap-2">
-              <Pencil className="size-3.5" /> Rename
+               Rename
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={onArchiveRestore} className="gap-2">
-              {archived ? (
-                <RotateCcw className="size-3.5" />
-              ) : (
-                <Archive className="size-3.5" />
-              )}
+
               {archived ? "Restore" : "Archive"}
             </DropdownMenuItem>
             <DropdownMenuItem
               onSelect={onDelete}
               className="gap-2 text-destructive focus:text-destructive"
             >
-              <Trash2 className="size-3.5" /> Delete
+               Delete
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

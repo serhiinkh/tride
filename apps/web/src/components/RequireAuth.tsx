@@ -29,11 +29,11 @@ export function AuthLoadingScreen({ className }: { className?: string }) {
     "Waking up the hamsters…",
     "Convincing the bits to cooperate…",
     "Teaching electrons to move faster…",
-    "Almost there — pinky promise.",
+    "Almost ready.",
     "Patience is a virtue. So is fast Wi-Fi.",
     "Summoning your session from the void…",
     "Just a heartbeat away.",
-    "Loading awesomeness — please hold.",
+    "Loading your workspace. Please wait.",
   ];
   const hint = useMemo(() => hints[Math.floor(Math.random() * hints.length)], []);
 

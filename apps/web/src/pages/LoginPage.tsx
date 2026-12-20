@@ -50,7 +50,7 @@ export function LoginPage() {
             // rather than letting them retype passwords forever.
             form.setError("email", {
               message:
-                "this account hasn't been activated yet — open your invitation link to set a password",
+                "This account is not activated yet. Open your invitation link to set a password.",
             });
             return;
           }
