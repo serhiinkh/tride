@@ -6,7 +6,7 @@ from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from engine.models import DocumentMetadata, File
+from engine.models import DocumentMetadata, File, StoreFile
 
 
 @dataclass(frozen=True)
@@ -69,6 +69,27 @@ class DocumentMetadataRepository:
                 DocumentMetadata.file_id == file_id,
             )
         ).scalar_one_or_none()
+
+    def topics_by_file_ids(self, project_id: UUID, file_ids: list[UUID]) -> dict[UUID, list[str]]:
+        if not file_ids:
+            return {}
+        return dict(
+            self._s.execute(
+                select(DocumentMetadata.file_id, DocumentMetadata.topics).where(
+                    DocumentMetadata.project_id == project_id,
+                    DocumentMetadata.file_id.in_(file_ids),
+                )
+            ).all()
+        )
+
+    def tag_vocabulary(self, project_id: UUID, limit: int = 100) -> list[str]:
+        topics = select(func.jsonb_array_elements_text(DocumentMetadata.topics).label("tag")).where(
+            DocumentMetadata.project_id == project_id
+        )
+        categories = select(StoreFile.label.label("tag")).where(
+            StoreFile.project_id == project_id, StoreFile.label.is_not(None)
+        )
+        return list(self._s.scalars(topics.union(categories).order_by("tag").limit(limit)))
 
     def find_candidates(
         self,

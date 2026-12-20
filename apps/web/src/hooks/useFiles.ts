@@ -9,6 +9,7 @@ import {
   type FileUploadInput,
   type ProjectFile,
 } from "@/lib/api";
+import { fileRefreshInterval } from "@/lib/fileProcessing";
 
 type FilesScope = { folderId?: string; rootOnly?: boolean };
 
@@ -29,8 +30,9 @@ const fileTextKey = (projectId: string, fileId: string) =>
 
 /**
  * Lists files in a project, optionally scoped to a folder. Polls every 2s
- * while any attachment is `in_progress` so ingestion status flips to
- * `completed` without manual refresh; stops once everything is settled.
+ * while any attachment is `in_progress`, or every 10s for failed attachments
+ * so a retry from another session becomes visible. A short refresh window
+ * after completion lets automatically generated summaries and tags arrive.
  */
 export function useFiles(projectId: string | undefined, scope: FilesScope = {}) {
   return useQuery<ProjectFile[], ApiError>({
@@ -40,10 +42,7 @@ export function useFiles(projectId: string | undefined, scope: FilesScope = {}) 
     refetchInterval: (query) => {
       const data = query.state.data;
       if (!data) return false;
-      const hasInFlight = data.some((f) =>
-        f.attachments.some((a) => a.status === "in_progress"),
-      );
-      return hasInFlight ? 2000 : false;
+      return fileRefreshInterval(data);
     },
   });
 }
@@ -55,6 +54,22 @@ export function useUploadFile(projectId: string) {
     onSuccess: () => {
       // Invalidate every files query for this project (any folder scope).
       qc.invalidateQueries({ queryKey: filesAllKey(projectId) });
+    },
+  });
+}
+
+export function useRetryFile(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation<ProjectFile, ApiError, string>({
+    mutationFn: (fileId) => api.files.retry(projectId, fileId),
+    onSuccess: (updated) => {
+      qc.setQueriesData<ProjectFile[]>({ queryKey: filesAllKey(projectId) }, (files) =>
+        files?.map((file) => file.id === updated.id ? updated : file),
+      );
+    },
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: filesAllKey(projectId) });
+      void qc.invalidateQueries({ queryKey: ["projects", projectId, "connected-sources"] });
     },
   });
 }

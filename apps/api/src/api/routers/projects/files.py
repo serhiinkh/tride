@@ -37,7 +37,7 @@ from api.services import (
     FileTooLargeError,
     UnsupportedFileTypeError,
 )
-from api.services.file_service import FolderNotFoundError
+from api.services.file_service import FileRetryUnavailableError, FolderNotFoundError
 
 router = APIRouter(
     prefix="/v1/projects/{project_id}/files",
@@ -121,6 +121,23 @@ def update_file_attributes(
         )
     except FileNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "file not found")
+
+
+@router.post("/{file_id}/retry", response_model=FileOut, status_code=status.HTTP_202_ACCEPTED)
+def retry_file_processing(
+    file_id: UUID,
+    member: MemberContext = Depends(require_project_member()),
+    files: FileService = Depends(get_file_service),
+) -> FileOut:
+    """Retry failed processing without uploading the source file again."""
+    try:
+        return _file_dto_to_out(files.retry_processing(member.project_id, file_id))
+    except FileNotFoundError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "file not found")
+    except FileConflictError as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc))
+    except FileRetryUnavailableError as exc:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc))
 
 
 @router.patch("/{file_id}/metadata", response_model=FileOut)
@@ -341,6 +358,7 @@ def _file_dto_to_out(dto) -> FileOut:
         external_id=dto.external_id,
         created_at=dto.created_at,
         archived_at=dto.archived_at,
+        tags=dto.tags,
         attachments=[
             AttachmentOut(
                 id=a.id,

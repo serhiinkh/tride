@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from api.dto.store_file import StoreFileDTO
 
@@ -29,3 +29,4 @@ class FileDTO(BaseModel):
     created_at: datetime
     archived_at: datetime | None = None
     attachments: list[StoreFileDTO] = []
+    tags: list[str] = Field(default_factory=list)

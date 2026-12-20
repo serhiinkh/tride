@@ -120,6 +120,8 @@ export type Attachment = {
 };
 
 export type ProjectFile = {
+  /** Automatic category and topic tags. Optional for older API versions. */
+  tags?: string[];
   id: string;
   project_id: string;
   folder_id: string | null;
@@ -468,6 +470,8 @@ export const api = {
       apiFetch(`/v1/projects/${id}`, { method: "DELETE" }),
   },
   files: {
+    retry: (projectId: string, fileId: string): Promise<ProjectFile> =>
+      apiFetch(`/v1/projects/${projectId}/files/${fileId}/retry`, { method: "POST" }),
     list: (
       projectId: string,
       opts: { folderId?: string; rootOnly?: boolean } = {},

@@ -17,10 +17,12 @@ from sqlalchemy.orm import Session
 from api.dto import ChunkPreviewDTO, FileDTO, StoreFileDTO
 from api.folder_paths import display_path_for_folder_id
 from engine.config import get_settings
+from engine.document_tags import normalize_tags
 from engine.models import File, StoreFile
 from engine.queues import get_queue
 from engine.repositories import (
     ChunkRepository,
+    DocumentMetadataRepository,
     FileRepository,
     FolderRepository,
     StoreRepository,
@@ -110,6 +112,10 @@ class FileConflictError(RuntimeError):
     """Raised when optimistic locking or project-level SHA uniqueness fails."""
 
 
+class FileRetryUnavailableError(RuntimeError):
+    """Raised when a retry could not be submitted to the processing queue."""
+
+
 class FileNameInvalidError(ValueError):
     """Raised when a filename is empty, too long, or changes file type."""
 
@@ -139,6 +145,32 @@ class FileService:
         self._storage = get_file_storage()
         self._queue = get_queue()
         self._folder_display_cache: dict[UUID, dict[UUID, str]] = {}
+        self._document_metadata = DocumentMetadataRepository(session)
+        self._topics_cache: dict[UUID, list[str]] = {}
+
+    def retry_processing(self, project_id: UUID, file_id: UUID) -> FileDTO:
+        row = self._files.get(project_id, file_id)
+        if row is None:
+            raise FileNotFoundError(str(file_id))
+        if row.archived_at is not None:
+            raise FileConflictError("Restore this file before retrying processing.")
+        attachments = self._store_files.lock_by_file(project_id, file_id)
+        failed = [attachment for attachment in attachments if attachment.status == "failed"]
+        if not failed:
+            raise FileConflictError("Only failed files can be retried.")
+        try:
+            for attachment in failed:
+                self._store_files.prepare_retry(attachment)
+                # The worker locks this row too. It cannot run until commit,
+                # and ignores messages from a request that was rolled back.
+                self._queue.enqueue("retry_ingest_job", {"store_file_id": str(attachment.id)})
+        except Exception as exc:
+            self._session.rollback()
+            raise FileRetryUnavailableError(
+                "Processing could not be scheduled. Try again."
+            ) from exc
+        self._session.commit()
+        return self._to_dto(row, attachments)
 
     def upload(
         self,
@@ -240,6 +272,8 @@ class FileService:
             files = [f for f in all_files if f.folder_id is None]
         else:
             files = all_files
+        topics = self._document_metadata.topics_by_file_ids(project_id, [f.id for f in files])
+        self._topics_cache.update({f.id: topics.get(f.id, []) for f in files})
         # batch-fetch all attachments for these files
         attachments_by_file: dict[UUID, list[StoreFile]] = {f.id: [] for f in files}
         for f in files:
@@ -448,6 +482,15 @@ class FileService:
         return [ChunkPreviewDTO.model_validate(r) for r in rows]
 
     def _to_dto(self, file_row: File, attachments: list[StoreFile]) -> FileDTO:
+        if file_row.id not in self._topics_cache:
+            metadata = self._document_metadata.get_by_file_id(file_row.project_id, file_row.id)
+            self._topics_cache[file_row.id] = metadata.topics if metadata else []
+        tags = normalize_tags(
+            [
+                *(attachment.label for attachment in attachments if attachment.label),
+                *self._topics_cache[file_row.id],
+            ]
+        )
         source_type = getattr(file_row, "source_type", "direct_upload")
         folder_display_path = self._display_path_for_folder(
             file_row.project_id,
@@ -472,6 +515,7 @@ class FileService:
             created_at=file_row.created_at,
             archived_at=file_row.archived_at,
             attachments=[StoreFileDTO.model_validate(a) for a in attachments],
+            tags=tags,
         )
 
     def _display_path_for_folder(self, project_id: UUID, folder_id: UUID | None) -> str:

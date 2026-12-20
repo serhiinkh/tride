@@ -20,12 +20,12 @@ import { NewFolderDialog } from "@/components/files/NewFolderDialog";
 import { RenameFileDialog } from "@/components/files/RenameFileDialog";
 import { RenameFolderDialog } from "@/components/files/RenameFolderDialog";
 import { SuggestedUpdatesPanel } from "@/components/files/SuggestedUpdatesPanel";
-import { LabelChip } from "@/components/files/LabelChip";
+import { FileTags } from "@/components/files/FileTags";
 import { FileRow, isEditableDirectUpload } from "@/components/FileRow";
 import { PageContainer } from "@/components/PageContainer";
 import { PageHeader } from "@/components/PageHeader";
 import { SimpleTextFileEditor } from "@/components/SimpleTextFileEditor";
-import { StatusBadge } from "@/components/StatusBadge";
+import { FileProcessingFeedback } from "@/components/files/FileProcessingFeedback";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -64,6 +64,7 @@ import { useFolders } from "@/hooks/useFolders";
 import { useProject } from "@/hooks/useProjects";
 import { useRowSelection } from "@/hooks/useRowSelection";
 import { uploadDropped } from "@/lib/folderUpload";
+import { fileTags } from "@/lib/fileTags";
 import { cn, formatBytes, formatRelative } from "@/lib/utils";
 import {
   type ConnectedSource,
@@ -585,6 +586,8 @@ export function ProjectFilesTab() {
                 connectedFileEntries.map((entry) => (
                   <ConnectedFileRow
                     key={entry.item.id}
+                    projectId={projectId!}
+                    canRetry={canModify && !entry.item.ignored_at}
                     entry={entry}
                     isUpdating={
                       (ignoreConnectedItem.isPending &&
@@ -1007,11 +1010,15 @@ function ConnectedFolderRow({
 }
 
 function ConnectedFileRow({
+  projectId,
+  canRetry,
   entry,
   isUpdating,
   onIgnore,
   onRestore,
 }: {
+  projectId: string;
+  canRetry: boolean;
   entry: ConnectedSourceFileEntry;
   isUpdating: boolean;
   onIgnore: () => void;
@@ -1025,7 +1032,7 @@ function ConnectedFileRow({
   return (
     <div
       className={cn(
-        "group flex items-center gap-3 border-b border-border px-4 py-3 last:border-b-0 transition-colors hover:bg-muted/30",
+        "@container/file-row group flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border px-4 py-3 last:border-b-0 transition-colors hover:bg-muted/30",
         ignored && "opacity-65",
       )}
     >
@@ -1034,28 +1041,20 @@ function ConnectedFileRow({
       </div>
       <div className="min-w-0 flex-1">
         <div className="truncate text-sm font-medium">{file.filename}</div>
-        <div className="mt-0.5 flex items-center gap-2 text-xs text-muted-foreground">
+        <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          <FileTags tags={fileTags(file)} summary={attachment?.summary} />
           <span>{formatBytes(file.byte_size)}</span>
           <span aria-hidden="true">·</span>
           <span>{ignored ? "Ignored file" : `Synced ${formatRelative(file.created_at)}`}</span>
         </div>
       </div>
 
-      {attachment?.label && (
-        <div className="shrink-0">
-          <LabelChip label={attachment.label} summary={attachment.summary} />
-        </div>
-      )}
       {ignored && (
         <Badge variant="secondary" className="shrink-0">
           Ignored
         </Badge>
       )}
-      {attachment && (
-        <div className="shrink-0">
-          <StatusBadge status={attachment.status} />
-        </div>
-      )}
+      <FileProcessingFeedback projectId={projectId} file={file} canRetry={canRetry} />
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button

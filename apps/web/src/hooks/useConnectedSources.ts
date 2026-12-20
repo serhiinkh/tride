@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { filesAllKey } from "@/hooks/useFiles";
+import { fileRefreshInterval } from "@/lib/fileProcessing";
 import {
   api,
   type ApiError,
@@ -56,7 +57,7 @@ export function useConnectedSourceItems(
     refetchInterval: (query) => {
       const data = query.state.data;
       if (!data) return false;
-      return data.source.status === "syncing" ? 2000 : false;
+      return data.source.status === "syncing" ? 2000 : fileRefreshInterval(data.files);
     },
   });
 }

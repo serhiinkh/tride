@@ -3,8 +3,8 @@ import { useState } from "react";
 import type { MouseEvent as ReactMouseEvent } from "react";
 
 import { DeleteFileDialog } from "@/components/DeleteFileDialog";
-import { LabelChip } from "@/components/files/LabelChip";
-import { StatusBadge } from "@/components/StatusBadge";
+import { FileTags } from "@/components/files/FileTags";
+import { FileProcessingFeedback } from "@/components/files/FileProcessingFeedback";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -14,6 +14,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { TRIDE_FILE_DRAG_TYPE } from "@/lib/dragTypes";
+import { fileTags } from "@/lib/fileTags";
 import { cn } from "@/lib/utils";
 import type { ProjectFile } from "@/lib/api";
 import { formatBytes, formatRelative } from "@/lib/utils";
@@ -86,7 +87,7 @@ export function FileRow({
           }
         }}
         className={cn(
-          "group flex items-center gap-3 border-b border-border px-4 py-3 last:border-b-0 transition-colors",
+          "@container/file-row group flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border px-4 py-3 last:border-b-0 transition-colors",
           interactive && "cursor-pointer",
           archived && "opacity-60",
           selected ? "bg-primary/10 hover:bg-primary/15" : "hover:bg-muted/30",
@@ -97,7 +98,8 @@ export function FileRow({
         </div>
         <div className="min-w-0 flex-1">
           <div className="truncate text-sm font-medium">{file.filename}</div>
-          <div className="mt-0.5 flex items-center gap-2 text-xs text-muted-foreground">
+          <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            <FileTags tags={fileTags(file)} summary={attachment?.summary} />
             <span>{formatBytes(file.byte_size)}</span>
             <span aria-hidden="true">·</span>
             <span>Added {formatRelative(file.created_at)}</span>
@@ -112,23 +114,13 @@ export function FileRow({
           </div>
         </div>
 
-        {attachment?.label && (
-          <div className="shrink-0">
-            <LabelChip label={attachment.label} summary={attachment.summary} />
-          </div>
-        )}
-
         {archived && (
           <Badge variant="secondary" className="shrink-0">
             Archived
           </Badge>
         )}
 
-        {attachment && (
-          <div className="shrink-0">
-            <StatusBadge status={attachment.status} />
-          </div>
-        )}
+        <FileProcessingFeedback projectId={projectId} file={file} canRetry={canDelete} />
 
         {showMenu && (
           <DropdownMenu>

@@ -18,8 +18,8 @@ export function LabelChip({ label, summary }: Props) {
   return (
     <Badge
       variant="default"
-      className="gap-1 bg-muted text-muted-foreground hover:bg-muted"
-      title={summary ?? undefined}
+      className="min-w-0 max-w-full gap-1 bg-muted text-muted-foreground hover:bg-muted"
+      title={summary ? `${label}\n${summary}` : label}
     >
       <Tag className="size-3" />
       <span className="truncate">{label}</span>

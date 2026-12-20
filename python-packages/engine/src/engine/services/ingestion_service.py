@@ -114,27 +114,50 @@ class IngestionService:
         self._store_files.set_pending_chunk_count(store_file_id, len(chunk_ids))
         self._session.commit()
 
-        # Fan out embed batches once the parse transaction is committed.
-        for i in range(0, len(chunk_ids), EMBED_BATCH_SIZE):
-            batch = chunk_ids[i : i + EMBED_BATCH_SIZE]
-            self._queue.enqueue(
-                "embed_batch_job",
-                {
-                    "store_file_id": str(store_file_id),
-                    "chunk_ids": [str(c) for c in batch],
-                },
+        self._enqueue_embedding_batches(store_file_id, chunk_ids)
+
+    def _enqueue_embedding_batches(self, store_file_id: UUID, chunk_ids: list[UUID]) -> None:
+        try:
+            for offset in range(0, len(chunk_ids), EMBED_BATCH_SIZE):
+                self._queue.enqueue(
+                    "embed_batch_job",
+                    {
+                        "store_file_id": str(store_file_id),
+                        "chunk_ids": [
+                            str(value) for value in chunk_ids[offset : offset + EMBED_BATCH_SIZE]
+                        ],
+                    },
+                )
+        except Exception:  # noqa: BLE001
+            log.exception("embedding batches could not be queued for %s", store_file_id)
+            self._store_files.mark_failed(
+                store_file_id, "queue failed: indexing could not be scheduled"
             )
+            self._session.commit()
+
+    def retry_store_file(self, store_file_id: UUID) -> None:
+        """Resume an explicitly requested retry, preserving finished chunks."""
+        sf = self._store_files.lock_by_id(store_file_id)
+        if sf is None or sf.status != "in_progress":
+            return
+        if sf.pending_chunk_count is None:
+            self._session.commit()
+            self.parse_and_chunk_store_file(store_file_id)
+            return
+        chunk_ids = self._chunks.list_unembedded_ids(store_file_id)
+        self._store_files.set_pending_chunk_count(store_file_id, len(chunk_ids))
+        if not chunk_ids:
+            self._store_files.mark_completed(store_file_id, datetime.now(timezone.utc))
+        self._session.commit()
+        if not chunk_ids:
+            self._queue.enqueue("summarize_job", {"store_file_id": str(store_file_id)})
+        self._enqueue_embedding_batches(store_file_id, chunk_ids)
 
     def embed_chunks(self, store_file_id: UUID, chunk_ids: list[UUID]) -> None:
         """Stage N: embed up to EMBED_BATCH_SIZE chunks and update progress."""
-        rows = self._chunks.list_by_ids(chunk_ids)
-        if not rows:
-            return
-
-        unembedded = [r for r in rows if r.embedding is None]
+        unembedded = self._chunks.lock_unembedded_by_ids(store_file_id, chunk_ids)
         if not unembedded:
             log.info("embed_batch_job: store_file %s batch already embedded", store_file_id)
-            self._finish_batch(store_file_id, len(rows))
             return
 
         try:
@@ -148,11 +171,11 @@ class IngestionService:
         for chunk_row, vec in zip(unembedded, embeddings, strict=True):
             chunk_row.embedding = vec
         self._session.flush()
-        self._finish_batch(store_file_id, len(rows))
+        self._finish_batch(store_file_id, len(unembedded))
 
     def _finish_batch(self, store_file_id: UUID, n: int) -> None:
         remaining = self._store_files.decrement_pending(store_file_id, n)
-        just_completed = remaining <= 0
+        just_completed = remaining == 0
         if just_completed:
             self._store_files.mark_completed(store_file_id, datetime.now(timezone.utc))
         self._session.commit()
