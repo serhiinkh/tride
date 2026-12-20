@@ -13,6 +13,8 @@ This file is the single source of truth for backend/frontend conventions. It is 
 - Avoid decorative icons in dropdown items, cards, and tabs. Keep main sidebar
   navigation icons and functional icon-only controls such as Send, Close, and
   More. Preserve functional selection, disclosure, and status indicators.
+- Exception: the bottom Tride logo dropdown may use icons beside its menu items,
+  as explicitly requested by the user.
 
 ## Contribution workflow
 

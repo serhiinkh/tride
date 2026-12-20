@@ -1,4 +1,4 @@
-import { ChevronsUpDown } from "lucide-react";
+import { BookOpen } from "lucide-react";
 import { TrideLogo } from "@/components/TrideLogo";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -9,15 +9,16 @@ export function TrideMenu() {
     <div className="p-3">
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" className="w-full justify-start gap-2 px-2" aria-label="Tride menu">
-            <TrideLogo className="size-6" />
-            <span className="flex-1 text-left font-semibold">Tride</span>
-            <ChevronsUpDown aria-hidden="true" className="size-3.5 text-muted-foreground" />
+          <Button variant="ghost" size="icon" className="size-8" aria-label="Tride menu" title="Tride menu">
+            <TrideLogo className="size-5" />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" side="top" className="w-56">
           <DropdownMenuItem asChild>
-            <a href={__TRIDE_DOCS_URL__} target="_blank" rel="noreferrer">Documentation</a>
+            <a href={__TRIDE_DOCS_URL__} target="_blank" rel="noreferrer">
+              <BookOpen aria-hidden="true" className="size-4" />
+              Documentation
+            </a>
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
