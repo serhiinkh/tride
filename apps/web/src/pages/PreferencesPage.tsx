@@ -29,15 +29,17 @@ export function PreferencesPage() {
               <NavLink key={to} to={to} end className={({isActive}) => `rounded-md px-3 py-2 text-sm font-medium ${isActive ? 'bg-accent text-accent-foreground' : 'text-muted-foreground hover:bg-accent/50 hover:text-foreground'}`}>{label}</NavLink>
             ))}
           </nav>
-          <div className="min-w-0">
+          <div className="min-w-0 space-y-6">
             {preferenceSection === 'mcp-apps' ? <PersonalApps /> : preferenceSection === 'profile' ? <Profile /> : (
-              <Card className="space-y-4 p-6">
+              <section className="space-y-4" aria-labelledby="appearance-heading">
                 <div>
-                  <h2 className="text-base font-semibold">Appearance</h2>
-                  <p className="mt-1 text-xs text-muted-foreground">Choose a theme. This preference is saved in this browser.</p>
+                  <h2 id="appearance-heading" className="text-base font-semibold">Appearance</h2>
+                  <p className="mt-0.5 text-xs text-muted-foreground">Choose a theme. This preference is saved in this browser.</p>
                 </div>
-                <div className="max-w-xs"><ThemeToggle /></div>
-              </Card>
+                <Card className="p-6">
+                  <div className="max-w-xs"><ThemeToggle /></div>
+                </Card>
+              </section>
             )}
           </div>
         </div>
@@ -61,7 +63,15 @@ function PersonalApps() {
 
 function Profile() {
   const {user} = useAuth();
-  return user ? <ProfileForm key={user.id} user={user} /> : null;
+  return (
+    <section className="space-y-4" aria-labelledby="profile-heading">
+      <div>
+        <h2 id="profile-heading" className="text-base font-semibold">Profile</h2>
+        <p className="mt-0.5 text-xs text-muted-foreground">Manage your name and avatar across projects.</p>
+      </div>
+      {user && <ProfileForm key={user.id} user={user} />}
+    </section>
+  );
 }
 
 const profileSchema = z.object({name:z.string().trim().min(1, 'Enter your name.').max(255, 'Use 255 characters or fewer.')});
