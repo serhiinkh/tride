@@ -21,10 +21,10 @@ export default function RootLayout({ children }: { children: ReactNode }) {
             nav={{
               title: (
                 <span className="inline-flex items-center gap-2 font-semibold">
-                  <svg viewBox="0 0 32 32" aria-hidden="true" className="size-6">
-                    <polygon fill="currentColor" points="5,8 11,8 9,16 7,16" />
-                    <polygon fill="currentColor" points="13,8 19,8 17,26 15,26" />
-                    <polygon fill="currentColor" points="21,8 27,8 25,16 23,16" />
+                  <svg viewBox="0 0 100 100" aria-hidden="true" className="size-6">
+                    <polygon fill="currentColor" points="10,14 50,30 90,14 90,29 50,45 10,29" />
+                    <polygon fill="currentColor" points="30,42 50,50 70,42 70,57 50,65 30,57" />
+                    <polygon fill="currentColor" points="30,62 50,70 70,62 70,77 50,85 30,77" />
                   </svg>
                   Tride
                 </span>
