@@ -244,6 +244,24 @@
         "title": "Body_upload_user_v1_me_avatar_post",
         "type": "object"
       },
+      "BriefLabelOut": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "count"
+        ],
+        "title": "BriefLabelOut",
+        "type": "object"
+      },
       "ChatCreate": {
         "properties": {
           "title": {
@@ -1791,6 +1809,79 @@
           "name"
         ],
         "title": "ProfileUpdate",
+        "type": "object"
+      },
+      "ProjectBriefOut": {
+        "properties": {
+          "file_count": {
+            "title": "File Count",
+            "type": "integer"
+          },
+          "generated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Generated At"
+          },
+          "labels": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/BriefLabelOut"
+            },
+            "title": "Labels",
+            "type": "array"
+          },
+          "overview": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overview"
+          },
+          "questions": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Questions",
+            "type": "array"
+          },
+          "ready_file_count": {
+            "title": "Ready File Count",
+            "type": "integer"
+          },
+          "stale": {
+            "default": false,
+            "title": "Stale",
+            "type": "boolean"
+          },
+          "status": {
+            "enum": [
+              "empty",
+              "pending",
+              "ready",
+              "unavailable"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "file_count",
+          "ready_file_count"
+        ],
+        "title": "ProjectBriefOut",
         "type": "object"
       },
       "ProjectCreate": {
@@ -3451,6 +3542,48 @@
         "summary": "Project Image",
         "tags": [
           "avatars"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/brief": {
+      "get": {
+        "operationId": "get_brief_v1_projects__project_id__brief_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectBriefOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Brief",
+        "tags": [
+          "brief"
         ]
       }
     },

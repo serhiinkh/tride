@@ -473,3 +473,26 @@ class ProfileUpdate(BaseModel):
     @classmethod
     def trim_name(cls, value):
         return value.strip() if isinstance(value, str) else value
+
+
+# --- Project brief (empty chat onboarding) ---
+
+
+class BriefLabelOut(BaseModel):
+    label: str
+    count: int
+
+
+class ProjectBriefOut(BaseModel):
+    # empty: no files. pending: files exist but none are summarized yet.
+    # ready: overview + questions present. unavailable: generation failed
+    # and no earlier brief exists.
+    status: Literal["empty", "pending", "ready", "unavailable"]
+    file_count: int
+    ready_file_count: int
+    labels: list[BriefLabelOut] = []
+    overview: str | None = None
+    questions: list[str] = []
+    generated_at: datetime | None = None
+    # True when the brief predates the current files because regeneration failed.
+    stale: bool = False

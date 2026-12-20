@@ -133,7 +133,11 @@ export function ChatView() {
           </header>
         )}
         {!stream.isStreaming && !chat.data?.messages.length ? (
-          <ChatEmptyState projectId={projectId} />
+          <ChatEmptyState
+            projectId={projectId}
+            onAsk={(question) => void onSend(question, "standard")}
+            disabled={stream.isStreaming || createChat.isPending}
+          />
         ) : (
           <MessageList
             messages={chat.data?.messages ?? []}

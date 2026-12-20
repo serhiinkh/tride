@@ -42,6 +42,7 @@ from api.services.project_service import (
     ProjectSlugConflictError,
     ProjectService,
 )
+from api.services.project_brief_service import ProjectBriefDTO, ProjectBriefService
 from api.services.project_snapshot_service import ProjectSnapshotService
 from api.services.suggested_update_service import (
     SuggestedUpdateInvalidError,
@@ -85,6 +86,8 @@ __all__ = [
     "ProjectNotFoundError",
     "ProjectSlugConflictError",
     "ProjectService",
+    "ProjectBriefDTO",
+    "ProjectBriefService",
     "ProjectSnapshotService",
     "SuggestedUpdateInvalidError",
     "SuggestedUpdateNotFoundError",
