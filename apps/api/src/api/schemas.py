@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, ConfigDict, field_validator
 
 from api.slug import PROJECT_SLUG_PATTERN
 
@@ -24,6 +24,7 @@ class LoginRequest(BaseModel):
 
 
 class UserOut(BaseModel):
+    avatar_url: str | None = None
     id: UUID
     email: EmailStr
     name: str | None
@@ -74,6 +75,7 @@ class ProjectUpdate(BaseModel):
 
 
 class ProjectOut(BaseModel):
+    avatar_url: str | None = None
     id: UUID
     name: str
     slug: str
@@ -97,6 +99,7 @@ class MemberInvite(BaseModel):
 
 
 class MemberOut(BaseModel):
+    avatar_url: str | None = None
     project_id: UUID
     user_id: UUID
     email: EmailStr
@@ -456,3 +459,17 @@ class ChunkOut(BaseModel):
     ordinal: int
     page_no: int | None
     content: str
+
+
+class AvatarOut(BaseModel):
+    avatar_url: str | None
+
+
+class ProfileUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(min_length=1, max_length=255)
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def trim_name(cls, value):
+        return value.strip() if isinstance(value, str) else value

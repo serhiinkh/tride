@@ -1,13 +1,9 @@
-import { PanelLeftClose, PanelLeftOpen, Plus } from "lucide-react";
-import { useState } from "react";
-import { useMatch } from "react-router-dom";
+import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
 
-import { CreateProjectDialog } from "@/components/CreateProjectDialog";
 import { ProjectSwitcher } from "@/components/AppSidebar/ProjectSwitcher";
 import { SidebarProjectNav } from "@/components/AppSidebar/SidebarProjectNav";
 import { SidebarChats } from "@/components/AppSidebar/SidebarChats";
-import { UserMenu } from "@/components/AppSidebar/UserMenu";
-import { TrideLogo } from "@/components/TrideLogo";
+import { TrideMenu } from "@/components/AppSidebar/TrideMenu";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
@@ -24,8 +20,6 @@ type Props = {
  * page.
  */
 export function AppSidebar({ open, onToggle }: Props) {
-  const [createOpen, setCreateOpen] = useState(false);
-  const isProjectsPage = useMatch("/projects") !== null;
 
   if (!open) {
     return (
@@ -50,47 +44,20 @@ export function AppSidebar({ open, onToggle }: Props) {
         "flex h-screen w-64 shrink-0 flex-col border-r border-border bg-muted/10",
       )}
     >
-      <div className="flex items-center justify-between p-3">
-        <div className="flex items-center gap-2">
-          <TrideLogo />
-          <span className="text-base font-semibold tracking-tight">Tride</span>
-        </div>
-        <div className="flex items-center gap-0.5">
-          {!isProjectsPage && (
-            <Button
-              variant="ghost"
-              size="icon"
-              className="size-7"
-              onClick={() => setCreateOpen(true)}
-              title="New project"
-              aria-label="New project"
-            >
-              <Plus className="size-4" />
-            </Button>
-          )}
-          <Button
-            variant="ghost"
-            size="icon"
-            className="size-7"
-            onClick={onToggle}
-            title="Hide sidebar"
-            aria-label="Hide sidebar"
-          >
-            <PanelLeftClose className="size-4" />
-          </Button>
-        </div>
+      <div className="flex items-center gap-1 p-3">
+        <div className="min-w-0 flex-1"><ProjectSwitcher /></div>
+        <Button variant="ghost" size="icon" className="size-7 shrink-0" onClick={onToggle} title="Hide sidebar" aria-label="Hide sidebar">
+          <PanelLeftClose className="size-4" />
+        </Button>
       </div>
-
       <Separator />
-      <ProjectSwitcher />
       <SidebarProjectNav />
 
-      <SidebarChats />
+      <div className="flex min-h-0 flex-1 flex-col"><SidebarChats /></div>
 
       <Separator />
-      <UserMenu />
+      <TrideMenu />
 
-      <CreateProjectDialog open={createOpen} onOpenChange={setCreateOpen} />
     </aside>
   );
 }

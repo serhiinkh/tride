@@ -110,7 +110,7 @@ export function AddMemberDialog({ projectId, open, onOpenChange }: Props) {
               Cancel
             </Button>
             <Button type="submit" disabled={addMember.isPending}>
-              {addMember.isPending ? "Inviting…" : "Send invite"}
+              {addMember.isPending ? "Creating invite link…" : "Create invite link"}
             </Button>
           </DialogFooter>
         </form>

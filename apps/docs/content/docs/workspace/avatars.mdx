@@ -1,0 +1,37 @@
+---
+title: Avatars
+description: Manage personal avatars and project logos.
+---
+
+# Avatars
+
+Choose **Preferences → Profile** from the project and account menu to upload or
+remove your personal avatar. You can also edit your display name on this page
+and select **Save changes**. The name appears in your account menu and project
+member lists. Names must contain 1 to 255 characters after trimming spaces.
+
+Project owners can manage the project logo under
+**Project settings → General**.
+
+Upload a PNG, JPEG, or WebP image up to 2 MB and 16 million pixels. Tride crops it
+to a square and saves a 128×128 WebP thumbnail. Initials appear when no image is
+set or the image cannot be loaded.
+
+## Storage and Access
+
+Personal avatars and project logos use separate storage paths in the existing
+local or GCS storage backend. They are separate from uploaded documents and
+synced data sources. They do not appear in Data, enter ingestion, or become
+searchable knowledge.
+
+Only you can change your personal avatar. Other members of a shared project can
+view it. Project logos are visible to project members and editable by owners.
+Images are served through authenticated URLs with private browser caching for
+up to five minutes. Replacing an image gives it a new URL. Removing it restores
+the initials fallback.
+
+## Deployment
+
+Apply migration `0025` before running the updated API or worker. It adds nullable
+avatar references to users and projects. No new bucket or public storage access
+is required. API images include Pillow as a direct dependency.

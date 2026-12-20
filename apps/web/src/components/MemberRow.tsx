@@ -1,3 +1,4 @@
+import { Avatar } from "@/components/Avatar";
 import { MoreVertical } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -30,7 +31,6 @@ export function MemberRow({ projectId, member, currentUserId, canRemove }: Props
   const resend = useResendInvite(projectId);
   const [inviteUrl, setInviteUrl] = useState<string | null>(null);
   const isYou = member.user_id === currentUserId;
-  const initial = (member.name || member.email).charAt(0).toUpperCase();
 
   const onRemove = () =>
     remove.mutate(member.user_id, {
@@ -58,43 +58,29 @@ export function MemberRow({ projectId, member, currentUserId, canRemove }: Props
 
   return (
     <div className="flex items-center gap-3 border-b border-border px-4 py-3 last:border-b-0">
-      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 font-medium text-primary">
-        {initial}
-      </div>
+      <Avatar url={member.avatar_url} name={member.name || member.email} className="size-9 rounded-full" />
       <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2 truncate text-sm font-medium">
-          {member.name || member.email}
+        <div className="flex min-w-0 items-center gap-2 text-sm font-medium">
+          <span className="truncate">{member.name || member.email}</span>
           {isYou && (
-            <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+            <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
               you
             </span>
           )}
         </div>
-        <div className="mt-0.5 flex items-center gap-2 text-xs text-muted-foreground">
-          <span className="truncate">{member.email}</span>
-          <span aria-hidden="true">·</span>
-          <span>
+        <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+          {member.name && <span className="min-w-0 truncate">{member.email}</span>}
+          <span className="shrink-0">
             {member.is_pending ? "Invited" : "Joined"}{" "}
             {formatRelative(member.added_at)}
           </span>
+          {member.is_pending && <Badge variant="secondary" className="text-xs font-normal">Pending invitation</Badge>}
         </div>
       </div>
 
-      {member.is_pending ? (
-        <Badge
-          variant="outline"
-          className="shrink-0 border-amber-500/40 text-amber-500"
-        >
-          pending
-        </Badge>
-      ) : (
-        <Badge
-          variant={member.role === "owner" ? "default" : "outline"}
-          className="shrink-0"
-        >
-          {member.role}
-        </Badge>
-      )}
+      <span className="shrink-0 text-xs text-muted-foreground">
+        {member.role === "owner" ? "Owner" : "Member"}
+      </span>
 
       {inviteUrl && (
         <InviteLinkDialog
@@ -107,42 +93,42 @@ export function MemberRow({ projectId, member, currentUserId, canRemove }: Props
         />
       )}
 
-      {showMenu && (
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-8 w-8 text-muted-foreground"
-              aria-label="Member actions"
-            >
-              <MoreVertical className="h-4 w-4" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-52">
-            {member.is_pending && (
-              <DropdownMenuItem
-                onSelect={onResend}
-                disabled={resend.isPending}
-                className="gap-2"
+      <div className="w-8 shrink-0">
+        {showMenu && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8 text-muted-foreground"
+                aria-label="Member actions"
               >
-
-                Resend invite link
-              </DropdownMenuItem>
-            )}
-            {member.is_pending && !isYou && <DropdownMenuSeparator />}
-            {!isYou && (
-              <DropdownMenuItem
-                onSelect={onRemove}
-                className="gap-2 text-destructive focus:text-destructive"
-              >
-
-                Remove from project
-              </DropdownMenuItem>
-            )}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      )}
+                <MoreVertical className="h-4 w-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-52">
+              {member.is_pending && (
+                <DropdownMenuItem
+                  onSelect={onResend}
+                  disabled={resend.isPending}
+                  className="gap-2"
+                >
+                  Resend invite link
+                </DropdownMenuItem>
+              )}
+              {member.is_pending && !isYou && <DropdownMenuSeparator />}
+              {!isYou && (
+                <DropdownMenuItem
+                  onSelect={onRemove}
+                  className="gap-2 text-destructive focus:text-destructive"
+                >
+                  Remove from project
+                </DropdownMenuItem>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+      </div>
     </div>
   );
 }

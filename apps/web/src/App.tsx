@@ -9,8 +9,8 @@ import { DashboardPage } from "@/pages/DashboardPage";
 import { ProjectChatTab } from "@/pages/ProjectChatTab";
 import { ProjectFilesTab } from "@/pages/ProjectFilesTab";
 import { ProjectLayout } from "@/pages/ProjectLayout";
-import { ProjectMembersTab } from "@/pages/ProjectMembersTab";
 import { ProjectSettingsTab } from "@/pages/ProjectSettingsTab";
+import { PreferencesPage } from "@/pages/PreferencesPage";
 import { ProjectsPage } from "@/pages/ProjectsPage";
 import { RegisterPage } from "@/pages/RegisterPage";
 
@@ -31,6 +31,7 @@ export function App() {
       <Route element={<RequireAuth />}>
         <Route path="/oauth/consent/:requestId" element={<OAuthConsentPage />} />
         <Route element={<AppShell />}>
+          <Route path="/preferences/:preferenceSection?" element={<PreferencesPage />} />
           <Route path="/projects" element={<ProjectsPage />} />
 
           {/* Per-project layout with URL-based tabs. Chat is the project landing tab. */}
@@ -45,9 +46,10 @@ export function App() {
               path="files/c/:sourceId/f/:connectedFolderItemId"
               element={<ProjectFilesTab />}
             />
-            <Route path="members" element={<ProjectMembersTab />} />
+            <Route path="members" element={<Navigate to="../settings/members" replace />} />
             <Route path="settings">
               <Route index element={<Navigate to="general" replace />} />
+              <Route path="mcp-apps" element={<Navigate to="/preferences/mcp-apps" replace />} />
               <Route path=":settingsSection" element={<ProjectSettingsTab />} />
             </Route>
           </Route>

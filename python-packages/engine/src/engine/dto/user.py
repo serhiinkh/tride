@@ -9,6 +9,8 @@ class UserDTO(BaseModel):
 
     model_config = ConfigDict(from_attributes=True)
 
+    avatar_url: str | None = None
+
     id: UUID
     email: EmailStr
     name: str | None

@@ -275,6 +275,7 @@ dependencies = [
     { name = "engine" },
     { name = "fastapi" },
     { name = "mcp" },
+    { name = "pillow" },
     { name = "python-multipart" },
     { name = "uvicorn", extra = ["standard"] },
 ]
@@ -284,6 +285,7 @@ requires-dist = [
     { name = "engine", editable = "python-packages/engine" },
     { name = "fastapi", specifier = ">=0.168.3" },
     { name = "mcp", specifier = ">=2.4.0" },
+    { name = "pillow", specifier = ">=13.0.0" },
     { name = "python-multipart", specifier = ">=0.0.37" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.58.0" },
 ]

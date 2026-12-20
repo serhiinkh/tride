@@ -17,6 +17,8 @@ class User(Base):
     password_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
     name: Mapped[str | None] = mapped_column(String(255))
     is_admin: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    avatar_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
+
     created_at: Mapped[datetime] = now_column()
 
     # Invitation flow. The token is opaque (URL-safe random); presence implies a
@@ -28,3 +30,9 @@ class User(Base):
     activated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     __table_args__ = (UniqueConstraint("email", name="uq_users_email"),)
+
+    @property
+    def avatar_url(self) -> str | None:
+        if not self.avatar_version:
+            return None
+        return f"/v1/users/{self.id}/avatar/{self.avatar_version}"

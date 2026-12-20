@@ -170,6 +170,7 @@ class ProjectService:
         member_dto = ProjectMemberDTO(
             project_id=membership.project_id,
             user_id=membership.user_id,
+            avatar_url=user.avatar_url,
             email=user.email,
             name=user.name,
             role=membership.role,
@@ -183,6 +184,7 @@ class ProjectService:
             ProjectMemberDTO(
                 project_id=m.project_id,
                 user_id=m.user_id,
+                avatar_url=u.avatar_url,
                 email=u.email,
                 name=u.name,
                 role=m.role,

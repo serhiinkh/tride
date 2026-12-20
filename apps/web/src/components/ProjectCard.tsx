@@ -1,3 +1,4 @@
+import { Avatar } from "@/components/Avatar";
 import { MoreVertical } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
@@ -34,7 +35,8 @@ export function ProjectCard({ project }: { project: Project }) {
           className="flex min-h-32 min-w-0 flex-1 flex-col rounded-lg focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
         >
           <CardHeader className="gap-2 space-y-0 p-5 pr-14">
-            <CardTitle>
+            <CardTitle className="flex items-start gap-2">
+              <Avatar url={project.avatar_url} name={project.name} />
               <h3 className="line-clamp-2 break-words leading-snug" title={project.name}>
                 {project.name}
               </h3>

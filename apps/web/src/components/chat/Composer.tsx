@@ -146,9 +146,6 @@ export function Composer({ onSend, disabled }: Props) {
             <ArrowUp className="size-4" />
           </button>
         </div>
-        <p className="mt-2 text-center text-[11px] text-muted-foreground">
-          Enter to send · Shift+Enter for new line
-        </p>
       </div>
     </div>
   );

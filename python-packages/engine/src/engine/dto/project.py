@@ -7,6 +7,8 @@ from pydantic import BaseModel, ConfigDict
 class ProjectDTO(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
+    avatar_url: str | None = None
+
     id: UUID
     name: str
     slug: str
@@ -25,6 +27,8 @@ class ProjectMemberDTO(BaseModel):
     """A project member, joined with their user info for API responses."""
 
     model_config = ConfigDict(from_attributes=True)
+
+    avatar_url: str | None = None
 
     project_id: UUID
     user_id: UUID

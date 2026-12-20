@@ -1,14 +1,17 @@
+import { AvatarUpload } from "@/components/AvatarUpload";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { MoreVertical } from "lucide-react";
 
 import { forwardRef, useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
-import { useLocation, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
 import { z } from "zod";
 
 import { DeleteProjectDialog } from "@/components/DeleteProjectDialog";
 import { PageContainer } from "@/components/PageContainer";
 import { PageHeader } from "@/components/PageHeader";
+import { ProjectMembersSection } from "@/components/ProjectMembersSection";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -21,6 +24,12 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -31,9 +40,8 @@ import {
   useGoogleDrivePickerConfig,
   useSyncConnectedSource,
 } from "@/hooks/useConnectedSources";
-import { useConnectedApps, useRevokeConnectedApp } from "@/hooks/useOAuth";
 import { useProject, useUpdateProject } from "@/hooks/useProjects";
-import type { ConnectedSource, OAuthConnectedApp } from "@/lib/api";
+import type { ConnectedSource } from "@/lib/api";
 import { formatRelative } from "@/lib/utils";
 
 declare global {
@@ -86,11 +94,11 @@ const schema = z.object({
   description: z.string().max(2000).optional(),
 });
 type FormData = z.infer<typeof schema>;
-type SettingsSection = "general" | "sources" | "mcp-apps";
+type SettingsSection = "general" | "members" | "sources";
 const SETTINGS_SECTIONS = new Set<SettingsSection>([
   "general",
+  "members",
   "sources",
-  "mcp-apps",
 ]);
 
 export function ProjectSettingsTab() {
@@ -103,8 +111,6 @@ export function ProjectSettingsTab() {
   const project = useProject(projectId);
   const update = useUpdateProject(projectId!);
   const connectedSources = useConnectedSources(projectId);
-  const connectedApps = useConnectedApps();
-  const revokeConnectedApp = useRevokeConnectedApp();
   const [deleteOpen, setDeleteOpen] = useState(false);
   const activeSection = SETTINGS_SECTIONS.has(settingsSection as SettingsSection)
     ? (settingsSection as SettingsSection)
@@ -146,15 +152,14 @@ export function ProjectSettingsTab() {
   }, [navigate, projectId, settingsSection]);
 
   const isOwner = project.data?.your_role === "owner";
-  const projectApps = (connectedApps.data ?? []).filter(
-    (app) => app.project_id === project.data?.id,
-  );
-
   const onSubmit = (data: FormData) =>
     update.mutate(
       { name: data.name, description: data.description || undefined },
       {
-        onSuccess: () => toast.success("Project updated"),
+        onSuccess: (saved) => {
+          form.reset({ name: saved.name, description: saved.description ?? "" });
+          toast.success("Project updated");
+        },
         onError: (err) => toast.error("Update failed", { description: err.message }),
       },
     );
@@ -168,10 +173,10 @@ export function ProjectSettingsTab() {
       <div className="max-w-5xl space-y-4">
         <PageHeader
           title="Settings"
-          description="Project configuration, data sources, and connected MCP application access."
+          description="Project details, members, and data sources."
         />
         <div className="grid gap-6 md:grid-cols-[12rem_1fr]">
-          <nav className="flex gap-1 md:flex-col" aria-label="Settings sections">
+          <nav className="flex flex-wrap gap-1 md:flex-col" aria-label="Settings sections">
             <SettingsNavButton
               active={activeSection === "general"}
               onClick={() => navigate(`/projects/${projectId}/settings/general`)}
@@ -179,93 +184,107 @@ export function ProjectSettingsTab() {
               label="General"
             />
             <SettingsNavButton
+              active={activeSection === "members"}
+              onClick={() => navigate(`/projects/${projectId}/settings/members`)}
+              label="Members"
+            />
+            <SettingsNavButton
               active={activeSection === "sources"}
               onClick={() => navigate(`/projects/${projectId}/settings/sources`)}
 
               label="Sources"
             />
-            <SettingsNavButton
-              active={activeSection === "mcp-apps"}
-              onClick={() => navigate(`/projects/${projectId}/settings/mcp-apps`)}
 
-              label="MCP Apps"
-            />
           </nav>
           <div className="min-w-0 space-y-6">
+            {activeSection === "members" && <ProjectMembersSection />}
             {activeSection === "general" && (
               <>
-                <Card className="p-6">
-                  <h2 className="text-base font-semibold">General</h2>
-                  <p className="mt-0.5 text-xs text-muted-foreground">
-                    Basic project information visible to all members.
-                  </p>
-                  <form onSubmit={form.handleSubmit(onSubmit)} className="mt-4 space-y-4">
-                    <FieldRow
-                      id="settings-name"
-                      label="Name"
-                      disabled={!isOwner}
-                      {...form.register("name")}
-                      error={form.formState.errors.name?.message}
-                    />
-                    <FieldRow
-                      id="settings-slug"
-                      label="Slug"
-                      value={project.data.slug}
-                      disabled
-                      readOnly
-                    />
-                    <div className="space-y-1.5">
-                      <Label htmlFor="settings-description">Description</Label>
-                      <Textarea
-                        id="settings-description"
-                        rows={3}
-                        disabled={!isOwner}
-                        {...form.register("description")}
+                <section className="space-y-4" aria-labelledby="general-heading">
+                  <div>
+                    <h2 id="general-heading" className="text-base font-semibold">General</h2>
+                    <p className="mt-0.5 text-xs text-muted-foreground">
+                      Project details visible to all members.
+                    </p>
+                  </div>
+                  <Card className="p-6">
+                    <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
+                      {isOwner && <AvatarUpload url={project.data.avatar_url} name={project.data.name} path={`/v1/projects/${project.data.id}/avatar`} label="Project logo" />}
+                      <FieldRow
+                        id="settings-name"
+                        label="Name"
+                        disabled={!isOwner || update.isPending}
+                        {...form.register("name")}
+                        error={form.formState.errors.name?.message}
                       />
-                      {form.formState.errors.description && (
-                        <p className="text-xs text-destructive">
-                          {form.formState.errors.description.message}
-                        </p>
-                      )}
-                    </div>
-
-                    {isOwner && (
-                      <div className="flex justify-end">
-                        <Button
-                          type="submit"
-                          size="sm"
-                          disabled={update.isPending || !form.formState.isDirty}
-                        >
-                          {update.isPending ? "Saving…" : "Save changes"}
-                        </Button>
+                      <FieldRow
+                        id="settings-slug"
+                        label="Slug"
+                        value={project.data.slug}
+                        disabled
+                        readOnly
+                        aria-describedby="settings-slug-help"
+                      />
+                      <p id="settings-slug-help" className="text-xs text-muted-foreground">
+                        Identifies this project in its URL. It is set when the project is created and cannot be changed.
+                      </p>
+                      <div className="space-y-1.5">
+                        <Label htmlFor="settings-description">Description</Label>
+                        <Textarea
+                          id="settings-description"
+                          rows={3}
+                          disabled={!isOwner || update.isPending}
+                          {...form.register("description")}
+                        />
+                        {form.formState.errors.description && (
+                          <p className="text-xs text-destructive">
+                            {form.formState.errors.description.message}
+                          </p>
+                        )}
                       </div>
-                    )}
-                  </form>
-                </Card>
+
+                      {isOwner && (
+                        <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
+                          <p role="status" className="text-xs text-muted-foreground">
+                            {update.isPending ? "Saving changes…" : form.formState.isDirty
+                              ? "Unsaved changes" : update.isSuccess ? "Changes saved" : "All changes saved"}
+                          </p>
+                          <Button
+                            type="submit"
+                            size="sm"
+                            disabled={update.isPending || !form.formState.isDirty}
+                          >
+                            {update.isPending ? "Saving…" : "Save changes"}
+                          </Button>
+                        </div>
+                      )}
+                    </form>
+                  </Card>
+                </section>
 
                 {isOwner && (
-                  <Card className="border-destructive/50 p-6">
-                    <h2 className="text-base font-semibold text-destructive">Danger zone</h2>
-                    <p className="mt-0.5 text-xs text-muted-foreground">
-                      Deleting a project removes all its files, attachments, and chunks.
-                      This cannot be undone.
-                    </p>
-                    <div className="mt-4">
+                  <section className="flex flex-wrap items-start justify-between gap-4 border-t pt-6" aria-labelledby="delete-project-heading">
+                    <div className="min-w-0 flex-1">
+                      <h2 id="delete-project-heading" className="text-sm font-medium">Delete project</h2>
+                      <p className="mt-0.5 text-xs text-muted-foreground">
+                        Permanently removes this project and its files.
+                        This cannot be undone.
+                      </p>
+                    </div>
                       <Button
                         variant="destructive"
                         size="sm"
                         onClick={() => setDeleteOpen(true)}
                       >
-                        Delete this project
+                        Delete project
                       </Button>
-                    </div>
                     <DeleteProjectDialog
                       project={project.data}
                       open={deleteOpen}
                       onOpenChange={setDeleteOpen}
                       onDeleted={() => navigate("/projects", { replace: true })}
                     />
-                  </Card>
+                  </section>
                 )}
 
                 {!isOwner && (
@@ -286,26 +305,7 @@ export function ProjectSettingsTab() {
               />
             )}
 
-            {activeSection === "mcp-apps" && (
-              <ConnectedAppsCard
-                apps={projectApps}
-                isLoading={connectedApps.isLoading}
-                isError={connectedApps.isError}
-                errorMessage={connectedApps.error?.message}
-                revokingClientId={revokeConnectedApp.variables?.clientId}
-                isRevoking={revokeConnectedApp.isPending}
-                onRevoke={(app) =>
-                  revokeConnectedApp.mutate(
-                    { clientId: app.client_id, projectId: app.project_id },
-                    {
-                      onSuccess: () => toast.success("Connected app revoked"),
-                      onError: (err) =>
-                        toast.error("Could not revoke app", { description: err.message }),
-                    },
-                  )
-                }
-              />
-            )}
+
           </div>
         </div>
       </div>
@@ -326,6 +326,7 @@ function SettingsNavButton({
     <button
       type="button"
       onClick={onClick}
+      aria-current={active ? "page" : undefined}
       className={[
         "flex h-9 items-center gap-2 rounded-md px-3 text-sm font-medium transition-colors",
         active
@@ -401,7 +402,7 @@ function ConnectedSourcesCard({
           : "Google Drive folders connected",
         {
           description:
-            "Sync is queued. Files will appear in Data after the worker finishes syncing.",
+            "Sync is queued. Files will appear in Data after syncing finishes.",
         },
       );
     } catch (err) {
@@ -419,27 +420,24 @@ function ConnectedSourcesCard({
   };
 
   return (
-    <Card className="p-6">
-      <div className="flex items-start gap-3">
+    <section className="space-y-4" aria-labelledby="sources-heading">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-base font-semibold">Connected sources</h2>
+          <h2 id="sources-heading" className="text-base font-semibold">Sources</h2>
           <p className="mt-0.5 text-xs text-muted-foreground">
             External folders synced into this project.
           </p>
         </div>
-      </div>
-      <div className="mt-5 rounded-md border bg-muted/10 p-4">
         <Button
           type="button"
-          className="h-10"
+          size="sm"
           disabled={isConnectingGoogleDrive}
           onClick={connect}
         >
-
-          {isConnectingGoogleDrive ? "Connecting..." : "Connect Google Drive"}
+          {isConnectingGoogleDrive ? "Connecting…" : "Connect Google Drive"}
         </Button>
       </div>
-      <div className="mt-4 overflow-hidden rounded-md border">
+      <Card className="overflow-hidden p-0">
         {isLoading ? (
           <div className="h-24 animate-pulse bg-muted/20" />
         ) : isError ? (
@@ -447,16 +445,19 @@ function ConnectedSourcesCard({
             Failed to load connected sources: {errorMessage ?? "unknown error"}
           </p>
         ) : sources.length === 0 ? (
-          <p className="p-4 text-sm text-muted-foreground">
-            No connected sources for this project.
-          </p>
+          <div className="space-y-1 p-6">
+            <p className="text-sm font-medium">No connected sources</p>
+            <p className="text-xs text-muted-foreground">
+              Connect Google Drive folders to make their files available in project chat.
+            </p>
+          </div>
         ) : (
           sources.map((source) => (
             <div
               key={source.id}
               className="flex flex-col gap-3 border-b p-4 last:border-b-0 lg:flex-row lg:items-center lg:justify-between"
             >
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <p className="truncate text-sm font-medium">
                     {source.display_name}
@@ -466,8 +467,8 @@ function ConnectedSourcesCard({
                 <p className="mt-1 text-xs text-muted-foreground">
                   Google Drive
                   {source.last_sync_at
-                    ? ` · Synced ${formatRelative(source.last_sync_at)}`
-                    : " · Not synced yet"}
+                    ? ` · Last synced ${formatRelative(source.last_sync_at)}`
+                    : " · No successful sync yet"}
                 </p>
                 {source.last_error && (
                   <p className="mt-1 line-clamp-2 text-xs text-destructive">
@@ -475,19 +476,21 @@ function ConnectedSourcesCard({
                   </p>
                 )}
               </div>
-              <div className="flex flex-wrap gap-2">
+              <div className="flex shrink-0 flex-wrap items-center gap-2">
+                <Button asChild variant="ghost" size="sm">
+                  <Link to={`/projects/${projectId}/files/c/${source.id}`}>View files</Link>
+                </Button>
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
-                  className="h-9"
-                  disabled={syncSource.isPending && syncSource.variables === source.id}
+                  disabled={source.status === "syncing" || (syncSource.isPending && syncSource.variables === source.id)}
                   onClick={() =>
                     syncSource.mutate(source.id, {
                       onSuccess: () =>
                         toast.success("Sync queued", {
                           description:
-                            "Files and folders will update when the worker finishes.",
+                            "Files and folders will update when syncing finishes.",
                         }),
                       onError: (err) =>
                         toast.error("Could not queue sync", {
@@ -496,28 +499,28 @@ function ConnectedSourcesCard({
                     })
                   }
                 >
-
-                  Sync
+                  {source.status === "syncing" || (syncSource.isPending && syncSource.variables === source.id)
+                    ? "Syncing…" : "Sync now"}
                 </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="h-9"
-                  disabled={
-                    disconnectSource.isPending &&
-                    disconnectSource.variables === source.id
-                  }
-                  onClick={() => setDisconnectTarget(source)}
-                >
-
-                  Disconnect
-                </Button>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button type="button" variant="ghost" size="icon"
+                      className="h-8 w-8" aria-label={`Actions for ${source.display_name}`}>
+                      <MoreVertical className="size-4" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem destructive disabled={disconnectSource.isPending}
+                      onSelect={() => setDisconnectTarget(source)}>
+                      Disconnect
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
               </div>
             </div>
           ))
         )}
-      </div>
+      </Card>
       <DisconnectConnectedSourceDialog
         source={disconnectTarget}
         open={!!disconnectTarget}
@@ -541,7 +544,7 @@ function ConnectedSourcesCard({
           });
         }}
       />
-    </Card>
+    </section>
   );
 }
 
@@ -605,84 +608,6 @@ function SourceStatusBadge({ status }: { status: string }) {
   if (status === "syncing") return <Badge variant="secondary">Syncing</Badge>;
   if (status === "error") return <Badge variant="destructive">Error</Badge>;
   return <Badge variant="outline">{status}</Badge>;
-}
-
-function ConnectedAppsCard({
-  apps,
-  isLoading,
-  isError,
-  errorMessage,
-  isRevoking,
-  revokingClientId,
-  onRevoke,
-}: {
-  apps: OAuthConnectedApp[];
-  isLoading: boolean;
-  isError: boolean;
-  errorMessage?: string;
-  isRevoking: boolean;
-  revokingClientId?: string;
-  onRevoke: (app: OAuthConnectedApp) => void;
-}) {
-  return (
-    <Card className="p-6">
-      <div className="flex items-start gap-3">
-        <div>
-          <h2 className="text-base font-semibold">Connected apps</h2>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            OAuth applications with access to this project.
-          </p>
-        </div>
-      </div>
-      <div className="mt-4 overflow-hidden rounded-md border">
-        {isLoading ? (
-          <div className="h-24 animate-pulse bg-muted/20" />
-        ) : isError ? (
-          <p className="p-4 text-sm text-destructive">
-            Failed to load connected apps: {errorMessage ?? "unknown error"}
-          </p>
-        ) : apps.length === 0 ? (
-          <p className="p-4 text-sm text-muted-foreground">
-            No connected apps for this project.
-          </p>
-        ) : (
-          apps.map((app) => (
-            <div
-              key={`${app.client_id}:${app.project_id}`}
-              className="flex flex-col gap-3 border-b p-4 last:border-b-0 sm:flex-row sm:items-center sm:justify-between"
-            >
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <p className="truncate text-sm font-medium">{app.client_name}</p>
-                  {app.scopes.map((scope) => (
-                    <span
-                      key={scope}
-                      className="rounded-full bg-secondary px-2 py-0.5 text-xs"
-                    >
-                      {scope}
-                    </span>
-                  ))}
-                </div>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  Granted {formatRelative(app.granted_at)}
-                  {app.last_used_at ? ` · Used ${formatRelative(app.last_used_at)}` : ""}
-                </p>
-              </div>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={isRevoking && revokingClientId === app.client_id}
-                onClick={() => onRevoke(app)}
-              >
-                Revoke
-              </Button>
-            </div>
-          ))
-        )}
-      </div>
-    </Card>
-  );
 }
 
 const scriptPromises = new Map<string, Promise<void>>();

@@ -15,7 +15,12 @@ class GCSFileStorage:
         self._bucket.blob(key).upload_from_string(data, content_type=mime_type)
 
     def get(self, key: str) -> bytes:
-        return self._bucket.blob(key).download_as_bytes()
+        from google.api_core.exceptions import NotFound
+
+        try:
+            return self._bucket.blob(key).download_as_bytes()
+        except NotFound as exc:
+            raise FileNotFoundError(key) from exc
 
     def delete(self, key: str) -> None:
         blob = self._bucket.blob(key)

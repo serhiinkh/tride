@@ -125,3 +125,9 @@ def get_connected_source_browser_service(
 
 
 DbSession = Annotated[Session, Depends(get_session)]
+
+
+def get_avatar_service(session: Session = Depends(get_session)):
+    from api.services.avatar_service import AvatarService
+
+    return AvatarService(session)
