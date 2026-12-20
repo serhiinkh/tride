@@ -2917,6 +2917,22 @@
               ],
               "title": "Error"
             }
+          },
+          {
+            "in": "cookie",
+            "name": "tride_connector_nonce",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tride Connector Nonce"
+            }
           }
         ],
         "responses": {

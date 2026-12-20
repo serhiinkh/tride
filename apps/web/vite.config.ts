@@ -29,7 +29,6 @@ export default defineConfig(({ mode }) => {
       port: webPort,
       proxy: {
         "/v1": apiUrl,
-        "/_internal": apiUrl,
         "/healthz": apiUrl,
       },
     },
