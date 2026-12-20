@@ -79,7 +79,9 @@ def create_app() -> FastAPI:
         app.include_router(connected_sources_callback_router)
         app.include_router(suggested_updates_router)
         app.include_router(oauth_router.router)
-        app.include_router(internal.router)
+        # /_internal/jobs is deliberately NOT mounted here. It has no auth of its
+        # own and relies on Cloud Run OIDC, which only guards the worker service
+        # (INTERNAL_JOBS_ONLY=true). Locally the Redis worker pulls jobs instead.
         mcp_app = mcp_server.create_mcp_app()
         app.mount("/", mcp_app)
 

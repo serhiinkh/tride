@@ -225,6 +225,8 @@ class TrideOAuthProvider(
             ).first()
             if row is None or _as_aware(row.expires_at) <= _now():
                 return None
+            if not _is_member(session, row.user_id, row.project_id):
+                return None
             return TrideRefreshToken(
                 token=refresh_token,
                 client_id=row.client_id,
@@ -251,6 +253,10 @@ class TrideOAuthProvider(
             ).first()
             if row is None or _as_aware(row.expires_at) <= _now():
                 raise TokenError("invalid_grant", "refresh token is invalid or expired")
+            if not _is_member(session, row.user_id, row.project_id):
+                row.revoked_at = _now()
+                session.commit()
+                raise TokenError("invalid_grant", "user is no longer a project member")
             row.revoked_at = _now()
             token = _issue_token_pair(
                 session,
@@ -273,6 +279,8 @@ class TrideOAuthProvider(
                 )
             ).first()
             if row is None or _as_aware(row.expires_at) <= _now():
+                return None
+            if not _is_member(session, row.user_id, row.project_id):
                 return None
             row.last_used_at = _now()
             session.commit()
@@ -547,3 +555,9 @@ def _as_aware(value: datetime) -> datetime:
     if value.tzinfo is not None:
         return value
     return value.replace(tzinfo=timezone.utc)
+
+
+def _is_member(session: Session, user_id: UUID, project_id: UUID) -> bool:
+    """Tokens are bound to one project. Re-check membership on every use so
+    removing a member also cuts off agents they authorized earlier."""
+    return ProjectMemberRepository(session).find(project_id, user_id) is not None

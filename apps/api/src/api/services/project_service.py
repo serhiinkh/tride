@@ -7,6 +7,7 @@ from uuid import UUID
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from api.repositories import OAuthTokenRepository
 from api.slug import is_valid_project_slug, slugify_project_name
 from api.services.auth_service import AuthService
 from engine.config import get_settings
@@ -45,6 +46,7 @@ class ProjectService:
         self._session = session
         self._projects = ProjectRepository(session)
         self._members = ProjectMemberRepository(session)
+        self._oauth_tokens = OAuthTokenRepository(session)
         self._users = UserRepository(session)
         self._stores = StoreRepository(session)
 
@@ -205,4 +207,6 @@ class ProjectService:
             if owners <= 1:
                 raise CannotRemoveLastOwnerError(str(project_id))
         self._members.delete(membership)
+        # Cut off MCP agents the removed member authorized for this project.
+        self._oauth_tokens.revoke_for_member(user_id=user_id, project_id=project_id)
         self._session.commit()

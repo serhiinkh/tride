@@ -1,12 +1,15 @@
 from __future__ import annotations
 
+import hmac
 import json
+import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Any
+from urllib.parse import quote
 from uuid import UUID
 
 import jwt
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Cookie, Depends, HTTPException, Query, Response, status
 from fastapi.responses import RedirectResponse
 
 from api.auth.membership import MemberContext, require_project_member
@@ -52,6 +55,15 @@ router = APIRouter(
 )
 
 callback_router = APIRouter(prefix="/v1/connectors", tags=["connected sources"])
+
+# Binds the Google consent round trip to the browser that started it, so a
+# consent link started by someone else cannot attach the victim's Drive to the
+# initiator's project (OAuth CSRF). SameSite=Lax because the return from
+# Google is a cross-site top-level navigation; the Strict session cookie is
+# not sent on it.
+CONNECTOR_NONCE_COOKIE = "tride_connector_nonce"
+CONNECTOR_NONCE_PATH = "/v1/connectors"
+CONNECTOR_STATE_MINUTES = 20
 
 
 @router.get("", response_model=list[ConnectedSourceOut])
@@ -177,14 +189,17 @@ def create_google_drive_sources(
 @router.post("/google-drive/authorize", response_model=ConnectorAuthorizeOut)
 def authorize_google_drive(
     body: GoogleDriveAuthorizeRequest,
+    response: Response,
     member: MemberContext = Depends(require_project_member()),
 ) -> ConnectorAuthorizeOut:
+    nonce = secrets.token_urlsafe(32)
     state = _encode_state(
         {
             "project_id": str(member.project_id),
             "user_id": str(member.user.id),
             "root_external_id": body.folder_id,
             "root_name": body.folder_name,
+            "nonce": nonce,
         }
     )
     try:
@@ -194,6 +209,15 @@ def authorize_google_drive(
             status.HTTP_500_INTERNAL_SERVER_ERROR,
             f"Google Drive connector is not configured: {exc}",
         )
+    response.set_cookie(
+        key=CONNECTOR_NONCE_COOKIE,
+        value=nonce,
+        max_age=CONNECTOR_STATE_MINUTES * 60,
+        httponly=True,
+        secure=get_settings().jwt_cookie_secure,
+        samesite="lax",
+        path=CONNECTOR_NONCE_PATH,
+    )
     return ConnectorAuthorizeOut(authorization_url=url)
 
 
@@ -267,13 +291,14 @@ def google_drive_callback(
     code: str | None = Query(default=None),
     state: str | None = Query(default=None),
     error: str | None = Query(default=None),
+    nonce_cookie: str | None = Cookie(default=None, alias=CONNECTOR_NONCE_COOKIE),
     sources: ConnectedSourceService = Depends(get_connected_source_service),
     members: ProjectMemberRepository = Depends(get_project_member_repository),
 ) -> RedirectResponse:
     settings = get_settings()
     settings_url = f"{settings.web_base_url.rstrip('/')}/projects"
     if error:
-        return RedirectResponse(f"{settings_url}?connector_error={error}")
+        return RedirectResponse(f"{settings_url}?connector_error={quote(error, safe='')}")
     if not code or not state:
         return RedirectResponse(f"{settings_url}?connector_error=missing_oauth_response")
 
@@ -283,11 +308,15 @@ def google_drive_callback(
         user_id = UUID(str(payload["user_id"]))
         root_external_id = str(payload["root_external_id"])
         root_name = payload.get("root_name")
+        state_nonce = str(payload["nonce"])
     except Exception:
-        return RedirectResponse(f"{settings_url}?connector_error=invalid_state")
+        return _clear_nonce(RedirectResponse(f"{settings_url}?connector_error=invalid_state"))
+
+    if not nonce_cookie or not hmac.compare_digest(nonce_cookie, state_nonce):
+        return _clear_nonce(RedirectResponse(f"{settings_url}?connector_error=invalid_state"))
 
     if members.find(project_id, user_id) is None:
-        return RedirectResponse(f"{settings_url}?connector_error=project_not_found")
+        return _clear_nonce(RedirectResponse(f"{settings_url}?connector_error=project_not_found"))
 
     try:
         credentials = GoogleDriveProvider().exchange_code(code)
@@ -303,15 +332,30 @@ def google_drive_callback(
         ConnectedSourceSyncError,
         Exception,
     ):
-        return RedirectResponse(
-            f"{settings.web_base_url.rstrip('/')}/projects/{project_id}/settings/sources"
-            "?connector_error=google_drive"
+        return _clear_nonce(
+            RedirectResponse(
+                f"{settings.web_base_url.rstrip('/')}/projects/{project_id}/settings/sources"
+                "?connector_error=google_drive"
+            )
         )
 
-    return RedirectResponse(
-        f"{settings.web_base_url.rstrip('/')}/projects/{project_id}/settings/sources"
-        "?connected_source=google_drive"
+    return _clear_nonce(
+        RedirectResponse(
+            f"{settings.web_base_url.rstrip('/')}/projects/{project_id}/settings/sources"
+            "?connected_source=google_drive"
+        )
     )
+
+
+def _clear_nonce(response: RedirectResponse) -> RedirectResponse:
+    response.delete_cookie(
+        key=CONNECTOR_NONCE_COOKIE,
+        path=CONNECTOR_NONCE_PATH,
+        httponly=True,
+        secure=get_settings().jwt_cookie_secure,
+        samesite="lax",
+    )
+    return response
 
 
 def _to_out(dto: ConnectedSourceDTO) -> ConnectedSourceOut:
@@ -401,7 +445,7 @@ def _encode_state(payload: dict[str, Any]) -> str:
     return jwt.encode(
         {
             **payload,
-            "exp": datetime.now(timezone.utc) + timedelta(minutes=20),
+            "exp": datetime.now(timezone.utc) + timedelta(minutes=CONNECTOR_STATE_MINUTES),
         },
         secret,
         algorithm="HS256",

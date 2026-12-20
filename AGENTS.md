@@ -36,7 +36,7 @@ make up / make down       # Postgres + Redis + parse (docker compose)
 make migrate              # alembic upgrade head (run from python-packages/engine/)
 make dev                  # API on :18000 with autoreload (depends on: up, migrate)
 make worker               # Redis-queue worker
-make web                  # Vite dev server on :15173 (proxies /v1, /healthz, /_internal to :18000)
+make web                  # Vite dev server on :15173 (proxies /v1, /healthz to :18000)
 make docs                 # Fumadocs docs dev server on :15174
 make smoke                # Run smoke tests against the running stack (needs make dev + make worker)
 make eval                 # Run agent eval suite (curated questions + LLM-judge; needs make dev + a project)
@@ -262,8 +262,8 @@ For project MCP tools, prefer:
 - Service files (`apps/api/src/api/services/*.py`) start with `from __future__ import annotations`. Without it, methods named `list()` would shadow `list[T]` in type annotations and break at class definition time.
 - Single `uv.lock` at repo root covers all Python packages. Per-app Dockerfiles use `uv sync --package <name> --frozen` to install only that app's deps.
 - Per-app Dockerfiles (`apps/api/Dockerfile`, `apps/worker/Dockerfile`, `apps/parse/Dockerfile`, `apps/web/Dockerfile`) build with **repo root as build context** so they can copy workspace packages and the workspace lock.
-- The api does not serve the Vite bundle. Run `make web` for the UI; Vite dev server proxies `/v1`, `/healthz`, `/_internal` to `:18000`. Tride lives on the `1xxxx` port range so it doesn't collide with other side projects (8000/5173/5432/6379 are typically taken). See `docs/PORTS.md` for the full table.
-- `INTERNAL_JOBS_ONLY=true` on the api process exposes only `/_internal/jobs` (Pub/Sub push handler) — used in cloud where api and worker are separate Cloud Run services pointing at the same API image. Locally, `make worker` runs `apps/worker` as a Redis pull worker instead.
+- The api does not serve the Vite bundle. Run `make web` for the UI; Vite dev server proxies `/v1` and `/healthz` to `:18000`. Tride lives on the `1xxxx` port range so it doesn't collide with other side projects (8000/5173/5432/6379 are typically taken). See `docs/PORTS.md` for the full table.
+- `INTERNAL_JOBS_ONLY=true` on the api process exposes only `/_internal/jobs` (Pub/Sub push handler, which has no app-level auth and is mounted only in this mode) — used in cloud where api and worker are separate Cloud Run services pointing at the same API image. Locally, `make worker` runs `apps/worker` as a Redis pull worker instead.
 - Backends behind protocols: storage (`LOCAL_STORAGE_DIR` by default, `GCS_BUCKET` when set) and queue (`QUEUE_BACKEND=redis|pubsub`). Secrets are plain env vars; Terraform wires Secret Manager values into Cloud Run env vars. Adding a third backend means implementing the protocol in `engine/<area>/<name>.py` and wiring it in `engine/<area>/__init__.py`.
 - **Bring your own model**: `LLM_PROVIDER` and `EMBEDDING_PROVIDER` switch between `gemini` (default) and `openai_compat` (anything OpenAI-API-shaped — Ollama, vLLM, OpenRouter, OpenAI Inc.). See README "Switching models" for the env block + the embedding-dim lookup table.
 - Test emails must use `example.com` (or another RFC 2606 reserved test domain) — Pydantic's `EmailStr` rejects `.test` / `.local` / `.localhost` as reserved special-use TLDs.
