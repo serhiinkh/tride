@@ -448,6 +448,7 @@ export type StreamEvent =
 export const api = {
   auth: {
     me: (): Promise<User> => apiFetch("/v1/auth/me"),
+    updateProfile: (input: {name: string}): Promise<User> => apiFetch("/v1/auth/me", {method:"PATCH", body:JSON.stringify(input)}),
     login: (input: LoginInput): Promise<User> =>
       apiFetch("/v1/auth/login", { method: "POST", body: JSON.stringify(input) }),
     register: (input: RegisterInput): Promise<User> =>

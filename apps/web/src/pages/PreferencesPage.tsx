@@ -1,5 +1,12 @@
 import { AvatarUpload } from "@/components/AvatarUpload";
-import { useAuth } from "@/hooks/useAuth";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import type { User } from "@/lib/api";
+import { useAuth, useUpdateProfile } from "@/hooks/useAuth";
 import { Navigate, NavLink, useParams } from "react-router-dom";
 import { toast } from "sonner";
 import { ConnectedAppsSection } from "@/components/ConnectedAppsSection";
@@ -51,7 +58,34 @@ function PersonalApps() {
     })} />;
 }
 
+
 function Profile() {
   const {user} = useAuth();
-  return user ? <Card className="p-6"><AvatarUpload url={user.avatar_url} name={user.name || user.email} path="/v1/me/avatar" label="Your avatar" /></Card> : null;
+  return user ? <ProfileForm key={user.id} user={user} /> : null;
+}
+
+const profileSchema = z.object({name:z.string().trim().min(1, 'Enter your name.').max(255, 'Use 255 characters or fewer.')});
+
+function ProfileForm({user}: {user:User}) {
+  const update = useUpdateProfile();
+  const form = useForm<{name:string}>({resolver:zodResolver(profileSchema), defaultValues:{name:user.name ?? ''}});
+  return <Card className="space-y-6 p-6">
+    <AvatarUpload url={user.avatar_url} name={user.name || user.email} path="/v1/me/avatar" label="Your avatar" />
+    <form className="space-y-4" onSubmit={form.handleSubmit((data) => update.mutate(data, {
+      onSuccess:(saved) => {form.reset({name:saved.name ?? ''}); toast.success('Profile updated');},
+      onError:(err) => toast.error('Could not update profile', {description:err.detail()}),
+    }))}>
+      <div className="space-y-1.5">
+        <Label htmlFor="profile-name">Name</Label>
+        <Input id="profile-name" autoComplete="name" maxLength={255} disabled={update.isPending}
+          aria-invalid={!!form.formState.errors.name} aria-describedby={form.formState.errors.name ? 'profile-name-error' : 'profile-name-help'} {...form.register('name')} />
+        {form.formState.errors.name ? <p id="profile-name-error" className="text-xs text-destructive">{form.formState.errors.name.message}</p>
+          : <p id="profile-name-help" className="text-xs text-muted-foreground">Shown in your account menu and project member lists.</p>}
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
+        <p role="status" className="text-xs text-muted-foreground">{update.isPending ? 'Saving changes…' : form.formState.isDirty ? 'Unsaved changes' : update.isSuccess ? 'Changes saved' : 'All changes saved'}</p>
+        <Button type="submit" size="sm" disabled={update.isPending || !form.formState.isDirty}>{update.isPending ? 'Saving…' : 'Save changes'}</Button>
+      </div>
+    </form>
+  </Card>;
 }

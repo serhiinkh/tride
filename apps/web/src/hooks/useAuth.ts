@@ -100,3 +100,15 @@ export function useLogout() {
     },
   });
 }
+
+
+export function useUpdateProfile() {
+  const qc = useQueryClient();
+  return useMutation<User, ApiError, {name:string}>({
+    mutationFn: api.auth.updateProfile,
+    onSuccess: (user) => {
+      qc.setQueryData(ME_KEY, user);
+      qc.invalidateQueries({queryKey:['projects']});
+    },
+  });
+}

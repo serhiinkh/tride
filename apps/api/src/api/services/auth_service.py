@@ -109,6 +109,17 @@ class AuthService:
             raise UserNotFoundError(str(user_id))
         return UserDTO.model_validate(user)
 
+    def update_profile(self, user_id: UUID, *, name: str) -> UserDTO:
+        name = name.strip()
+        if not name or len(name) > 255:
+            raise ValueError("Name must contain 1 to 255 characters.")
+        user = self._users.find_by_id(user_id)
+        if user is None:
+            raise UserNotFoundError(str(user_id))
+        user.name = name
+        self._session.commit()
+        return UserDTO.model_validate(user)
+
     # --- invitations ---
 
     def invite(self, *, email: str) -> tuple[UserDTO, str]:

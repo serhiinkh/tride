@@ -29,10 +29,12 @@ from api.schemas import (
     RegisterRequest,
     RegistrationStatusOut,
     UserOut,
+    ProfileUpdate,
 )
 from api.services.auth_service import (
     AccountNotActivatedError,
     AuthService,
+    UserNotFoundError,
     EmailAlreadyExistsError,
     InvalidActivationTokenError,
     InvalidCredentialsError,
@@ -127,6 +129,18 @@ def logout(response: Response) -> None:
 @router.get("/me", response_model=UserOut)
 def me(user: UserDTO = Depends(current_user)) -> UserOut:
     return _to_out(user)
+
+
+@router.patch("/me", response_model=UserOut)
+def update_profile(
+    body: ProfileUpdate,
+    user: UserDTO = Depends(current_user),
+    auth: AuthService = Depends(get_auth_service),
+) -> UserOut:
+    try:
+        return _to_out(auth.update_profile(user.id, name=body.name))
+    except UserNotFoundError as exc:
+        raise HTTPException(404, "User not found") from exc
 
 
 def _to_out(dto: UserDTO) -> UserOut:
