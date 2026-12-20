@@ -58,6 +58,7 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
 // --- Types ---
 
 export type User = {
+  avatar_url?: string | null;
   id: string;
   email: string;
   name: string | null;
@@ -75,6 +76,7 @@ export type Invitation = { email: string };
 export type ProjectRole = "owner" | "member";
 
 export type Project = {
+  avatar_url?: string | null;
   id: string;
   name: string;
   slug: string;
@@ -302,6 +304,7 @@ export type FileUploadInput = {
 };
 
 export type Member = {
+  avatar_url?: string | null;
   project_id: string;
   user_id: string;
   email: string;
@@ -815,3 +818,11 @@ function parseSseBlock(block: string): StreamEvent | null {
     return null;
   }
 }
+
+export const avatarApi = {
+  update: (path: string, file?: File) => {
+    const body = new FormData();
+    if (file) body.append('file', file);
+    return apiFetch<{avatar_url: string | null}>(path, {method: file ? 'POST' : 'DELETE', body: file ? body : undefined});
+  },
+};

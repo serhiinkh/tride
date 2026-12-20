@@ -104,6 +104,7 @@ def remove_member(
 
 def _to_out(dto: ProjectMemberDTO, *, activation_url: str | None = None) -> MemberOut:
     return MemberOut(
+        avatar_url=dto.avatar_url,
         project_id=dto.project_id,
         user_id=dto.user_id,
         email=dto.email,

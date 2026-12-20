@@ -24,6 +24,7 @@ class LoginRequest(BaseModel):
 
 
 class UserOut(BaseModel):
+    avatar_url: str | None = None
     id: UUID
     email: EmailStr
     name: str | None
@@ -74,6 +75,7 @@ class ProjectUpdate(BaseModel):
 
 
 class ProjectOut(BaseModel):
+    avatar_url: str | None = None
     id: UUID
     name: str
     slug: str
@@ -97,6 +99,7 @@ class MemberInvite(BaseModel):
 
 
 class MemberOut(BaseModel):
+    avatar_url: str | None = None
     project_id: UUID
     user_id: UUID
     email: EmailStr
@@ -455,3 +458,7 @@ class ChunkOut(BaseModel):
     ordinal: int
     page_no: int | None
     content: str
+
+
+class AvatarOut(BaseModel):
+    avatar_url: str | None

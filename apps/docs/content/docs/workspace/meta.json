@@ -1,6 +1,7 @@
 {
   "pages": [
     "files",
+    "avatars",
     "google-drive",
     "suggested-updates"
   ],

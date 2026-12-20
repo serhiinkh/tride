@@ -91,6 +91,7 @@ def delete_project(
 
 def _to_out(dto: ProjectDTO) -> ProjectOut:
     return ProjectOut(
+        avatar_url=dto.avatar_url,
         id=dto.id,
         name=dto.name,
         slug=dto.slug,

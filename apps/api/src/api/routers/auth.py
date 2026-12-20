@@ -131,6 +131,7 @@ def me(user: UserDTO = Depends(current_user)) -> UserOut:
 
 def _to_out(dto: UserDTO) -> UserOut:
     return UserOut(
+        avatar_url=dto.avatar_url,
         id=dto.id,
         email=dto.email,
         name=dto.name,

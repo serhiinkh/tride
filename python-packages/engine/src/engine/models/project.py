@@ -21,4 +21,12 @@ class Project(Base):
     knowledge_review_last_run_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    avatar_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
+
     created_at: Mapped[datetime] = now_column()
+
+    @property
+    def avatar_url(self) -> str | None:
+        if not self.avatar_version:
+            return None
+        return f"/v1/projects/{self.id}/avatar/{self.avatar_version}"

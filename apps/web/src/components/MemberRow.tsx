@@ -1,3 +1,4 @@
+import { Avatar } from "@/components/Avatar";
 import { MoreVertical } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -30,7 +31,6 @@ export function MemberRow({ projectId, member, currentUserId, canRemove }: Props
   const resend = useResendInvite(projectId);
   const [inviteUrl, setInviteUrl] = useState<string | null>(null);
   const isYou = member.user_id === currentUserId;
-  const initial = (member.name || member.email).charAt(0).toUpperCase();
 
   const onRemove = () =>
     remove.mutate(member.user_id, {
@@ -58,9 +58,7 @@ export function MemberRow({ projectId, member, currentUserId, canRemove }: Props
 
   return (
     <div className="flex items-center gap-3 border-b border-border px-4 py-3 last:border-b-0">
-      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-muted font-medium text-muted-foreground">
-        {initial}
-      </div>
+      <Avatar url={member.avatar_url} name={member.name || member.email} className="size-9 rounded-full" />
       <div className="min-w-0 flex-1">
         <div className="flex min-w-0 items-center gap-2 text-sm font-medium">
           <span className="truncate">{member.name || member.email}</span>

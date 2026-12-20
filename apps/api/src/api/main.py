@@ -5,7 +5,7 @@ from fastapi import FastAPI, Request
 from starlette.applications import Starlette
 
 from api import mcp_server
-from api.routers import auth, internal
+from api.routers import auth, internal, avatars
 from api.routers import oauth as oauth_router
 from api.routers.projects import (
     chats_router,
@@ -66,6 +66,7 @@ def create_app() -> FastAPI:
         app.include_router(internal.router)
     else:
         app.include_router(auth.router)
+        app.include_router(avatars.router)
         app.include_router(crud_router)
         app.include_router(members_router)
         app.include_router(files_router)
