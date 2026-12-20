@@ -1,3 +1,4 @@
+from api.routers.projects.brief import router as brief_router
 from api.routers.projects.chats import router as chats_router
 from api.routers.projects.connected_sources import (
     callback_router as connected_sources_callback_router,
@@ -11,6 +12,7 @@ from api.routers.projects.suggested_updates import router as suggested_updates_r
 from api.routers.projects.search import router as search_router
 
 __all__ = [
+    "brief_router",
     "chats_router",
     "connected_sources_callback_router",
     "connected_sources_router",

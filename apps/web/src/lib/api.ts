@@ -241,6 +241,19 @@ export type GoogleDriveCreateSourcesInput = {
   folders: GoogleDriveFolderSelection[];
 };
 
+export type ProjectBriefStatus = "empty" | "pending" | "ready" | "unavailable";
+
+export type ProjectBrief = {
+  status: ProjectBriefStatus;
+  file_count: number;
+  ready_file_count: number;
+  labels: { label: string; count: number }[];
+  overview: string | null;
+  questions: string[];
+  generated_at: string | null;
+  stale: boolean;
+};
+
 export type SuggestedUpdateStatus = "open" | "resolved" | "dismissed";
 
 export type SuggestedUpdate = {
@@ -554,6 +567,10 @@ export const api = {
         `/v1/projects/${projectId}/files/${fileId}/chunks${qstr ? `?${qstr}` : ""}`,
       );
     },
+  },
+  brief: {
+    get: (projectId: string): Promise<ProjectBrief> =>
+      apiFetch(`/v1/projects/${projectId}/brief`),
   },
   suggestedUpdates: {
     list: (
