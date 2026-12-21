@@ -13,6 +13,7 @@ from api.services.project_brief_service import (
     _parse_response,
     _ready_files,
 )
+from engine.providers.usage_context import current_usage_context
 
 GOOD_RESPONSE = (
     '{"overview": "Payments platform docs. Covers the ledger service and Q3 decisions.",'
@@ -66,6 +67,8 @@ def test_generates_and_stores_brief_then_reuses_it() -> None:
         ("System Architecture", 1),
     ]
     assert llm.calls == 1
+    assert llm.contexts == [(project_id, "project.brief")]
+    assert current_usage_context() == (None, "")
     assert len(briefs.upserts) == 1
     assert session.commits == 1
 
@@ -195,10 +198,12 @@ class FakeFileService:
 class FakeLLM:
     def __init__(self) -> None:
         self.calls = 0
+        self.contexts: list[tuple[UUID | None, str]] = []
         self.response = GOOD_RESPONSE
 
     def generate(self, system: str, user: str) -> str:
         self.calls += 1
+        self.contexts.append(current_usage_context())
         assert "Documents (" in user
         return self.response
 
