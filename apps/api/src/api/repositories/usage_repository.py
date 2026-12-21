@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import RowMapping, case, func, select
+from sqlalchemy import RowMapping, and_, case, func, or_, select
 from sqlalchemy.orm import Session
 
 from engine.models import ModelUsage, Project
@@ -25,7 +25,7 @@ class UsageRepository:
         unattributed: bool = False,
     ) -> list[RowMapping]:
         usage = ModelUsage
-        dimensions = [usage.provider, usage.model, usage.route, usage.kind]
+        dimensions = [usage.provider, usage.model, usage.route, usage.kind, usage.operation]
         statement = (
             select(
                 *dimensions,
@@ -40,6 +40,45 @@ class UsageRepository:
                 ],
                 func.count(usage.total_tokens).label("usage_available_count"),
                 func.count(usage.estimated_cost_usd).label("cost_available_count"),
+                func.sum(
+                    case(
+                        (
+                            and_(
+                                usage.estimated_cost_usd.is_(None),
+                                usage.status == "success",
+                                or_(usage.input_tokens.is_(None), usage.output_tokens.is_(None)),
+                            ),
+                            1,
+                        ),
+                        else_=0,
+                    )
+                ).label("cost_missing_usage_count"),
+                func.sum(
+                    case(
+                        (
+                            and_(
+                                usage.estimated_cost_usd.is_(None),
+                                usage.status == "success",
+                                usage.input_tokens.is_not(None),
+                                usage.output_tokens.is_not(None),
+                            ),
+                            1,
+                        ),
+                        else_=0,
+                    )
+                ).label("cost_missing_pricing_count"),
+                func.sum(
+                    case(
+                        (
+                            and_(
+                                usage.estimated_cost_usd.is_(None),
+                                usage.status != "success",
+                            ),
+                            1,
+                        ),
+                        else_=0,
+                    )
+                ).label("cost_failed_request_count"),
                 func.sum(usage.total_tokens).label("total_tokens"),
                 func.sum(usage.input_tokens).label("input_tokens"),
                 func.sum(usage.output_tokens).label("output_tokens"),

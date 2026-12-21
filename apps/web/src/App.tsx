@@ -32,8 +32,9 @@ export function App() {
       <Route element={<RequireAuth />}>
         <Route path="/oauth/consent/:requestId" element={<OAuthConsentPage />} />
         <Route element={<AppShell />}>
-          <Route path="/admin" element={<Navigate to="/admin/usage" replace />} />
-          <Route path="/admin/usage" element={<AdministrationPage />} />
+          <Route path="/admin" element={<Navigate to="/admin/ai-activity" replace />} />
+          <Route path="/admin/usage" element={<Navigate to="/admin/ai-activity" replace />} />
+          <Route path="/admin/ai-activity" element={<AdministrationPage />} />
           <Route path="/preferences/:preferenceSection?" element={<PreferencesPage />} />
           <Route path="/projects" element={<ProjectsPage />} />
 

@@ -1,6 +1,7 @@
 from datetime import datetime
 from decimal import Decimal
 from uuid import UUID
+from typing import Literal
 
 from pydantic import BaseModel
 
@@ -12,6 +13,9 @@ class UsageMetricsDTO(BaseModel):
     cancelled_count: int
     usage_available_count: int
     cost_available_count: int
+    cost_missing_usage_count: int
+    cost_missing_pricing_count: int
+    cost_failed_request_count: int
     total_tokens: int | None
     input_tokens: int | None
     output_tokens: int | None
@@ -26,11 +30,25 @@ class ModelUsageDTO(UsageMetricsDTO):
     kind: str
 
 
+class ActivityUsageDTO(UsageMetricsDTO):
+    activity: Literal[
+        "answer_generation",
+        "answer_planning",
+        "search_embeddings",
+        "search_rewrite",
+        "document_embeddings",
+        "document_summaries",
+        "project_introductions",
+        "other",
+    ]
+
+
 class UsageReportDTO(BaseModel):
     period_start: datetime
     period_end: datetime
     totals: UsageMetricsDTO
     models: list[ModelUsageDTO]
+    activities: list[ActivityUsageDTO]
 
 
 class UsageProjectDTO(BaseModel):

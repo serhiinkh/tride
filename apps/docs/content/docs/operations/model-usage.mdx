@@ -64,17 +64,37 @@ Sources for the snapshot: [Gemini API pricing](https://aistudio.google.com/docs/
 
 ## Logs and queries
 
-System administrators can open **Administration → Usage** from the project and
-account menu to see recorded tokens, estimated USD costs, and average latency
-for the last 7, 30, or 90 days. The model breakdown
-separates direct and gateway calls, generation and embeddings. Coverage counts
-show how many calls provided token counts or a supported price. Partial sums
-exclude unknown values. Latency is the full recorded duration of each attempt,
-including streaming, errors, and cancellations. Use **Refresh** for new calls.
+System administrators can open **Administration → AI activity** from the project
+and account menu to understand the AI work recorded over the last 7, 30, or 90
+days. The main view is a table of **Activity**, **Requests**, **Average request
+time**, and **Estimated cost**. It separates answer generation, answer planning,
+search embeddings, search query rewriting, document embeddings, summaries and
+tags, and project introductions. Unknown operations appear in Other requests.
+Only activities with recorded requests are shown.
+
+A request is one recorded attempt to call an AI model. Several requests can serve
+one question or file, and retries count separately. These counts do not measure
+completed questions or files. Average request time measures the full model call,
+including streaming, errors, and cancellations. It is not end-to-end chat latency.
+
+Small question-mark buttons beside unavailable or incomplete totals open
+availability explanations. Values do not have a separate partial label. The tables and token totals
+remain visible. The page omits explanatory paragraphs and activity descriptions.
+Missing-cost explanations distinguish
+successful requests with missing/incomplete token usage, requests with token
+counts but unavailable pricing, and requests that failed or were cancelled.
+No estimate for a failed request means unknown cost, not free consumption.
+The report derives these explanations from stored ledger fields without changing
+the ledger. It cannot infer an exact provider billing decision.
+
+Token counts and the model breakdown are always visible below the activity table. The breakdown separates
+direct/gateway calls and generation/embeddings. Missing token usage is stated
+as a number of requests without recorded usage. Use **Refresh** for new activity.
+The old `/admin/usage` URL redirects to `/admin/ai-activity`.
 
 The default view includes all recorded calls, including unattributed calls and
 usage from deleted projects. Choose a project or **Unattributed calls** to narrow
-the report. Project options include all current projects, regardless of the
+the report. The filter labels unattributed calls **Without a project**. Project options include all current projects, regardless of the
 administrator's project memberships. Usage is not part of project settings.
 
 The admin-only `GET /v1/admin/usage?days=30` endpoint returns the same aggregates.

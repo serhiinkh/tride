@@ -1,0 +1,205 @@
+import { useState } from "react";
+import { CircleHelp } from "lucide-react";
+import * as Popover from "@radix-ui/react-popover";
+
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { useAdminUsage, useUsageProjects } from "@/hooks/useAdminUsage";
+import type { UsageMetrics } from "@/lib/api";
+
+const number = new Intl.NumberFormat(undefined);
+const dollars = new Intl.NumberFormat(undefined, {
+  style: "currency", currency: "USD", currencyDisplay: "narrowSymbol", minimumFractionDigits: 2, maximumFractionDigits: 6,
+});
+
+function tokens(value: number | null) {
+  return value === null ? "Unavailable" : number.format(value);
+}
+
+function cost(value: string | null) {
+  if (value === null) return "Unavailable";
+  const amount = Number(value);
+  return amount > 0 && amount < 0.000001 ? "< $0.000001" : dollars.format(amount);
+}
+
+function latency(value: number | null) {
+  if (value === null) return "Unavailable";
+  return value < 1000 ? `${Math.round(value)} ms` : `${(value / 1000).toFixed(2)} s`;
+}
+
+function requests(count: number) {
+  return `${number.format(count)} ${count === 1 ? "request" : "requests"}`;
+}
+
+const activities = {
+  answer_generation: { title: "Answer generation", description: "Writing answers from retrieved knowledge." },
+  answer_planning: { title: "Answer planning", description: "Deciding how to approach a question." },
+  search_embeddings: { title: "Search embeddings", description: "Preparing search queries to find relevant content." },
+  search_rewrite: { title: "Search query rewriting", description: "Refining queries to improve retrieval." },
+  document_embeddings: { title: "Document embeddings", description: "Making document content searchable." },
+  document_summaries: { title: "Summaries and tags", description: "Summarizing documents and assigning tags." },
+  project_introductions: { title: "Project introductions", description: "Generating the welcome overview and suggested questions." },
+  other: { title: "Other requests", description: "Other recorded AI requests, including test calls." },
+} as const;
+
+function AvailabilityHelp({ label, explanation }: { label: string; explanation: string }) {
+  return <Popover.Root>
+    <Popover.Trigger asChild>
+      <Button type="button" variant="ghost" size="icon" className="size-7 shrink-0 text-muted-foreground" aria-label={label}>
+        <CircleHelp className="size-3.5" aria-hidden="true" />
+      </Button>
+    </Popover.Trigger>
+    <Popover.Portal>
+      <Popover.Content sideOffset={4} collisionPadding={12} aria-label={label} className="max-w-72 rounded-md border bg-popover p-3 text-left text-xs leading-relaxed text-popover-foreground shadow-md focus:outline-none">
+        {explanation}
+      </Popover.Content>
+    </Popover.Portal>
+  </Popover.Root>;
+}
+
+function CostCell({ metrics, subject }: { metrics: UsageMetrics; subject: string }) {
+  const missing = metrics.request_count - metrics.cost_available_count;
+  const incomplete = metrics.cost_missing_usage_count ?? 0;
+  const unpriced = metrics.cost_missing_pricing_count ?? 0;
+  const failed = metrics.cost_failed_request_count ?? 0;
+  const reasons = [
+    incomplete > 0 ? `Token usage is missing or incomplete for ${requests(incomplete)}.` : "",
+    unpriced > 0 ? `Pricing is unavailable for ${requests(unpriced)}.` : "",
+    failed > 0 ? `${requests(failed)} failed or were cancelled and have no cost estimate.` : "",
+    missing > incomplete + unpriced + failed ? `No cost estimate was recorded for ${requests(missing - incomplete - unpriced - failed)}.` : "",
+  ].filter(Boolean);
+  return <div className="inline-flex items-center gap-1">
+    <span className="whitespace-nowrap tabular-nums">{cost(metrics.estimated_cost_usd)}</span>
+    {missing > 0 && <AvailabilityHelp label={`Cost information for ${subject}`} explanation={`${metrics.estimated_cost_usd !== null ? "This estimate excludes requests without a calculable cost. " : ""}${reasons.join(" ")}`} />}
+  </div>;
+}
+
+function TokenCell({ metrics, subject }: { metrics: UsageMetrics; subject: string }) {
+  const missing = metrics.request_count - metrics.usage_available_count;
+  return <div className="inline-flex items-center gap-1">
+    <span className="whitespace-nowrap tabular-nums">{tokens(metrics.total_tokens)}</span>
+    {missing > 0 && <AvailabilityHelp label={`Token usage information for ${subject}`} explanation={`${metrics.total_tokens !== null ? "This total excludes requests without token usage. " : ""}Token usage is unavailable for ${requests(missing)}.`} />}
+  </div>;
+}
+
+export function AIActivitySection() {
+  const [days, setDays] = useState(30);
+  const [project, setProject] = useState("all");
+  const projects = useUsageProjects();
+  const usage = useAdminUsage(project, days);
+  const totals = usage.data?.totals;
+
+  return (
+    <section className="flex flex-col gap-5" aria-labelledby="activity-heading">
+      <div>
+        <h2 id="activity-heading" className="text-base font-semibold">AI activity</h2>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <Select value={project} onValueChange={setProject}>
+          <SelectTrigger aria-label="Activity project" className="w-48"><SelectValue /></SelectTrigger>
+          <SelectContent><SelectGroup>
+            <SelectItem value="all">All activity</SelectItem>
+            <SelectItem value="unattributed">Without a project</SelectItem>
+            {projects.data?.map((item) => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}
+          </SelectGroup></SelectContent>
+        </Select>
+        <Select value={String(days)} onValueChange={(value) => setDays(Number(value))}>
+          <SelectTrigger aria-label="Activity period" className="w-36"><SelectValue /></SelectTrigger>
+          <SelectContent><SelectGroup>
+            <SelectItem value="7">Last 7 days</SelectItem>
+            <SelectItem value="30">Last 30 days</SelectItem>
+            <SelectItem value="90">Last 90 days</SelectItem>
+          </SelectGroup></SelectContent>
+        </Select>
+        <Button variant="outline" disabled={usage.isFetching || projects.isFetching} onClick={() => { void usage.refetch(); void projects.refetch(); }}>
+          {usage.isFetching ? "Refreshing…" : "Refresh"}
+        </Button>
+      </div>
+      {projects.isError && <p className="text-xs text-destructive" role="alert">Could not load projects. Refresh to try again.</p>}
+      {usage.isPending ? (
+        <Card className="p-6 text-sm text-muted-foreground" role="status">Loading AI activity…</Card>
+      ) : usage.isError ? (
+        <Card className="flex flex-col items-start gap-3 p-6" role="alert">
+          <p className="text-sm">Could not load AI activity. Please try again.</p>
+          <Button variant="outline" onClick={() => void usage.refetch()}>Try again</Button>
+        </Card>
+      ) : totals && totals.request_count === 0 ? (
+        <Card className="flex flex-col gap-2 p-6">
+          <h3 className="text-sm font-medium">No AI activity in this period</h3>
+        </Card>
+      ) : totals && usage.data ? (
+        <>
+          <Card className="overflow-hidden">
+            <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="AI activity table">
+              <table className="w-full min-w-[42rem] text-left text-sm">
+                <caption className="sr-only">AI activity for the last {days} days</caption>
+                <thead className="border-b text-xs text-muted-foreground">
+                  <tr>
+                    <th scope="col" className="px-4 py-3 font-medium">Activity</th>
+                    <th scope="col" className="px-4 py-3 text-right font-medium">Requests</th>
+                    <th scope="col" className="whitespace-nowrap px-4 py-3 text-right font-medium">Avg. request time</th>
+                    <th scope="col" className="px-4 py-3 font-medium">Estimated cost (USD)</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {(usage.data.activities ?? []).filter((item) => item.request_count > 0).map((item) => (
+                    <tr key={item.activity}>
+                      <th scope="row" className="min-w-52 px-4 py-4 font-normal align-top">
+                        <div className="font-medium">{activities[item.activity].title}</div>
+                      </th>
+                      <td className="px-4 py-4 text-right align-top tabular-nums">
+                        {number.format(item.request_count)}
+                        {item.failed_count > 0 && <p className="mt-1 whitespace-nowrap text-xs text-muted-foreground">{number.format(item.failed_count)} failed</p>}
+                        {item.cancelled_count > 0 && <p className="mt-1 whitespace-nowrap text-xs text-muted-foreground">{number.format(item.cancelled_count)} cancelled</p>}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-4 text-right align-top tabular-nums">{latency(item.avg_latency_ms)}</td>
+                      <td className="min-w-52 px-4 py-4 align-top"><CostCell metrics={item} subject={activities[item.activity].title} /></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+          <section className="flex min-w-0 flex-col gap-4" aria-label="Request details">
+              <div>
+                <p className="mb-1 text-xs font-medium text-muted-foreground">Recorded tokens</p>
+                <TokenCell metrics={totals} subject="all recorded requests" />
+              </div>
+          <Card className="overflow-hidden">
+            <div className="border-b px-4 py-3"><h3 className="text-sm font-medium">By model</h3></div>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[36rem] text-left text-xs">
+                <caption className="sr-only">Model requests for the last {days} days</caption>
+                <thead className="border-b text-muted-foreground">
+                  <tr>
+                    <th scope="col" className="px-4 py-3 font-medium">Model</th>
+                    <th scope="col" className="px-4 py-3 text-right font-medium">Requests</th>
+                    <th scope="col" className="px-4 py-3 text-right font-medium">Tokens</th>
+                    <th scope="col" className="px-4 py-3 text-right font-medium">Est. cost (USD)</th>
+                    <th scope="col" className="whitespace-nowrap px-4 py-3 text-right font-medium">Avg. request time</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {usage.data.models.map((row) => (
+                    <tr key={JSON.stringify([row.provider, row.model, row.route, row.kind])}>
+                      <th scope="row" className="min-w-40 max-w-64 px-4 py-3 font-normal">
+                        <div className="break-words font-medium">{row.model}</div>
+                        <div className="mt-1 text-muted-foreground">{row.provider} · {row.route === "gateway" ? "Gateway" : "Direct"} · {row.kind === "embedding" ? "Embedding" : "Generation"}</div>
+                      </th>
+                      <td className="px-4 py-3 text-right tabular-nums">{number.format(row.request_count)}</td>
+                      <td className="min-w-44 px-4 py-3 text-right align-top"><TokenCell metrics={row} subject={row.model} /></td>
+                      <td className="min-w-52 px-4 py-3 text-right align-top"><CostCell metrics={row} subject={row.model} /></td>
+                      <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">{latency(row.avg_latency_ms)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+          </section>
+        </>
+      ) : null}
+    </section>
+  );
+}

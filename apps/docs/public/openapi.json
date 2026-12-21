@@ -32,6 +32,134 @@
         "title": "ActivateRequest",
         "type": "object"
       },
+      "ActivityUsageOut": {
+        "properties": {
+          "activity": {
+            "enum": [
+              "answer_generation",
+              "answer_planning",
+              "search_embeddings",
+              "search_rewrite",
+              "document_embeddings",
+              "document_summaries",
+              "project_introductions",
+              "other"
+            ],
+            "title": "Activity",
+            "type": "string"
+          },
+          "avg_latency_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Latency Ms"
+          },
+          "cancelled_count": {
+            "title": "Cancelled Count",
+            "type": "integer"
+          },
+          "cost_available_count": {
+            "title": "Cost Available Count",
+            "type": "integer"
+          },
+          "cost_failed_request_count": {
+            "title": "Cost Failed Request Count",
+            "type": "integer"
+          },
+          "cost_missing_pricing_count": {
+            "title": "Cost Missing Pricing Count",
+            "type": "integer"
+          },
+          "cost_missing_usage_count": {
+            "title": "Cost Missing Usage Count",
+            "type": "integer"
+          },
+          "estimated_cost_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Estimated Cost Usd"
+          },
+          "failed_count": {
+            "title": "Failed Count",
+            "type": "integer"
+          },
+          "input_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Tokens"
+          },
+          "output_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Tokens"
+          },
+          "request_count": {
+            "title": "Request Count",
+            "type": "integer"
+          },
+          "successful_count": {
+            "title": "Successful Count",
+            "type": "integer"
+          },
+          "total_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Tokens"
+          },
+          "usage_available_count": {
+            "title": "Usage Available Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "request_count",
+          "successful_count",
+          "failed_count",
+          "cancelled_count",
+          "usage_available_count",
+          "cost_available_count",
+          "cost_missing_usage_count",
+          "cost_missing_pricing_count",
+          "cost_failed_request_count",
+          "total_tokens",
+          "input_tokens",
+          "output_tokens",
+          "estimated_cost_usd",
+          "avg_latency_ms",
+          "activity"
+        ],
+        "title": "ActivityUsageOut",
+        "type": "object"
+      },
       "AttachmentOut": {
         "properties": {
           "attributes": {
@@ -1639,6 +1767,18 @@
             "title": "Cost Available Count",
             "type": "integer"
           },
+          "cost_failed_request_count": {
+            "title": "Cost Failed Request Count",
+            "type": "integer"
+          },
+          "cost_missing_pricing_count": {
+            "title": "Cost Missing Pricing Count",
+            "type": "integer"
+          },
+          "cost_missing_usage_count": {
+            "title": "Cost Missing Usage Count",
+            "type": "integer"
+          },
           "estimated_cost_usd": {
             "anyOf": [
               {
@@ -1723,6 +1863,9 @@
           "cancelled_count",
           "usage_available_count",
           "cost_available_count",
+          "cost_missing_usage_count",
+          "cost_missing_pricing_count",
+          "cost_failed_request_count",
           "total_tokens",
           "input_tokens",
           "output_tokens",
@@ -2639,6 +2782,18 @@
             "title": "Cost Available Count",
             "type": "integer"
           },
+          "cost_failed_request_count": {
+            "title": "Cost Failed Request Count",
+            "type": "integer"
+          },
+          "cost_missing_pricing_count": {
+            "title": "Cost Missing Pricing Count",
+            "type": "integer"
+          },
+          "cost_missing_usage_count": {
+            "title": "Cost Missing Usage Count",
+            "type": "integer"
+          },
           "estimated_cost_usd": {
             "anyOf": [
               {
@@ -2707,6 +2862,9 @@
           "cancelled_count",
           "usage_available_count",
           "cost_available_count",
+          "cost_missing_usage_count",
+          "cost_missing_pricing_count",
+          "cost_failed_request_count",
           "total_tokens",
           "input_tokens",
           "output_tokens",
@@ -2737,6 +2895,13 @@
       },
       "UsageReportOut": {
         "properties": {
+          "activities": {
+            "items": {
+              "$ref": "#/components/schemas/ActivityUsageOut"
+            },
+            "title": "Activities",
+            "type": "array"
+          },
           "models": {
             "items": {
               "$ref": "#/components/schemas/ModelUsageOut"
@@ -2762,7 +2927,8 @@
           "period_start",
           "period_end",
           "totals",
-          "models"
+          "models",
+          "activities"
         ],
         "title": "UsageReportOut",
         "type": "object"

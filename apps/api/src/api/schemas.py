@@ -98,6 +98,9 @@ class UsageMetricsOut(BaseModel):
     cancelled_count: int
     usage_available_count: int
     cost_available_count: int
+    cost_missing_usage_count: int
+    cost_missing_pricing_count: int
+    cost_failed_request_count: int
     total_tokens: int | None
     input_tokens: int | None
     output_tokens: int | None
@@ -112,11 +115,25 @@ class ModelUsageOut(UsageMetricsOut):
     kind: str
 
 
+class ActivityUsageOut(UsageMetricsOut):
+    activity: Literal[
+        "answer_generation",
+        "answer_planning",
+        "search_embeddings",
+        "search_rewrite",
+        "document_embeddings",
+        "document_summaries",
+        "project_introductions",
+        "other",
+    ]
+
+
 class UsageReportOut(BaseModel):
     period_start: datetime
     period_end: datetime
     totals: UsageMetricsOut
     models: list[ModelUsageOut]
+    activities: list[ActivityUsageOut]
 
 
 class UsageProjectOut(BaseModel):
