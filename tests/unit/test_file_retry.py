@@ -153,7 +153,7 @@ def test_duplicate_embedding_delivery_never_decrements_pending_again():
 
 def test_embedding_counts_only_the_locked_unfinished_rows():
     service = ingestion_service(pending=1)
-    chunk = SimpleNamespace(content="Sample text", embedding=None)
+    chunk = SimpleNamespace(project_id=uuid4(), content="Sample text", embedding=None)
     service._chunks.lock_unembedded_by_ids.return_value = [chunk]
     service._embedding.embed.return_value = [[0.1, 0.2]]
     service._store_files.decrement_pending.return_value = 0

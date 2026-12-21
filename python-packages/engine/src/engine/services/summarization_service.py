@@ -26,6 +26,7 @@ from sqlalchemy.orm import Session
 from engine.document_tags import normalize_tags
 
 from engine.providers import get_llm_provider
+from engine.providers.usage_context import usage_context
 from engine.providers.base import LLMProvider
 from engine.models import DocumentMetadata
 from engine.repositories import (
@@ -185,7 +186,8 @@ class SummarizationService:
         )
 
         try:
-            raw = self._llm.generate(_SYSTEM_PROMPT, prompt)
+            with usage_context(file_row.project_id, "document.summarize"):
+                raw = self._llm.generate(_SYSTEM_PROMPT, prompt)
             result = _parse_response(raw, existing_tags=existing_tags)
         except Exception as e:  # noqa: BLE001
             # Summary is "nice to have" — a missing one only degrades

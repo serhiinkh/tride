@@ -95,6 +95,8 @@ Key docs:
 - [MCP Tools](apps/docs/content/docs/agents/tools.mdx)
 - [Canonical Context](apps/docs/content/docs/knowledge/canonical-context.mdx)
 - [Model Providers](apps/docs/content/docs/operations/model-providers.mdx)
+- [Optional AI Gateway](apps/docs/content/docs/operations/ai-gateway.mdx)
+- [Built-in Model Usage](apps/docs/content/docs/operations/model-usage.mdx)
 - [Cloud Deployment](apps/docs/content/docs/operations/cloud.mdx)
 - [Runtime Architecture](apps/docs/content/docs/operations/runtime.mdx)
 

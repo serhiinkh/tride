@@ -22,6 +22,14 @@ def resolve_gemini_auth() -> tuple[GeminiAuthMode, str]:
 @lru_cache
 def get_embedding_provider() -> EmbeddingProvider:
     s = get_settings()
+    if s.llm_gateway:
+        return OpenAICompatEmbedding(
+            api_key=s.llm_gateway_api_key,
+            base_url=s.llm_gateway,
+            model=s.llm_gateway_embedding_model,
+            dim=s.embedding_dim,
+            gateway=True,
+        )
     if s.embedding_provider == "gemini":
         auth_mode, api_key = resolve_gemini_auth()
         return GeminiEmbedding(
@@ -51,6 +59,13 @@ def get_embedding_provider() -> EmbeddingProvider:
 @lru_cache
 def get_llm_provider() -> LLMProvider:
     s = get_settings()
+    if s.llm_gateway:
+        return OpenAICompatLLM(
+            api_key=s.llm_gateway_api_key,
+            base_url=s.llm_gateway,
+            model=s.llm_gateway_chat_model,
+            gateway=True,
+        )
     if s.llm_provider == "gemini":
         auth_mode, api_key = resolve_gemini_auth()
         return GeminiLLM(

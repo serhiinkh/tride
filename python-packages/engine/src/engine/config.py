@@ -1,7 +1,8 @@
 from functools import lru_cache
 from typing import Literal
+from urllib.parse import urlsplit
 
-from pydantic import AliasChoices, Field
+from pydantic import AliasChoices, Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -36,6 +37,40 @@ class Settings(BaseSettings):
     gemini_llm_model: str = "gemini-2.5-flash"
     vertex_ai_project: str = ""
     vertex_ai_location: str = "us-central1"
+
+    # Optional OpenAI-compatible gateway, for ALL generation and embedding calls.
+    # Model IDs are gateway aliases, independent of the direct-provider settings.
+    llm_gateway: str = ""
+    llm_gateway_api_key: str = Field(default="", repr=False)
+    llm_gateway_chat_model: str = ""
+    llm_gateway_embedding_model: str = ""
+    llm_gateway_adapter: Literal["openai_compat", "litellm"] = "openai_compat"
+
+    @model_validator(mode="after")
+    def validate_gateway(self) -> "Settings":
+        self.llm_gateway = self.llm_gateway.strip()
+        if not self.llm_gateway:
+            return self
+        parsed = urlsplit(self.llm_gateway)
+        if (
+            parsed.scheme not in {"http", "https"}
+            or not parsed.hostname
+            or parsed.username is not None
+            or parsed.password is not None
+            or parsed.query
+            or parsed.fragment
+        ):
+            raise ValueError(
+                "LLM_GATEWAY must be an HTTP(S) API base URL without credentials, query, or fragment"
+            )
+        self.llm_gateway = self.llm_gateway.rstrip("/")
+        self.llm_gateway_chat_model = self.llm_gateway_chat_model.strip()
+        self.llm_gateway_embedding_model = self.llm_gateway_embedding_model.strip()
+        if not self.llm_gateway_chat_model or not self.llm_gateway_embedding_model:
+            raise ValueError(
+                "LLM_GATEWAY requires LLM_GATEWAY_CHAT_MODEL and LLM_GATEWAY_EMBEDDING_MODEL"
+            )
+        return self
 
     # openai-compatible — works for any endpoint that speaks OpenAI's
     # Chat Completions / Embeddings API: OpenAI itself, Ollama, vLLM,

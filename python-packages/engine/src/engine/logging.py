@@ -44,6 +44,8 @@ class CloudLoggingFormatter(logging.Formatter):
             payload["logging.googleapis.com/trace_sampled"] = sampled
         if record.exc_info:
             payload["exception"] = self.formatException(record.exc_info)
+        if hasattr(record, "model_usage"):
+            payload["model_usage"] = record.model_usage
         return json.dumps(payload, ensure_ascii=False)
 
 

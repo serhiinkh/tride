@@ -45,6 +45,9 @@ from engine.providers.base import (
     TurnTextChunk,
     TurnToolCall,
 )
+from engine.providers.gateway import gateway_headers
+from engine.providers.usage import model_call
+from engine.config import get_settings
 
 log = logging.getLogger(__name__)
 
@@ -123,7 +126,7 @@ def _build_openai_client(*, api_key: str, base_url: str, auth_mode: AuthMode) ->
     `roles/run.invoker`.
     """
     if auth_mode == "static":
-        return OpenAI(api_key=api_key or "unused", base_url=base_url)
+        return OpenAI(api_key=api_key or "unused", base_url=base_url, max_retries=0)
 
     # auth_mode == "oidc_gcp" — lazily import google-auth so non-cloud
     # deployments don't pay the import cost. The dep is already pulled
@@ -153,7 +156,7 @@ def _build_openai_client(*, api_key: str, base_url: str, auth_mode: AuthMode) ->
     )
     # api_key here is meaningless (the hook overwrites Authorization),
     # but the SDK requires a non-empty value.
-    return OpenAI(api_key="oidc", base_url=base_url, http_client=http_client)
+    return OpenAI(api_key="oidc", base_url=base_url, http_client=http_client, max_retries=0)
 
 
 class OpenAICompatEmbedding:
@@ -171,12 +174,15 @@ class OpenAICompatEmbedding:
         model: str,
         dim: int,
         auth_mode: AuthMode = "static",
+        *,
+        gateway: bool = False,
     ) -> None:
         self.api_key = api_key
         self.base_url = base_url
         self.model = model
         self.dim = dim
         self.auth_mode = auth_mode
+        self.gateway = gateway
         _warn_if_dim_mismatch(model, dim)
 
     @cached_property
@@ -187,13 +193,40 @@ class OpenAICompatEmbedding:
 
     @retry(**_RETRY)
     def _embed_one_batch(self, texts: list[str]) -> list[list[float]]:
-        result = self._client.embeddings.create(model=self.model, input=texts)
-        return [d.embedding for d in result.data]
+        with _usage_call(self, "embedding") as usage:
+            result = self._client.embeddings.create(
+                model=self.model,
+                input=texts,
+                **(
+                    {
+                        "extra_headers": gateway_headers("embedding"),
+                        "dimensions": self.dim,
+                        "encoding_format": "float",
+                    }
+                    if self.gateway
+                    else {}
+                ),
+            )
+            usage.openai(
+                getattr(result, "usage", None), embedding=True, reported_usd=_reported_usd(self)
+            )
+            data = sorted(result.data, key=lambda item: item.index) if self.gateway else result.data
+            return [d.embedding for d in data]
 
     def embed(self, texts: list[str]) -> list[list[float]]:
         out: list[list[float]] = []
         for i in range(0, len(texts), 100):
-            out.extend(self._embed_one_batch(texts[i : i + 100]))
+            batch = texts[i : i + 100]
+            vectors = self._embed_one_batch(batch)
+            # Validate outside the retry loop: an incompatible model must not
+            # cause repeated billable requests for the same deterministic error.
+            if self.gateway and (
+                len(vectors) != len(batch) or any(len(vector) != self.dim for vector in vectors)
+            ):
+                raise ValueError(
+                    "Gateway embeddings must return one vector per input with EMBEDDING_DIM dimensions"
+                )
+            out.extend(vectors)
         return out
 
 
@@ -207,11 +240,22 @@ class OpenAICompatLLM:
         base_url: str,
         model: str,
         auth_mode: AuthMode = "static",
+        *,
+        gateway: bool = False,
     ) -> None:
         self.api_key = api_key
         self.base_url = base_url
         self.model = model
         self.auth_mode = auth_mode
+        self.gateway = gateway
+
+    def _request_options(self, *, stream: bool = False) -> dict[str, Any]:
+        options: dict[str, Any] = {}
+        if self.gateway:
+            options["extra_headers"] = gateway_headers("generation")
+        if stream:
+            options["stream_options"] = {"include_usage": True}
+        return options
 
     @cached_property
     def _client(self) -> OpenAI:
@@ -221,33 +265,39 @@ class OpenAICompatLLM:
 
     @retry(**_RETRY)
     def generate(self, system: str, user: str) -> str:
-        result = self._client.chat.completions.create(
-            model=self.model,
-            messages=[
-                {"role": "system", "content": system},
-                {"role": "user", "content": user},
-            ],
-        )
-        return (result.choices[0].message.content or "") if result.choices else ""
+        with _usage_call(self) as usage:
+            result = self._client.chat.completions.create(
+                model=self.model,
+                messages=[
+                    {"role": "system", "content": system},
+                    {"role": "user", "content": user},
+                ],
+                **self._request_options(),
+            )
+            usage.openai(getattr(result, "usage", None), reported_usd=_reported_usd(self))
+            return (result.choices[0].message.content or "") if result.choices else ""
 
     def stream(self, system: str, user: str) -> Iterator[str]:
         """Yield text chunks as they arrive. No `@retry` — once we yield
         the prefix we can't replay. The setup call is cheap and fails
         fast on auth/quota; transient errors mid-iteration bubble up."""
-        response = self._client.chat.completions.create(
-            model=self.model,
-            messages=[
-                {"role": "system", "content": system},
-                {"role": "user", "content": user},
-            ],
-            stream=True,
-        )
-        for chunk in response:
-            if not chunk.choices:
-                continue
-            text = chunk.choices[0].delta.content
-            if text:
-                yield text
+        with _usage_call(self) as usage:
+            response = self._client.chat.completions.create(
+                model=self.model,
+                messages=[
+                    {"role": "system", "content": system},
+                    {"role": "user", "content": user},
+                ],
+                stream=True,
+                **self._request_options(stream=True),
+            )
+            for chunk in response:
+                usage.openai(getattr(chunk, "usage", None), reported_usd=_reported_usd(self))
+                if not chunk.choices:
+                    continue
+                text = chunk.choices[0].delta.content
+                if text:
+                    yield text
 
     @retry(**_RETRY)
     def generate_with_tools(
@@ -258,18 +308,21 @@ class OpenAICompatLLM:
     ) -> tuple[str | None, list[ToolCall]]:
         """Buffered planning round. Used by tests / non-streaming
         callers; the agent loop uses `generate_with_tools_stream`."""
-        result = self._client.chat.completions.create(
-            model=self.model,
-            messages=[{"role": "system", "content": system}, *_to_openai_messages(messages)],
-            tools=_tool_specs_to_openai(tools) or None,
-        )
-        if not result.choices:
-            return "", []
-        msg = result.choices[0].message
-        calls = _extract_tool_calls(msg)
-        if calls:
-            return None, calls
-        return (msg.content or ""), []
+        with _usage_call(self) as usage:
+            result = self._client.chat.completions.create(
+                model=self.model,
+                messages=[{"role": "system", "content": system}, *_to_openai_messages(messages)],
+                tools=_tool_specs_to_openai(tools) or None,
+                **self._request_options(),
+            )
+            usage.openai(getattr(result, "usage", None), reported_usd=_reported_usd(self))
+            if not result.choices:
+                return "", []
+            msg = result.choices[0].message
+            calls = _extract_tool_calls(msg)
+            if calls:
+                return None, calls
+            return (msg.content or ""), []
 
     def generate_with_tools_stream(
         self,
@@ -289,29 +342,32 @@ class OpenAICompatLLM:
         no thinking flag, and OSS reasoning models (DeepSeek-R1,
         Qwen-QwQ) emit `<think>...</think>` blocks as regular text.
         """
-        response = self._client.chat.completions.create(
-            model=self.model,
-            messages=[{"role": "system", "content": system}, *_to_openai_messages(messages)],
-            tools=_tool_specs_to_openai(tools) or None,
-            stream=True,
-        )
+        with _usage_call(self) as usage:
+            response = self._client.chat.completions.create(
+                model=self.model,
+                messages=[{"role": "system", "content": system}, *_to_openai_messages(messages)],
+                tools=_tool_specs_to_openai(tools) or None,
+                stream=True,
+                **self._request_options(stream=True),
+            )
 
-        # Per-index accumulator: {index: {"id", "name", "args_buffer"}}.
-        tool_buf: dict[int, dict[str, str]] = {}
+            # Per-index accumulator: {index: {"id", "name", "args_buffer"}}.
+            tool_buf: dict[int, dict[str, str]] = {}
 
-        for chunk in response:
-            if not chunk.choices:
-                continue
-            choice = chunk.choices[0]
-            delta = choice.delta
+            for chunk in response:
+                usage.openai(getattr(chunk, "usage", None), reported_usd=_reported_usd(self))
+                if not chunk.choices:
+                    continue
+                choice = chunk.choices[0]
+                delta = choice.delta
 
-            text = getattr(delta, "content", None)
-            if text:
-                yield TurnTextChunk(text=text)
+                text = getattr(delta, "content", None)
+                if text:
+                    yield TurnTextChunk(text=text)
 
-            tcs = getattr(delta, "tool_calls", None) or []
-            for tc in tcs:
-                _accumulate_tool_call(tc, tool_buf)
+                tcs = getattr(delta, "tool_calls", None) or []
+                for tc in tcs:
+                    _accumulate_tool_call(tc, tool_buf)
 
         # Stream ended — finalize any accumulated tool calls. We do this
         # at the end (rather than on `finish_reason == "tool_calls"`)
@@ -436,3 +492,22 @@ def _finalize_tool_calls(buf: dict[int, dict[str, str]]) -> Iterator[ToolCall]:
             name=entry["name"],
             arguments=args,
         )
+
+
+def _reported_usd(provider):
+    return provider.gateway and get_settings().llm_gateway_adapter == "litellm"
+
+
+def _usage_call(provider, kind="generation"):
+    pricing_provider = (
+        "openai"
+        if not provider.gateway and urlparse(provider.base_url).hostname == "api.openai.com"
+        else None
+    )
+    return model_call(
+        provider="openai_compat",
+        model=provider.model,
+        kind=kind,
+        route="gateway" if provider.gateway else "direct",
+        pricing_provider=pricing_provider,
+    )

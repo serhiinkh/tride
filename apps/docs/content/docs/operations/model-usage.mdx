@@ -1,0 +1,96 @@
+---
+title: Model Usage
+description: Built-in model token counts, latency, estimated cost, and content-free logs.
+---
+
+# Model Usage
+
+Tride records model-call usage in its existing PostgreSQL database and writes
+structured operational logs. No additional service or environment settings are
+required. Apply the additive migration with `make migrate` before running the
+updated API and worker. Migration `0027` adds only the `model_usage` table.
+
+## What is recorded
+
+Each provider invocation attempt records an ID, optional project/trace IDs,
+operation, provider, configured model, direct/gateway route, start time, latency,
+status, and normalized error type/status. Provider-reported input, output, total,
+cached-input, and reasoning token counts are retained when available. Model-call
+context is shared by API and worker operations. This includes summaries, tags,
+search embeddings, and both chat streaming paths.
+
+Missing usage is `null`, not zero. Embedding output tokens are zero when input
+usage is known because vectors do not consume generated text tokens. Native
+Gemini stream snapshots replace earlier snapshots. LangChain stream usage
+deltas are added, including corrections. Reasoning tokens are already part of
+the normalized output total and must not be added again when reporting costs.
+
+Existing application retries create separate records. SDK internal retries are
+disabled so they cannot silently hide multiple attempts in one event. Streaming
+is not automatically replayed. Interrupted streams are marked cancelled, with
+any available partial usage retained. Missing final usage prevents an exact
+consumption total. Error records do not assume zero billable consumption.
+
+No prompts, document contents, model responses, API keys, endpoint URLs, or raw
+provider error bodies are stored in this ledger or its structured log event.
+Existing application logs outside usage tracking have their own behavior.
+
+## Estimated costs
+
+The small pricing catalog lives in `engine/providers/pricing.py`. It records
+the reviewed date and computes USD estimates with decimal arithmetic from
+published standard paid text-token rates. The catalog initially covers Gemini
+4 Hydrogen, Gemini Embedding 001, GPT-4o mini, and text-embedding-3-small.
+Unsupported models, missing counts, and known unsupported Gemini service tiers
+have no estimate. An estimate of zero means known zero usage, not unknown pricing.
+
+Gemini estimates distinguish API-key and Vertex AI pricing, including Hydrogen
+regional pricing. The Hydrogen snapshot expires January 12, 2027, when announced
+cache-write billing changes require a catalog update. OpenAI pricing is applied
+only to direct requests to `api.openai.com`. Arbitrary compatible endpoints and
+gateway aliases are not assumed to have OpenAI pricing. LiteLLM-reported USD
+costs, when returned through its explicitly selected adapter, are retained
+separately as `reported_cost_usd`.
+
+Estimated costs exclude free allowances, contract discounts, taxes, cache storage,
+grounding/tool fees, and gateway markups. Cached input receives a discount when
+the provider reports its count. The catalog is a reviewed snapshot, not an
+automatic pricing feed or reconciled invoice.
+
+Sources for the snapshot: [Gemini API pricing](https://aistudio.google.com/docs/pricing),
+[Vertex AI pricing](https://cloud.google.com/model-garden/pricing),
+[GPT-4o mini pricing](https://developers.openai.com/api/docs/models/gpt-4o-mini), and
+[OpenAI embedding pricing](https://developers.openai.com/api/docs/models/text-embedding-3-small).
+
+## Logs and queries
+
+With `LOG_FORMAT=json`, events have a `model_usage` object containing the same
+safe fields, plus `stored`. With text logging, the message contains JSON usage
+fields. `stored=false` means the independent ledger write failed. The response
+and original provider error are preserved. Treat logs as operational events,
+not an additional set of requests to add to database totals.
+
+The recorder commits through a separate transaction. It does not roll back
+application work on a write failure. No foreign key to projects is used because
+recording must not lock project rows held by another application transaction.
+Project attribution uses UUIDs, including for projects that are later deleted.
+
+Operators can inspect totals using read-only SQL:
+
+```sql
+SELECT operation, provider, model, status,
+       count(*) AS attempts,
+       sum(total_tokens) AS known_tokens,
+       count(*) - count(total_tokens) AS usage_unavailable,
+       sum(estimated_cost_usd) AS known_estimated_usd,
+       count(*) - count(estimated_cost_usd) AS cost_unavailable
+FROM model_usage
+WHERE started_at >= now() - interval '7 days'
+GROUP BY operation, provider, model, status
+ORDER BY operation, provider, model, status
+```
+
+Use the unavailable counts alongside sums so partial coverage is visible.
+Project-facing reports and a usage UI are separate work. There is no automatic
+retention or deletion job in this first version. Database access and backups
+follow the existing Tride operator setup.

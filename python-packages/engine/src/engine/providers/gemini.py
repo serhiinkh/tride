@@ -11,6 +11,8 @@ from tenacity import (
     wait_exponential,
 )
 
+from engine.providers.usage import model_call
+
 from engine.providers.base import (
     LlmMessage,
     ToolCall,
@@ -68,12 +70,14 @@ class GeminiEmbedding:
 
     @retry(**_RETRY)
     def _embed_one_batch(self, texts: list[str]) -> list[list[float]]:
-        result = self._client.models.embed_content(
-            model=self.model,
-            contents=texts,
-            config=types.EmbedContentConfig(output_dimensionality=self.dim),
-        )
-        return [e.values for e in result.embeddings]
+        with _usage_call(self, "embedding") as usage:
+            result = self._client.models.embed_content(
+                model=self.model,
+                contents=texts,
+                config=types.EmbedContentConfig(output_dimensionality=self.dim),
+            )
+            usage.gemini(getattr(result, "usage_metadata", None), embedding=True)
+            return [e.values for e in result.embeddings]
 
     def embed(self, texts: list[str]) -> list[list[float]]:
         out: list[list[float]] = []
@@ -109,12 +113,14 @@ class GeminiLLM:
 
     @retry(**_RETRY)
     def generate(self, system: str, user: str) -> str:
-        result = self._client.models.generate_content(
-            model=self.model,
-            contents=user,
-            config=types.GenerateContentConfig(system_instruction=system),
-        )
-        return result.text or ""
+        with _usage_call(self) as usage:
+            result = self._client.models.generate_content(
+                model=self.model,
+                contents=user,
+                config=types.GenerateContentConfig(system_instruction=system),
+            )
+            usage.gemini(getattr(result, "usage_metadata", None))
+            return result.text or ""
 
     def stream(self, system: str, user: str) -> Iterator[str]:
         """Yield text chunks as they arrive from Gemini.
@@ -125,14 +131,16 @@ class GeminiLLM:
         fails fast on auth/quota errors; transient failures during iteration
         bubble up and become an `event: error` for the streaming endpoint.
         """
-        response = self._client.models.generate_content_stream(
-            model=self.model,
-            contents=user,
-            config=types.GenerateContentConfig(system_instruction=system),
-        )
-        for chunk in response:
-            if chunk.text:
-                yield chunk.text
+        with _usage_call(self) as usage:
+            response = self._client.models.generate_content_stream(
+                model=self.model,
+                contents=user,
+                config=types.GenerateContentConfig(system_instruction=system),
+            )
+            for chunk in response:
+                usage.gemini(getattr(chunk, "usage_metadata", None))
+                if chunk.text:
+                    yield chunk.text
 
     @retry(**_RETRY)
     def generate_with_tools(
@@ -161,16 +169,18 @@ class GeminiLLM:
             if function_declarations
             else None,
         )
-        result = self._client.models.generate_content(
-            model=self.model,
-            contents=contents,
-            config=config,
-        )
+        with _usage_call(self) as usage:
+            result = self._client.models.generate_content(
+                model=self.model,
+                contents=contents,
+                config=config,
+            )
 
-        tool_calls = _extract_tool_calls(result)
-        if tool_calls:
-            return None, tool_calls
-        return (result.text or ""), []
+            usage.gemini(getattr(result, "usage_metadata", None))
+            tool_calls = _extract_tool_calls(result)
+            if tool_calls:
+                return None, tool_calls
+            return (result.text or ""), []
 
     def generate_with_tools_stream(
         self,
@@ -210,35 +220,37 @@ class GeminiLLM:
             if thinking
             else None,
         )
-        response = self._client.models.generate_content_stream(
-            model=self.model,
-            contents=contents,
-            config=config,
-        )
-        for chunk in response:
-            for cand in getattr(chunk, "candidates", None) or []:
-                content = getattr(cand, "content", None)
-                if content is None:
-                    continue
-                for part in getattr(content, "parts", None) or []:
-                    text = getattr(part, "text", None)
-                    if text:
-                        # Gemini marks thought parts with `thought=True`
-                        # — same shape as a text part otherwise. Don't
-                        # let thoughts bleed into the streamed answer.
-                        if getattr(part, "thought", False):
-                            yield TurnThought(text=text)
-                        else:
-                            yield TurnTextChunk(text=text)
-                    fc = getattr(part, "function_call", None)
-                    if fc is not None:
-                        yield TurnToolCall(
-                            call=ToolCall(
-                                id=fc.id or f"call_{uuid.uuid4().hex[:8]}",
-                                name=fc.name,
-                                arguments=dict(fc.args or {}),
+        with _usage_call(self) as usage:
+            response = self._client.models.generate_content_stream(
+                model=self.model,
+                contents=contents,
+                config=config,
+            )
+            for chunk in response:
+                usage.gemini(getattr(chunk, "usage_metadata", None))
+                for cand in getattr(chunk, "candidates", None) or []:
+                    content = getattr(cand, "content", None)
+                    if content is None:
+                        continue
+                    for part in getattr(content, "parts", None) or []:
+                        text = getattr(part, "text", None)
+                        if text:
+                            # Gemini marks thought parts with `thought=True`
+                            # — same shape as a text part otherwise. Don't
+                            # let thoughts bleed into the streamed answer.
+                            if getattr(part, "thought", False):
+                                yield TurnThought(text=text)
+                            else:
+                                yield TurnTextChunk(text=text)
+                        fc = getattr(part, "function_call", None)
+                        if fc is not None:
+                            yield TurnToolCall(
+                                call=ToolCall(
+                                    id=fc.id or f"call_{uuid.uuid4().hex[:8]}",
+                                    name=fc.name,
+                                    arguments=dict(fc.args or {}),
+                                )
                             )
-                        )
 
 
 # --- protocol ↔ Gemini SDK adapters ---
@@ -251,11 +263,14 @@ def _build_client(
     project: str,
     location: str,
 ) -> genai.Client:
+    http_options = types.HttpOptions(retry_options=types.HttpRetryOptions(attempts=1))
     if auth_mode == "vertex_ai":
         if not project:
             raise RuntimeError("VERTEX_AI_PROJECT or GCP_PROJECT_ID must be set")
-        return genai.Client(vertexai=True, project=project, location=location)
-    return genai.Client(api_key=api_key)
+        return genai.Client(
+            vertexai=True, project=project, location=location, http_options=http_options
+        )
+    return genai.Client(api_key=api_key, http_options=http_options)
 
 
 def _tool_spec_to_decl(spec: ToolSpec) -> types.FunctionDeclaration:
@@ -329,3 +344,14 @@ def _extract_tool_calls(result) -> list[ToolCall]:
                 )
             )
     return out
+
+
+def _usage_call(provider, kind="generation"):
+    name = "vertex_ai" if provider.auth_mode == "vertex_ai" else "gemini"
+    return model_call(
+        provider=name,
+        model=provider.model,
+        kind=kind,
+        pricing_provider=name,
+        location=provider.location,
+    )

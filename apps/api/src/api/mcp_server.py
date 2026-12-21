@@ -103,6 +103,7 @@ def create_mcp_app() -> Starlette:
             hits = service.search(project_id=project_id, query=question, top_k=top_k)
             structured_hits = [_normalise_hit(hit, rank=i + 1) for i, hit in enumerate(hits)]
             summary = service.summarize(
+                project_id=project_id,
                 query=question,
                 contents=[hit["content"] for hit in structured_hits],
                 include_prompt=False,

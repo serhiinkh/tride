@@ -13,6 +13,7 @@ from engine.models.connected_source import ConnectedSource, ConnectedSourceItem
 from engine.models.document_metadata import DocumentMetadata
 from engine.models.file import File
 from engine.models.folder import Folder
+from engine.models.model_usage import ModelUsage
 from engine.models.oauth import (
     OAuthAccessToken,
     OAuthAuthorizationCode,
@@ -39,6 +40,7 @@ __all__ = [
     "DocumentMetadata",
     "File",
     "Folder",
+    "ModelUsage",
     "OAuthAccessToken",
     "OAuthAuthorizationCode",
     "OAuthAuthorizationRequest",
