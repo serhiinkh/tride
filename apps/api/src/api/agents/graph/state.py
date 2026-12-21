@@ -50,9 +50,9 @@ class Evidence(BaseModel):
     """One specialist's contribution to the final answer.
 
     `citations` are the CitationDTOs the synthesizer can cite as `[N]`
-    (cumulative index assigned by the runner). `raw_chunks` carries the
-    body the synthesizer reads — file metadata for the walker, full
-    chunk text for the searcher / deep_diver. Kept as plain dicts so
+    (cumulative position in the shared registry). The synthesizer reads
+    factual content from these snapshots. `raw_chunks` carries walker
+    navigation and specialist handoff payloads. Kept as plain dicts so
     Pydantic doesn't force every node to define a schema for every
     payload shape."""
 

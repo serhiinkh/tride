@@ -44,7 +44,7 @@ from sqlalchemy.orm import Session
 from api.agents.graph.graph import COMPILED_GRAPH
 from api.agents.graph.state import AgentState
 from api.agents.types import AgentEvent
-from engine.dto import CitationDTO
+from api.agents.graph.citations import collect_citations
 from engine.providers.base import LlmMessage, LLMProvider
 
 log = logging.getLogger(__name__)
@@ -180,15 +180,9 @@ class GraphChatAgent:
             # Final cumulative citations come from concatenating the
             # evidence's citations in node-execution order.
             ev_list = final_state.get("evidence") or []
-            final_citations: list[dict[str, Any]] = []
-            for ev in ev_list:
-                cits = ev.citations if hasattr(ev, "citations") else ev.get("citations", [])
-                for c in cits:
-                    final_citations.append(
-                        c.model_dump(mode="json") if isinstance(c, CitationDTO) else c
-                    )
-            if final_citations:
-                cumulative_citations = final_citations
+            cumulative_citations = [
+                citation.model_dump(mode="json") for citation in collect_citations(ev_list)
+            ]
 
         if not full_text:
             full_text = "".join(full_text_parts)

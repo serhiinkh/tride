@@ -51,10 +51,11 @@ export function SourcePanel({ projectId, citation, index, onClose }: Props) {
         </a>
       </header>
 
-      <div className="px-3 pb-2 text-[11px] text-muted-foreground">
-        {citation.page_no != null && <>page {citation.page_no} · </>}
-        relevance {citation.score.toFixed(2)}
-      </div>
+      {citation.page_no != null && (
+        <div className="px-3 pb-2 text-[11px] text-muted-foreground">
+          Page {citation.page_no}
+        </div>
+      )}
 
       <div className="scrollbar-thin min-h-0 flex-1 overflow-y-auto px-3 pb-3">
         <pre className="whitespace-pre-wrap break-words font-sans text-sm leading-relaxed text-foreground">

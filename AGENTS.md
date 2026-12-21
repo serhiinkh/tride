@@ -211,7 +211,7 @@ planner ─┬─→ searcher ──────────────→ synt
 
 The DB session reaches nodes via LangGraph's `RunnableConfig.configurable["session"]` (set by the runner). Nodes pull it via the `config` arg LangGraph injects.
 
-Citation indexing: only the searcher emits `Evidence.citations` (CitationDTOs). Walker is structural scaffolding, deep_diver chunks are background reading. The runner's terminal `done` event concatenates `evidence[i].citations` in node-execution order to form the cumulative `[N]` array the synthesizer's prompt referenced and the UI renders.
+Citation indexing: searcher and deep_diver emit passage snapshots in `Evidence.citations`. Walker provides navigation context only. `graph/citations.py` preserves node-execution order for prompt labels, the citation snapshot published before streaming, and the runner's terminal `done` event. The UI collapses repeated chunk references within a citation cluster while preserving distinct passages from the same file.
 
 `make eval` drives `tests/eval/run_eval.py` against the live stack with curated questions in `tests/eval/questions.yaml`. Scores deterministic checks (must-mention, citation count, word count) plus an LLM-as-judge rubric pass; per-question + per-intent results land in `tests/eval/results-<timestamp>.json`. Edit `questions.yaml` to your project corpus before running.
 

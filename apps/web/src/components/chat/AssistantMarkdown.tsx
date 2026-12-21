@@ -3,6 +3,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 import { type Citation } from "@/lib/api";
+import { uniqueCitationRefs } from "@/lib/citations";
 
 type Props = {
   content: string;
@@ -20,8 +21,7 @@ type Props = {
  * the agent's thought pills. Renders standard markdown via remark-gfm
  * and replaces inline `[N]` citation markers with small numbered
  * badges. Within any one bracket-cluster (e.g. `[1] [2] [3]`) we dedupe
- * by `file_id` so the same file doesn't badge twice in a row, but each
- * unique source still gets its own clickable number.
+ * by `chunk_id` so every distinct passage keeps its clickable number.
  *
  * Lives in its own module so both MessageBubble and ToolCallStrip can
  * use it without forming a circular import (ToolCallStrip ↔
@@ -118,16 +118,7 @@ function splitCitations(
     }
     if (!allRefs.length) return part;
 
-    // Dedupe by file_id so the same file doesn't badge twice in a row.
-    const seen = new Set<string>();
-    const unique: number[] = [];
-    for (const n of allRefs) {
-      const fid = citations[n - 1].file_id;
-      if (!seen.has(fid)) {
-        seen.add(fid);
-        unique.push(n);
-      }
-    }
+    const unique = uniqueCitationRefs(allRefs, citations);
 
     return (
       <span key={i} className="inline-flex items-center gap-0.5 align-baseline">
