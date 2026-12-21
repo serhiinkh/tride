@@ -51,6 +51,25 @@ def verify_jwt(token: str) -> UUID:
         raise InvalidTokenError(f"token sub is not a UUID: {sub}") from e
 
 
+def issue_signed(payload: dict, *, audience: str, ttl: timedelta) -> str:
+    """Sign a short-lived token for a purpose other than sessions.
+
+    The audience keeps purposes apart: `verify_signed` requires it, and
+    session tokens never carry one.
+    """
+    now = datetime.now(timezone.utc)
+    claims = {**payload, "aud": audience, "iat": int(now.timestamp())}
+    claims["exp"] = int((now + ttl).timestamp())
+    return jwt.encode(claims, _secret(), algorithm=_ALGORITHM)
+
+
+def verify_signed(token: str, *, audience: str) -> dict:
+    try:
+        return jwt.decode(token, _secret(), algorithms=[_ALGORITHM], audience=audience)
+    except jwt.PyJWTError as e:
+        raise InvalidTokenError(str(e)) from e
+
+
 def _secret() -> str:
     """Returns the configured JWT secret, generating an ephemeral one if unset.
 

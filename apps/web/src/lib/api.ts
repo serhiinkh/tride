@@ -71,6 +71,7 @@ export type RegisterInput = { email: string; password: string; name?: string };
 export type ActivateInput = { token: string; password: string; name?: string };
 
 export type RegistrationStatus = { bootstrap: boolean };
+export type SignInProvider = { id: string; label: string; start_url: string };
 export type Invitation = { email: string };
 
 export type ProjectRole = "owner" | "member";
@@ -496,6 +497,7 @@ export const api = {
     logout: (): Promise<void> => apiFetch("/v1/auth/logout", { method: "POST" }),
     registrationStatus: (): Promise<RegistrationStatus> =>
       apiFetch("/v1/auth/registration-status"),
+    providers: (): Promise<SignInProvider[]> => apiFetch("/v1/auth/providers"),
     invitation: (token: string): Promise<Invitation> =>
       apiFetch(`/v1/auth/invitation/${encodeURIComponent(token)}`),
     activate: (input: ActivateInput): Promise<User> =>

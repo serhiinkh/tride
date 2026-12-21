@@ -33,6 +33,15 @@ class UserOut(BaseModel):
     created_at: datetime
 
 
+class SignInProviderOut(BaseModel):
+    """An identity provider the login page can offer (decision D-041).
+    `start_url` begins the sign-in redirect."""
+
+    id: str
+    label: str
+    start_url: str
+
+
 class RegistrationStatusOut(BaseModel):
     """Tells the web UI whether `/v1/auth/register` is open or invite-only.
 

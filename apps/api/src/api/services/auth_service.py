@@ -12,8 +12,8 @@ from engine.auth.passwords import hash_password, verify_password
 from engine.auth.tokens import issue_jwt
 from engine.config import get_settings
 from engine.dto import UserDTO
-from engine.models import User
-from engine.repositories import UserRepository
+from engine.models import User, UserIdentity
+from engine.repositories import UserIdentityRepository, UserRepository
 
 # Activation tokens are URL-safe random; ~32 bytes -> ~43 chars (well under DB limit).
 _ACTIVATION_TOKEN_BYTES = 32
@@ -46,10 +46,26 @@ class InvalidActivationTokenError(ValueError):
     """Raised when an activation token is unknown, expired, or already consumed."""
 
 
+class PasswordNotSetError(PermissionError):
+    """Raised on password login for an account that only signs in through an
+    identity provider."""
+
+
+class NotInvitedError(PermissionError):
+    """Raised on provider sign-in when the verified email has no account and no
+    pending invitation. Signing in never creates an account by itself."""
+
+
+class IdentityConflictError(PermissionError):
+    """Raised on provider sign-in when the email's account is already linked to
+    a different account at the same provider, or the email is ambiguous."""
+
+
 class AuthService:
     def __init__(self, session: Session) -> None:
         self._session = session
         self._users = UserRepository(session)
+        self._identities = UserIdentityRepository(session)
 
     # --- registration / login ---
 
@@ -95,14 +111,86 @@ class AuthService:
         user = self._users.find_by_email(email)
         if user is None:
             raise InvalidCredentialsError()
-        if user.activated_at is None or user.password_hash is None:
+        if user.activated_at is None:
             # Pending invitation — surface a distinct error so the UI can guide
-            # the user to re-open their activation link.
+            # the user to their activation link or provider sign-in.
             raise AccountNotActivatedError(email)
+        if user.password_hash is None:
+            raise PasswordNotSetError(email)
         if not verify_password(password, user.password_hash):
             raise InvalidCredentialsError()
         token = issue_jwt(user.id)
         return UserDTO.model_validate(user), token
+
+    def sign_in_with_identity(
+        self,
+        *,
+        provider: str,
+        issuer: str,
+        subject: str,
+        email: str,
+        name: str | None,
+    ) -> tuple[UserDTO, str]:
+        """Sign in with a provider-verified identity (decision D-041).
+
+        A known provider account signs in to its linked user. Otherwise the
+        verified email must match exactly one existing or invited user, which
+        is then linked. A pending invitation is activated. Returns (user, jwt).
+        """
+        now = datetime.now(timezone.utc)
+        identity = self._identities.find(issuer=issuer, subject=subject)
+        if identity is not None:
+            user = self._users.find_by_id(identity.user_id)
+            if user is None:
+                raise NotInvitedError(email)
+        else:
+            matches = self._users.find_all_by_email_ci(email)
+            if not matches and self.is_bootstrap():
+                matches = [self._create_bootstrap_admin(email=email, name=name)]
+            if not matches:
+                raise NotInvitedError(email)
+            if len(matches) > 1:
+                log.warning("provider sign-in refused: email matches several users")
+                raise IdentityConflictError(email)
+            user = matches[0]
+            if self._identities.find_for_user(user_id=user.id, provider=provider) is not None:
+                # The user is linked to another account at this provider, so a
+                # second account claiming the same email is refused.
+                raise IdentityConflictError(email)
+            identity = UserIdentity(
+                user_id=user.id,
+                provider=provider,
+                issuer=issuer,
+                subject=subject,
+                email=email,
+            )
+            self._identities.add(identity)
+            log.info("identity linked: provider=%s user=%s", provider, user.id)
+
+        if user.activated_at is None:
+            user.activated_at = now
+            user.activation_token = None
+            user.activation_token_hash = None
+            user.activation_token_expires_at = None
+            if not user.name and name:
+                user.name = name
+            log.info("invitation accepted through %s: user=%s", provider, user.id)
+        identity.email = email
+        identity.last_sign_in_at = now
+        self._session.commit()
+        return UserDTO.model_validate(user), issue_jwt(user.id)
+
+    def _create_bootstrap_admin(self, *, email: str, name: str | None) -> User:
+        """First provider sign-in on an empty install becomes the admin, like
+        password registration does. `BOOTSTRAP_ADMIN_EMAIL` pins the email."""
+        pinned = get_settings().bootstrap_admin_email.strip().lower()
+        if pinned and email.strip().lower() != pinned:
+            raise NotInvitedError(email)
+        user = User(email=email, password_hash=None, name=name, is_admin=True, activated_at=None)
+        self._users.add(user)
+        self._session.flush()
+        log.info("bootstrap admin created through provider sign-in: user=%s", user.id)
+        return user
 
     def get_user(self, user_id: UUID) -> UserDTO:
         user = self._users.find_by_id(user_id)
@@ -147,6 +235,20 @@ class AuthService:
 
         log.info("user invited: email=%s", email)
         return UserDTO.model_validate(user), token
+
+    def invite_for_sign_in(self, *, email: str) -> UserDTO:
+        """Create a pending user without an activation link.
+
+        Only a provider sign-in with this verified email can activate it, so
+        nobody but the email's owner can claim the account (decision D-041).
+        """
+        if self._users.find_all_by_email_ci(email):
+            raise EmailAlreadyExistsError(email)
+        user = User(email=email, password_hash=None, name=None, is_admin=False, activated_at=None)
+        self._users.add(user)
+        self._session.commit()
+        log.info("user invited for provider sign-in: email=%s", email)
+        return UserDTO.model_validate(user)
 
     def regenerate_activation_token(self, *, user_id: UUID) -> str:
         """Issue a fresh activation token for a still-pending user, invalidating

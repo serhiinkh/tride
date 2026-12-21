@@ -2,7 +2,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery } from "@tanstack/react-query";
 import { forwardRef } from "react";
 import { useForm } from "react-hook-form";
-import { Navigate, useLocation } from "react-router-dom";
+import { Navigate, useLocation, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { z } from "zod";
 
@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { useLogin } from "@/hooks/useAuth";
+import { useLogin, useSignInProviders } from "@/hooks/useAuth";
 import { api, ApiError } from "@/lib/api";
 
 const schema = z.object({
@@ -19,9 +19,31 @@ const schema = z.object({
 });
 type FormData = z.infer<typeof schema>;
 
+// Codes from /v1/auth/oidc/{provider}/callback redirects.
+const SIGN_IN_ERRORS: Record<string, string> = {
+  not_invited:
+    "There is no Tride account for that email. Ask a project owner to invite you.",
+  email_unverified: "Your provider did not confirm this email address.",
+  identity_conflict:
+    "This email is linked to a different account at that provider. Ask an admin for help.",
+  cancelled: "Sign-in was cancelled.",
+  expired: "Sign-in took too long. Try again.",
+  provider_unavailable: "The sign-in provider could not be reached. Try again.",
+  unknown_provider: "That sign-in option is not available.",
+};
+
 export function LoginPage() {
   const login = useLogin();
   const location = useLocation();
+  const [searchParams] = useSearchParams();
+  const providers = useSignInProviders();
+  const errorCode = searchParams.get("error");
+  const signInError = errorCode
+    ? (SIGN_IN_ERRORS[errorCode] ?? "Sign-in failed. Try again.")
+    : null;
+  const from = (location.state as { from?: { pathname?: string; search?: string } } | null)
+    ?.from;
+  const next = from?.pathname ? `${from.pathname}${from.search ?? ""}` : "/projects";
   const status = useQuery({
     queryKey: ["auth", "registration-status"],
     queryFn: api.auth.registrationStatus,
@@ -33,7 +55,13 @@ export function LoginPage() {
     defaultValues: { email: "", password: "" },
   });
 
-  if (status.data?.bootstrap) {
+  // With a provider configured, passwords are off (decision D-041). Until the
+  // provider list loads, show nothing rather than flash the password form.
+  const providerList = providers.data ?? [];
+  const providerOnly = providerList.length > 0;
+  const passwordSignIn = providers.isError || (providers.isSuccess && !providerOnly);
+
+  if (status.data?.bootstrap && !providerOnly && !providers.isLoading) {
     return <Navigate to="/register" replace state={location.state} />;
   }
 
@@ -46,12 +74,9 @@ export function LoginPage() {
             return;
           }
           if (err.status === 403) {
-            // Pending invitation — guide the user back to their activation link
-            // rather than letting them retype passwords forever.
-            form.setError("email", {
-              message:
-                "This account is not activated yet. Open your invitation link to set a password.",
-            });
+            // Pending invitation, or an account that only signs in through a
+            // provider. The server explains which.
+            form.setError("email", { message: err.detail() });
             return;
           }
         }
@@ -68,33 +93,58 @@ export function LoginPage() {
         </p>
       </div>
 
-      <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
-        <Field
-          id="email"
-          label="Email"
-          type="email"
-          autoComplete="email"
-          autoFocus
-          {...form.register("email")}
-          error={form.formState.errors.email?.message}
-        />
-        <Field
-          id="password"
-          label="Password"
-          type="password"
-          autoComplete="current-password"
-          {...form.register("password")}
-          error={form.formState.errors.password?.message}
-        />
+      {signInError && (
+        <p role="alert" className="mb-4 rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive">
+          {signInError}
+        </p>
+      )}
 
-        <Button
-          type="submit"
-          className="w-full"
-          disabled={login.isPending || form.formState.isSubmitting}
-        >
-          {login.isPending ? "Signing in…" : "Sign in"}
-        </Button>
-      </form>
+      {providerOnly && (
+        <div className="space-y-2">
+          {status.data?.bootstrap && (
+            <p className="pb-2 text-xs text-muted-foreground">
+              No accounts exist yet. The first person to sign in becomes the admin.
+            </p>
+          )}
+          {providerList.map((provider) => (
+            <Button key={provider.id} asChild variant="outline" className="w-full">
+              <a href={`${provider.start_url}?next=${encodeURIComponent(next)}`}>
+                Continue with {provider.label}
+              </a>
+            </Button>
+          ))}
+        </div>
+      )}
+
+      {passwordSignIn && (
+        <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
+          <Field
+            id="email"
+            label="Email"
+            type="email"
+            autoComplete="email"
+            autoFocus
+            {...form.register("email")}
+            error={form.formState.errors.email?.message}
+          />
+          <Field
+            id="password"
+            label="Password"
+            type="password"
+            autoComplete="current-password"
+            {...form.register("password")}
+            error={form.formState.errors.password?.message}
+          />
+
+          <Button
+            type="submit"
+            className="w-full"
+            disabled={login.isPending || form.formState.isSubmitting}
+          >
+            {login.isPending ? "Signing in…" : "Sign in"}
+          </Button>
+        </form>
+      )}
     </Card>
   );
 }

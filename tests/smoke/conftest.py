@@ -45,6 +45,14 @@ def api_url() -> str:
             f"  underlying error: {e}",
             returncode=2,
         )
+    providers = httpx.get(f"{url}/v1/auth/providers", timeout=5.0)
+    if providers.status_code == 200 and providers.json():
+        pytest.exit(
+            "smoke tests sign in with the admin password, which is off while an "
+            "identity provider is configured.\n"
+            "run the API without the OIDC_* values to run smoke tests.",
+            returncode=2,
+        )
     return url
 
 

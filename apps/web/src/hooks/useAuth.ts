@@ -112,3 +112,14 @@ export function useUpdateProfile() {
     },
   });
 }
+
+/** Identity providers configured for sign-in (Google, Microsoft). Empty when
+ *  only password sign-in is available. */
+export function useSignInProviders() {
+  return useQuery({
+    queryKey: ["auth", "providers"],
+    queryFn: api.auth.providers,
+    staleTime: Infinity,
+    retry: false,
+  });
+}

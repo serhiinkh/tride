@@ -2,7 +2,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery } from "@tanstack/react-query";
 import { forwardRef, useState } from "react";
 import { useForm } from "react-hook-form";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { z } from "zod";
 
@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { useActivate, useRegister } from "@/hooks/useAuth";
+import { useActivate, useRegister, useSignInProviders } from "@/hooks/useAuth";
 import { api, ApiError } from "@/lib/api";
 
 /**
@@ -28,6 +28,7 @@ import { api, ApiError } from "@/lib/api";
 export function RegisterPage() {
   const [params] = useSearchParams();
   const token = params.get("token");
+  const providers = useSignInProviders();
 
   const status = useQuery({
     queryKey: ["auth", "registration-status"],
@@ -36,16 +37,22 @@ export function RegisterPage() {
     retry: false,
   });
 
-  if (token) {
-    return <ActivateFlow token={token} />;
-  }
-
-  if (status.isLoading) {
+  if (providers.isLoading || status.isLoading) {
     return (
       <Card className="w-full max-w-sm p-6">
         <div className="h-24 animate-pulse rounded bg-muted/30" />
       </Card>
     );
+  }
+
+  // With a provider configured, there are no passwords or activation links.
+  // Invitations and the first admin go through provider sign-in (D-041).
+  if (providers.data && providers.data.length > 0) {
+    return <Navigate to="/login" replace />;
+  }
+
+  if (token) {
+    return <ActivateFlow token={token} />;
   }
 
   if (!status.data?.bootstrap) {

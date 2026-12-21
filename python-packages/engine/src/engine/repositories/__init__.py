@@ -15,6 +15,7 @@ from engine.repositories.project_member_repository import ProjectMemberRepositor
 from engine.repositories.project_repository import ProjectRepository
 from engine.repositories.store_repository import StoreRepository
 from engine.repositories.store_file_repository import StoreFileRepository
+from engine.repositories.user_identity_repository import UserIdentityRepository
 from engine.repositories.user_repository import UserRepository
 
 __all__ = [
@@ -31,5 +32,6 @@ __all__ = [
     "ProjectRepository",
     "StoreRepository",
     "StoreFileRepository",
+    "UserIdentityRepository",
     "UserRepository",
 ]

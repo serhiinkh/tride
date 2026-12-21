@@ -1,4 +1,4 @@
-.PHONY: help install install-gcp gcp up down migrate reset-db seed-admin dev api worker web docs export-openapi build typecheck lint skills smoke unit eval push push-parse push-inference push-embed push-private-inference deploy deploy-all deploy-api deploy-web deploy-parse deploy-inference deploy-embed apply-infra pause resume
+.PHONY: help install install-gcp gcp up down migrate reset-db seed-admin set-password dev api worker web docs export-openapi build typecheck lint skills smoke unit eval push push-parse push-inference push-embed push-private-inference deploy deploy-all deploy-api deploy-web deploy-parse deploy-inference deploy-embed apply-infra pause resume
 
 # Local-only bootstrap admin used by `make seed-admin` and smoke/eval fixtures.
 # Override with TRIDE_ADMIN_EMAIL / TRIDE_ADMIN_PASSWORD in your shell or .env.
@@ -76,6 +76,7 @@ help:
 	@echo "  make migrate    Run alembic migrations"
 	@echo "  make reset-db   DESTRUCTIVE: drop public schema + re-migrate from scratch"
 	@echo "  make seed-admin Create the local dev admin (idempotent; needs make dev running)"
+	@echo "  make set-password EMAIL=<email>  Set a user's password (recovery when sign-in uses a provider)"
 	@echo "  make dev        Start API with autoreload (depends on: up, migrate)"
 	@echo "  make api        Alias for make dev"
 	@echo "  make worker     Start the worker with autoreload"
@@ -130,7 +131,11 @@ reset-db:
 #  3. Else fail with the underlying status (403 = different admin, 401 wrong pw, etc.)
 seed-admin:
 	@echo "Seeding admin: $(TRIDE_ADMIN_EMAIL)"
-	@login_status=$$(curl -s -o /dev/null -w "%{http_code}" -X POST "$(TRIDE_API_URL)/v1/auth/login" \
+	@if curl -s "$(TRIDE_API_URL)/v1/auth/providers" | grep -q '"id"'; then \
+		echo "  skipped: password sign-in is off while an identity provider (OIDC_*) is configured."; \
+		echo "  the first provider sign-in becomes the admin."; exit 0; \
+	fi; \
+	login_status=$$(curl -s -o /dev/null -w "%{http_code}" -X POST "$(TRIDE_API_URL)/v1/auth/login" \
 		-H "Content-Type: application/json" \
 		-d '{"email":"$(TRIDE_ADMIN_EMAIL)","password":"$(TRIDE_ADMIN_PASSWORD)"}'); \
 	if [ "$$login_status" = "200" ]; then \
@@ -149,6 +154,12 @@ seed-admin:
 		409) echo "  user with this email exists but the configured password doesn't match"; exit 1 ;; \
 		*)   echo "  unexpected register status $$register_status (login was $$login_status)"; exit 1 ;; \
 	esac
+
+# Break-glass: set a user's password from the server (D-041 recovery).
+# Prompts for the password. Usage: make set-password EMAIL=admin@example.com
+set-password:
+	@test -n "$(EMAIL)" || (echo "usage: make set-password EMAIL=<email>"; exit 1)
+	uv run --package api python -m api.commands.set_password "$(EMAIL)"
 
 dev: up migrate
 	uv run --package api uvicorn api.main:app --reload --host 0.0.0.0 --port $(API_PORT)
