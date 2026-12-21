@@ -418,6 +418,16 @@ export type Citation = {
 /** Replay record of one tool the chat agent invoked while answering.
  *  Persisted on the assistant message so a page reload still shows the
  *  "Searching … / Found N results" strip. */
+export type ToolResultItem = {
+  kind: "passage" | "file" | "folder";
+  title: string;
+  excerpt: string;
+  path: string | null;
+  source: Citation | null;
+  source_truncated: boolean;
+};
+export type ToolResult = { items: ToolResultItem[]; total: number };
+
 export type ToolEvent = {
   /** Provider-assigned id (Gemini) or one synthesized by the agent. */
   id: string;
@@ -425,6 +435,7 @@ export type ToolEvent = {
   arguments: Record<string, unknown>;
   /** One-line UI summary like "8 results for 'fieldsense architecture'". */
   summary: string;
+  result?: ToolResult | null;
 };
 
 export type ChatMessage = {
@@ -467,7 +478,7 @@ export type StreamEvent =
     }
   | {
       event: "tool_result";
-      data: { id: string; name: string; summary: string };
+      data: { id: string; name: string; summary: string; result?: ToolResult | null };
     }
   /** Cumulative citation snapshot fired after each `search` tool call.
    *  Lets the streaming UI promote inline `[N]` markers to clickable

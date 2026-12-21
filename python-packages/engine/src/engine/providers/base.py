@@ -81,9 +81,9 @@ class TurnToolCall:
 
 @dataclass
 class TurnThought:
-    """A streamed chunk of the model's *internal reasoning* — emitted only
+    """A streamed chunk of the provider's public reasoning summary — emitted only
     when thinking mode is on. UI surfaces these separately from the
-    final-answer text (collapsed brain pill), and they don't count toward
+    final-answer text (activity list), and they don't count toward
     the persisted assistant message content."""
 
     text: str
@@ -126,7 +126,7 @@ class LLMProvider(Protocol):
     ) -> Iterator[TurnEvent]:
         """One round of an agentic loop, STREAMED. Yields `TurnTextChunk`
         as text arrives, `TurnToolCall` as the model emits each function
-        call, and `TurnThought` for internal reasoning when thinking is
+        call, and `TurnThought` for provider reasoning summaries when thinking is
         enabled. A single round may yield any mix (text-only, calls-only,
         or a "thought" preface before tool calls). The caller drains the
         iterator, accumulates calls, and decides:

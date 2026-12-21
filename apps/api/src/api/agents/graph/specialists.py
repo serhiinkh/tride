@@ -24,6 +24,7 @@ from uuid import UUID, uuid4
 from langchain_core.runnables import RunnableConfig
 from langgraph.types import StreamWriter
 
+from api.agents.graph.tool_results import file_chunk_hits
 from api.agents.graph.state import AgentState, Evidence
 from api.agents.graph.tools import build_citations, make_context, run_tool
 from api.services.file_service import FileNotFoundError as TrideFileNotFoundError
@@ -226,20 +227,7 @@ def deep_diver_node(
         )
         chunks_per_file.append({"file_id": fid, "result": result})
 
-        for chunk in result.get("chunks", []):
-            hits.append(
-                Hit(
-                    chunk_id=UUID(chunk["chunk_id"]),
-                    store_file_id=UUID(chunk["store_file_id"]),
-                    store_id=UUID(chunk["store_id"]),
-                    file_id=UUID(fid),
-                    content=chunk["content"],
-                    page_no=chunk["page_no"],
-                    score=0.0,  # Direct reading has no retrieval rank.
-                    vector_rank=None,
-                    lexical_rank=None,
-                )
-            )
+        hits.extend(file_chunk_hits(result))
     summary = f"read {len(chunks_per_file)} files in full"
     log.info("graph.deep_diver: %s", summary)
 

@@ -14,7 +14,7 @@ import {
 } from "@/hooks/useChats";
 import { type ChatMode, type Citation } from "@/lib/api";
 
-type ActiveCitation = { citation: Citation; index: number };
+type ActiveCitation = { citation: Citation; index?: number; truncated?: boolean };
 
 export function ChatView() {
   const { projectId, chatId } = useParams<{ projectId: string; chatId: string }>();
@@ -160,6 +160,7 @@ export function ChatView() {
             streamingCitations={stream.streamingCitations}
             onCiteClick={onCiteClick}
             onStreamingCiteClick={onStreamingCiteClick}
+            onSourceClick={(citation, truncated) => setActiveCitation({ citation, truncated })}
             onEditMessage={onEditMessage}
           />
         )}
@@ -177,6 +178,7 @@ export function ChatView() {
           projectId={projectId!}
           citation={activeCitation.citation}
           index={activeCitation.index}
+          truncated={activeCitation.truncated}
           onClose={() => setActiveCitation(null)}
         />
       )}

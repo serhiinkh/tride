@@ -47,3 +47,18 @@ test("HTTP rejection fails before a provisional user turn is shown", async (t) =
   }, /HTTP 503/);
   assert.deepEqual(events, []);
 });
+
+test("per-action source snapshots survive split SSE frames", async (t) => {
+  const result = {items:[{
+    kind:"passage", title:"Handbook.pdf", excerpt:"Enrollment closes on 11 March.", path:"/",
+    source:{chunk_id:"chunk", file_id:"file", store_file_id:"attachment", filename:"Handbook.pdf",
+      folder_path:"/", page_no:1, content:"Enrollment closes on 11 March at 17:00 UTC.", score:0.01},
+    source_truncated:false,
+  }], total:1};
+  const frame = `event: tool_result\ndata: ${JSON.stringify({id:"search-1", name:"search", summary:"1 result", result})}\n\n`;
+  t.mock.method(globalThis, "fetch", async () => response([frame.slice(0, 70), frame.slice(70), assistant]));
+  const events = [];
+  for await (const event of api.chats.streamMessage("project", "chat", {content:"Question"})) events.push(event);
+  assert.deepEqual(events[0].data.result, result);
+  assert.equal(events[0].data.id, "search-1");
+});

@@ -38,11 +38,11 @@ from collections.abc import Iterator
 from typing import Any
 from uuid import UUID
 
-from langchain_core.messages import AIMessageChunk
 from sqlalchemy.orm import Session
 
 from api.agents.graph.graph import COMPILED_GRAPH
 from api.agents.graph.state import AgentState
+from api.agents.graph.stream_content import answer_text as _extract_text
 from api.agents.types import AgentEvent
 from api.agents.graph.citations import collect_citations
 from engine.providers.base import LlmMessage, LLMProvider
@@ -133,7 +133,21 @@ class GraphChatAgent:
                         for te in live_tool_events:
                             if te["id"] == event.data["id"]:
                                 te["summary"] = event.data["summary"]
+                                te["result"] = event.data.get("result")
                                 break
+                    elif event.kind == "thought":
+                        thought = next(
+                            (te for te in live_tool_events if te["id"] == event.data["id"]), None
+                        )
+                        if thought is None:
+                            thought = {
+                                "id": event.data["id"],
+                                "name": "thought",
+                                "arguments": {},
+                                "summary": "",
+                            }
+                            live_tool_events.append(thought)
+                        thought["summary"] += event.data["text"]
                     elif event.kind == "citations":
                         cumulative_citations = event.data["citations"]
                     yield event
@@ -220,7 +234,7 @@ def _from_custom(payload: Any) -> AgentEvent | None:
     if not isinstance(payload, dict):
         return None
     kind = payload.get("event")
-    if kind not in ("text_chunk", "tool_call", "tool_result", "citations"):
+    if kind not in ("text_chunk", "tool_call", "tool_result", "citations", "thought"):
         return None
     data = {k: v for k, v in payload.items() if k != "event"}
     return AgentEvent(kind, data)
@@ -259,25 +273,6 @@ def _strip_phantom_citations(text: str, valid_count: int) -> str:
     cleaned = _PUNCT_TIDY_RE.sub(r"\1", cleaned)
     cleaned = _DOUBLE_SPACE_RE.sub(" ", cleaned)
     return cleaned
-
-
-def _extract_text(chunk: Any) -> str:
-    """Pull text out of a LangChain message chunk. AIMessageChunk's
-    `content` can be a string OR a list of content blocks (Gemini's
-    multi-part responses). For our streaming, we just want the text
-    parts joined."""
-    if isinstance(chunk, AIMessageChunk):
-        content = chunk.content
-        if isinstance(content, str):
-            return content
-        if isinstance(content, list):
-            return "".join(
-                p.get("text", "")
-                for p in content
-                if isinstance(p, dict) and p.get("type") == "text"
-            )
-    # Other chunk shapes (e.g. system reminders) — ignore.
-    return ""
 
 
 def _llm_messages_to_dicts(messages: list[LlmMessage]) -> list[dict[str, str]]:

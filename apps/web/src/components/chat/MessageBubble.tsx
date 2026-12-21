@@ -14,13 +14,14 @@ type Props = {
   /** Called when the user clicks an inline numbered citation badge.
    *  Index is 0-based into `message.citations`. */
   onCiteClick?: (index: number) => void;
+  onSourceClick?: (source: Citation, truncated: boolean) => void;
   /** Called when the user saves an edit on this user-role message. The
    *  parent truncates the chat from this message and streams the new
    *  content as a fresh turn. Undefined = no edit affordance shown. */
   onEdit?: (messageId: string, newContent: string) => void;
 };
 
-export function MessageBubble({ message, onCiteClick, onEdit }: Props) {
+export function MessageBubble({ message, onCiteClick, onSourceClick, onEdit }: Props) {
   const isUser = message.role === "user";
   const citations = message.citations ?? [];
   const [editing, setEditing] = useState(false);
@@ -33,6 +34,7 @@ export function MessageBubble({ message, onCiteClick, onEdit }: Props) {
           name: e.name,
           arguments: e.arguments,
           summary: e.summary,
+          result: e.result,
           // Persisted messages are by definition finished — never show
           // a thought pill as still in flight on a saved message.
           thoughtComplete: e.name === "thought" ? true : undefined,
@@ -55,7 +57,7 @@ export function MessageBubble({ message, onCiteClick, onEdit }: Props) {
   if (!isUser) {
     return (
       <div className="flex flex-col gap-2">
-        {toolEvents.length > 0 && <ToolCallStrip items={toolEvents} />}
+        {toolEvents.length > 0 && <ToolCallStrip items={toolEvents} files={citations} onSourceClick={onSourceClick} />}
         <AssistantMarkdown
           content={message.content}
           citations={citations}
@@ -156,16 +158,6 @@ function UserMessageEditor({
   );
 }
 
-export function ThinkingBubble() {
-  return (
-    <div className="inline-flex items-center gap-1 rounded-lg bg-muted px-3.5 py-2.5">
-      <span className="size-1.5 animate-bounce rounded-full bg-foreground/50 [animation-delay:-0.3s]" />
-      <span className="size-1.5 animate-bounce rounded-full bg-foreground/50 [animation-delay:-0.15s]" />
-      <span className="size-1.5 animate-bounce rounded-full bg-foreground/50" />
-    </div>
-  );
-}
-
 /**
  * In-progress assistant turn rendered while tokens stream in. Renders
  * the accumulated text through markdown so headings, bullets, and
@@ -186,19 +178,19 @@ export function StreamingBubble({
   toolEvents,
   citations,
   onCiteClick,
+  onSourceClick,
 }: {
   chunks: string[];
   toolEvents?: ToolStripItem[];
   citations?: Citation[];
   onCiteClick?: (index: number) => void;
+  onSourceClick?: (source: Citation, truncated: boolean) => void;
 }) {
-  const hasTools = (toolEvents?.length ?? 0) > 0;
   const text = chunks.join("");
   const hasText = text.length > 0;
-  if (!hasText && !hasTools) return <ThinkingBubble />;
   return (
     <div className="flex flex-col gap-2">
-      {hasTools && <ToolCallStrip items={toolEvents!} />}
+      <ToolCallStrip items={toolEvents ?? []} isStreaming hasText={hasText} files={citations} onSourceClick={onSourceClick} />
       {hasText && (
         <AssistantMarkdown
           content={text}

@@ -221,6 +221,21 @@ the provisional user message. A browser stream ending without an assistant or
 error event is a failure, not success. Drafts remain in memory until a successful
 send. Do not retry an uncertain request with a fresh ID.
 
+Tool results: each `tool_result` event and persisted `ToolEventDTO` may carry a
+`result` snapshot. Build it from that call's actual outputs, not cumulative search
+hits or model-written explanations. `graph/tool_results.py` caps snapshots at 20
+items, 280-character previews, and 12,000-character passage bodies. Mark truncation
+and keep exact chunk/file/attachment identity. Historical `result=None` means the
+results were not saved. Do not reconstruct per-action results from citations.
+
+Thinking summaries: direct Gemini requests in Thinking mode opt into provider
+thought summaries. `graph/stream_content.py` reads only explicit thinking blocks,
+never signatures. Summaries stream as `thought` events and persist as separate
+`ToolEventDTO(name="thought")` entries, capped at 24,000 characters per answer.
+Keep them out of answer text and conversation history. The activity disclosure
+shows summaries above the actual actions. No extra model call or fabricated
+summary is used, and gateway responses are not opted in.
+
 `make eval` drives `tests/eval/run_eval.py` against the live stack with curated questions in `tests/eval/questions.yaml`. Scores deterministic checks (must-mention, citation count, word count) plus an LLM-as-judge rubric pass; per-question + per-intent results land in `tests/eval/results-<timestamp>.json`. Edit `questions.yaml` to your project corpus before running.
 
 ## Data shape (non-obvious bits)

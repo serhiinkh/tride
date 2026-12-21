@@ -19,6 +19,7 @@ import {
   type MessagePair,
   type RenameChatInput,
   type SendMessageInput,
+  type ToolResult,
 } from "@/lib/api";
 
 const chatsKey = (projectId: string) => ["projects", projectId, "chats"] as const;
@@ -130,6 +131,7 @@ export type StreamingToolEvent = {
   id: string;
   name: string;
   arguments: Record<string, unknown>;
+  result?: ToolResult | null;
   summary: string | null; // null while the call is in flight
   thoughtComplete?: boolean;
 };
@@ -244,8 +246,8 @@ export function useStreamMessage(projectId: string, chatId: string) {
         } else if (ev.event === "token") {
           setStreamingChunks((prev) => [...prev, ev.data.text]);
         } else if (ev.event === "thought") {
-          // Group thought chunks by id (one thought per planning round).
-          // Render as a special tool-strip pill (name === "thought").
+          // Group provider summary chunks by id (one summary per answer).
+          // Render above actual actions in the activity list (name === "thought").
           // `summary` accumulates the text; `thoughtComplete=false`
           // keeps the spinner spinning until a non-thought event flips
           // it true upstream.
@@ -288,7 +290,7 @@ export function useStreamMessage(projectId: string, chatId: string) {
         } else if (ev.event === "tool_result") {
           setStreamingTools((prev) =>
             prev.map((t) =>
-              t.id === ev.data.id ? { ...t, summary: ev.data.summary } : t,
+              t.id === ev.data.id ? { ...t, summary: ev.data.summary, result: ev.data.result } : t,
             ),
           );
         } else if (ev.event === "citations") {

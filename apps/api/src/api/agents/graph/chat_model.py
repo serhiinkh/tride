@@ -70,6 +70,7 @@ def _gemini(*, thinking: bool) -> BaseChatModel:
         # We use a cap rather than -1 so a runaway question can't burn
         # the entire 32k thinking budget on its own.
         kwargs["thinking_budget"] = _THINKING_BUDGET_TOKENS
+        kwargs["include_thoughts"] = True
     return ChatGoogleGenerativeAI(**kwargs)
 
 

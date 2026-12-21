@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class CitationDTO(BaseModel):
@@ -20,6 +20,20 @@ class CitationDTO(BaseModel):
     score: float
 
 
+class ToolResultItemDTO(BaseModel):
+    kind: Literal["passage", "file", "folder"]
+    title: str
+    excerpt: str = ""
+    path: str | None = None
+    source: CitationDTO | None = None
+    source_truncated: bool = False
+
+
+class ToolResultDTO(BaseModel):
+    items: list[ToolResultItemDTO] = Field(default_factory=list)
+    total: int = Field(default=0, ge=0)
+
+
 class ToolEventDTO(BaseModel):
     """Replay record of one tool call the chat agent made while
     producing an assistant message. Persisted on the assistant message
@@ -29,6 +43,7 @@ class ToolEventDTO(BaseModel):
     name: str
     arguments: dict[str, Any] = {}
     summary: str
+    result: ToolResultDTO | None = None
 
 
 class ChatMessageDTO(BaseModel):

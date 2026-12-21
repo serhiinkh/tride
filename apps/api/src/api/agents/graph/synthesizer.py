@@ -18,6 +18,7 @@ from __future__ import annotations
 import logging
 from urllib.parse import urlparse
 from typing import Any
+from uuid import uuid4
 
 from langchain_core.messages import HumanMessage, SystemMessage
 from langgraph.types import StreamWriter
@@ -25,6 +26,9 @@ from langgraph.types import StreamWriter
 from api.agents.graph.chat_model import get_synthesizer_chat_model
 from api.agents.graph.citations import collect_citations
 from api.agents.graph.state import AgentState
+from api.agents.graph.stream_content import answer_text, gemini_summary
+from engine.dto import ToolEventDTO
+from engine.providers.base import LlmMessage, TurnTextChunk, TurnThought
 from engine.config import get_settings
 from engine.providers import get_llm_provider, resolve_gemini_auth
 from engine.providers.usage_context import usage_context
@@ -121,6 +125,7 @@ def synthesizer_node(
     # via the chat-model callback and emits `on_chat_model_stream`
     # events the runner forwards as SSE text_chunk.
     parts: list[str] = []
+    summaries = _SummaryStream(writer)
     settings = get_settings()
     is_openai = bool(settings.llm_gateway) or settings.llm_provider == "openai_compat"
     provider = "openai_compat" if is_openai else "gemini"
@@ -158,7 +163,9 @@ def synthesizer_node(
                 reported = (chunk.response_metadata.get("token_usage") or {}).get("cost")
                 if reported is not None:
                     usage.reported_usd(reported)
-            text = chunk.text
+            if state.thinking and not is_openai:
+                summaries.append(gemini_summary(chunk))
+            text = answer_text(chunk)
             if text:
                 parts.append(text)
 
@@ -168,7 +175,7 @@ def synthesizer_node(
         len(answer),
         len(state.evidence),
     )
-    return {"answer_text": answer}
+    return {"answer_text": answer, "tool_events": summaries.events()}
 
 
 def _direct_provider_synthesizer_node(
@@ -192,11 +199,22 @@ def _direct_provider_synthesizer_node(
     )
 
     parts: list[str] = []
+    summaries = _SummaryStream(writer)
     with usage_context(state.project_id, "chat.synthesize"):
-        for text in llm.stream(_SYSTEM_PROMPT, user_prompt):
-            if text:
-                parts.append(text)
-                writer({"event": "text_chunk", "text": text})
+        if state.thinking:
+            for event in llm.generate_with_tools_stream(
+                _SYSTEM_PROMPT, [LlmMessage(role="user", content=user_prompt)], [], thinking=True
+            ):
+                if isinstance(event, TurnThought):
+                    summaries.append(event.text)
+                elif isinstance(event, TurnTextChunk):
+                    parts.append(event.text)
+                    writer({"event": "text_chunk", "text": event.text})
+        else:
+            for text in llm.stream(_SYSTEM_PROMPT, user_prompt):
+                if text:
+                    parts.append(text)
+                    writer({"event": "text_chunk", "text": text})
 
     answer = "".join(parts)
     log.info(
@@ -204,7 +222,7 @@ def _direct_provider_synthesizer_node(
         len(answer),
         len(state.evidence),
     )
-    return {"answer_text": answer}
+    return {"answer_text": answer, "tool_events": summaries.events()}
 
 
 def _use_direct_provider() -> bool:
@@ -332,3 +350,25 @@ def _truncate(text: str) -> str:
     if len(text) <= _MAX_CHUNK_CHARS:
         return text
     return text[: _MAX_CHUNK_CHARS - 1] + "…"
+
+
+class _SummaryStream:
+    """One bounded provider summary per answer, shared by live and saved views."""
+
+    def __init__(self, writer: StreamWriter) -> None:
+        self.writer = writer
+        self.id = f"thought_{uuid4().hex}"
+        self.text = ""
+
+    def append(self, text: str) -> None:
+        delta = text[: max(0, 24_000 - len(self.text))]
+        if delta:
+            self.text += delta
+            self.writer({"event": "thought", "id": self.id, "text": delta})
+
+    def events(self) -> list[ToolEventDTO]:
+        return (
+            [ToolEventDTO(id=self.id, name="thought", arguments={}, summary=self.text)]
+            if self.text
+            else []
+        )

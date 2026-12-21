@@ -235,11 +235,26 @@ class CitationOut(BaseModel):
     score: float
 
 
+class ToolResultItemOut(BaseModel):
+    kind: Literal["passage", "file", "folder"]
+    title: str
+    excerpt: str = ""
+    path: str | None = None
+    source: CitationOut | None = None
+    source_truncated: bool = False
+
+
+class ToolResultOut(BaseModel):
+    items: list[ToolResultItemOut] = Field(default_factory=list)
+    total: int = Field(default=0, ge=0)
+
+
 class ToolEventOut(BaseModel):
     id: str
     name: str
     arguments: dict[str, Any] = {}
     summary: str
+    result: ToolResultOut | None = None
 
 
 class ChatMessageOut(BaseModel):

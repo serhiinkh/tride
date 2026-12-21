@@ -195,7 +195,7 @@ class GeminiLLM:
         real tokens for the final answer.
 
         ``thinking=True`` switches Gemini into extended-reasoning mode:
-        the model produces internal-thought tokens BEFORE answering, and
+        the provider returns public thought summaries before answering, and
         the SDK marks those parts with `part.thought=True`. We yield
         them as `TurnThought` events so the UI can render them in a
         separate strip. Budget is `-1` (dynamic) — the model decides

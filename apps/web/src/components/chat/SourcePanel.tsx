@@ -8,7 +8,8 @@ type Props = {
   citation: Citation;
   /** 1-based number of the citation in the message; shown next to the
    *  filename so it matches the [N]th pill the user clicked. */
-  index: number;
+  index?: number;
+  truncated?: boolean;
   onClose: () => void;
 };
 
@@ -17,7 +18,7 @@ type Props = {
  * citation snapshot embedded in the assistant message — no extra fetch
  * needed, the content was captured at write time so it's always available.
  */
-export function SourcePanel({ projectId, citation, index, onClose }: Props) {
+export function SourcePanel({ projectId, citation, index, truncated = false, onClose }: Props) {
   // Browser hits this URL with the session cookie attached; the API streams
   // the original bytes back with `Content-Disposition: attachment`. The
   // `download` attr suggests the saved name even on cross-origin redirects.
@@ -36,9 +37,11 @@ export function SourcePanel({ projectId, citation, index, onClose }: Props) {
         >
           <ArrowLeft className="size-4" />
         </Button>
-        <span className="rounded bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
-          [{index}]
-        </span>
+        {index != null && (
+          <span className="rounded bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
+            [{index}]
+          </span>
+        )}
         <FileText className="size-4 shrink-0 text-muted-foreground" />
         <a
           href={downloadHref}
@@ -57,6 +60,7 @@ export function SourcePanel({ projectId, citation, index, onClose }: Props) {
         </div>
       )}
 
+      {truncated && <p className="px-3 pb-2 text-xs text-muted-foreground">Passage shortened</p>}
       <div className="scrollbar-thin min-h-0 flex-1 overflow-y-auto px-3 pb-3">
         <pre className="whitespace-pre-wrap break-words font-sans text-sm leading-relaxed text-foreground">
           {citation.content}
