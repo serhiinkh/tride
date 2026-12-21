@@ -48,6 +48,7 @@ def test_sync_source_creates_connector_file_and_queues_ingestion() -> None:
     )
     service._sources = FakeConnectedSourceRepository(source)  # noqa: SLF001
     service._items = items  # noqa: SLF001
+    service._members = OwnerIsMember()  # noqa: SLF001
     service._files = files  # noqa: SLF001
     service._stores = FakeStoreRepository()  # noqa: SLF001
     service._store_files = store_files  # noqa: SLF001
@@ -132,6 +133,7 @@ def test_ignore_folder_marks_descendants_and_archives_linked_files() -> None:
     service = ConnectedSourceService(FakeSession(), providers={"google_drive": FakeProvider()})
     service._sources = FakeConnectedSourceRepository(source)  # noqa: SLF001
     service._items = FakeConnectedSourceItemRepository([folder, child])  # noqa: SLF001
+    service._members = OwnerIsMember()  # noqa: SLF001
     service._files = FakeFileRepository([file_row])  # noqa: SLF001
 
     service.ignore_item(
@@ -188,6 +190,7 @@ def test_sync_source_skips_files_inside_ignored_folder() -> None:
     )
     service._sources = FakeConnectedSourceRepository(source)  # noqa: SLF001
     service._items = items  # noqa: SLF001
+    service._members = OwnerIsMember()  # noqa: SLF001
     service._files = files  # noqa: SLF001
     service._stores = FakeStoreRepository()  # noqa: SLF001
     service._store_files = store_files  # noqa: SLF001
@@ -218,6 +221,7 @@ def test_sync_source_aborts_if_source_is_deleted_after_provider_listing() -> Non
     )
     service._sources = FakeConnectedSourceRepository(source, exists_values=[False])  # noqa: SLF001
     service._items = items  # noqa: SLF001
+    service._members = OwnerIsMember()  # noqa: SLF001
     service._files = files  # noqa: SLF001
     service._stores = FakeStoreRepository()  # noqa: SLF001
     service._store_files = store_files  # noqa: SLF001
@@ -392,3 +396,10 @@ class FakeQueue:
 
     def enqueue(self, name: str, payload: dict) -> None:
         self.enqueued.append((name, payload))
+
+
+class OwnerIsMember:
+    """The source owner is still a project member, so syncing is allowed."""
+
+    def find(self, project_id, user_id):
+        return object()

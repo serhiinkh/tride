@@ -3,6 +3,7 @@ from engine.services.connected_source_service import (
     ConnectedSourceDTO,
     ConnectedSourceItemNotFoundError,
     ConnectedSourceNotFoundError,
+    ConnectedSourceOwnerRemovedError,
     ConnectedSourceService,
     ConnectedSourceSyncError,
 )
@@ -14,6 +15,7 @@ __all__ = [
     "ConnectedSourceDTO",
     "ConnectedSourceItemNotFoundError",
     "ConnectedSourceNotFoundError",
+    "ConnectedSourceOwnerRemovedError",
     "ConnectedSourceService",
     "ConnectedSourceSyncError",
     "EMBED_BATCH_SIZE",

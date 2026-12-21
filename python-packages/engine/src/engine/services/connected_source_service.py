@@ -26,9 +26,11 @@ from engine.repositories import (
     ConnectedSourceItemRepository,
     ConnectedSourceRepository,
     FileRepository,
+    ProjectMemberRepository,
     StoreFileRepository,
     StoreRepository,
 )
+from engine.repositories.connected_source_repository import OWNER_LEFT_REASON, PAUSED_STATUS
 from engine.storage import get_file_storage
 
 
@@ -68,6 +70,11 @@ class ConnectedSourceConfigurationError(RuntimeError):
     pass
 
 
+class ConnectedSourceOwnerRemovedError(RuntimeError):
+    """The source syncs with its owner's stored credentials, and the owner is
+    no longer a project member, so syncing is refused (security review S-10)."""
+
+
 class ConnectedSourceSyncError(RuntimeError):
     pass
 
@@ -103,6 +110,7 @@ class ConnectedSourceService:
         self._session = session
         self._sources = ConnectedSourceRepository(session)
         self._items = ConnectedSourceItemRepository(session)
+        self._members = ProjectMemberRepository(session)
         self._files = FileRepository(session)
         self._stores = StoreRepository(session)
         self._store_files = StoreFileRepository(session)
@@ -167,6 +175,9 @@ class ConnectedSourceService:
         source = self._sources.get(project_id, source_id)
         if source is None:
             raise ConnectedSourceNotFoundError(str(source_id))
+        if not self._owner_is_member(source):
+            self._pause_for_owner_removal(source)
+            raise ConnectedSourceOwnerRemovedError(OWNER_LEFT_REASON)
         source.status = "syncing"
         source.last_error = None
         source.updated_at = datetime.now(timezone.utc)
@@ -246,6 +257,15 @@ class ConnectedSourceService:
         self._session.commit()
         return len(due)
 
+    def _owner_is_member(self, source: ConnectedSource) -> bool:
+        return self._members.find(source.project_id, source.owner_user_id) is not None
+
+    def _pause_for_owner_removal(self, source: ConnectedSource) -> None:
+        source.status = PAUSED_STATUS
+        source.last_error = OWNER_LEFT_REASON
+        source.updated_at = datetime.now(timezone.utc)
+        self._session.commit()
+
     def sync_source(self, connected_source_id: UUID) -> ConnectedSourceDTO:
         source = self._sources.get_by_id(connected_source_id)
         if source is None:
@@ -257,6 +277,11 @@ class ConnectedSourceService:
             )
         if not source.root_external_id:
             raise ConnectedSourceConfigurationError("connected source has no root item")
+        if not self._owner_is_member(source):
+            # Covers owners removed before pausing on removal existed, and
+            # jobs queued before the removal. Never sync with their credentials.
+            self._pause_for_owner_removal(source)
+            return self._to_dto(source)
 
         now = datetime.now(timezone.utc)
         source.status = "syncing"

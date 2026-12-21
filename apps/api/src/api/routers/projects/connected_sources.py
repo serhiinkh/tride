@@ -45,6 +45,7 @@ from engine.services import (
     ConnectedSourceDTO,
     ConnectedSourceItemNotFoundError,
     ConnectedSourceNotFoundError,
+    ConnectedSourceOwnerRemovedError,
     ConnectedSourceService,
     ConnectedSourceSyncError,
 )
@@ -231,6 +232,8 @@ def sync_connected_source(
         return _to_out(sources.enqueue_sync(member.project_id, source_id))
     except ConnectedSourceNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "connected source not found")
+    except ConnectedSourceOwnerRemovedError as e:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(e))
 
 
 @router.post(

@@ -1,10 +1,17 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from engine.models import ConnectedSource, ConnectedSourceItem
+
+# A paused source is skipped by the scheduler (`list_due` only picks "active").
+PAUSED_STATUS = "paused"
+OWNER_LEFT_REASON = (
+    "Paused because the person who connected this source left the project. "
+    "Connect the folder again with your own Google account to keep syncing."
+)
 
 
 class ConnectedSourceRepository:
@@ -54,6 +61,20 @@ class ConnectedSourceRepository:
                 .order_by(ConnectedSource.next_sync_at.asc())
             ).scalars()
         )
+
+    def pause_owned_by(self, *, project_id: UUID, owner_user_id: UUID, reason: str) -> int:
+        """Pause every source in the project that this user connected. Returns
+        the number of sources paused. Already-synced files are left in place."""
+        result = self._s.execute(
+            update(ConnectedSource)
+            .where(
+                ConnectedSource.project_id == project_id,
+                ConnectedSource.owner_user_id == owner_user_id,
+                ConnectedSource.status != PAUSED_STATUS,
+            )
+            .values(status=PAUSED_STATUS, last_error=reason)
+        )
+        return result.rowcount or 0
 
     def delete(self, source: ConnectedSource) -> None:
         self._s.delete(source)
