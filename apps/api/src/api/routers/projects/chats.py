@@ -33,6 +33,7 @@ from api.schemas import (
     ToolEventOut,
 )
 from api.services import ChatNotFoundError, ChatService, ChatTitleTooLongError
+from api.services.chat_service import StreamEvent
 from engine.dto import ChatDTO, ChatMessageDTO
 
 router = APIRouter(
@@ -110,6 +111,7 @@ def send_message(
             requester_user_id=ctx.user.id,
             content=body.content,
             mode=body.mode,
+            request_id=body.request_id,
         )
     except ChatNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "chat not found")
@@ -160,9 +162,14 @@ def send_message_stream(
                     requester_user_id=ctx.user.id,
                     content=body.content,
                     mode=body.mode,
+                    request_id=body.request_id,
                     replace_from_message_id=body.replace_from_message_id,
                 ):
                     events.put(ev)
+        except Exception:  # noqa: BLE001 -- never expose raw producer errors
+            events.put(
+                StreamEvent("error", {"message": "Couldn't complete the answer. Please try again."})
+            )
         finally:
             events.put(SENTINEL)
 

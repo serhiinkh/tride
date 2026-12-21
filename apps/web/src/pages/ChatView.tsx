@@ -1,6 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Navigate, useNavigate, useParams } from "react-router-dom";
-import { toast } from "sonner";
 
 import { ChatHeader } from "@/components/chat/ChatHeader";
 import { ChatEmptyState } from "@/components/chat/ChatEmptyState";
@@ -25,6 +24,10 @@ export function ChatView() {
   const createChat = useCreateChat(projectId!, { navigateOnSuccess: false });
   const stream = useStreamMessage(projectId!, chatId ?? "");
   const creatingRef = useRef(false);
+  const [startFailure, setStartFailure] = useState<{ content: string; mode: ChatMode } | null>(null);
+  const [clearAfterRetry, setClearAfterRetry] = useState(0);
+  const draftContent = useRef("");
+  const onDraftChange = useCallback((value: string) => { draftContent.current = value; }, []);
 
   const [activeCitation, setActiveCitation] = useState<ActiveCitation | null>(null);
 
@@ -33,36 +36,44 @@ export function ChatView() {
   // hanging in a different conversation.
   useEffect(() => {
     setActiveCitation(null);
-  }, [chatId]);
-
-  // Surface stream errors via toast.
-  useEffect(() => {
-    if (stream.error) {
-      toast.error("Couldn't send message", { description: stream.error.message });
-    }
-  }, [stream.error]);
+    setStartFailure(null);
+  }, [projectId, chatId]);
 
   const onSend = async (content: string, mode: ChatMode) => {
     if (creatingRef.current || stream.isStreaming) return false;
     if (chatId) {
-      void stream.send(content, mode);
-      return true;
+      setStartFailure(null);
+      if (stream.failure?.content === content && stream.failure.mode === mode) {
+        return stream.retry();
+      }
+      return stream.send(content, mode);
     }
     creatingRef.current = true;
     try {
       const created = await createChat.mutateAsync();
       // This component stays mounted across the optional chat-id route, so the
       // first response keeps streaming while the URL becomes a saved chat.
-      void stream.send(content, mode, undefined, created.id);
+      setStartFailure(null);
+      const result = stream.send(content, mode, undefined, created.id);
       navigate(`/projects/${projectId}/chat/${created.id}`, { replace: true });
-      return true;
-    } catch (error) {
-      toast.error("Couldn't start chat", {
-        description: error instanceof Error ? error.message : "Please try again.",
-      });
+      return await result;
+    } catch {
+      setStartFailure({ content, mode });
       return false;
     } finally {
       creatingRef.current = false;
+    }
+  };
+
+  const onRetry = async () => {
+    const question = startFailure?.content ?? stream.failure?.content;
+    const draftBeforeRetry = draftContent.current;
+    const completed = startFailure
+      ? await onSend(startFailure.content, startFailure.mode)
+      : await stream.retry();
+    if (completed && draftBeforeRetry.trim() === question &&
+        draftContent.current === draftBeforeRetry) {
+      setClearAfterRetry((value) => value + 1);
     }
   };
 
@@ -132,7 +143,7 @@ export function ChatView() {
             New chat
           </header>
         )}
-        {!stream.isStreaming && !chat.data?.messages.length ? (
+        {!stream.isStreaming && !stream.failure && !startFailure && !chat.data?.messages.length ? (
           <ChatEmptyState
             projectId={projectId}
             onAsk={(question) => void onSend(question, "standard")}
@@ -141,6 +152,8 @@ export function ChatView() {
         ) : (
           <MessageList
             messages={chat.data?.messages ?? []}
+            failure={stream.failure ?? (startFailure ? { ...startFailure, creating: true } : null)}
+            onRetry={() => void onRetry()}
             isStreaming={stream.isStreaming}
             streamingChunks={stream.streamingChunks}
             streamingTools={stream.streamingTools}
@@ -150,7 +163,13 @@ export function ChatView() {
             onEditMessage={onEditMessage}
           />
         )}
-        <Composer onSend={onSend} disabled={stream.isStreaming || createChat.isPending} />
+        <Composer
+          onSend={onSend}
+          disabled={stream.isStreaming || createChat.isPending}
+          onDraftChange={onDraftChange}
+          clearAfterRetry={clearAfterRetry}
+          conversationKey={`${projectId}/${chatId ?? "draft"}`}
+        />
       </main>
 
       {activeCitation && (

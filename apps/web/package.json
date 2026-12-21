@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "lint": "echo \"no lint configured\"",
-    "test": "node --experimental-strip-types --test tests/*.test.mjs"
+    "test": "node --experimental-transform-types --test tests/*.test.mjs"
   },
   "dependencies": {
     "@hookform/resolvers": "^7.0.22",

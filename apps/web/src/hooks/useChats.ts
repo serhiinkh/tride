@@ -4,7 +4,7 @@ import {
   useQueryClient,
   type QueryClient,
 } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import {
@@ -134,6 +134,14 @@ export type StreamingToolEvent = {
   thoughtComplete?: boolean;
 };
 
+export type FailedChatRequest = {
+  content: string;
+  mode: ChatMode;
+  requestId: string;
+  targetChatId: string;
+  replaceFromMessageId?: string;
+};
+
 export function useStreamMessage(projectId: string, chatId: string) {
   const qc = useQueryClient();
   const [isStreaming, setIsStreaming] = useState(false);
@@ -146,8 +154,26 @@ export function useStreamMessage(projectId: string, chatId: string) {
   // soon as their evidence arrives — not only after the final
   // `assistant` event swap.
   const [streamingCitations, setStreamingCitations] = useState<Citation[]>([]);
-  const [error, setError] = useState<ApiError | null>(null);
+  const [failure, setFailure] = useState<FailedChatRequest | null>(null);
+  const activeRequest = useRef<FailedChatRequest | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+
+  // Keep the draft-to-saved-chat transition alive. Leave other chats' work
+  // on the server and prevent its events from appearing in the new chat.
+  useEffect(() => {
+    if (activeRequest.current && activeRequest.current.targetChatId !== chatId) {
+      abortRef.current?.abort();
+      abortRef.current = null;
+      activeRequest.current = null;
+      setIsStreaming(false);
+      setStreamingChunks([]);
+      setStreamingTools([]);
+      setStreamingCitations([]);
+    }
+    setFailure((previous) => previous?.targetChatId === chatId ? previous : null);
+  }, [projectId, chatId]);
+
+  useEffect(() => () => abortRef.current?.abort(), []);
 
   const streamingText = streamingChunks.join("");
 
@@ -160,14 +186,18 @@ export function useStreamMessage(projectId: string, chatId: string) {
     replaceFromMessageId?: string,
     // A draft's first send already has its new id before the route rerenders.
     targetChatId = chatId,
-  ) => {
-    if (isStreaming) return;
-    setError(null);
+    requestId: string = crypto.randomUUID(),
+  ): Promise<boolean> => {
+    if (abortRef.current) return false;
+    const request = { content, mode, requestId, targetChatId, replaceFromMessageId };
+    activeRequest.current = request;
+    setFailure(null);
     setStreamingChunks([]);
     setStreamingTools([]);
     setStreamingCitations([]);
     setIsStreaming(true);
 
+    const previous = qc.getQueryData<ChatWithMessages>(chatKey(projectId, targetChatId));
     // Optimistic truncation: drop the message we're replacing + every
     // later message from the local cache so the UI shows the new
     // history immediately. The `user` event for the new turn will land
@@ -187,9 +217,11 @@ export function useStreamMessage(projectId: string, chatId: string) {
           content,
           mode,
           replace_from_message_id: replaceFromMessageId,
+          request_id: requestId,
         },
         controller.signal,
       )) {
+        if (abortRef.current !== controller) return false;
         // Any non-thought event means the model has stopped emitting
         // thought chunks — flip every in-flight thought to complete so
         // its pill stops showing the spinner. Cheap and idempotent.
@@ -270,28 +302,40 @@ export function useStreamMessage(projectId: string, chatId: string) {
         } else if (ev.event === "assistant") {
           appendMessage(qc, projectId, targetChatId, ev.data);
         } else if (ev.event === "error") {
-          setError(new ApiError(0, null, ev.data.message));
+          throw new ApiError(0, null, "Couldn't complete the answer.");
         }
       }
-    } catch (e) {
-      // AbortError from the user navigating away or hitting cancel is fine —
-      // the server keeps writing in the background. Anything else surfaces.
-      const name = e instanceof Error ? e.name : "";
-      if (name !== "AbortError") {
-        setError(
-          e instanceof ApiError ? e : new ApiError(0, null, String(e)),
-        );
-      }
+      qc.invalidateQueries({ queryKey: chatKey(projectId, targetChatId) });
+      return true;
+    } catch {
+      if (abortRef.current !== controller || controller.signal.aborted) return false;
+      // The server rolls back failed user turns and edit truncation. Remove
+      // their provisional events too, while keeping the failed question locally.
+      if (previous) qc.setQueryData(chatKey(projectId, targetChatId), previous);
+      setFailure(request);
+      return false;
     } finally {
-      setIsStreaming(false);
-      setStreamingChunks([]);
-      setStreamingTools([]);
-      setStreamingCitations([]);
-      abortRef.current = null;
-      // updated_at moved on the server → resort the sidebar.
-      qc.invalidateQueries({ queryKey: chatsKey(projectId) });
+      if (abortRef.current === controller) {
+        setIsStreaming(false);
+        setStreamingChunks([]);
+        setStreamingTools([]);
+        setStreamingCitations([]);
+        abortRef.current = null;
+        activeRequest.current = null;
+        qc.invalidateQueries({ queryKey: chatsKey(projectId) });
+      }
     }
   };
+
+  const retry = () => failure
+    ? send(
+        failure.content,
+        failure.mode,
+        failure.replaceFromMessageId,
+        failure.targetChatId,
+        failure.requestId,
+      )
+    : Promise.resolve(false);
 
   const cancel = () => abortRef.current?.abort();
 
@@ -303,7 +347,8 @@ export function useStreamMessage(projectId: string, chatId: string) {
     streamingChunks,
     streamingTools,
     streamingCitations,
-    error,
+    failure: failure?.targetChatId === chatId ? failure : null,
+    retry,
   };
 }
 

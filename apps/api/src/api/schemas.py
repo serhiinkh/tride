@@ -270,6 +270,8 @@ class SendMessageRequest(BaseModel):
     # UI implement "edit a prior message + regenerate the reply" in a
     # single round trip. Must reference a user-role message in this chat.
     replace_from_message_id: UUID | None = None
+    # Stable user-turn identity. Retrying a completed request replays its answer.
+    request_id: UUID | None = None
 
 
 class MessagePairOut(BaseModel):

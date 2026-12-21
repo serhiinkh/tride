@@ -213,6 +213,14 @@ The DB session reaches nodes via LangGraph's `RunnableConfig.configurable["sessi
 
 Citation indexing: searcher and deep_diver emit passage snapshots in `Evidence.citations`. Walker provides navigation context only. `graph/citations.py` preserves node-execution order for prompt labels, the citation snapshot published before streaming, and the runner's terminal `done` event. The UI collapses repeated chunk references within a citation cluster while preserving distinct passages from the same file.
 
+Chat recovery: `request_id` is an optional stable UUID for a user turn. The web
+client reuses it on Retry. `ChatRepository.lock_for_send` serializes generation
+per chat until the message pair commits or rolls back. Retry checks for a saved
+pair before edit truncation, replaying it without a model call. Errors roll back
+the provisional user message. A browser stream ending without an assistant or
+error event is a failure, not success. Drafts remain in memory until a successful
+send. Do not retry an uncertain request with a fresh ID.
+
 `make eval` drives `tests/eval/run_eval.py` against the live stack with curated questions in `tests/eval/questions.yaml`. Scores deterministic checks (must-mention, citation count, word count) plus an LLM-as-judge rubric pass; per-question + per-intent results land in `tests/eval/results-<timestamp>.json`. Edit `questions.yaml` to your project corpus before running.
 
 ## Data shape (non-obvious bits)

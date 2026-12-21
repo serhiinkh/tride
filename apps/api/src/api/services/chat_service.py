@@ -137,6 +137,7 @@ class ChatService:
         requester_user_id: UUID,
         content: str,
         mode: str = "standard",
+        request_id: UUID | None = None,
     ) -> tuple[ChatMessageDTO, ChatMessageDTO]:
         """Block-and-show variant of `send_message_stream`. Drains the
         agent's event stream into a single assistant message + citations
@@ -148,6 +149,7 @@ class ChatService:
             requester_user_id=requester_user_id,
             content=content,
             mode=mode,
+            request_id=request_id,
         )
         user_dto: ChatMessageDTO | None = None
         assistant_dto: ChatMessageDTO | None = None
@@ -174,6 +176,7 @@ class ChatService:
         content: str,
         mode: str = "standard",
         replace_from_message_id: UUID | None = None,
+        request_id: UUID | None = None,
     ) -> Iterator[StreamEvent]:
         """Streaming variant of `send_message`, driven by the chat agent. Yields:
 
@@ -196,6 +199,33 @@ class ChatService:
         """
         chat = self._load_owned(project_id, chat_id, requester_user_id)
 
+        # The same chat lock covers the original request and every retry. A retry
+        # waits for an in-flight answer, then replays it without another model call.
+        chat = self._chats.lock_for_send(chat.id)
+        if chat is None or chat.project_id != project_id or chat.user_id != requester_user_id:
+            raise ChatNotFoundError(str(chat_id))
+        if request_id is not None:
+            existing = self._messages.find_by_id(request_id)
+            if existing is not None:
+                if (
+                    existing.chat_id != chat.id
+                    or existing.role != "user"
+                    or existing.content != content
+                ):
+                    yield StreamEvent("error", {"message": "This request ID is already in use."})
+                    return
+                history = self._messages.list_by_chat(chat.id)
+                index = next(i for i, message in enumerate(history) if message.id == request_id)
+                reply = history[index + 1] if index + 1 < len(history) else None
+                if reply is None or reply.role != "assistant":
+                    yield StreamEvent(
+                        "error", {"message": "The saved answer could not be recovered."}
+                    )
+                    return
+                yield StreamEvent("user", _message_dict(existing))
+                yield StreamEvent("assistant", _message_dict(reply))
+                return
+
         # 0. Edit-and-resend: clear the message we're replacing + everything
         # that came after it. Done in the SAME transaction as the new
         # user-turn insert, so a mid-flight crash leaves no orphaned
@@ -216,6 +246,7 @@ class ChatService:
         # 1. Persist user turn first; emit immediately so the UI can render it
         # while the agent works.
         user_message = ChatMessage(
+            **({"id": request_id} if request_id is not None else {}),
             chat_id=chat.id,
             role="user",
             content=content,

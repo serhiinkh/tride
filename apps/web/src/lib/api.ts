@@ -454,6 +454,7 @@ export type SendMessageInput = {
    *  message id (inclusive) before `content` runs as a fresh user
    *  turn. The original message + its assistant reply are deleted. */
   replace_from_message_id?: string;
+  request_id?: string;
 };
 export type MessagePair = { user: ChatMessage; assistant: ChatMessage };
 
@@ -839,6 +840,7 @@ async function* streamMessage(
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
+  let terminal = false;
   try {
     while (true) {
       const { value, done } = await reader.read();
@@ -850,9 +852,13 @@ async function* streamMessage(
       buffer = blocks.pop() ?? "";
       for (const block of blocks) {
         const ev = parseSseBlock(block);
-        if (ev) yield ev;
+        if (ev) {
+          if (ev.event === "assistant" || ev.event === "error") terminal = true;
+          yield ev;
+        }
       }
     }
+    if (!terminal) throw new ApiError(0, null, "The connection ended before the answer finished.");
   } finally {
     // Release the reader so the underlying connection can be reclaimed even
     // when the consumer stops iterating early.
