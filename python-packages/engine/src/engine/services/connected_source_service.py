@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import json
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -56,6 +57,9 @@ ALLOWED_CONNECTOR_EXTENSIONS = frozenset(
         ".webp",
     }
 )
+
+
+log = logging.getLogger(__name__)
 
 
 class ConnectedSourceNotFoundError(LookupError):
@@ -195,8 +199,35 @@ class ConnectedSourceService:
                 file_row = self._files.get_by_id(item.file_id)
                 if file_row is not None and file_row.archived_at is None:
                     file_row.archived_at = now
+        owner_user_id, provider_name = source.owner_user_id, source.provider
+        encrypted = source.encrypted_credentials
         self._sources.delete(source)
         self._session.commit()
+        self._revoke_if_unused(owner_user_id, provider_name, encrypted)
+
+    def _revoke_if_unused(
+        self, owner_user_id: UUID, provider_name: str, encrypted: str | None
+    ) -> None:
+        """Revoke the owner's provider access once their last source with that
+        provider is gone. Revocation ends the whole grant, so it waits while
+        any other source (any project, any status) still relies on it.
+        Best effort: a failure is logged and never blocks the disconnect."""
+        if not encrypted:
+            return
+        if self._sources.count_owned(owner_user_id=owner_user_id, provider=provider_name):
+            return
+        provider = self._providers.get(provider_name)
+        if provider is None:
+            return
+        try:
+            revoked = provider.revoke(json.loads(decrypt_text(encrypted)))
+        except Exception:
+            log.warning("could not revoke %s access for user=%s", provider_name, owner_user_id)
+            return
+        if revoked:
+            log.info("revoked %s access for user=%s", provider_name, owner_user_id)
+        else:
+            log.warning("%s refused to revoke access for user=%s", provider_name, owner_user_id)
 
     def ignore_item(
         self,

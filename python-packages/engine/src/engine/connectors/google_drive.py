@@ -19,6 +19,7 @@ GOOGLE_FOLDER_MIME_TYPE = "application/vnd.google-apps.folder"
 
 _AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 _TOKEN_URL = "https://oauth2.googleapis.com/token"
+_REVOKE_URL = "https://oauth2.googleapis.com/revoke"
 _DRIVE_URL = "https://www.googleapis.com/drive/v3"
 
 _EXPORTS: dict[str, tuple[str, str]] = {
@@ -107,6 +108,21 @@ class GoogleDriveProvider:
         )
         data = self._json_or_error(response, "exchange Google Drive OAuth code")
         return self._with_expiry(data)
+
+    def revoke(self, credentials: dict[str, Any]) -> bool:
+        """Revoke Tride's Drive access at Google. Revoking ends the whole grant
+        for this user and OAuth client, so callers do this only when no other
+        source relies on it. Returns False if Google refused; a token that is
+        already invalid counts as revoked."""
+        token = credentials.get("refresh_token") or credentials.get("access_token")
+        if not token:
+            return True
+        response = self._client.post(_REVOKE_URL, data={"token": token})
+        if response.status_code == 200:
+            return True
+        if response.status_code == 400 and "invalid_token" in response.text:
+            return True
+        return False
 
     def list_folders(
         self,

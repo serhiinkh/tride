@@ -115,3 +115,13 @@ Use the item action menu to ignore synced files or folders that should not becom
 ## Disconnect
 
 Disconnecting removes the connected source relationship. Use the confirmation dialog before disconnecting, because it changes future sync behavior for that source.
+
+Tride's stored access covers your whole Drive in read-only mode, because Google
+has no folder-only permission. When you disconnect your last Google Drive
+source in any project, Tride also revokes that access at Google. While you
+still have other Drive sources, including paused ones, the access stays,
+because revoking it would stop all of them. You can also remove Tride's access
+yourself in your Google Account under third-party connections.
+
+Everything in a connected folder, including files added to it later, is
+readable by every member of the project, whatever their Drive sharing allows.
