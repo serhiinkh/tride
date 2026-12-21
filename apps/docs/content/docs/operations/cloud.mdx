@@ -47,9 +47,8 @@ destructive and requires a manual schema reset.
 5. Optionally create a separate Google Drive connector OAuth client.
 
 Terraform cannot create the IAP or Google Drive OAuth clients. Treat both as
-manual pre-steps. Terraform consumes their IDs/secrets, creates the restricted
-Google Picker API key, stores secrets in Secret Manager, and wires Cloud Run
-environment variables.
+manual pre-steps. Terraform consumes their IDs/secrets, stores secrets in
+Secret Manager, and wires Cloud Run environment variables.
 
 The guided setup captures these values:
 

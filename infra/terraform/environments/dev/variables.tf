@@ -133,7 +133,7 @@ variable "connector_token_secret" {
 }
 
 variable "google_drive_client_id" {
-  description = "OAuth web client ID used by the Google Drive connector and Picker. Leave empty to disable the connector UI at runtime."
+  description = "OAuth web client ID used by the Google Drive connector. Leave empty to disable the connector UI at runtime."
   type        = string
   default     = ""
 }

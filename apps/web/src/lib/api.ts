@@ -205,30 +205,26 @@ export type ConnectedSourceBrowser = {
   files: ProjectFile[];
 };
 
-export type GoogleDriveAuthorizeInput = {
-  folder_id: string;
-  folder_name?: string | null;
+export type GoogleDriveLocation = "my_drive" | "shared_with_me" | "shared_drives";
+
+export type GoogleDriveFolder = {
+  id: string;
+  name: string;
+  /** False for files, shown for context and never selectable. */
+  is_folder: boolean;
+  shared_drive: boolean;
 };
 
-export type ConnectorAuthorize = {
-  authorization_url: string;
+export type GoogleDriveFolderPage = {
+  folders: GoogleDriveFolder[];
+  next_page_token: string | null;
 };
 
-export type GoogleDrivePickerConfig = {
-  client_id: string;
-  api_key: string;
-  app_id: string;
-  scope: string;
-};
-
-export type GoogleDriveExchangeCodeInput = {
-  code: string;
-};
-
-export type GoogleDriveExchangeCode = {
-  access_token: string;
-  expires_at: number | null;
-  credential_token: string;
+export type GoogleDriveFolderQuery = {
+  location: GoogleDriveLocation;
+  parentId?: string | null;
+  q?: string | null;
+  pageToken?: string | null;
 };
 
 export type GoogleDriveFolderSelection = {
@@ -237,7 +233,6 @@ export type GoogleDriveFolderSelection = {
 };
 
 export type GoogleDriveCreateSourcesInput = {
-  credential_token: string;
   folders: GoogleDriveFolderSelection[];
 };
 
@@ -656,29 +651,26 @@ export const api = {
         }`,
       );
     },
-    googleDrivePickerConfig: (projectId: string): Promise<GoogleDrivePickerConfig> =>
-      apiFetch(`/v1/projects/${projectId}/connected-sources/google-drive/picker-config`),
-    exchangeGoogleDriveCode: (
+    googleDriveFolders: (
       projectId: string,
-      input: GoogleDriveExchangeCodeInput,
-    ): Promise<GoogleDriveExchangeCode> =>
-      apiFetch(`/v1/projects/${projectId}/connected-sources/google-drive/exchange-code`, {
-        method: "POST",
-        body: JSON.stringify(input),
-      }),
+      query: GoogleDriveFolderQuery,
+    ): Promise<GoogleDriveFolderPage> => {
+      const qs = new URLSearchParams({ location: query.location });
+      if (query.parentId) qs.set("parent_id", query.parentId);
+      if (query.q) qs.set("q", query.q);
+      if (query.pageToken) qs.set("page_token", query.pageToken);
+      return apiFetch(
+        `/v1/projects/${projectId}/connected-sources/google-drive/folders?${qs}`,
+      );
+    },
+    /** Opened in a popup: starts Google consent for the folder browser. */
+    googleDriveConnectUrl: (projectId: string): string =>
+      `/v1/projects/${projectId}/connected-sources/google-drive/connect`,
     createGoogleDriveSources: (
       projectId: string,
       input: GoogleDriveCreateSourcesInput,
     ): Promise<ConnectedSource[]> =>
       apiFetch(`/v1/projects/${projectId}/connected-sources/google-drive/sources`, {
-        method: "POST",
-        body: JSON.stringify(input),
-      }),
-    authorizeGoogleDrive: (
-      projectId: string,
-      input: GoogleDriveAuthorizeInput,
-    ): Promise<ConnectorAuthorize> =>
-      apiFetch(`/v1/projects/${projectId}/connected-sources/google-drive/authorize`, {
         method: "POST",
         body: JSON.stringify(input),
       }),

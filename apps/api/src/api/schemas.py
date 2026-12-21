@@ -333,21 +333,18 @@ class EditableTextUpdate(BaseModel):
 # --- Connected Sources ---
 
 
-class GoogleDrivePickerConfigOut(BaseModel):
-    client_id: str
-    api_key: str
-    app_id: str
-    scope: str
+class GoogleDriveFolderOut(BaseModel):
+    id: str
+    name: str
+    # False for files, listed for context and never selectable.
+    is_folder: bool = True
+    # True for a shared drive listed at the top of "Shared drives".
+    shared_drive: bool = False
 
 
-class GoogleDriveExchangeCodeRequest(BaseModel):
-    code: str = Field(min_length=1)
-
-
-class GoogleDriveExchangeCodeOut(BaseModel):
-    access_token: str
-    expires_at: float | None = None
-    credential_token: str
+class GoogleDriveFolderPageOut(BaseModel):
+    folders: list[GoogleDriveFolderOut]
+    next_page_token: str | None = None
 
 
 class GoogleDriveFolderSelection(BaseModel):
@@ -356,17 +353,7 @@ class GoogleDriveFolderSelection(BaseModel):
 
 
 class GoogleDriveCreateSourcesRequest(BaseModel):
-    credential_token: str = Field(min_length=1)
     folders: list[GoogleDriveFolderSelection] = Field(min_length=1, max_length=25)
-
-
-class GoogleDriveAuthorizeRequest(BaseModel):
-    folder_id: str = Field(min_length=1, max_length=512)
-    folder_name: str | None = Field(default=None, max_length=512)
-
-
-class ConnectorAuthorizeOut(BaseModel):
-    authorization_url: str
 
 
 class ConnectedSourceOut(BaseModel):

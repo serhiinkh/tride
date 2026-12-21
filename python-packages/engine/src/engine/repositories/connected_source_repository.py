@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from engine.models import ConnectedSource, ConnectedSourceItem
@@ -48,6 +48,16 @@ class ConnectedSourceRepository:
                 .order_by(ConnectedSource.created_at.desc())
             ).scalars()
         )
+
+    def count_owned(self, *, owner_user_id: UUID, provider: str) -> int:
+        """Sources this user connected with this provider, in any project and
+        any status (paused sources still hold the user's access)."""
+        return self._s.execute(
+            select(func.count(ConnectedSource.id)).where(
+                ConnectedSource.owner_user_id == owner_user_id,
+                ConnectedSource.provider == provider,
+            )
+        ).scalar_one()
 
     def list_due(self, now: datetime) -> list[ConnectedSource]:
         return list(

@@ -155,7 +155,6 @@ class Settings(BaseSettings):
     connector_token_secret: str = ""
     google_drive_client_id: str = ""
     google_drive_client_secret: str = ""
-    google_drive_picker_api_key: str = ""
     google_drive_redirect_uri: str = ""
     google_drive_sync_interval_minutes: int = 6 * 60
 

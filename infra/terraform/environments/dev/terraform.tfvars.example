@@ -21,9 +21,7 @@ bootstrap_admin_email = "admin@example.com"
 
 # Optional, required for Settings -> Sources -> Google Drive.
 # Create a separate OAuth web client for the Drive connector with:
-#   Authorized JavaScript origin: https://<terraform output app_domain>
-#   Authorized redirect URI:    https://<terraform output app_domain>/v1/connectors/google-drive/callback
-# Terraform creates the restricted Google Picker browser API key.
+#   Authorized redirect URI: https://<terraform output app_domain>/v1/connectors/google-drive/callback
 google_drive_client_id      = "your-drive-oauth-client-id.apps.googleusercontent.com"
 google_drive_client_secret  = "paste-your-drive-oauth-client-secret"
 

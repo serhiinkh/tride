@@ -1033,19 +1033,6 @@
         "title": "ConnectedSourceOut",
         "type": "object"
       },
-      "ConnectorAuthorizeOut": {
-        "properties": {
-          "authorization_url": {
-            "title": "Authorization Url",
-            "type": "string"
-          }
-        },
-        "required": [
-          "authorization_url"
-        ],
-        "title": "ConnectorAuthorizeOut",
-        "type": "object"
-      },
       "EditableTextOut": {
         "properties": {
           "content": {
@@ -1365,40 +1352,8 @@
         "title": "FolderRename",
         "type": "object"
       },
-      "GoogleDriveAuthorizeRequest": {
-        "properties": {
-          "folder_id": {
-            "maxLength": 512,
-            "minLength": 1,
-            "title": "Folder Id",
-            "type": "string"
-          },
-          "folder_name": {
-            "anyOf": [
-              {
-                "maxLength": 512,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Folder Name"
-          }
-        },
-        "required": [
-          "folder_id"
-        ],
-        "title": "GoogleDriveAuthorizeRequest",
-        "type": "object"
-      },
       "GoogleDriveCreateSourcesRequest": {
         "properties": {
-          "credential_token": {
-            "minLength": 1,
-            "title": "Credential Token",
-            "type": "string"
-          },
           "folders": {
             "items": {
               "$ref": "#/components/schemas/GoogleDriveFolderSelection"
@@ -1410,53 +1365,64 @@
           }
         },
         "required": [
-          "credential_token",
           "folders"
         ],
         "title": "GoogleDriveCreateSourcesRequest",
         "type": "object"
       },
-      "GoogleDriveExchangeCodeOut": {
+      "GoogleDriveFolderOut": {
         "properties": {
-          "access_token": {
-            "title": "Access Token",
+          "id": {
+            "title": "Id",
             "type": "string"
           },
-          "credential_token": {
-            "title": "Credential Token",
+          "is_folder": {
+            "default": true,
+            "title": "Is Folder",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
             "type": "string"
           },
-          "expires_at": {
+          "shared_drive": {
+            "default": false,
+            "title": "Shared Drive",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "GoogleDriveFolderOut",
+        "type": "object"
+      },
+      "GoogleDriveFolderPageOut": {
+        "properties": {
+          "folders": {
+            "items": {
+              "$ref": "#/components/schemas/GoogleDriveFolderOut"
+            },
+            "title": "Folders",
+            "type": "array"
+          },
+          "next_page_token": {
             "anyOf": [
               {
-                "type": "number"
+                "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Expires At"
+            "title": "Next Page Token"
           }
         },
         "required": [
-          "access_token",
-          "credential_token"
+          "folders"
         ],
-        "title": "GoogleDriveExchangeCodeOut",
-        "type": "object"
-      },
-      "GoogleDriveExchangeCodeRequest": {
-        "properties": {
-          "code": {
-            "minLength": 1,
-            "title": "Code",
-            "type": "string"
-          }
-        },
-        "required": [
-          "code"
-        ],
-        "title": "GoogleDriveExchangeCodeRequest",
+        "title": "GoogleDriveFolderPageOut",
         "type": "object"
       },
       "GoogleDriveFolderSelection": {
@@ -1484,34 +1450,6 @@
           "id"
         ],
         "title": "GoogleDriveFolderSelection",
-        "type": "object"
-      },
-      "GoogleDrivePickerConfigOut": {
-        "properties": {
-          "api_key": {
-            "title": "Api Key",
-            "type": "string"
-          },
-          "app_id": {
-            "title": "App Id",
-            "type": "string"
-          },
-          "client_id": {
-            "title": "Client Id",
-            "type": "string"
-          },
-          "scope": {
-            "title": "Scope",
-            "type": "string"
-          }
-        },
-        "required": [
-          "client_id",
-          "api_key",
-          "app_id",
-          "scope"
-        ],
-        "title": "GoogleDrivePickerConfigOut",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -3398,6 +3336,7 @@
     },
     "/v1/connectors/google-drive/callback": {
       "get": {
+        "description": "Finish consent in the popup. The Drive credentials go into a short-lived\nHttpOnly grant cookie that the folder browser's requests carry, and the\npopup lands on a page that notifies the app and closes.",
         "operationId": "google_drive_callback_v1_connectors_google_drive_callback_get",
         "parameters": [
           {
@@ -4553,113 +4492,10 @@
         ]
       }
     },
-    "/v1/projects/{project_id}/connected-sources/google-drive/authorize": {
-      "post": {
-        "operationId": "authorize_google_drive_v1_projects__project_id__connected_sources_google_drive_authorize_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project_id",
-            "required": true,
-            "schema": {
-              "title": "Project Id",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/GoogleDriveAuthorizeRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ConnectorAuthorizeOut"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Authorize Google Drive",
-        "tags": [
-          "connected sources"
-        ]
-      }
-    },
-    "/v1/projects/{project_id}/connected-sources/google-drive/exchange-code": {
-      "post": {
-        "operationId": "exchange_google_drive_code_v1_projects__project_id__connected_sources_google_drive_exchange_code_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project_id",
-            "required": true,
-            "schema": {
-              "title": "Project Id",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/GoogleDriveExchangeCodeRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GoogleDriveExchangeCodeOut"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Exchange Google Drive Code",
-        "tags": [
-          "connected sources"
-        ]
-      }
-    },
-    "/v1/projects/{project_id}/connected-sources/google-drive/picker-config": {
+    "/v1/projects/{project_id}/connected-sources/google-drive/folders": {
       "get": {
-        "operationId": "google_drive_picker_config_v1_projects__project_id__connected_sources_google_drive_picker_config_get",
+        "description": "Folders for the in-app browser, read with the Drive access the user\njust granted in the popup.",
+        "operationId": "list_google_drive_folders_v1_projects__project_id__connected_sources_google_drive_folders_get",
         "parameters": [
           {
             "in": "path",
@@ -4669,6 +4505,84 @@
               "title": "Project Id",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "location",
+            "required": false,
+            "schema": {
+              "default": "my_drive",
+              "maxLength": 32,
+              "title": "Location",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "parent_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Parent Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 2000,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Page Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "tride_drive_grant",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tride Drive Grant"
+            }
           }
         ],
         "responses": {
@@ -4676,7 +4590,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/GoogleDrivePickerConfigOut"
+                  "$ref": "#/components/schemas/GoogleDriveFolderPageOut"
                 }
               }
             },
@@ -4693,7 +4607,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Google Drive Picker Config",
+        "summary": "List Google Drive Folders",
         "tags": [
           "connected sources"
         ]
@@ -4710,6 +4624,22 @@
             "schema": {
               "title": "Project Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "tride_drive_grant",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tride Drive Grant"
             }
           }
         ],

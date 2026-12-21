@@ -30,64 +30,20 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import {
+  GoogleDriveFolderBrowser,
+  startGoogleDriveConsent,
+} from "@/components/GoogleDriveFolderBrowser";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
   useConnectedSources,
-  useCreateGoogleDriveSources,
   useDisconnectConnectedSource,
-  useExchangeGoogleDriveCode,
-  useGoogleDrivePickerConfig,
   useSyncConnectedSource,
 } from "@/hooks/useConnectedSources";
 import { useProject, useUpdateProject } from "@/hooks/useProjects";
 import type { ConnectedSource } from "@/lib/api";
 import { formatRelative } from "@/lib/utils";
-
-declare global {
-  interface Window {
-    gapi?: {
-      load: (library: string, callback: () => void) => void;
-    };
-    google?: {
-      accounts?: {
-        oauth2?: {
-          initCodeClient: (config: {
-            client_id: string;
-            scope: string;
-            ux_mode: "popup";
-            prompt?: string;
-            include_granted_scopes?: boolean;
-            callback: (response: { code?: string; error?: string }) => void;
-          }) => { requestCode: () => void };
-        };
-      };
-      picker?: {
-        Action: { PICKED: string; CANCEL: string };
-        DocsView: new (viewId: string) => {
-          setIncludeFolders: (value: boolean) => unknown;
-          setSelectFolderEnabled: (value: boolean) => unknown;
-          setMode: (mode: string) => unknown;
-        };
-        DocsViewMode: { LIST: string };
-        Document: { ID: string; NAME: string };
-        Feature: { MULTISELECT_ENABLED: string; NAV_HIDDEN: string };
-        PickerBuilder: new () => {
-          addView: (view: unknown) => unknown;
-          enableFeature: (feature: string) => unknown;
-          setAppId: (appId: string) => unknown;
-          setCallback: (callback: (data: Record<string, unknown>) => void) => unknown;
-          setDeveloperKey: (apiKey: string) => unknown;
-          setOAuthToken: (token: string) => unknown;
-          setTitle: (title: string) => unknown;
-          build: () => { setVisible: (visible: boolean) => void };
-        };
-        Response: { ACTION: string; DOCUMENTS: string };
-        ViewId: { FOLDERS: string };
-      };
-    };
-  }
-}
 
 const schema = z.object({
   name: z.string().min(1, "name is required").max(255),
@@ -298,6 +254,7 @@ export function ProjectSettingsTab() {
             {activeSection === "sources" && (
               <ConnectedSourcesCard
                 projectId={projectId!}
+                projectUuid={project.data?.id}
                 sources={connectedSources.data ?? []}
                 isLoading={connectedSources.isLoading}
                 isError={connectedSources.isError}
@@ -357,67 +314,36 @@ FieldRow.displayName = "FieldRow";
 
 function ConnectedSourcesCard({
   projectId,
+  projectUuid,
   sources,
   isLoading,
   isError,
   errorMessage,
 }: {
   projectId: string;
+  projectUuid: string | undefined;
   sources: ConnectedSource[];
   isLoading: boolean;
   isError: boolean;
   errorMessage?: string;
 }) {
-  const [isConnectingGoogleDrive, setIsConnectingGoogleDrive] = useState(false);
-  const pickerConfig = useGoogleDrivePickerConfig(projectId);
-  const exchangeGoogleDriveCode = useExchangeGoogleDriveCode(projectId);
-  const createGoogleDriveSources = useCreateGoogleDriveSources(projectId);
+  const [browserOpen, setBrowserOpen] = useState(false);
+  const [popupBlocked, setPopupBlocked] = useState(false);
   const syncSource = useSyncConnectedSource(projectId);
   const disconnectSource = useDisconnectConnectedSource(projectId);
   const [disconnectTarget, setDisconnectTarget] = useState<ConnectedSource | null>(null);
 
-  const connect = async () => {
-    setIsConnectingGoogleDrive(true);
-    try {
-      const configResult = await pickerConfig.refetch();
-      if (!configResult.data) {
-        throw configResult.error ?? new Error("Google Drive Picker is not configured");
-      }
-      await loadGooglePickerLibraries();
-      const code = await requestGoogleDriveCode(configResult.data);
-      const credentials = await exchangeGoogleDriveCode.mutateAsync({ code });
-      const folders = await pickGoogleDriveFolders({
-        accessToken: credentials.access_token,
-        apiKey: configResult.data.api_key,
-        appId: configResult.data.app_id,
-      });
-      if (folders.length === 0) return;
-      await createGoogleDriveSources.mutateAsync({
-        credential_token: credentials.credential_token,
-        folders,
-      });
-      toast.success(
-        folders.length === 1
-          ? "Google Drive folder connected"
-          : "Google Drive folders connected",
-        {
-          description:
-            "Sync is queued. Files will appear in Data after syncing finishes.",
-        },
-      );
-    } catch (err) {
-      if (err instanceof Error && err.message === "picker_cancelled") return;
-      const description =
-        err && typeof err === "object" && "detail" in err && typeof err.detail === "function"
-          ? err.detail()
-          : err instanceof Error
-            ? err.message
-            : "Unknown error";
-      toast.error("Could not connect Google Drive", { description });
-    } finally {
-      setIsConnectingGoogleDrive(false);
-    }
+  // The popup must open inside the click handler, before any await.
+  const connect = () => {
+    setPopupBlocked(!startGoogleDriveConsent(projectId));
+    setBrowserOpen(true);
   };
+
+  const onConnected = (count: number) =>
+    toast.success(
+      count === 1 ? "Google Drive folder connected" : "Google Drive folders connected",
+      { description: "Sync is queued. Files will appear in Data after syncing finishes." },
+    );
 
   return (
     <section className="space-y-4" aria-labelledby="sources-heading">
@@ -431,10 +357,9 @@ function ConnectedSourcesCard({
         <Button
           type="button"
           size="sm"
-          disabled={isConnectingGoogleDrive}
           onClick={connect}
         >
-          {isConnectingGoogleDrive ? "Connecting…" : "Connect Google Drive"}
+          Connect Google Drive
         </Button>
       </div>
       <Card className="overflow-hidden p-0">
@@ -521,6 +446,14 @@ function ConnectedSourcesCard({
           ))
         )}
       </Card>
+      <GoogleDriveFolderBrowser
+        projectId={projectId}
+        projectUuid={projectUuid}
+        open={browserOpen}
+        popupBlocked={popupBlocked}
+        onOpenChange={setBrowserOpen}
+        onConnected={onConnected}
+      />
       <DisconnectConnectedSourceDialog
         source={disconnectTarget}
         open={!!disconnectTarget}
@@ -609,132 +542,4 @@ function SourceStatusBadge({ status }: { status: string }) {
   if (status === "error") return <Badge variant="destructive">Error</Badge>;
   if (status === "paused") return <Badge variant="outline">Paused</Badge>;
   return <Badge variant="outline">{status}</Badge>;
-}
-
-const scriptPromises = new Map<string, Promise<void>>();
-
-function loadScript(src: string): Promise<void> {
-  const existing = scriptPromises.get(src);
-  if (existing) return existing;
-  const promise = new Promise<void>((resolve, reject) => {
-    const current = document.querySelector<HTMLScriptElement>(`script[src="${src}"]`);
-    if (current?.dataset.loaded === "true") {
-      resolve();
-      return;
-    }
-    const script = current ?? document.createElement("script");
-    script.src = src;
-    script.async = true;
-    script.defer = true;
-    script.onload = () => {
-      script.dataset.loaded = "true";
-      resolve();
-    };
-    script.onerror = () => reject(new Error(`failed to load ${src}`));
-    if (!current) document.head.appendChild(script);
-  });
-  scriptPromises.set(src, promise);
-  return promise;
-}
-
-async function loadGooglePickerLibraries(): Promise<void> {
-  await Promise.all([
-    loadScript("https://apis.google.com/js/api.js"),
-    loadScript("https://accounts.google.com/gsi/client"),
-  ]);
-  await new Promise<void>((resolve, reject) => {
-    if (!window.gapi) {
-      reject(new Error("Google API loader is unavailable"));
-      return;
-    }
-    window.gapi.load("picker", resolve);
-  });
-}
-
-function requestGoogleDriveCode(config: {
-  client_id: string;
-  scope: string;
-}): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const oauth2 = window.google?.accounts?.oauth2;
-    if (!oauth2) {
-      reject(new Error("Google Identity Services is unavailable"));
-      return;
-    }
-    const client = oauth2.initCodeClient({
-      client_id: config.client_id,
-      scope: config.scope,
-      ux_mode: "popup",
-      prompt: "consent",
-      include_granted_scopes: true,
-      callback: (response) => {
-        if (response.error) {
-          reject(new Error(response.error));
-          return;
-        }
-        if (!response.code) {
-          reject(new Error("Google did not return an authorization code"));
-          return;
-        }
-        resolve(response.code);
-      },
-    });
-    client.requestCode();
-  });
-}
-
-function pickGoogleDriveFolders({
-  accessToken,
-  apiKey,
-  appId,
-}: {
-  accessToken: string;
-  apiKey: string;
-  appId: string;
-}): Promise<Array<{ id: string; name: string | null }>> {
-  return new Promise((resolve, reject) => {
-    const pickerApi = window.google?.picker;
-    if (!pickerApi) {
-      reject(new Error("Google Picker is unavailable"));
-      return;
-    }
-    const view = new pickerApi.DocsView(pickerApi.ViewId.FOLDERS);
-    view.setIncludeFolders(true);
-    view.setSelectFolderEnabled(true);
-    view.setMode(pickerApi.DocsViewMode.LIST);
-
-    const picker = new pickerApi.PickerBuilder();
-    picker.addView(view);
-    picker.enableFeature(pickerApi.Feature.MULTISELECT_ENABLED);
-    picker.enableFeature(pickerApi.Feature.NAV_HIDDEN);
-    picker.setOAuthToken(accessToken);
-    picker.setDeveloperKey(apiKey);
-    picker.setAppId(appId);
-    picker.setTitle("Select Google Drive folders");
-    picker.setCallback((data) => {
-      const action = data[pickerApi.Response.ACTION];
-      if (action === pickerApi.Action.CANCEL) {
-        reject(new Error("picker_cancelled"));
-        return;
-      }
-      if (action !== pickerApi.Action.PICKED) return;
-      const docs = data[pickerApi.Response.DOCUMENTS];
-      if (!Array.isArray(docs)) {
-        resolve([]);
-        return;
-      }
-      resolve(
-        docs
-          .map((doc) => {
-            if (!doc || typeof doc !== "object") return null;
-            const id = (doc as Record<string, unknown>)[pickerApi.Document.ID];
-            const name = (doc as Record<string, unknown>)[pickerApi.Document.NAME];
-            if (typeof id !== "string" || !id) return null;
-            return { id, name: typeof name === "string" ? name : null };
-          })
-          .filter((folder): folder is { id: string; name: string | null } => !!folder),
-      );
-    });
-    picker.build().setVisible(true);
-  });
 }

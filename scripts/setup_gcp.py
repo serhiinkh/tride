@@ -90,7 +90,7 @@ def main() -> int:
     drive_client_secret = ""
     if drive_enabled:
         print("Use a separate Web OAuth client for the Drive connector.")
-        print("Terraform creates and restricts the Google Picker API key.")
+        print("Add the redirect URI https://<app domain>/v1/connectors/google-drive/callback.")
         drive_client_id = prompt_required(
             "Google Drive OAuth client ID", existing.get("google_drive_client_id", "")
         )

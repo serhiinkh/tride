@@ -5,6 +5,7 @@ import { AdministrationPage } from "@/pages/AdministrationPage";
 import { RedirectIfAuthed } from "@/components/RedirectIfAuthed";
 import { RequireAuth } from "@/components/RequireAuth";
 import { LoginPage } from "@/pages/LoginPage";
+import { GoogleDriveConnectDonePage } from "@/pages/GoogleDriveConnectDonePage";
 import { OAuthConsentPage } from "@/pages/OAuthConsentPage";
 import { DashboardPage } from "@/pages/DashboardPage";
 import { ProjectChatTab } from "@/pages/ProjectChatTab";
@@ -31,6 +32,10 @@ export function App() {
       {/* App pages: require a session. */}
       <Route element={<RequireAuth />}>
         <Route path="/oauth/consent/:requestId" element={<OAuthConsentPage />} />
+        <Route
+          path="/connectors/google-drive/done"
+          element={<GoogleDriveConnectDonePage />}
+        />
         <Route element={<AppShell />}>
           <Route path="/admin" element={<Navigate to="/admin/ai-activity" replace />} />
           <Route path="/admin/usage" element={<Navigate to="/admin/ai-activity" replace />} />
