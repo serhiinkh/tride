@@ -13,7 +13,9 @@ from api.services.auth_service import AuthService
 from engine.config import get_settings
 from engine.dto import ProjectDTO, ProjectMemberDTO
 from engine.models import Project, ProjectMember, Store
+from engine.repositories.connected_source_repository import OWNER_LEFT_REASON
 from engine.repositories import (
+    ConnectedSourceRepository,
     ProjectMemberRepository,
     ProjectRepository,
     StoreRepository,
@@ -56,6 +58,7 @@ class ProjectService:
         self._projects = ProjectRepository(session)
         self._members = ProjectMemberRepository(session)
         self._oauth_tokens = OAuthTokenRepository(session)
+        self._sources = ConnectedSourceRepository(session)
         self._users = UserRepository(session)
         self._stores = StoreRepository(session)
 
@@ -225,4 +228,9 @@ class ProjectService:
         self._members.delete(membership)
         # Cut off MCP agents the removed member authorized for this project.
         self._oauth_tokens.revoke_for_member(user_id=user_id, project_id=project_id)
+        # Sources sync with their owner's Google credentials. Stop pulling a
+        # departed member's Drive into the project; synced files stay.
+        self._sources.pause_owned_by(
+            project_id=project_id, owner_user_id=user_id, reason=OWNER_LEFT_REASON
+        )
         self._session.commit()

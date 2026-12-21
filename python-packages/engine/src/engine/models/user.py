@@ -21,9 +21,17 @@ class User(Base):
 
     created_at: Mapped[datetime] = now_column()
 
-    # Invitation flow. The token is opaque (URL-safe random); presence implies a
-    # pending invite. Cleared on activation.
+    # Invitation flow. Only the SHA-256 hex digest of the opaque token is stored
+    # (`activation_token_hash`); presence implies a pending invite. Cleared on
+    # activation.
+    #
+    # Deprecated: `activation_token` held the raw token before migration 0028,
+    # which hashed and cleared existing values. It is kept for compatibility
+    # (additive-only schema evolution) and is only read as a fallback for tokens
+    # written by an older app version during a rolling deploy. New code never
+    # writes it.
     activation_token: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    activation_token_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     activation_token_expires_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )

@@ -7,6 +7,7 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
+from engine.auth.activation import hash_activation_token
 from engine.auth.passwords import hash_password, verify_password
 from engine.auth.tokens import issue_jwt
 from engine.config import get_settings
@@ -137,7 +138,7 @@ class AuthService:
             password_hash=None,
             name=None,
             is_admin=False,
-            activation_token=token,
+            activation_token_hash=hash_activation_token(token),
             activation_token_expires_at=datetime.now(timezone.utc) + _ACTIVATION_TTL,
             activated_at=None,
         )
@@ -157,7 +158,8 @@ class AuthService:
             raise ValueError("user is already activated")
 
         token = secrets.token_urlsafe(_ACTIVATION_TOKEN_BYTES)
-        user.activation_token = token
+        user.activation_token_hash = hash_activation_token(token)
+        user.activation_token = None  # deprecated plaintext column
         user.activation_token_expires_at = datetime.now(timezone.utc) + _ACTIVATION_TTL
         self._session.commit()
         log.info("invitation resent: email=%s", user.email)
@@ -194,6 +196,7 @@ class AuthService:
         user.password_hash = hash_password(password)
         user.name = name
         user.activation_token = None
+        user.activation_token_hash = None
         user.activation_token_expires_at = None
         user.activated_at = datetime.now(timezone.utc)
         self._session.commit()

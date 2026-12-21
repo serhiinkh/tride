@@ -1,8 +1,9 @@
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from engine.auth.activation import hash_activation_token
 from engine.models import User
 
 
@@ -17,8 +18,18 @@ class UserRepository:
         return self._s.get(User, user_id)
 
     def find_by_activation_token(self, token: str) -> User | None:
+        """Look a pending user up by the raw token from the activation link.
+
+        Matches the stored hash. Also matches the deprecated plaintext column so
+        a token written by an older app version mid-deploy still works.
+        """
         return self._s.execute(
-            select(User).where(User.activation_token == token)
+            select(User).where(
+                or_(
+                    User.activation_token_hash == hash_activation_token(token),
+                    User.activation_token == token,
+                )
+            )
         ).scalar_one_or_none()
 
     def count(self) -> int:
