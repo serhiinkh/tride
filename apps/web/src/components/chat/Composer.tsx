@@ -13,6 +13,9 @@ import { cn } from "@/lib/utils";
 type Props = {
   onSend: (content: string, mode: ChatMode) => void | boolean | Promise<boolean>;
   disabled: boolean;
+  onDraftChange?: (value: string) => void;
+  clearAfterRetry?: number;
+  conversationKey: string;
 };
 
 const MODE_LABEL: Record<ChatMode, string> = {
@@ -36,10 +39,33 @@ const MODE_DESCRIPTION: Record<ChatMode, string> = {
  * so the user can flip into Thinking once and have it stay on for the
  * conversation. Each send always carries the current mode.
  */
-export function Composer({ onSend, disabled }: Props) {
+export function Composer({
+  onSend,
+  disabled,
+  onDraftChange,
+  clearAfterRetry = 0,
+  conversationKey,
+}: Props) {
   const [value, setValue] = useState("");
   const [mode, setMode] = useState<ChatMode>("standard");
   const ref = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => onDraftChange?.(value), [value, onDraftChange]);
+
+  const submitting = useRef(false);
+  const previousConversation = useRef(conversationKey);
+  useEffect(() => {
+    const previous = previousConversation.current;
+    const savedDraft = previous.endsWith("/draft") &&
+      previous.split("/")[0] === conversationKey.split("/")[0];
+    if (previous !== conversationKey && !savedDraft) {
+      setValue("");
+    }
+    previousConversation.current = conversationKey;
+  }, [conversationKey]);
+  useEffect(() => {
+    if (clearAfterRetry) setValue("");
+  }, [clearAfterRetry]);
 
   // Auto-grow: reset height to recompute scrollHeight, then cap at ~6 lines.
   useEffect(() => {
@@ -51,9 +77,14 @@ export function Composer({ onSend, disabled }: Props) {
 
   const canSend = !disabled && value.trim().length > 0;
   const submit = async () => {
-    if (!canSend) return;
-    const accepted = await onSend(value.trim(), mode);
-    if (accepted !== false) setValue("");
+    if (!canSend || submitting.current) return;
+    submitting.current = true;
+    try {
+      const accepted = await onSend(value.trim(), mode);
+      if (accepted !== false) setValue("");
+    } finally {
+      submitting.current = false;
+    }
   };
 
   return (

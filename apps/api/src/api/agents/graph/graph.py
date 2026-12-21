@@ -8,7 +8,7 @@ Topology (driven by `Plan.intent`):
   overview, comparison:
       planner → walker → searcher → deep_diver → synthesizer
       (walker maps the corpus, searcher provides citable [N] hits,
-       deep_diver reads top files in full as background)
+       deep_diver adds citable passages from top files)
 
   deep_dive:
       planner → searcher → deep_diver → synthesizer
@@ -63,9 +63,7 @@ def _route_after_planner(state: AgentState) -> str:
 
 def _route_after_walker(state: AgentState) -> str:
     """After the walker has mapped the corpus, run a searcher to gather
-    citable [N] hits before the deep_diver reads files in full. This
-    keeps the answer cited even though deep_diver chunks aren't in the
-    citation array."""
+    ranked passages before the deep_diver adds citable full-file reading."""
     return "searcher"
 
 

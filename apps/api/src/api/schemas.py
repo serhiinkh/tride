@@ -235,11 +235,26 @@ class CitationOut(BaseModel):
     score: float
 
 
+class ToolResultItemOut(BaseModel):
+    kind: Literal["passage", "file", "folder"]
+    title: str
+    excerpt: str = ""
+    path: str | None = None
+    source: CitationOut | None = None
+    source_truncated: bool = False
+
+
+class ToolResultOut(BaseModel):
+    items: list[ToolResultItemOut] = Field(default_factory=list)
+    total: int = Field(default=0, ge=0)
+
+
 class ToolEventOut(BaseModel):
     id: str
     name: str
     arguments: dict[str, Any] = {}
     summary: str
+    result: ToolResultOut | None = None
 
 
 class ChatMessageOut(BaseModel):
@@ -270,6 +285,8 @@ class SendMessageRequest(BaseModel):
     # UI implement "edit a prior message + regenerate the reply" in a
     # single round trip. Must reference a user-role message in this chat.
     replace_from_message_id: UUID | None = None
+    # Stable user-turn identity. Retrying a completed request replays its answer.
+    request_id: UUID | None = None
 
 
 class MessagePairOut(BaseModel):

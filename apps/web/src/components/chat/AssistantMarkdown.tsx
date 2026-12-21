@@ -3,9 +3,12 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 import { type Citation } from "@/lib/api";
+import { uniqueCitationRefs } from "@/lib/citations";
+import { cn } from "@/lib/utils";
 
 type Props = {
   content: string;
+  variant?: "answer" | "activity";
   /** Citations referenced via inline `[N]` markers in the content. Pass
    *  an empty array to disable badge promotion (used while streaming
    *  before the citation snapshot lands, and for non-citation prose
@@ -20,14 +23,13 @@ type Props = {
  * the agent's thought pills. Renders standard markdown via remark-gfm
  * and replaces inline `[N]` citation markers with small numbered
  * badges. Within any one bracket-cluster (e.g. `[1] [2] [3]`) we dedupe
- * by `file_id` so the same file doesn't badge twice in a row, but each
- * unique source still gets its own clickable number.
+ * by `chunk_id` so every distinct passage keeps its clickable number.
  *
  * Lives in its own module so both MessageBubble and ToolCallStrip can
  * use it without forming a circular import (ToolCallStrip ↔
  * MessageBubble would otherwise cycle).
  */
-export function AssistantMarkdown({ content, citations, onCiteClick }: Props) {
+export function AssistantMarkdown({ content, citations, onCiteClick, variant = "answer" }: Props) {
   // Recursively walk react-markdown's children, finding string nodes and
   // splicing in citation badges where `[N]` patterns appear. Doing this
   // at the React-tree level (not the markdown source level) lets badges
@@ -49,7 +51,12 @@ export function AssistantMarkdown({ content, citations, onCiteClick }: Props) {
   };
 
   return (
-    <div className="prose prose-base max-w-none px-1 py-1 text-foreground prose-p:my-2 prose-ul:my-2 prose-ol:my-2 prose-li:my-0.5 prose-headings:my-2 prose-pre:my-2 prose-code:before:hidden prose-code:after:hidden prose-strong:text-foreground prose-headings:text-foreground prose-em:text-foreground prose-code:text-foreground prose-blockquote:text-foreground first:[&>:first-child]:mt-0 last:[&>:last-child]:mb-0">
+    <div className={cn(
+      "prose max-w-none prose-li:my-0.5 prose-pre:my-2 prose-code:before:hidden prose-code:after:hidden first:[&>:first-child]:mt-0 last:[&>:last-child]:mb-0",
+      variant === "activity"
+        ? "prose-sm text-[13px] leading-5 text-muted-foreground prose-p:my-1.5 prose-ul:my-1.5 prose-ol:my-1.5 prose-headings:mb-1 prose-headings:mt-3 prose-headings:text-[13px] prose-headings:font-medium prose-headings:leading-5 prose-headings:text-muted-foreground prose-strong:font-medium prose-strong:text-muted-foreground prose-em:text-muted-foreground prose-code:text-muted-foreground prose-blockquote:text-muted-foreground"
+        : "prose-base px-1 py-1 text-foreground prose-p:my-2 prose-ul:my-2 prose-ol:my-2 prose-headings:my-2 prose-strong:text-foreground prose-headings:text-foreground prose-em:text-foreground prose-code:text-foreground prose-blockquote:text-foreground",
+    )}>
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         components={{
@@ -118,16 +125,7 @@ function splitCitations(
     }
     if (!allRefs.length) return part;
 
-    // Dedupe by file_id so the same file doesn't badge twice in a row.
-    const seen = new Set<string>();
-    const unique: number[] = [];
-    for (const n of allRefs) {
-      const fid = citations[n - 1].file_id;
-      if (!seen.has(fid)) {
-        seen.add(fid);
-        unique.push(n);
-      }
-    }
+    const unique = uniqueCitationRefs(allRefs, citations);
 
     return (
       <span key={i} className="inline-flex items-center gap-0.5 align-baseline">

@@ -1,4 +1,11 @@
-from engine.dto.chat import ChatDTO, ChatMessageDTO, CitationDTO, ToolEventDTO
+from engine.dto.chat import (
+    ChatDTO,
+    ChatMessageDTO,
+    CitationDTO,
+    ToolEventDTO,
+    ToolResultDTO,
+    ToolResultItemDTO,
+)
 from engine.dto.folder import FolderDTO
 from engine.dto.project import ProjectDTO, ProjectMemberDTO
 from engine.dto.user import UserDTO
@@ -11,5 +18,7 @@ __all__ = [
     "ProjectDTO",
     "ProjectMemberDTO",
     "ToolEventDTO",
+    "ToolResultDTO",
+    "ToolResultItemDTO",
     "UserDTO",
 ]

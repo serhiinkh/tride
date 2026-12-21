@@ -18,12 +18,17 @@ from __future__ import annotations
 import logging
 from urllib.parse import urlparse
 from typing import Any
+from uuid import uuid4
 
 from langchain_core.messages import HumanMessage, SystemMessage
 from langgraph.types import StreamWriter
 
 from api.agents.graph.chat_model import get_synthesizer_chat_model
+from api.agents.graph.citations import collect_citations
 from api.agents.graph.state import AgentState
+from api.agents.graph.stream_content import answer_text, gemini_summary
+from engine.dto import ToolEventDTO
+from engine.providers.base import LlmMessage, TurnTextChunk, TurnThought
 from engine.config import get_settings
 from engine.providers import get_llm_provider, resolve_gemini_auth
 from engine.providers.usage_context import usage_context
@@ -50,28 +55,20 @@ _SYSTEM_PROMPT = (
     "- Each citable evidence chunk is labeled with `[N]` (an integer). "
     "Cite facts inline by appending the matching `[N]` after each "
     "supporting claim. Multiple citations: `[1][3]`.\n"
-    "- HARD RULE: only emit `[N]` for numbers you can literally see "
-    "in the evidence below. If the evidence section is empty, or "
-    "contains only walker scaffolding / deep_diver background (neither "
-    "carries `[N]` labels), write the ENTIRE answer with NO `[N]` "
-    "markers at all. Inventing numbers is the worst possible failure "
-    "mode — they render as broken badges in the UI.\n"
-    "- Evidence sections are separated by `--- WALKER — ... ---` / "
-    "`--- SEARCHER — ... ---` / `--- DEEP_DIVER — ... ---` headers. "
-    "Those headers and the section names (walker / searcher / deep_diver) "
-    "are INTERNAL scaffolding for you to reason with — NEVER reproduce "
-    "them in your answer. In particular, do NOT write `[walker: X]`, "
-    "`[deep_diver: Y]`, `[searcher: Z]`, or any other bracketed "
-    "label that names a source node or a filename. The ONLY square-"
-    "bracket pattern you may emit is `[N]` for a citation digit you "
-    "actually see in the evidence.\n"
-    "- WALKER evidence is corpus structure (folder tree, file lists "
-    "with summaries). Use it to give shape to the answer but it has "
-    "no `[N]` labels and is NOT citable.\n"
-    "- SEARCHER evidence carries the citable chunks (those have `[N]` "
-    "labels). DEEP_DIVER evidence is background reading you may quote "
-    "or paraphrase — but it also has no `[N]` labels, so do not cite "
-    "it with `[N]` either.\n\n"
+    "- Cite only numbered passages shown in this turn. Never invent citation IDs "
+    "or reuse IDs from conversation history. If no numbered passages exist, "
+    "answer without citation markers.\n"
+    "- Every factual clause must be supported by the passage cited next to it. "
+    "Check names, roles, dates, quantities, and conditions individually. Split "
+    "compound claims or cite all passages needed, even from the same file.\n"
+    "- If one passage names a project owner and another says to inform the owner, "
+    "naming that person requires both citations. Otherwise say 'the project owner'.\n"
+    "- Conversation history resolves follow-up references only. Prior answers, "
+    "file summaries, folder labels, and specialist headings are not proof of facts. "
+    "Omit details absent from the numbered passages.\n"
+    "- SEARCHER and DEEP_DIVER numbered passages are citable. WALKER lists "
+    "are navigation context only. Never reproduce internal specialist headings "
+    "or invent bracketed source labels.\n\n"
     "Answer style:\n"
     "- Match length to question complexity. Specific factual "
     "questions stay concise (2-4 sentences).\n"
@@ -99,6 +96,12 @@ def synthesizer_node(
     model — the runner picks up each chunk via `astream_events` and
     forwards as SSE. Returns the full text as the state update so
     downstream code (chat_service.send_message_stream) can persist it."""
+    writer(
+        {
+            "event": "citations",
+            "citations": [c.model_dump(mode="json") for c in collect_citations(state.evidence)],
+        }
+    )
     if _use_direct_provider():
         return _direct_provider_synthesizer_node(state, writer)
 
@@ -122,6 +125,7 @@ def synthesizer_node(
     # via the chat-model callback and emits `on_chat_model_stream`
     # events the runner forwards as SSE text_chunk.
     parts: list[str] = []
+    summaries = _SummaryStream(writer)
     settings = get_settings()
     is_openai = bool(settings.llm_gateway) or settings.llm_provider == "openai_compat"
     provider = "openai_compat" if is_openai else "gemini"
@@ -159,7 +163,9 @@ def synthesizer_node(
                 reported = (chunk.response_metadata.get("token_usage") or {}).get("cost")
                 if reported is not None:
                     usage.reported_usd(reported)
-            text = chunk.text
+            if state.thinking and not is_openai:
+                summaries.append(gemini_summary(chunk))
+            text = answer_text(chunk)
             if text:
                 parts.append(text)
 
@@ -169,7 +175,7 @@ def synthesizer_node(
         len(answer),
         len(state.evidence),
     )
-    return {"answer_text": answer}
+    return {"answer_text": answer, "tool_events": summaries.events()}
 
 
 def _direct_provider_synthesizer_node(
@@ -193,11 +199,22 @@ def _direct_provider_synthesizer_node(
     )
 
     parts: list[str] = []
+    summaries = _SummaryStream(writer)
     with usage_context(state.project_id, "chat.synthesize"):
-        for text in llm.stream(_SYSTEM_PROMPT, user_prompt):
-            if text:
-                parts.append(text)
-                writer({"event": "text_chunk", "text": text})
+        if state.thinking:
+            for event in llm.generate_with_tools_stream(
+                _SYSTEM_PROMPT, [LlmMessage(role="user", content=user_prompt)], [], thinking=True
+            ):
+                if isinstance(event, TurnThought):
+                    summaries.append(event.text)
+                elif isinstance(event, TurnTextChunk):
+                    parts.append(event.text)
+                    writer({"event": "text_chunk", "text": event.text})
+        else:
+            for text in llm.stream(_SYSTEM_PROMPT, user_prompt):
+                if text:
+                    parts.append(text)
+                    writer({"event": "text_chunk", "text": text})
 
     answer = "".join(parts)
     log.info(
@@ -205,7 +222,7 @@ def _direct_provider_synthesizer_node(
         len(answer),
         len(state.evidence),
     )
-    return {"answer_text": answer}
+    return {"answer_text": answer, "tool_events": summaries.events()}
 
 
 def _use_direct_provider() -> bool:
@@ -249,58 +266,30 @@ def _build_user_prompt(state: AgentState) -> str:
     blocks.append("Evidence gathered by specialists:")
     blocks.append("")
 
-    citation_index = 0  # cumulative across SEARCHER evidence only
     total_chars = 0
-    for ev in state.evidence:
-        # Section header uses a non-bracket separator so the model can't
-        # confuse the source-node label for a citation pattern. Earlier
-        # answers leaked `[walker: file.docx]` markers because the
-        # bracketed section labels looked too much like the [N] citation
-        # syntax — even the system-prompt rule wasn't enough on its own.
-        header = f"{ev.source_node.upper()} — {ev.summary}".strip()
-        blocks.append(f"--- {header} ---")
+    for index, citation in enumerate(collect_citations(state.evidence), start=1):
+        body = _truncate(citation.content)
+        page = f" p.{citation.page_no}" if citation.page_no is not None else ""
+        line = f"[{index}] {citation.filename}{page}: {body}"
+        if total_chars + len(line) > _MAX_EVIDENCE_CHARS:
+            blocks.append("(remaining evidence omitted to keep prompt bounded)")
+            break
+        blocks.append(line)
+        total_chars += len(line)
 
+    # Structural context never displaces the numbered primary evidence.
+    for ev in state.evidence:
         if ev.source_node == "walker":
-            walker_block = _render_walker(ev)
-            blocks.append(walker_block)
-            total_chars += len(walker_block)
-        elif ev.source_node == "searcher":
-            # Searcher chunks get [N] labels matching their position in
-            # the cumulative citation array (built by the runner from
-            # ev.citations in node-execution order).
-            for chunk in ev.raw_chunks:
-                if total_chars > _MAX_EVIDENCE_CHARS:
-                    blocks.append("(evidence truncated to keep prompt bounded)")
-                    break
-                citation_index += 1
-                body = _truncate(chunk.get("content", ""))
-                fname = chunk.get("filename", "")
-                page = chunk.get("page_no")
-                page_str = f" p.{page}" if page else ""
-                line = f"[{citation_index}] {fname}{page_str}: {body}"
-                blocks.append(line)
-                total_chars += len(line)
-        elif ev.source_node == "deep_diver":
-            # Deep-dive chunks are BACKGROUND reading — the synthesizer
-            # may quote / paraphrase them but does NOT cite them with
-            # [N] (they aren't in the citation array; only searcher
-            # chunks are). Render with file context but no number.
-            for chunk in ev.raw_chunks:
-                if total_chars > _MAX_EVIDENCE_CHARS:
-                    blocks.append("(evidence truncated to keep prompt bounded)")
-                    break
-                deep_block = _render_deep(chunk)
-                blocks.append(deep_block)
-                total_chars += len(deep_block)
-        blocks.append("")
+            context = _render_walker(ev)
+            remaining = max(0, _MAX_EVIDENCE_CHARS - total_chars)
+            blocks.append("Navigation context (not factual evidence):")
+            blocks.append(context[:remaining])
+            total_chars += min(len(context), remaining)
 
     blocks.append("---")
     blocks.append(
-        "Now write the answer to the user's question, citing "
-        "searcher evidence with `[N]` markers as instructed. "
-        "Use walker structure to organize and deep-dive "
-        "reading to add depth — but cite only `[N]` labels "
-        "you actually see above."
+        "Answer using the numbered passages above. Attach citations to each supported "
+        "claim. Omit unsupported details, including details from previous answers."
     )
     return "\n".join(blocks)
 
@@ -357,23 +346,29 @@ def _render_walker(ev) -> str:
     return "\n".join(lines) or "(empty)"
 
 
-def _render_deep(chunk_entry: dict) -> str:
-    """deep_diver's raw_chunks entry is `{"file_id": "...", "result": {...}}`.
-    Render as background reading (no [N] labels — these chunks aren't
-    in the citation array)."""
-    result = chunk_entry.get("result", {})
-    inner = result.get("chunks", [])
-    file_id = chunk_entry.get("file_id", "?")
-    lines: list[str] = [f"File {file_id}:"]
-    for c in inner:
-        body = _truncate(c.get("content", ""))
-        page = c.get("page_no")
-        page_str = f" p.{page}" if page else ""
-        lines.append(f"  -{page_str} {body}")
-    return "\n".join(lines)
-
-
 def _truncate(text: str) -> str:
     if len(text) <= _MAX_CHUNK_CHARS:
         return text
     return text[: _MAX_CHUNK_CHARS - 1] + "…"
+
+
+class _SummaryStream:
+    """One bounded provider summary per answer, shared by live and saved views."""
+
+    def __init__(self, writer: StreamWriter) -> None:
+        self.writer = writer
+        self.id = f"thought_{uuid4().hex}"
+        self.text = ""
+
+    def append(self, text: str) -> None:
+        delta = text[: max(0, 24_000 - len(self.text))]
+        if delta:
+            self.text += delta
+            self.writer({"event": "thought", "id": self.id, "text": delta})
+
+    def events(self) -> list[ToolEventDTO]:
+        return (
+            [ToolEventDTO(id=self.id, name="thought", arguments={}, summary=self.text)]
+            if self.text
+            else []
+        )

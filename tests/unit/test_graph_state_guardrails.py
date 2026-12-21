@@ -13,6 +13,7 @@ from api.agents.graph.specialists import (
     deep_diver_node,
 )
 from api.agents.graph.state import AgentState, Evidence
+from engine.dto import CitationDTO
 from api.services.chat_service import _HISTORY_WINDOW, _REWRITE_HISTORY_WINDOW
 
 
@@ -66,11 +67,36 @@ def test_deep_diver_skips_unready_and_empty_files(monkeypatch) -> None:
         called_file_ids.append(args["file_id"])
         return {
             "file_id": args["file_id"],
-            "chunks": [{"ordinal": 0, "page_no": None, "content": "Ready content"}],
+            "chunks": [
+                {
+                    "chunk_id": str(uuid4()),
+                    "store_file_id": str(uuid4()),
+                    "store_id": str(uuid4()),
+                    "ordinal": 0,
+                    "page_no": None,
+                    "content": "Ready content",
+                }
+            ],
         }
 
     monkeypatch.setattr(specialists, "FileService", FakeFileService)
     monkeypatch.setattr(specialists, "run_tool", fake_run_tool)
+
+    def fake_build_citations(session, hits):
+        return [
+            CitationDTO(
+                chunk_id=h.chunk_id,
+                file_id=h.file_id,
+                store_file_id=h.store_file_id,
+                filename="ready.pdf",
+                content=h.content,
+                page_no=h.page_no,
+                score=h.score,
+            )
+            for h in hits
+        ]
+
+    monkeypatch.setattr(specialists, "build_citations", fake_build_citations)
 
     state = AgentState(
         project_id=project_id,
@@ -99,6 +125,8 @@ def test_deep_diver_skips_unready_and_empty_files(monkeypatch) -> None:
         lambda _: None,
     )
 
+    assert result["evidence"][0].citations[0].content == "Ready content"
+    assert result["evidence"][0].citations[0].file_id == ready_id
     assert called_file_ids == [str(ready_id)]
     assert result["evidence"][0].raw_chunks[0]["file_id"] == str(ready_id)
 

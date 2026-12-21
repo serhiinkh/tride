@@ -24,10 +24,12 @@ from uuid import UUID, uuid4
 from langchain_core.runnables import RunnableConfig
 from langgraph.types import StreamWriter
 
+from api.agents.graph.tool_results import file_chunk_hits
 from api.agents.graph.state import AgentState, Evidence
 from api.agents.graph.tools import build_citations, make_context, run_tool
 from api.services.file_service import FileNotFoundError as TrideFileNotFoundError
 from api.services.file_service import FileService
+from api.vectors.base import Hit
 from engine.dto import ToolEventDTO
 
 log = logging.getLogger(__name__)
@@ -213,6 +215,7 @@ def deep_diver_node(
         return {"evidence": [], "tool_events": tool_events}
 
     chunks_per_file: list[dict[str, Any]] = []
+    hits: list[Hit] = []
     for fid in file_ids:
         result = run_tool(
             ctx,
@@ -224,16 +227,14 @@ def deep_diver_node(
         )
         chunks_per_file.append({"file_id": fid, "result": result})
 
-    # Deep-dive chunks aren't in the citation array — only the prior
-    # searcher's hits are. (synthesizer treats deep_diver chunks as
-    # background reading; no [N] labels.)
+        hits.extend(file_chunk_hits(result))
     summary = f"read {len(chunks_per_file)} files in full"
     log.info("graph.deep_diver: %s", summary)
 
     ev = Evidence(
         source_node="deep_diver",
         summary=summary,
-        citations=[],
+        citations=build_citations(session, hits),
         raw_chunks=chunks_per_file,
     )
     return {"evidence": [ev], "tool_events": tool_events}

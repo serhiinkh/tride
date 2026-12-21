@@ -14,6 +14,15 @@ class ChatRepository:
     def find_by_id(self, chat_id: UUID) -> Chat | None:
         return self._s.get(Chat, chat_id)
 
+    def lock_for_send(self, chat_id: UUID) -> Chat | None:
+        """Serialize generation and retries across API processes until commit/rollback."""
+        return self._s.scalar(
+            select(Chat)
+            .where(Chat.id == chat_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+
     def list_for_user(self, project_id: UUID, user_id: UUID) -> list[Chat]:
         return list(
             self._s.execute(

@@ -288,7 +288,15 @@ def tool_get_file_chunks(ctx: ToolContext, args: dict[str, Any]) -> dict[str, An
     return {
         "file_id": str(file_id),
         "chunks": [
-            {"ordinal": c.ordinal, "page_no": c.page_no, "content": c.content} for c in chunks
+            {
+                "chunk_id": str(c.id),
+                "store_file_id": str(c.store_file_id),
+                "store_id": str(c.store_id),
+                "ordinal": c.ordinal,
+                "page_no": c.page_no,
+                "content": c.content,
+            }
+            for c in chunks
         ],
     }
 

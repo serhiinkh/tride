@@ -38,6 +38,7 @@ from langgraph.types import StreamWriter
 from sqlalchemy.orm import Session
 
 from api.agents.chat_tools import TOOL_HANDLERS, ToolContext
+from api.agents.graph.tool_results import build_tool_result, file_chunk_hits
 from api.folder_paths import display_path_for_folder_id
 from engine.dto import CitationDTO, ToolEventDTO
 from engine.repositories import FileRepository, FolderRepository, StoreRepository  # noqa: F401
@@ -93,6 +94,7 @@ def run_tool(
             }
         )
 
+    citation_start = len(ctx.citations)
     handler = TOOL_HANDLERS.get(name)
     if handler is None:
         result: dict[str, Any] = {"error": f"unknown tool: {name}"}
@@ -103,6 +105,11 @@ def run_tool(
             log.exception("graph: tool %s failed", name)
             result = {"error": str(e)}
 
+    live = build_citations(ctx.session, ctx.citations) if name == "search" and ctx.citations else []
+    sources = live[citation_start:]
+    if name == "get_file_chunks" and "error" not in result:
+        sources = build_citations(ctx.session, file_chunk_hits(result))
+    snapshot = build_tool_result(name, result, sources)
     summary = _summarize(name, result)
     if writer is not None:
         writer(
@@ -111,6 +118,7 @@ def run_tool(
                 "id": call_id,
                 "name": name,
                 "summary": summary,
+                "result": snapshot.model_dump(mode="json") if snapshot is not None else None,
             }
         )
     tool_events.append(
@@ -119,6 +127,7 @@ def run_tool(
             name=name,
             arguments=args,
             summary=summary,
+            result=snapshot,
         )
     )
 
@@ -126,7 +135,6 @@ def run_tool(
     # produced hits. Mirrors the monolithic agent's behavior so the
     # frontend's [N] resolver works the same way.
     if writer is not None and name == "search" and ctx.citations:
-        live = build_citations(ctx.session, ctx.citations)
         writer(
             {
                 "event": "citations",

@@ -418,6 +418,16 @@ export type Citation = {
 /** Replay record of one tool the chat agent invoked while answering.
  *  Persisted on the assistant message so a page reload still shows the
  *  "Searching … / Found N results" strip. */
+export type ToolResultItem = {
+  kind: "passage" | "file" | "folder";
+  title: string;
+  excerpt: string;
+  path: string | null;
+  source: Citation | null;
+  source_truncated: boolean;
+};
+export type ToolResult = { items: ToolResultItem[]; total: number };
+
 export type ToolEvent = {
   /** Provider-assigned id (Gemini) or one synthesized by the agent. */
   id: string;
@@ -425,6 +435,7 @@ export type ToolEvent = {
   arguments: Record<string, unknown>;
   /** One-line UI summary like "8 results for 'fieldsense architecture'". */
   summary: string;
+  result?: ToolResult | null;
 };
 
 export type ChatMessage = {
@@ -454,6 +465,7 @@ export type SendMessageInput = {
    *  message id (inclusive) before `content` runs as a fresh user
    *  turn. The original message + its assistant reply are deleted. */
   replace_from_message_id?: string;
+  request_id?: string;
 };
 export type MessagePair = { user: ChatMessage; assistant: ChatMessage };
 
@@ -466,7 +478,7 @@ export type StreamEvent =
     }
   | {
       event: "tool_result";
-      data: { id: string; name: string; summary: string };
+      data: { id: string; name: string; summary: string; result?: ToolResult | null };
     }
   /** Cumulative citation snapshot fired after each `search` tool call.
    *  Lets the streaming UI promote inline `[N]` markers to clickable
@@ -839,6 +851,7 @@ async function* streamMessage(
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
+  let terminal = false;
   try {
     while (true) {
       const { value, done } = await reader.read();
@@ -850,9 +863,13 @@ async function* streamMessage(
       buffer = blocks.pop() ?? "";
       for (const block of blocks) {
         const ev = parseSseBlock(block);
-        if (ev) yield ev;
+        if (ev) {
+          if (ev.event === "assistant" || ev.event === "error") terminal = true;
+          yield ev;
+        }
       }
     }
+    if (!terminal) throw new ApiError(0, null, "The connection ended before the answer finished.");
   } finally {
     // Release the reader so the underlying connection can be reclaimed even
     // when the consumer stops iterating early.

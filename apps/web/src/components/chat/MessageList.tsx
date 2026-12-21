@@ -1,11 +1,14 @@
 import { useEffect, useRef } from "react";
 
+import { ChatFailure } from "@/components/chat/ChatFailure";
 import { MessageBubble, StreamingBubble } from "@/components/chat/MessageBubble";
 import { type StreamingToolEvent } from "@/hooks/useChats";
 import { type ChatMessage, type Citation } from "@/lib/api";
 
 type Props = {
   messages: ChatMessage[];
+  failure?: { content: string; requestId?: string; creating?: boolean } | null;
+  onRetry?: () => void;
   /** True while a streaming response is in flight. When set, the chunks
    *  (possibly empty during the warm-up before the first token) render
    *  as the in-progress assistant bubble. */
@@ -25,6 +28,7 @@ type Props = {
    *  in-flight streaming bubble. The "message" is synthetic since the
    *  assistant turn isn't persisted yet. */
   onStreamingCiteClick?: (citationIndex: number) => void;
+  onSourceClick?: (source: Citation, truncated: boolean) => void;
   /** Edit-and-resend on a user message. Receives the edited message id
    *  + the new content; the parent truncates the chat from that
    *  message and streams the new content as a fresh user turn. */
@@ -33,12 +37,15 @@ type Props = {
 
 export function MessageList({
   messages,
+  failure,
+  onRetry,
   isStreaming,
   streamingChunks,
   streamingTools,
   streamingCitations,
   onCiteClick,
   onStreamingCiteClick,
+  onSourceClick,
   onEditMessage,
 }: Props) {
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -51,9 +58,9 @@ export function MessageList({
       behavior: isStreaming ? "auto" : "smooth",
       block: "end",
     });
-  }, [messages.length, isStreaming, streamingChunks.length]);
+  }, [messages.length, isStreaming, streamingChunks.length, failure]);
 
-  if (!messages.length && !isStreaming) {
+  if (!messages.length && !isStreaming && !failure) {
     return (
       <div className="flex flex-1 items-center justify-center p-6">
         <p className="text-sm text-muted-foreground">
@@ -72,6 +79,7 @@ export function MessageList({
             key={m.id}
             message={m}
             onCiteClick={onCiteClick ? (i) => onCiteClick(m, i) : undefined}
+            onSourceClick={onSourceClick}
             // Only user-role messages get the edit affordance; the
             // MessageBubble itself short-circuits if the message is
             // assistant-role even when onEdit is provided.
@@ -82,12 +90,23 @@ export function MessageList({
             }
           />
         ))}
+        {failure && !isStreaming && (
+          <>
+            {!messages.some((message) => message.id === failure.requestId) && (
+              <div className="self-end max-w-full whitespace-pre-wrap break-words rounded-lg bg-muted px-3.5 py-2 text-base">
+                {failure.content}
+              </div>
+            )}
+            <ChatFailure creating={failure.creating} onRetry={() => onRetry?.()} />
+          </>
+        )}
         {isStreaming && (
           <StreamingBubble
             chunks={streamingChunks}
             toolEvents={streamingTools}
             citations={streamingCitations}
             onCiteClick={onStreamingCiteClick}
+            onSourceClick={onSourceClick}
           />
         )}
         <div ref={bottomRef} />
