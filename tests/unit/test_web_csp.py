@@ -33,3 +33,14 @@ def test_script_src_has_no_unsafe_sources() -> None:
     assert "'unsafe-inline'" not in script_src
     assert "'unsafe-eval'" not in script_src
     assert " * " not in f" {script_src} "
+
+
+def test_no_third_party_hosts_in_csp() -> None:
+    """The Drive folder browser replaced Google's Picker (SI-006), so the app
+    page loads no third-party scripts, connections or frames."""
+    nginx = (WEB / "nginx.conf").read_text()
+    csp = re.search(r'add_header Content-Security-Policy "([^"]+)"', nginx).group(1)
+
+    assert "https://" not in csp
+    assert "https://" not in re.search(r'set \$csp_script "([^"]+)"', nginx).group(1)
+    assert "frame-src 'none'" in csp

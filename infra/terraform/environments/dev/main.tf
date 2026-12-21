@@ -60,35 +60,15 @@ resource "google_project_service" "apis" {
     "cloudscheduler.googleapis.com",
     "servicenetworking.googleapis.com",
     "aiplatform.googleapis.com", # Vertex AI Gemini via service accounts
-    "apikeys.googleapis.com",    # Restricted browser key for Google Picker
     "iam.googleapis.com",
     "iamcredentials.googleapis.com",
     "compute.googleapis.com", # LB
     "iap.googleapis.com",     # IAP
     "drive.googleapis.com",   # Google Drive connector
-    "picker.googleapis.com",  # Google Picker UI
   ])
   project            = var.project_id
   service            = each.value
   disable_on_destroy = false
-}
-
-resource "google_apikeys_key" "google_drive_picker" {
-  project      = var.project_id
-  name         = "google-drive-picker"
-  display_name = "Tride Google Drive Picker"
-
-  restrictions {
-    browser_key_restrictions {
-      allowed_referrers = ["https://${local.effective_app_domain}/*"]
-    }
-
-    api_targets {
-      service = "picker.googleapis.com"
-    }
-  }
-
-  depends_on = [google_project_service.apis]
 }
 
 # --- Private network for Cloud Run -> Cloud SQL ---
@@ -527,7 +507,6 @@ locals {
     LOG_LEVEL                          = "INFO"
     JWT_COOKIE_SECURE                  = "true"
     GOOGLE_DRIVE_CLIENT_ID             = var.google_drive_client_id
-    GOOGLE_DRIVE_PICKER_API_KEY        = google_apikeys_key.google_drive_picker.key_string
     GOOGLE_DRIVE_SYNC_INTERVAL_MINUTES = tostring(var.google_drive_sync_interval_minutes)
     # Pins the first admin to a specific email during the open-register
     # window. Without this, anyone IAP admits could race to become admin.

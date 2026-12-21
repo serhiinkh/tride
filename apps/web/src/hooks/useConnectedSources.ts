@@ -1,4 +1,10 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  type InfiniteData,
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 
 import { filesAllKey } from "@/hooks/useFiles";
 import { fileRefreshInterval } from "@/lib/fileProcessing";
@@ -7,12 +13,9 @@ import {
   type ApiError,
   type ConnectedSource,
   type ConnectedSourceBrowser,
-  type ConnectorAuthorize,
   type GoogleDriveCreateSourcesInput,
-  type GoogleDriveExchangeCode,
-  type GoogleDriveExchangeCodeInput,
-  type GoogleDriveAuthorizeInput,
-  type GoogleDrivePickerConfig,
+  type GoogleDriveFolderPage,
+  type GoogleDriveFolderQuery,
 } from "@/lib/api";
 
 const connectedSourcesKey = (projectId: string) =>
@@ -62,29 +65,26 @@ export function useConnectedSourceItems(
   });
 }
 
-export function useAuthorizeGoogleDrive(projectId: string) {
-  return useMutation<ConnectorAuthorize, ApiError, GoogleDriveAuthorizeInput>({
-    mutationFn: (input) => api.connectedSources.authorizeGoogleDrive(projectId, input),
-  });
-}
-
-export function useGoogleDrivePickerConfig(projectId: string | undefined) {
-  return useQuery<GoogleDrivePickerConfig, ApiError>({
-    queryKey: [...connectedSourcesKey(projectId ?? ""), "google-drive-picker-config"],
-    queryFn: () => api.connectedSources.googleDrivePickerConfig(projectId!),
-    enabled: false,
-    staleTime: 10 * 60 * 1000,
-  });
-}
-
-export function useExchangeGoogleDriveCode(projectId: string) {
-  return useMutation<
-    GoogleDriveExchangeCode,
+export function useGoogleDriveFolders(
+  projectId: string,
+  query: Omit<GoogleDriveFolderQuery, "pageToken">,
+  enabled: boolean,
+) {
+  return useInfiniteQuery<
+    GoogleDriveFolderPage,
     ApiError,
-    GoogleDriveExchangeCodeInput
+    InfiniteData<GoogleDriveFolderPage>,
+    readonly unknown[],
+    string | null
   >({
-    mutationFn: (input) =>
-      api.connectedSources.exchangeGoogleDriveCode(projectId, input),
+    queryKey: [...connectedSourcesKey(projectId), "google-drive-folders", query],
+    queryFn: ({ pageParam }) =>
+      api.connectedSources.googleDriveFolders(projectId, { ...query, pageToken: pageParam }),
+    initialPageParam: null,
+    getNextPageParam: (last) => last.next_page_token,
+    enabled,
+    retry: false,
+    staleTime: 60 * 1000,
   });
 }
 

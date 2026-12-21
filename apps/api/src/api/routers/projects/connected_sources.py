@@ -5,11 +5,11 @@ import json
 import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import urlencode
 from uuid import UUID
 
 import jwt
-from fastapi import APIRouter, Cookie, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, Cookie, Depends, HTTPException, Query, status
 from fastapi.responses import RedirectResponse
 
 from api.auth.membership import MemberContext, require_project_member
@@ -24,13 +24,10 @@ from api.schemas import (
     ConnectedSourceFileEntryOut,
     ConnectedSourceItemOut,
     ConnectedSourceOut,
-    ConnectorAuthorizeOut,
     FileOut,
     GoogleDriveCreateSourcesRequest,
-    GoogleDriveExchangeCodeOut,
-    GoogleDriveExchangeCodeRequest,
-    GoogleDrivePickerConfigOut,
-    GoogleDriveAuthorizeRequest,
+    GoogleDriveFolderOut,
+    GoogleDriveFolderPageOut,
 )
 from api.services import (
     ConnectedSourceBrowserNotFoundError,
@@ -38,16 +35,15 @@ from api.services import (
 )
 from engine.config import get_settings
 from engine.connectors import GoogleDriveProvider
+from engine.connectors.google_drive import GoogleDriveAPIError
 from engine.connectors.crypto import decrypt_text, encrypt_text
 from engine.repositories import ProjectMemberRepository
 from engine.services import (
-    ConnectedSourceConfigurationError,
     ConnectedSourceDTO,
     ConnectedSourceItemNotFoundError,
     ConnectedSourceNotFoundError,
     ConnectedSourceOwnerRemovedError,
     ConnectedSourceService,
-    ConnectedSourceSyncError,
 )
 
 router = APIRouter(
@@ -65,6 +61,12 @@ callback_router = APIRouter(prefix="/v1/connectors", tags=["connected sources"])
 CONNECTOR_NONCE_COOKIE = "tride_connector_nonce"
 CONNECTOR_NONCE_PATH = "/v1/connectors"
 CONNECTOR_STATE_MINUTES = 20
+
+# Holds the user's Drive credentials (encrypted, signed, bound to user and
+# project) between the consent popup and the folder browser. Strict, HttpOnly
+# and scoped to project API routes, so scripts never see it.
+DRIVE_GRANT_COOKIE = "tride_drive_grant"
+DRIVE_GRANT_MINUTES = 20
 
 
 @router.get("", response_model=list[ConnectedSourceOut])
@@ -106,55 +108,65 @@ def list_connected_source_items(
     )
 
 
-@router.get("/google-drive/picker-config", response_model=GoogleDrivePickerConfigOut)
-def google_drive_picker_config(
-    _: MemberContext = Depends(require_project_member()),
-) -> GoogleDrivePickerConfigOut:
-    settings = get_settings()
-    missing = [
-        name
-        for name, value in (
-            ("GOOGLE_DRIVE_CLIENT_ID", settings.google_drive_client_id),
-            ("GOOGLE_DRIVE_PICKER_API_KEY", settings.google_drive_picker_api_key),
-            ("GCP_PROJECT_ID", settings.gcp_project_id),
-        )
-        if not value
-    ]
-    if missing:
-        raise HTTPException(
-            status.HTTP_500_INTERNAL_SERVER_ERROR,
-            f"Google Drive Picker is not configured: {', '.join(missing)}",
-        )
-    return GoogleDrivePickerConfigOut(
-        client_id=settings.google_drive_client_id,
-        api_key=settings.google_drive_picker_api_key,
-        app_id=settings.gcp_project_id,
-        scope="https://www.googleapis.com/auth/drive.readonly",
-    )
-
-
-@router.post("/google-drive/exchange-code", response_model=GoogleDriveExchangeCodeOut)
-def exchange_google_drive_code(
-    body: GoogleDriveExchangeCodeRequest,
+@router.get("/google-drive/connect", include_in_schema=False)
+def connect_google_drive(
     member: MemberContext = Depends(require_project_member()),
-) -> GoogleDriveExchangeCodeOut:
+) -> RedirectResponse:
+    """Start Google Drive consent in the popup the folder browser opened
+    (SI-006). Google returns to `/v1/connectors/google-drive/callback`."""
+    nonce = secrets.token_urlsafe(32)
+    state = _encode_state(
+        {"project_id": str(member.project_id), "user_id": str(member.user.id), "nonce": nonce}
+    )
     try:
-        credentials = GoogleDriveProvider().exchange_code(body.code, redirect_uri="postmessage")
-    except Exception as exc:
-        raise HTTPException(
-            status.HTTP_502_BAD_GATEWAY,
-            f"Google Drive authorization failed: {exc}",
+        url = GoogleDriveProvider().authorization_url(state=state)
+    except Exception:
+        return RedirectResponse(_done_url(member.project_id, "error", "not_configured"))
+    response = RedirectResponse(url, status_code=status.HTTP_302_FOUND)
+    response.set_cookie(
+        key=CONNECTOR_NONCE_COOKIE,
+        value=nonce,
+        max_age=CONNECTOR_STATE_MINUTES * 60,
+        httponly=True,
+        secure=get_settings().jwt_cookie_secure,
+        samesite="lax",
+        path=CONNECTOR_NONCE_PATH,
+    )
+    return response
+
+
+@router.get("/google-drive/folders", response_model=GoogleDriveFolderPageOut)
+def list_google_drive_folders(
+    location: str = Query(default="my_drive", max_length=32),
+    parent_id: str | None = Query(default=None, max_length=200),
+    q: str | None = Query(default=None, max_length=200),
+    page_token: str | None = Query(default=None, max_length=2000),
+    member: MemberContext = Depends(require_project_member()),
+    grant: str | None = Cookie(default=None, alias=DRIVE_GRANT_COOKIE),
+) -> GoogleDriveFolderPageOut:
+    """Folders for the in-app browser, read with the Drive access the user
+    just granted in the popup."""
+    credentials = _grant_credentials(grant, member)
+    try:
+        folders, next_page_token = GoogleDriveProvider().list_folders(
+            credentials=credentials,
+            location=location,
+            parent_id=parent_id or None,
+            query=q or None,
+            page_token=page_token or None,
         )
-    return GoogleDriveExchangeCodeOut(
-        access_token=str(credentials["access_token"]),
-        expires_at=credentials.get("expires_at"),
-        credential_token=_encode_credential_token(
-            {
-                "project_id": str(member.project_id),
-                "user_id": str(member.user.id),
-                "encrypted_credentials": encrypt_text(_json_dumps(credentials)),
-            }
-        ),
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc))
+    except GoogleDriveAPIError:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Google Drive could not be read.")
+    return GoogleDriveFolderPageOut(
+        folders=[
+            GoogleDriveFolderOut(
+                id=f.id, name=f.name, is_folder=f.is_folder, shared_drive=f.shared_drive
+            )
+            for f in folders
+        ],
+        next_page_token=next_page_token,
     )
 
 
@@ -163,14 +175,10 @@ def create_google_drive_sources(
     body: GoogleDriveCreateSourcesRequest,
     member: MemberContext = Depends(require_project_member()),
     sources: ConnectedSourceService = Depends(get_connected_source_service),
+    grant: str | None = Cookie(default=None, alias=DRIVE_GRANT_COOKIE),
 ) -> list[ConnectedSourceOut]:
+    credentials = _grant_credentials(grant, member)
     try:
-        payload = _decode_credential_token(body.credential_token)
-        project_id = UUID(str(payload["project_id"]))
-        user_id = UUID(str(payload["user_id"]))
-        if project_id != member.project_id or user_id != member.user.id:
-            raise ValueError("credential token does not match project or user")
-        credentials = _json_loads(decrypt_text(str(payload["encrypted_credentials"])))
         rows = sources.create_google_drive_sources(
             project_id=member.project_id,
             owner_user_id=member.user.id,
@@ -185,41 +193,6 @@ def create_google_drive_sources(
             f"Could not create Google Drive source: {exc}",
         )
     return [_to_out(dto) for dto in rows]
-
-
-@router.post("/google-drive/authorize", response_model=ConnectorAuthorizeOut)
-def authorize_google_drive(
-    body: GoogleDriveAuthorizeRequest,
-    response: Response,
-    member: MemberContext = Depends(require_project_member()),
-) -> ConnectorAuthorizeOut:
-    nonce = secrets.token_urlsafe(32)
-    state = _encode_state(
-        {
-            "project_id": str(member.project_id),
-            "user_id": str(member.user.id),
-            "root_external_id": body.folder_id,
-            "root_name": body.folder_name,
-            "nonce": nonce,
-        }
-    )
-    try:
-        url = GoogleDriveProvider().authorization_url(state=state)
-    except Exception as exc:
-        raise HTTPException(
-            status.HTTP_500_INTERNAL_SERVER_ERROR,
-            f"Google Drive connector is not configured: {exc}",
-        )
-    response.set_cookie(
-        key=CONNECTOR_NONCE_COOKIE,
-        value=nonce,
-        max_age=CONNECTOR_STATE_MINUTES * 60,
-        httponly=True,
-        secure=get_settings().jwt_cookie_secure,
-        samesite="lax",
-        path=CONNECTOR_NONCE_PATH,
-    )
-    return ConnectorAuthorizeOut(authorization_url=url)
 
 
 @router.post("/{source_id}/sync", response_model=ConnectedSourceOut)
@@ -295,59 +268,81 @@ def google_drive_callback(
     state: str | None = Query(default=None),
     error: str | None = Query(default=None),
     nonce_cookie: str | None = Cookie(default=None, alias=CONNECTOR_NONCE_COOKIE),
-    sources: ConnectedSourceService = Depends(get_connected_source_service),
     members: ProjectMemberRepository = Depends(get_project_member_repository),
 ) -> RedirectResponse:
-    settings = get_settings()
-    settings_url = f"{settings.web_base_url.rstrip('/')}/projects"
-    if error:
-        return RedirectResponse(f"{settings_url}?connector_error={quote(error, safe='')}")
-    if not code or not state:
-        return RedirectResponse(f"{settings_url}?connector_error=missing_oauth_response")
-
+    """Finish consent in the popup. The Drive credentials go into a short-lived
+    HttpOnly grant cookie that the folder browser's requests carry, and the
+    popup lands on a page that notifies the app and closes."""
     try:
-        payload = _decode_state(state)
+        payload = _decode_state(state or "")
         project_id = UUID(str(payload["project_id"]))
         user_id = UUID(str(payload["user_id"]))
-        root_external_id = str(payload["root_external_id"])
-        root_name = payload.get("root_name")
         state_nonce = str(payload["nonce"])
     except Exception:
-        return _clear_nonce(RedirectResponse(f"{settings_url}?connector_error=invalid_state"))
-
-    if not nonce_cookie or not hmac.compare_digest(nonce_cookie, state_nonce):
-        return _clear_nonce(RedirectResponse(f"{settings_url}?connector_error=invalid_state"))
-
+        return _clear_nonce(RedirectResponse(_done_url(None, "error", "invalid_state")))
+    if error:
+        reason = "cancelled" if error == "access_denied" else "denied"
+        return _clear_nonce(RedirectResponse(_done_url(project_id, "error", reason)))
+    if not code or not nonce_cookie or not hmac.compare_digest(nonce_cookie, state_nonce):
+        return _clear_nonce(RedirectResponse(_done_url(project_id, "error", "invalid_state")))
     if members.find(project_id, user_id) is None:
-        return _clear_nonce(RedirectResponse(f"{settings_url}?connector_error=project_not_found"))
-
+        return _clear_nonce(RedirectResponse(_done_url(project_id, "error", "not_member")))
     try:
         credentials = GoogleDriveProvider().exchange_code(code)
-        sources.create_google_drive_source(
-            project_id=project_id,
-            owner_user_id=user_id,
-            root_external_id=root_external_id,
-            root_name=str(root_name) if root_name else None,
-            credentials=credentials,
-        )
-    except (
-        ConnectedSourceConfigurationError,
-        ConnectedSourceSyncError,
-        Exception,
-    ):
-        return _clear_nonce(
-            RedirectResponse(
-                f"{settings.web_base_url.rstrip('/')}/projects/{project_id}/settings/sources"
-                "?connector_error=google_drive"
-            )
-        )
+    except Exception:
+        return _clear_nonce(RedirectResponse(_done_url(project_id, "error", "exchange_failed")))
 
-    return _clear_nonce(
-        RedirectResponse(
-            f"{settings.web_base_url.rstrip('/')}/projects/{project_id}/settings/sources"
-            "?connected_source=google_drive"
-        )
+    grant = _encode_credential_token(
+        {
+            "project_id": str(project_id),
+            "user_id": str(user_id),
+            "encrypted_credentials": encrypt_text(_json_dumps(credentials)),
+        }
     )
+    response = RedirectResponse(_done_url(project_id, "connected"))
+    response.set_cookie(
+        key=DRIVE_GRANT_COOKIE,
+        value=grant,
+        max_age=DRIVE_GRANT_MINUTES * 60,
+        httponly=True,
+        secure=get_settings().jwt_cookie_secure,
+        samesite="strict",
+        path=_grant_cookie_path(project_id),
+    )
+    return _clear_nonce(response)
+
+
+def _done_url(project_id: UUID | None, outcome: str, reason: str | None = None) -> str:
+    """The popup's landing page in the web app (`/connectors/google-drive/done`)."""
+    params = {"status": outcome}
+    if project_id is not None:
+        params["project"] = str(project_id)
+    if reason:
+        params["reason"] = reason
+    return f"/connectors/google-drive/done?{urlencode(params)}"
+
+
+def _grant_cookie_path(project_id: UUID) -> str:
+    """All project routes: the browser may address the project by ID or by
+    slug. The grant itself is bound to one project and user."""
+    return "/v1/projects"
+
+
+def _grant_credentials(grant: str | None, member: MemberContext) -> dict[str, Any]:
+    """Drive credentials from the grant cookie, bound to this user and project.
+    401 tells the browser to open the consent popup again."""
+    try:
+        payload = _decode_credential_token(grant or "")
+        if (
+            UUID(str(payload["project_id"])) != member.project_id
+            or UUID(str(payload["user_id"])) != member.user.id
+        ):
+            raise ValueError("grant belongs to another user or project")
+        return _json_loads(decrypt_text(str(payload["encrypted_credentials"])))
+    except Exception:
+        raise HTTPException(
+            status.HTTP_401_UNAUTHORIZED, "Google Drive access is needed. Connect again."
+        )
 
 
 def _clear_nonce(response: RedirectResponse) -> RedirectResponse:

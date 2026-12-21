@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -34,6 +36,24 @@ _EXPORTS: dict[str, tuple[str, str]] = {
     ),
     "application/vnd.google-apps.drawing": ("image/png", ".png"),
 }
+
+
+# Where the in-app folder browser lists folders from (SI-006).
+BROWSE_LOCATIONS = ("my_drive", "shared_with_me", "shared_drives")
+_DRIVE_ID = re.compile(r"^[A-Za-z0-9_-]{1,200}$")
+_BROWSE_PAGE_SIZE = 100
+
+
+@dataclass(frozen=True)
+class DriveFolderEntry:
+    """An entry shown in the browser. Only folders can be connected; files are
+    listed inside folders so people recognise them. A shared drive is listed as
+    a folder whose ID is the drive ID, which Drive also accepts as its root."""
+
+    id: str
+    name: str
+    shared_drive: bool = False
+    is_folder: bool = True
 
 
 class GoogleDriveConfigurationError(RuntimeError):
@@ -87,6 +107,79 @@ class GoogleDriveProvider:
         )
         data = self._json_or_error(response, "exchange Google Drive OAuth code")
         return self._with_expiry(data)
+
+    def list_folders(
+        self,
+        *,
+        credentials: dict[str, Any],
+        location: str = "my_drive",
+        parent_id: str | None = None,
+        query: str | None = None,
+        page_token: str | None = None,
+    ) -> tuple[list[DriveFolderEntry], str | None]:
+        """List folders for the in-app browser: inside `parent_id`, at the top
+        of a location, or matching `query` by name anywhere."""
+        if location not in BROWSE_LOCATIONS:
+            raise ValueError(f"unknown location: {location}")
+        if parent_id is not None and not _DRIVE_ID.match(parent_id):
+            raise ValueError("invalid folder id")
+        credentials = self._fresh_credentials(credentials)
+        if location == "shared_drives" and parent_id is None and not query:
+            return self._list_shared_drives(credentials, page_token)
+
+        folder_filter = f"mimeType = '{GOOGLE_FOLDER_MIME_TYPE}' and trashed = false"
+        params: dict[str, Any] = {
+            "fields": "nextPageToken,files(id,name,mimeType)",
+            "pageSize": _BROWSE_PAGE_SIZE,
+            "pageToken": page_token,
+            "orderBy": "folder,name_natural",
+            "supportsAllDrives": "true",
+            "includeItemsFromAllDrives": "true",
+            "corpora": "allDrives",
+        }
+        if query:
+            params["q"] = f"name contains '{_escape_query(query.strip())}' and {folder_filter}"
+        elif parent_id is not None:
+            # Inside a folder: files too, so the contents are recognisable.
+            params["q"] = f"'{parent_id}' in parents and trashed = false"
+        elif location == "shared_with_me":
+            params["q"] = f"sharedWithMe = true and {folder_filter}"
+            params["corpora"] = "user"
+        else:
+            params["q"] = "'root' in parents and trashed = false"
+            params["corpora"] = "user"
+        response = self._client.get(
+            f"{_DRIVE_URL}/files", headers=self._headers(credentials), params=params
+        )
+        payload = self._json_or_error(response, "list Google Drive folders")
+        folders = [
+            DriveFolderEntry(
+                id=str(item["id"]),
+                name=str(item.get("name") or item["id"]),
+                is_folder=item.get("mimeType") == GOOGLE_FOLDER_MIME_TYPE,
+            )
+            for item in payload.get("files", [])
+        ]
+        return folders, payload.get("nextPageToken")
+
+    def _list_shared_drives(
+        self, credentials: dict[str, Any], page_token: str | None
+    ) -> tuple[list[DriveFolderEntry], str | None]:
+        response = self._client.get(
+            f"{_DRIVE_URL}/drives",
+            headers=self._headers(credentials),
+            params={
+                "fields": "nextPageToken,drives(id,name)",
+                "pageSize": _BROWSE_PAGE_SIZE,
+                "pageToken": page_token,
+            },
+        )
+        payload = self._json_or_error(response, "list Google shared drives")
+        drives = [
+            DriveFolderEntry(id=str(d["id"]), name=str(d.get("name") or d["id"]), shared_drive=True)
+            for d in payload.get("drives", [])
+        ]
+        return drives, payload.get("nextPageToken")
 
     def list_items(
         self, *, credentials: dict[str, Any], root_external_id: str
@@ -263,7 +356,8 @@ class GoogleDriveProvider:
         configured = self._settings.google_drive_redirect_uri
         if configured:
             return configured
-        return f"{self._settings.api_base_url.rstrip('/')}/v1/connectors/google-drive/callback"
+        # Through the web origin, so the popup's cookies are the app's cookies.
+        return f"{self._settings.web_base_url.rstrip('/')}/v1/connectors/google-drive/callback"
 
     @staticmethod
     def _require(value: str, name: str) -> str:
@@ -292,6 +386,11 @@ class GoogleDriveProvider:
                 datetime.now(timezone.utc) + timedelta(seconds=int(data["expires_in"]))
             ).timestamp(),
         }
+
+
+def _escape_query(value: str) -> str:
+    """Escape a value for a single-quoted Drive query string."""
+    return value.replace("\\", "\\\\").replace("'", "\\'")[:200]
 
 
 def _join_display_path(parent: str, child: str) -> str:

@@ -1,5 +1,6 @@
 """The Google Drive consent round trip must finish in the browser that started
-it (security review S-3, OAuth CSRF)."""
+it (security review S-3, OAuth CSRF), and the Drive access it yields stays in
+an HttpOnly cookie bound to that user and project (SI-006)."""
 
 from __future__ import annotations
 
@@ -9,78 +10,103 @@ from urllib.parse import parse_qs, urlparse
 from uuid import UUID, uuid4
 
 import pytest
-from fastapi import Response
+from fastapi import HTTPException
 
 import api.routers.projects.connected_sources as connectors
 from api.auth.membership import MemberContext, Role
-from api.schemas import GoogleDriveAuthorizeRequest
 from engine.dto import UserDTO
 
 
-def test_authorize_sets_lax_nonce_cookie_matching_state(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_connect_redirects_to_google_with_lax_nonce_cookie(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     monkeypatch.setattr(connectors, "GoogleDriveProvider", FakeDriveProvider)
-    response = Response()
+    member = _member(uuid4())
 
-    out = connectors.authorize_google_drive(
-        body=GoogleDriveAuthorizeRequest(folder_id="folder-1"),
-        response=response,
-        member=_member(uuid4()),
-    )
+    response = connectors.connect_google_drive(member=member)
 
-    cookie = _set_cookie(response)
-    state = parse_qs(urlparse(out.authorization_url).query)["state"][0]
-    assert cookie.value == connectors._decode_state(state)["nonce"]
+    assert response.status_code == 302
+    state = parse_qs(urlparse(response.headers["location"]).query)["state"][0]
+    payload = connectors._decode_state(state)
+    cookie = _cookies(response)[connectors.CONNECTOR_NONCE_COOKIE]
+    assert cookie.value == payload["nonce"]
+    assert payload["project_id"] == str(member.project_id)
+    assert payload["user_id"] == str(member.user.id)
     assert cookie["samesite"].lower() == "lax"
     assert cookie["httponly"]
     assert cookie["path"] == connectors.CONNECTOR_NONCE_PATH
 
 
 def test_callback_without_nonce_cookie_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
-    sources, response = _callback(monkeypatch, cookie=None)
+    response = _callback(monkeypatch, cookie=None)
 
-    assert "connector_error=invalid_state" in response.headers["location"]
-    assert sources.created == []
+    assert _done(response) == ("error", "invalid_state")
+    assert connectors.DRIVE_GRANT_COOKIE not in _cookies(response)
 
 
 def test_callback_with_another_browsers_nonce_is_rejected(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    sources, response = _callback(monkeypatch, cookie="victims-own-nonce")
+    response = _callback(monkeypatch, cookie="victims-own-nonce")
 
-    assert "connector_error=invalid_state" in response.headers["location"]
-    assert sources.created == []
+    assert _done(response) == ("error", "invalid_state")
+    assert connectors.DRIVE_GRANT_COOKIE not in _cookies(response)
 
 
 def test_callback_with_state_missing_nonce_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
-    sources, response = _callback(monkeypatch, cookie="n-1", state_nonce=None)
+    response = _callback(monkeypatch, cookie="n-1", state_nonce=None)
 
-    assert "connector_error=invalid_state" in response.headers["location"]
-    assert sources.created == []
+    assert _done(response) == ("error", "invalid_state")
 
 
-def test_callback_from_initiating_browser_connects_and_clears_nonce(
+def test_callback_for_non_member_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
+    response = _callback(monkeypatch, cookie="n-1", member=False)
+
+    assert _done(response) == ("error", "not_member")
+    assert connectors.DRIVE_GRANT_COOKIE not in _cookies(response)
+
+
+def test_callback_cancelled_at_google(monkeypatch: pytest.MonkeyPatch) -> None:
+    response = _callback(monkeypatch, cookie="n-1", error="access_denied")
+
+    assert _done(response) == ("error", "cancelled")
+
+
+def test_callback_from_initiating_browser_sets_strict_grant_cookie(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    sources, response = _callback(monkeypatch, cookie="n-1")
+    project_id = uuid4()
+    response = _callback(monkeypatch, cookie="n-1", project_id=project_id)
 
-    assert "connected_source=google_drive" in response.headers["location"]
-    assert len(sources.created) == 1
-    cleared = _set_cookie(response)
-    assert cleared.key == connectors.CONNECTOR_NONCE_COOKIE
-    assert cleared["max-age"] == "0"
+    assert _done(response) == ("connected", None)
+    cookies = _cookies(response)
+    grant = cookies[connectors.DRIVE_GRANT_COOKIE]
+    assert grant["httponly"]
+    assert grant["samesite"].lower() == "strict"
+    assert grant["path"] == "/v1/projects"
+    assert "refresh-secret" not in grant.value
+    assert cookies[connectors.CONNECTOR_NONCE_COOKIE]["max-age"] == "0"
 
 
-def test_callback_error_param_is_url_encoded() -> None:
-    response = connectors.google_drive_callback(
-        code=None,
-        state=None,
-        error="denied&admin=1",
-        nonce_cookie=None,
-        sources=FakeSources(),
-        members=FakeMembers(member=True),
-    )
+def test_grant_is_bound_to_user_and_project(monkeypatch: pytest.MonkeyPatch) -> None:
+    project_id, user_id = uuid4(), uuid4()
+    response = _callback(monkeypatch, cookie="n-1", project_id=project_id, user_id=user_id)
+    grant = _cookies(response)[connectors.DRIVE_GRANT_COOKIE].value
 
-    assert "connector_error=denied%26admin%3D1" in response.headers["location"]
+    owner = _member(project_id, user_id=user_id)
+    assert connectors._grant_credentials(grant, owner)["refresh_token"] == "refresh-secret"
+
+    for other in (_member(project_id), _member(uuid4(), user_id=user_id)):
+        with pytest.raises(HTTPException) as exc:
+            connectors._grant_credentials(grant, other)
+        assert exc.value.status_code == 401
+
+
+def test_folders_without_grant_ask_to_connect_again() -> None:
+    with pytest.raises(HTTPException) as exc:
+        connectors.list_google_drive_folders(member=_member(uuid4()), grant=None)
+
+    assert exc.value.status_code == 401
 
 
 # --- helpers ---
@@ -91,38 +117,42 @@ def _callback(
     *,
     cookie: str | None,
     state_nonce: str | None = "n-1",
+    member: bool = True,
+    error: str | None = None,
+    project_id: UUID | None = None,
+    user_id: UUID | None = None,
 ):
     monkeypatch.setattr(connectors, "GoogleDriveProvider", FakeDriveProvider)
-    payload = {
-        "project_id": str(uuid4()),
-        "user_id": str(uuid4()),
-        "root_external_id": "folder-1",
-        "root_name": "Docs",
-    }
+    payload = {"project_id": str(project_id or uuid4()), "user_id": str(user_id or uuid4())}
     if state_nonce is not None:
         payload["nonce"] = state_nonce
-    sources = FakeSources()
-    response = connectors.google_drive_callback(
+    return connectors.google_drive_callback(
         code="auth-code",
         state=connectors._encode_state(payload),
-        error=None,
+        error=error,
         nonce_cookie=cookie,
-        sources=sources,
-        members=FakeMembers(member=True),
+        members=FakeMembers(member=member),
     )
-    return sources, response
 
 
-def _set_cookie(response: Response):
+def _done(response) -> tuple[str, str | None]:
+    url = urlparse(response.headers["location"])
+    assert url.path == "/connectors/google-drive/done"
+    params = parse_qs(url.query)
+    return params["status"][0], params.get("reason", [None])[0]
+
+
+def _cookies(response) -> dict:
     jar = SimpleCookie()
-    jar.load(response.headers["set-cookie"])
-    return jar[connectors.CONNECTOR_NONCE_COOKIE]
+    for header in response.headers.getlist("set-cookie"):
+        jar.load(header)
+    return dict(jar)
 
 
-def _member(project_id: UUID) -> MemberContext:
+def _member(project_id: UUID, *, user_id: UUID | None = None) -> MemberContext:
     return MemberContext(
         user=UserDTO(
-            id=uuid4(),
+            id=user_id or uuid4(),
             email="member@example.com",
             name="Member",
             is_admin=False,
@@ -138,15 +168,7 @@ class FakeDriveProvider:
         return f"https://accounts.example.com/o/oauth2/auth?state={state}"
 
     def exchange_code(self, code: str) -> dict[str, str]:
-        return {"refresh_token": "r"}
-
-
-class FakeSources:
-    def __init__(self) -> None:
-        self.created: list[dict] = []
-
-    def create_google_drive_source(self, **kwargs) -> None:
-        self.created.append(kwargs)
+        return {"access_token": "a", "refresh_token": "refresh-secret"}
 
 
 class FakeMembers:
