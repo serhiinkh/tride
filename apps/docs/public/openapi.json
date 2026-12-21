@@ -5753,7 +5753,7 @@
     },
     "/v1/projects/{project_id}/members/{member_user_id}/resend-invite": {
       "post": {
-        "description": "Issue a fresh activation token for a still-pending member and return\nthe new URL. Use case: admin closed the original invite toast and needs\nthe link again.",
+        "description": "Issue a fresh activation token for a still-pending member and return\nthe new URL. Use case: admin closed the original invite toast and needs\nthe link again.\n\nAdmin only: the URL lets whoever holds it set the account's password, so\nproject owners must not be able to mint one for an arbitrary pending user.",
         "operationId": "resend_invite_v1_projects__project_id__members__member_user_id__resend_invite_post",
         "parameters": [
           {

@@ -56,6 +56,16 @@ def create_app() -> FastAPI:
         return {"status": "ok"}
 
     @app.middleware("http")
+    async def security_headers_middleware(request: Request, call_next):
+        response = await call_next(request)
+        # API responses are JSON or file downloads, never meant to be sniffed
+        # into another type or framed (security review S-8).
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        return response
+
+    @app.middleware("http")
     async def trace_context_middleware(request: Request, call_next):
         bind_trace_context(parse_cloud_trace_context(request.headers.get("x-cloud-trace-context")))
         try:

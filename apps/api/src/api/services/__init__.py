@@ -35,6 +35,7 @@ from api.services.knowledge_review_service import (
     KnowledgeReviewService,
 )
 from api.services.project_service import (
+    AccountCreationNotAllowedError,
     CannotRemoveLastOwnerError,
     InvalidProjectSlugError,
     MemberAlreadyExistsError,
@@ -57,6 +58,7 @@ from api.services.search_service import (
 )
 
 __all__ = [
+    "AccountCreationNotAllowedError",
     "AuthService",
     "CannotRemoveLastOwnerError",
     "ChatNotFoundError",

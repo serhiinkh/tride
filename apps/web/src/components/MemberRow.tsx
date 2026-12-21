@@ -24,9 +24,11 @@ type Props = {
   currentUserId: string | undefined;
   /** Caller is owner; only owners see remove + resend actions. */
   canRemove: boolean;
+  /** Caller is a Tride admin. Only admins can issue new invitation links. */
+  canResend: boolean;
 };
 
-export function MemberRow({ projectId, member, currentUserId, canRemove }: Props) {
+export function MemberRow({ projectId, member, currentUserId, canRemove, canResend }: Props) {
   const remove = useRemoveMember(projectId);
   const resend = useResendInvite(projectId);
   const [inviteUrl, setInviteUrl] = useState<string | null>(null);
@@ -54,7 +56,8 @@ export function MemberRow({ projectId, member, currentUserId, canRemove }: Props
     });
 
   // Only render an actions menu if there's at least one available action.
-  const showMenu = canRemove && (!isYou || member.is_pending);
+  const showResend = canResend && member.is_pending;
+  const showMenu = canRemove && (!isYou || showResend);
 
   return (
     <div className="flex items-center gap-3 border-b border-border px-4 py-3 last:border-b-0">
@@ -107,7 +110,7 @@ export function MemberRow({ projectId, member, currentUserId, canRemove }: Props
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-52">
-              {member.is_pending && (
+              {showResend && (
                 <DropdownMenuItem
                   onSelect={onResend}
                   disabled={resend.isPending}
@@ -116,7 +119,7 @@ export function MemberRow({ projectId, member, currentUserId, canRemove }: Props
                   Resend invite link
                 </DropdownMenuItem>
               )}
-              {member.is_pending && !isYou && <DropdownMenuSeparator />}
+              {showResend && !isYou && <DropdownMenuSeparator />}
               {!isYou && (
                 <DropdownMenuItem
                   onSelect={onRemove}

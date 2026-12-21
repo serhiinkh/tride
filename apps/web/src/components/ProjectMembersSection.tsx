@@ -51,6 +51,7 @@ export function ProjectMembersSection() {
               member={member}
               currentUserId={user?.id}
               canRemove={canManage}
+              canResend={canManage && !!user?.is_admin}
             />
           ))}
         </Card>

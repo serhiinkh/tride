@@ -10,7 +10,7 @@ services:
       # DATABASE_URL in .env — single source of truth, see docs/PORTS.md).
       # Default 15432 if .env / Makefile aren't in play (e.g. someone
       # running `docker compose up` directly).
-      - "${POSTGRES_PORT:-15432}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-15432}:5432"
     volumes:
       - pg_data:/var/lib/postgresql/data
     healthcheck:
@@ -23,7 +23,7 @@ services:
     image: redis:7-alpine
     ports:
       # Host port from REDIS_PORT (derived from REDIS_URL by Makefile).
-      - "${REDIS_PORT:-16379}:6379"
+      - "127.0.0.1:${REDIS_PORT:-16379}:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -40,7 +40,7 @@ services:
       LOG_FORMAT: ${LOG_FORMAT:-text}
     ports:
       # Host port from PARSE_PORT (derived from PARSE_SERVICE_URL by Makefile).
-      - "${PARSE_PORT:-18081}:8080"
+      - "127.0.0.1:${PARSE_PORT:-18081}:8080"
     volumes:
       - ./data/files:/opt/app-root/src/data/files
     healthcheck:
