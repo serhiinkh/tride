@@ -1,12 +1,19 @@
 from __future__ import annotations
 
+from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from typing import Any
 from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from api.dto.usage import ModelUsageDTO, UsageReportDTO, UsageMetricsDTO, UsageProjectDTO
+from api.dto.usage import (
+    ActivityUsageDTO,
+    ModelUsageDTO,
+    UsageReportDTO,
+    UsageMetricsDTO,
+    UsageProjectDTO,
+)
 from api.repositories.usage_repository import UsageRepository
 
 
@@ -28,25 +35,79 @@ class UsageService:
             dict(row)
             for row in self._usage.aggregate(project_id, start, end, unattributed=unattributed)
         ]
-        count_fields = (
-            "request_count",
-            "successful_count",
-            "failed_count",
-            "cancelled_count",
-            "usage_available_count",
-            "cost_available_count",
-            "duration_ms_sum",
+        by_model: dict[tuple[str, ...], list[dict[str, Any]]] = defaultdict(list)
+        by_activity: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        for row in rows:
+            by_model[tuple(row[name] for name in ("provider", "model", "route", "kind"))].append(
+                row
+            )
+            by_activity[_activity(row["operation"])].append(row)
+        models = [
+            ModelUsageDTO(
+                provider=key[0],
+                model=key[1],
+                route=key[2],
+                kind=key[3],
+                **_metrics(_sum(group)),
+            )
+            for key, group in by_model.items()
+        ]
+        models.sort(
+            key=lambda model: (
+                -model.request_count,
+                model.provider,
+                model.model,
+                model.route,
+                model.kind,
+            )
         )
-        totals: dict[str, Any] = {name: sum(row[name] for row in rows) for name in count_fields}
-        for name in ("input_tokens", "output_tokens", "total_tokens", "estimated_cost_usd"):
-            known = [row[name] for row in rows if row[name] is not None]
-            totals[name] = sum(known) if known else None
         return UsageReportDTO(
             period_start=start,
             period_end=end,
-            totals=UsageMetricsDTO(**_metrics(totals)),
-            models=[ModelUsageDTO(**_metrics(row)) for row in rows],
+            totals=UsageMetricsDTO(**_metrics(_sum(rows))),
+            models=models,
+            activities=[
+                ActivityUsageDTO(activity=activity, **_metrics(_sum(by_activity[activity])))
+                for activity in dict.fromkeys([*_ACTIVITIES.values(), "other"])
+                if by_activity[activity]
+            ],
         )
+
+
+_ACTIVITIES = {
+    "chat.synthesize": "answer_generation",
+    "search.answer": "answer_generation",
+    "chat.plan": "answer_planning",
+    "search.embed": "search_embeddings",
+    "search.rewrite": "search_rewrite",
+    "document.embed": "document_embeddings",
+    "document.summarize": "document_summaries",
+    "project.brief": "project_introductions",
+}
+
+
+def _activity(operation: str) -> str:
+    return _ACTIVITIES.get(operation, "other")
+
+
+def _sum(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    count_fields = (
+        "request_count",
+        "successful_count",
+        "failed_count",
+        "cancelled_count",
+        "usage_available_count",
+        "cost_available_count",
+        "cost_missing_usage_count",
+        "cost_missing_pricing_count",
+        "cost_failed_request_count",
+        "duration_ms_sum",
+    )
+    totals: dict[str, Any] = {name: sum(row[name] for row in rows) for name in count_fields}
+    for name in ("input_tokens", "output_tokens", "total_tokens", "estimated_cost_usd"):
+        known = [row[name] for row in rows if row[name] is not None]
+        totals[name] = sum(known) if known else None
+    return totals
 
 
 def _metrics(row: dict[str, Any]) -> dict[str, Any]:

@@ -250,6 +250,9 @@ export type UsageMetrics = {
   cancelled_count: number;
   usage_available_count: number;
   cost_available_count: number;
+  cost_missing_usage_count: number;
+  cost_missing_pricing_count: number;
+  cost_failed_request_count: number;
   total_tokens: number | null;
   input_tokens: number | null;
   output_tokens: number | null;
@@ -261,6 +264,7 @@ export type UsageReport = {
   period_start: string;
   period_end: string;
   totals: UsageMetrics;
+  activities: Array<UsageMetrics & { activity: "answer_generation" | "answer_planning" | "search_embeddings" | "search_rewrite" | "document_embeddings" | "document_summaries" | "project_introductions" | "other" }>;
   models: Array<UsageMetrics & {
     provider: string;
     model: string;

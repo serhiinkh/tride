@@ -135,6 +135,107 @@ def test_empty_summary_has_no_invented_usage_or_cost(session):
     assert result.totals.estimated_cost_usd is None
     assert result.totals.avg_latency_ms is None
     assert result.period_end - result.period_start == timedelta(days=7)
+    assert result.activities == []
+
+
+def test_activity_groups_preserve_attempts_partial_costs_and_model_totals(session):
+    project = uuid4()
+    _record(session, project, operation="chat.plan", duration_ms=1000)
+    _record(
+        session,
+        project,
+        operation="chat.synthesize",
+        status="error",
+        duration_ms=3000,
+        total_tokens=None,
+        input_tokens=None,
+        output_tokens=None,
+        estimated_cost_usd=None,
+    )
+    _record(session, project, operation="document.summarize", duration_ms=500)
+    _record(
+        session,
+        project,
+        operation="document.embed",
+        kind="embedding",
+        model="embed-model",
+        duration_ms=2000,
+        total_tokens=None,
+        input_tokens=None,
+        output_tokens=None,
+        estimated_cost_usd=None,
+    )
+    _record(session, project, operation="project.brief", duration_ms=1500)
+    _record(
+        session,
+        project,
+        operation="chat.future",
+        status="cancelled",
+        duration_ms=1000,
+        total_tokens=None,
+        input_tokens=None,
+        output_tokens=None,
+        estimated_cost_usd=None,
+    )
+
+    report = UsageService(session).get(project, 7)
+    groups = {item.activity: item for item in report.activities}
+    assert {name: item.request_count for name, item in groups.items()} == {
+        "answer_generation": 1,
+        "answer_planning": 1,
+        "document_embeddings": 1,
+        "document_summaries": 1,
+        "project_introductions": 1,
+        "other": 1,
+    }
+    assert groups["answer_generation"].failed_count == 1
+    assert groups["answer_generation"].estimated_cost_usd is None
+    assert groups["document_embeddings"].estimated_cost_usd is None
+    assert groups["other"].cancelled_count == 1
+    assert groups["answer_planning"].avg_latency_ms == 1000
+    assert groups["document_embeddings"].avg_latency_ms == 2000
+    assert groups["document_summaries"].avg_latency_ms == 500
+    assert report.totals.cost_missing_usage_count == 1
+    assert report.totals.cost_missing_pricing_count == 0
+    assert report.totals.cost_failed_request_count == 2
+    assert sum(item.request_count for item in report.activities) == report.totals.request_count == 6
+    assert (
+        sum(item.cost_available_count for item in report.activities)
+        == report.totals.cost_available_count
+        == 3
+    )
+    assert (
+        sum(
+            item.estimated_cost_usd
+            for item in report.activities
+            if item.estimated_cost_usd is not None
+        )
+        == report.totals.estimated_cost_usd
+        == Decimal("0.0003703701")
+    )
+    assert len(report.models) == 2
+    shared = next(item for item in report.models if item.model == "test-model")
+    assert shared.request_count == 5
+    assert shared.avg_latency_ms == 1400
+    assert shared.total_tokens == 360
+    assert shared.usage_available_count == 3
+
+
+@pytest.mark.parametrize(
+    "operation, activity",
+    [
+        ("search.embed", "search_embeddings"),
+        ("search.rewrite", "search_rewrite"),
+        ("search.answer", "answer_generation"),
+    ],
+)
+def test_search_requests_have_separate_activities(session, operation, activity):
+    project = uuid4()
+    _record(session, project, operation=operation)
+    report = UsageService(session).get(project, 7)
+    assert report.activities[0].request_count == 1
+    assert report.activities[0].activity == activity
+    assert len(report.activities) == 1
 
 
 def test_admin_default_includes_all_projects_and_unattributed_usage(session):
@@ -157,6 +258,40 @@ def test_admin_default_includes_all_projects_and_unattributed_usage(session):
             client.get(f"/v1/admin/usage?project_id={uuid4()}").json()["totals"]["request_count"]
             == 0
         )
+
+
+def test_missing_cost_reasons_are_disjoint_and_preserve_known_zero(session):
+    project = uuid4()
+    _record(session, project, estimated_cost_usd=None)
+    _record(session, project, input_tokens=None, total_tokens=None, estimated_cost_usd=None)
+    _record(session, project, status="error", estimated_cost_usd=None)
+    _record(
+        session,
+        project,
+        status="cancelled",
+        input_tokens=None,
+        output_tokens=None,
+        total_tokens=None,
+        estimated_cost_usd=None,
+    )
+    _record(
+        session,
+        project,
+        input_tokens=0,
+        output_tokens=0,
+        total_tokens=0,
+        estimated_cost_usd=Decimal("0"),
+    )
+
+    report = UsageService(session).get(project, 7)
+    for metrics in (report.totals, report.models[0], report.activities[0]):
+        assert metrics.request_count == 5
+        assert metrics.estimated_cost_usd == 0
+        assert metrics.cost_available_count == 1
+        assert metrics.cost_missing_usage_count == 1
+        assert metrics.cost_missing_pricing_count == 1
+        assert metrics.cost_failed_request_count == 2
+        assert metrics.usage_available_count == 3
 
 
 @pytest.mark.parametrize("query", ["days=0", "days=91", "days=invalid", "project_id=invalid"])
