@@ -160,6 +160,7 @@ class ProjectService:
         email: str,
         role: str = "member",
         can_create_accounts: bool = False,
+        sign_in_invites: bool = False,
     ) -> tuple[ProjectMemberDTO, str | None]:
         """Add `email` to the project. If no user has that email, an invitation
         is created on the fly and the new user is added with `password_hash IS
@@ -168,9 +169,24 @@ class ProjectService:
         Returns `(member_dto, activation_token)` — `activation_token` is the
         raw token for a freshly-created pending user, or None if the user
         already existed (no token to surface).
+
+        Who may create the pending user (security review S-4 stopgap and decision D-041):
+        - with provider sign-in configured (`sign_in_invites`), any owner; the
+          pending user has no link, and only a sign-in with that verified
+          email activates it;
+        - otherwise only admins (`can_create_accounts`), who get an activation
+          link to hand over.
         """
         user = self._users.find_by_email(email)
+        if user is None:
+            same_email = self._users.find_all_by_email_ci(email)
+            if len(same_email) == 1:
+                user = same_email[0]
         activation_token: str | None = None
+        if user is None and sign_in_invites:
+            invited = AuthService(self._session).invite_for_sign_in(email=email)
+            user = self._users.find_by_id(invited.id)
+            assert user is not None
         if user is None:
             if not can_create_accounts:
                 raise AccountCreationNotAllowedError(email)

@@ -2,6 +2,7 @@
   "pages": [
     "local",
     "environment",
+    "sign-in",
     "model-providers",
     "ai-gateway",
     "model-usage",

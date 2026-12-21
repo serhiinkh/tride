@@ -5,7 +5,7 @@ import { AddMemberDialog } from "@/components/AddMemberDialog";
 import { MemberRow } from "@/components/MemberRow";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { useAuth } from "@/hooks/useAuth";
+import { useAuth, useSignInProviders } from "@/hooks/useAuth";
 import { useMembers } from "@/hooks/useMembers";
 import { useProject } from "@/hooks/useProjects";
 
@@ -13,6 +13,9 @@ export function ProjectMembersSection() {
   const { projectId } = useParams<{ projectId: string }>();
   const [addOpen, setAddOpen] = useState(false);
   const { user } = useAuth();
+  // Activation links are off while a provider is configured (D-041).
+  const providers = useSignInProviders();
+  const linksEnabled = providers.isSuccess && providers.data.length === 0;
   const project = useProject(projectId);
   const members = useMembers(projectId);
 
@@ -51,7 +54,7 @@ export function ProjectMembersSection() {
               member={member}
               currentUserId={user?.id}
               canRemove={canManage}
-              canResend={canManage && !!user?.is_admin}
+              canResend={canManage && !!user?.is_admin && linksEnabled}
             />
           ))}
         </Card>

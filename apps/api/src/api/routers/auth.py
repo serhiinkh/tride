@@ -21,6 +21,7 @@ from api.auth.cookie import (
     current_user,
     set_session_cookie,
 )
+from api.auth.oidc import enabled_providers
 from api.dependencies import get_auth_service
 from api.schemas import (
     ActivateRequest,
@@ -38,6 +39,7 @@ from api.services.auth_service import (
     EmailAlreadyExistsError,
     InvalidActivationTokenError,
     InvalidCredentialsError,
+    PasswordNotSetError,
     RegistrationClosedError,
 )
 from engine.dto import UserDTO
@@ -60,6 +62,7 @@ def register(
 ) -> UserOut:
     """Bootstrap registration. Auto-logs the new admin in by setting the
     session cookie, so the UI doesn't need a follow-up login round-trip."""
+    _require_password_sign_in()
     try:
         dto = auth.register(email=body.email, password=body.password, name=body.name)
     except RegistrationClosedError as e:
@@ -80,6 +83,7 @@ def get_invitation(
 ) -> InvitationOut:
     """Resolve an activation token to its email so the activation form can
     confirm 'you're activating <email>'. Doesn't consume the token."""
+    _require_password_sign_in()
     try:
         dto = auth.check_activation_token(token)
     except InvalidActivationTokenError as e:
@@ -94,6 +98,7 @@ def activate(
     auth: AuthService = Depends(get_auth_service),
 ) -> UserOut:
     """Consume an activation token, set password+name, and log the user in."""
+    _require_password_sign_in()
     try:
         dto, token = auth.activate(token=body.token, password=body.password, name=body.name)
     except InvalidActivationTokenError as e:
@@ -108,12 +113,18 @@ def login(
     response: Response,
     auth: AuthService = Depends(get_auth_service),
 ) -> UserOut:
+    _require_password_sign_in()
     try:
         dto, token = auth.login(email=body.email, password=body.password)
     except AccountNotActivatedError:
         raise HTTPException(
             status.HTTP_403_FORBIDDEN,
-            "account hasn't been activated yet — open your invitation link to set a password",
+            "This account isn't activated yet. Open your invitation link, or sign in with your identity provider if one is offered.",
+        )
+    except PasswordNotSetError:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "This account has no password. Sign in with your identity provider instead.",
         )
     except InvalidCredentialsError:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "invalid email or password")
@@ -141,6 +152,18 @@ def update_profile(
         return _to_out(auth.update_profile(user.id, name=body.name))
     except UserNotFoundError as exc:
         raise HTTPException(404, "User not found") from exc
+
+
+def _require_password_sign_in() -> None:
+    """Password sign-in, password registration and activation links are off
+    while a provider is configured (decision D-041)."""
+    providers = enabled_providers()
+    if providers:
+        names = " or ".join(p.label for p in providers)
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            f"Password sign-in is turned off. Continue with {names} instead.",
+        )
 
 
 def _to_out(dto: UserDTO) -> UserOut:

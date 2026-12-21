@@ -8,6 +8,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, status
 
 from api.auth.membership import MemberContext, Role, require_project_member
+from api.auth.oidc import enabled_providers
 from api.dependencies import get_auth_service, get_project_service
 from api.schemas import MemberInvite, MemberOut, ResendInviteOut
 from api.services import (
@@ -39,6 +40,7 @@ def invite_member(
             project_id=member.project_id,
             email=body.email,
             can_create_accounts=member.user.is_admin,
+            sign_in_invites=bool(enabled_providers()),
         )
     except MemberAlreadyExistsError:
         raise HTTPException(status.HTTP_409_CONFLICT, "user is already a member")
@@ -77,6 +79,11 @@ def resend_invite(
 
     Admin only: the URL lets whoever holds it set the account's password, so
     project owners must not be able to mint one for an arbitrary pending user."""
+    if enabled_providers():
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Invitation links are off. The invited person joins by signing in with their email.",
+        )
     if not project_member.user.is_admin:
         raise HTTPException(
             status.HTTP_403_FORBIDDEN, "Only an admin can create a new invitation link."

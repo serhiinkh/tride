@@ -205,6 +205,7 @@ def _project_service(
     service._users = SimpleNamespace(
         by_id=by_id,
         find_by_email=lambda _email: existing_user,
+        find_all_by_email_ci=lambda _email: [existing_user] if existing_user else [],
         find_by_id=lambda user_id: by_id.get(user_id),
     )
     return service

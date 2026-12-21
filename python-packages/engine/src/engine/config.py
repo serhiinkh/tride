@@ -151,6 +151,18 @@ class Settings(BaseSettings):
     pubsub_topic: str = "tride-jobs"
     gcp_project_id: str = ""
 
+    # Sign-in with an identity provider (OpenID Connect). A provider is enabled
+    # when its client ID and secret are set. Only emails that already have an
+    # account or a pending invitation can sign in. Use OAuth clients separate
+    # from the Drive connector (decision D-042).
+    oidc_google_client_id: str = ""
+    oidc_google_client_secret: str = ""
+    # Microsoft Entra ID is restricted to one tenant: a tenant ID (GUID) is
+    # required, and "common" or "organizations" are rejected.
+    oidc_microsoft_client_id: str = ""
+    oidc_microsoft_client_secret: str = ""
+    oidc_microsoft_tenant_id: str = ""
+
     # connectors
     connector_token_secret: str = ""
     google_drive_client_id: str = ""

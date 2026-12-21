@@ -2532,6 +2532,30 @@
         "title": "SendMessageRequest",
         "type": "object"
       },
+      "SignInProviderOut": {
+        "description": "An identity provider the login page can offer (decision D-041).\n`start_url` begins the sign-in redirect.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "start_url": {
+            "title": "Start Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "start_url"
+        ],
+        "title": "SignInProviderOut",
+        "type": "object"
+      },
       "SuggestedUpdateCreate": {
         "properties": {
           "citations": {
@@ -3328,6 +3352,31 @@
           }
         },
         "summary": "Update Profile",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/auth/providers": {
+      "get": {
+        "operationId": "list_providers_v1_auth_providers_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SignInProviderOut"
+                  },
+                  "title": "Response List Providers V1 Auth Providers Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Providers",
         "tags": [
           "auth"
         ]

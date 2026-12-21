@@ -1,0 +1,141 @@
+---
+title: Sign-In and Invitations
+description: Configure Google or Microsoft sign-in and understand how invitations work.
+---
+
+# Sign-In and Invitations
+
+Tride signs people in one of two ways, depending on configuration:
+
+- **Identity provider.** Google and Microsoft Entra ID over OpenID Connect.
+  When at least one provider is configured, the login page shows only
+  **Continue with Google** or **Continue with Microsoft**. Password sign-in,
+  password registration and activation links are turned off.
+- **Password.** Used only when no provider is configured, for example local
+  development or a private install.
+
+Signing in with a provider never creates an account by itself. The verified
+email must belong to an existing user or a pending invitation. The one
+exception is a fresh install, described below.
+
+## First Admin
+
+With a provider configured, the first person to sign in on an install with no
+users becomes the admin. In cloud, set `BOOTSTRAP_ADMIN_EMAIL` so only that
+email can claim the admin account. Without a provider, the first user
+registers with a password instead.
+
+## Recovery
+
+If the provider stops working, for example because its OAuth client was
+deleted:
+
+1. Remove the `OIDC_*` values and restart the API. Password sign-in comes back.
+2. If the admin joined through the provider, they have no password. Set one
+   from a machine with database access:
+
+```bash
+make set-password EMAIL=admin@example.com
+```
+
+3. Sign in with the password, fix the provider, put the values back and
+   restart the API.
+
+`make seed-admin` and the smoke tests sign in with a password, so they skip or
+stop while a provider is configured.
+
+## Invitations
+
+Tride does not send email. How an invitation reaches the person depends on who
+invites them and whether a provider is configured.
+
+| Provider configured | Inviter | Result |
+| --- | --- | --- |
+| Yes | Admin or project owner | A pending account with no link. The person joins by signing in with a provider using the invited email. |
+| No | Admin | A pending account and an activation link to hand over. The person sets a password. |
+| No | Project owner | Refused. Only admins can create accounts. |
+
+Anyone can add a person who already has an account to their project.
+
+## How Provider Sign-In Matches Accounts
+
+1. The first sign-in with a provider account must come with a verified email
+   that matches exactly one Tride user, ignoring case. Tride then links that
+   provider account to the user. A pending invitation is activated, and the
+   name from the provider fills in an empty profile name.
+2. Later sign-ins match the provider's stable account ID, so they keep working
+   if the email changes at the provider.
+3. A user can be linked to one account per provider. A different provider
+   account that claims the same email is refused.
+
+A user who joined through a provider has no password. See Recovery above if
+providers are ever removed.
+
+## Google
+
+1. In Google Cloud, open **Google Auth Platform** and set up the consent screen.
+   The sign-in needs only the `openid`, `email` and `profile` scopes.
+2. Create a **Web application** OAuth client for sign-in. Keep it separate from
+   the Google Drive connector client.
+3. Add this **Authorized redirect URI**, using your web origin:
+
+```text
+http://localhost:15173/v1/auth/oidc/google/callback
+```
+
+4. Set the values and restart the API:
+
+```env
+OIDC_GOOGLE_CLIENT_ID=...
+OIDC_GOOGLE_CLIENT_SECRET=...
+```
+
+Google accounts must have a verified email. Google reports this for every
+Gmail and Google Workspace address.
+
+## Microsoft Entra ID
+
+Microsoft sign-in is limited to one tenant.
+
+1. In the Entra admin center, register an application for **Accounts in this
+   organizational directory only**.
+2. Add a **Web** redirect URI:
+
+```text
+http://localhost:15173/v1/auth/oidc/microsoft/callback
+```
+
+3. Create a client secret.
+4. Under **Token configuration**, add the optional ID token claims `email` and
+   `xms_edov`. Entra's email claim is not verified by default. Tride accepts it
+   only when `xms_edov` confirms the email domain is verified by the tenant.
+5. Set the values and restart the API:
+
+```env
+OIDC_MICROSOFT_CLIENT_ID=...
+OIDC_MICROSOFT_CLIENT_SECRET=...
+OIDC_MICROSOFT_TENANT_ID=00000000-0000-0000-0000-000000000000
+```
+
+The tenant ID must be the directory's GUID. Multi-tenant values such as
+`common` and `organizations` leave Microsoft sign-in disabled.
+
+## Cloud
+
+The callback goes through the web origin, so use the deployed `WEB_BASE_URL`
+in the redirect URI. Keep the sign-in clients separate from the IAP client and
+the Drive connector client, and store the secrets in Secret Manager.
+
+## Troubleshooting
+
+When sign-in fails, the login page shows a message. The `error` value in the
+URL names the cause.
+
+| `error` | Meaning |
+| --- | --- |
+| `not_invited` | No user or pending invitation has this email. |
+| `email_unverified` | The provider did not confirm the email. For Microsoft, check the `xms_edov` claim. |
+| `identity_conflict` | The user is already linked to another account at this provider, or several users share the email. |
+| `expired` | The sign-in took longer than ten minutes, or cookies were blocked. |
+| `provider_unavailable` | Tride could not reach the provider's discovery or token endpoint. |
+| `failed` | The provider returned an error, or the ID token failed verification. The API log has the reason. |

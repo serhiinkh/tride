@@ -28,6 +28,7 @@ from engine.models.project_member import ProjectMember, ProjectRole
 from engine.models.store import Store
 from engine.models.store_file import StoreFile, StoreFileStatus
 from engine.models.user import User
+from engine.models.user_identity import UserIdentity
 
 __all__ = [
     "Base",
@@ -56,4 +57,5 @@ __all__ = [
     "StoreFile",
     "StoreFileStatus",
     "User",
+    "UserIdentity",
 ]

@@ -48,6 +48,11 @@ export function AddMemberDialog({ projectId, open, onOpenChange }: Props) {
         onOpenChange(false);
         if (member.activation_url) {
           setInviteLink({ email: member.email, url: member.activation_url });
+        } else if (member.is_pending) {
+          // Invited for provider sign-in: no link to hand over.
+          toast.success(`Invited ${member.email}`, {
+            description: "They join by signing in to Tride with this email.",
+          });
         } else {
           toast.success(`Added ${member.email} to the project`);
         }
