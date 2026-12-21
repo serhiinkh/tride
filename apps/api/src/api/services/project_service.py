@@ -29,6 +29,15 @@ class MemberAlreadyExistsError(ValueError):
     """Raised when adding a member that's already part of the project."""
 
 
+class AccountCreationNotAllowedError(Exception):
+    """Raised when a non-admin tries to invite an email that has no account.
+
+    Activation links are returned to the inviter (there is no email delivery),
+    so whoever creates an account effectively chooses its password. Until
+    sign-in uses a verified identity (D-035), only admins may create accounts.
+    """
+
+
 class CannotRemoveLastOwnerError(RuntimeError):
     """Raised when a removal/demotion would leave a project with zero owners."""
 
@@ -142,7 +151,12 @@ class ProjectService:
     # --- members ---
 
     def add_member(
-        self, *, project_id: UUID, email: str, role: str = "member"
+        self,
+        *,
+        project_id: UUID,
+        email: str,
+        role: str = "member",
+        can_create_accounts: bool = False,
     ) -> tuple[ProjectMemberDTO, str | None]:
         """Add `email` to the project. If no user has that email, an invitation
         is created on the fly and the new user is added with `password_hash IS
@@ -155,6 +169,8 @@ class ProjectService:
         user = self._users.find_by_email(email)
         activation_token: str | None = None
         if user is None:
+            if not can_create_accounts:
+                raise AccountCreationNotAllowedError(email)
             # New user — invite them. AuthService commits the user row, then
             # we add the membership in a separate commit. Both happen in the
             # same request so there's no observable in-between state.

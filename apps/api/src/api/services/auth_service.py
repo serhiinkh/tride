@@ -125,8 +125,8 @@ class AuthService:
     def invite(self, *, email: str) -> tuple[UserDTO, str]:
         """Create a pending user with an activation token. Returns (user, token).
 
-        The caller is responsible for surfacing the activation link (we also log
-        it to stdout since email delivery isn't wired up yet).
+        The caller is responsible for surfacing the activation link. It is never
+        logged: the token lets whoever holds it set the account's password.
         """
         if self._users.find_by_email(email) is not None:
             raise EmailAlreadyExistsError(email)
@@ -144,7 +144,7 @@ class AuthService:
         self._users.add(user)
         self._session.commit()
 
-        log.info("user invited: email=%s activation_token=%s", email, token)
+        log.info("user invited: email=%s", email)
         return UserDTO.model_validate(user), token
 
     def regenerate_activation_token(self, *, user_id: UUID) -> str:
@@ -160,7 +160,7 @@ class AuthService:
         user.activation_token = token
         user.activation_token_expires_at = datetime.now(timezone.utc) + _ACTIVATION_TTL
         self._session.commit()
-        log.info("invitation resent: email=%s activation_token=%s", user.email, token)
+        log.info("invitation resent: email=%s", user.email)
         return token
 
     def check_activation_token(self, token: str) -> UserDTO:

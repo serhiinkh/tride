@@ -302,5 +302,5 @@ For project MCP tools, prefer:
   compatibility overrides, tool versions, and scan limitations.
 - **Coverage is still sparse outside smoke + `tests/unit/`.** The unit suite now covers several backend services, MCP/OAuth helpers, retrieval policy, text patching, and route boundaries, but there is still no broad integration test matrix.
 - **No password reset / email verification / 2FA / SSO at the app level.** In cloud deploy, IAP handles identity at the LB; in-app cookie auth still operates on top.
-- **Membership invite-by-email requires the invitee to already exist** (returns 404 if not). No pending-invitation flow.
+- **Invitations have no email delivery.** Project owners can add users who already have an account. Inviting an email without an account creates a pending user and returns its activation link to the inviter, so only admins (`users.is_admin`) may do that or re-issue links. Activation links are never logged. Verified-identity sign-in (OIDC, IAP) is the planned replacement.
 - **Single store per project.** `is_default` flag and `store_id` query parameter are reserved for multi-store-per-project; the routes don't expose multi-store yet.

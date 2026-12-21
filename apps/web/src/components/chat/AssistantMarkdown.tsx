@@ -74,6 +74,17 @@ export function AssistantMarkdown({ content, citations, onCiteClick }: Props) {
           h4: ({ children, node: _node, ...props }) => (
             <h4 {...props}>{transform(children)}</h4>
           ),
+          // Never load images from model output. Answers are shaped by
+          // document text, so a prompt-injected document could otherwise
+          // smuggle data out in an image URL that loads on render.
+          img: ({ alt }) => (alt ? <span>[image: {alt}]</span> : null),
+          // Links only open on click. Keep them out of this tab and strip the
+          // referrer so the destination never learns the chat URL.
+          a: ({ children, node: _node, ...props }) => (
+            <a {...props} target="_blank" rel="noopener noreferrer nofollow" referrerPolicy="no-referrer">
+              {children}
+            </a>
+          ),
         }}
       >
         {content}

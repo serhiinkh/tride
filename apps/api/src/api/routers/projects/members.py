@@ -11,6 +11,7 @@ from api.auth.membership import MemberContext, Role, require_project_member
 from api.dependencies import get_auth_service, get_project_service
 from api.schemas import MemberInvite, MemberOut, ResendInviteOut
 from api.services import (
+    AccountCreationNotAllowedError,
     CannotRemoveLastOwnerError,
     MemberAlreadyExistsError,
     ProjectService,
@@ -34,19 +35,24 @@ def invite_member(
     svc: ProjectService = Depends(get_project_service),
 ) -> MemberOut:
     try:
-        dto, activation_token = svc.add_member(project_id=member.project_id, email=body.email)
+        dto, activation_token = svc.add_member(
+            project_id=member.project_id,
+            email=body.email,
+            can_create_accounts=member.user.is_admin,
+        )
     except MemberAlreadyExistsError:
         raise HTTPException(status.HTTP_409_CONFLICT, "user is already a member")
+    except AccountCreationNotAllowedError:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "This person doesn't have a Tride account yet. Ask an admin to invite them.",
+        )
 
     activation_url: str | None = None
     if activation_token is not None:
         activation_url = f"{get_settings().web_base_url}/register?token={activation_token}"
-        log.info(
-            "invitation: project=%s email=%s activation_url=%s",
-            member.project_id,
-            body.email,
-            activation_url,
-        )
+        # Never log activation URLs: they are bearer secrets for the account.
+        log.info("invitation: project=%s email=%s", member.project_id, body.email)
     return _to_out(dto, activation_url=activation_url)
 
 
@@ -67,7 +73,14 @@ def resend_invite(
 ) -> ResendInviteOut:
     """Issue a fresh activation token for a still-pending member and return
     the new URL. Use case: admin closed the original invite toast and needs
-    the link again."""
+    the link again.
+
+    Admin only: the URL lets whoever holds it set the account's password, so
+    project owners must not be able to mint one for an arbitrary pending user."""
+    if not project_member.user.is_admin:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN, "Only an admin can create a new invitation link."
+        )
     members = svc.list_members(project_member.project_id)
     member = next((m for m in members if m.user_id == member_user_id), None)
     if member is None:
@@ -81,12 +94,7 @@ def resend_invite(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "no such user")
 
     activation_url = f"{get_settings().web_base_url}/register?token={token}"
-    log.info(
-        "invitation resent: project=%s email=%s activation_url=%s",
-        project_member.project_id,
-        member.email,
-        activation_url,
-    )
+    log.info("invitation resent: project=%s email=%s", project_member.project_id, member.email)
     return ResendInviteOut(activation_url=activation_url)
 
 
