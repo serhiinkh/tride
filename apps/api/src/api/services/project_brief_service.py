@@ -26,6 +26,7 @@ from api.services.file_service import FileService
 from api.services.project_snapshot_service import _best_attachment
 from engine.providers import get_llm_provider
 from engine.providers.base import LLMProvider
+from engine.providers.usage_context import usage_context
 
 log = logging.getLogger(__name__)
 
@@ -116,7 +117,8 @@ class ProjectBriefService:
             )
 
         try:
-            overview, questions = self._generate(ready)
+            with usage_context(project_id, "project.brief"):
+                overview, questions = self._generate(ready)
         except Exception:
             log.warning("project brief generation failed for %s", project_id, exc_info=True)
             if stored is not None:

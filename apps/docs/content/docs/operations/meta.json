@@ -3,6 +3,8 @@
     "local",
     "environment",
     "model-providers",
+    "ai-gateway",
+    "model-usage",
     "runtime",
     "cloud",
     "repository"

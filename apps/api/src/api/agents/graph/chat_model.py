@@ -27,6 +27,7 @@ from langchain_core.language_models import BaseChatModel
 
 from engine.config import get_settings
 from engine.providers import resolve_gemini_auth
+from engine.providers.gateway import gateway_headers
 
 log = logging.getLogger(__name__)
 
@@ -41,6 +42,8 @@ def get_synthesizer_chat_model(*, thinking: bool = False) -> BaseChatModel:
     (so the cloud deploy with private vLLM works the same way the
     rest of the LLM surface does)."""
     s = get_settings()
+    if s.llm_gateway:
+        return _openai_compat(gateway=True)
     if s.llm_provider == "gemini":
         auth_mode, _ = resolve_gemini_auth()
         if auth_mode == "vertex_ai":
@@ -59,6 +62,7 @@ def _gemini(*, thinking: bool) -> BaseChatModel:
     kwargs: dict[str, Any] = {
         "model": s.gemini_llm_model,
         "google_api_key": api_key,
+        "max_retries": 0,
     }
     if thinking:
         # Gemini 2.x supports `thinking_budget` directly on the constructor.
@@ -69,13 +73,23 @@ def _gemini(*, thinking: bool) -> BaseChatModel:
     return ChatGoogleGenerativeAI(**kwargs)
 
 
-def _openai_compat() -> BaseChatModel:
+def _openai_compat(*, gateway: bool = False) -> BaseChatModel:
     """OpenAI-compatible synthesizer. Honors the same per-role override
     + auth_mode pattern as `engine.providers.openai_compat.OpenAICompatLLM`,
     so cloud deploys with private vLLM behind IAM work end-to-end."""
     from langchain_openai import ChatOpenAI  # lazy: optional dep path
 
     s = get_settings()
+    if gateway:
+        return ChatOpenAI(
+            model=s.llm_gateway_chat_model,
+            base_url=s.llm_gateway,
+            api_key=s.llm_gateway_api_key or "unused",
+            default_headers=gateway_headers("chat.synthesize"),
+            stream_usage=True,
+            use_responses_api=False,
+            max_retries=0,
+        )
     base_url = s.openai_llm_base_url or s.openai_base_url
     api_key = s.openai_llm_api_key or s.openai_api_key
     auth_mode = s.openai_llm_auth_mode
@@ -84,6 +98,8 @@ def _openai_compat() -> BaseChatModel:
         "model": s.openai_llm_model,
         "base_url": base_url,
         "api_key": api_key or "unused",
+        "stream_usage": True,
+        "max_retries": 0,
     }
 
     if auth_mode == "oidc_gcp":

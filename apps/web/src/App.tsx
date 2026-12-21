@@ -1,6 +1,7 @@
 import { Navigate, Outlet, Route, Routes } from "react-router-dom";
 
 import { AppShell } from "@/components/AppShell";
+import { AdministrationPage } from "@/pages/AdministrationPage";
 import { RedirectIfAuthed } from "@/components/RedirectIfAuthed";
 import { RequireAuth } from "@/components/RequireAuth";
 import { LoginPage } from "@/pages/LoginPage";
@@ -31,6 +32,8 @@ export function App() {
       <Route element={<RequireAuth />}>
         <Route path="/oauth/consent/:requestId" element={<OAuthConsentPage />} />
         <Route element={<AppShell />}>
+          <Route path="/admin" element={<Navigate to="/admin/usage" replace />} />
+          <Route path="/admin/usage" element={<AdministrationPage />} />
           <Route path="/preferences/:preferenceSection?" element={<PreferencesPage />} />
           <Route path="/projects" element={<ProjectsPage />} />
 

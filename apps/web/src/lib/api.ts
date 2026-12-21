@@ -243,6 +243,32 @@ export type GoogleDriveCreateSourcesInput = {
 
 export type ProjectBriefStatus = "empty" | "pending" | "ready" | "unavailable";
 
+export type UsageMetrics = {
+  request_count: number;
+  successful_count: number;
+  failed_count: number;
+  cancelled_count: number;
+  usage_available_count: number;
+  cost_available_count: number;
+  total_tokens: number | null;
+  input_tokens: number | null;
+  output_tokens: number | null;
+  estimated_cost_usd: string | null;
+  avg_latency_ms: number | null;
+};
+
+export type UsageReport = {
+  period_start: string;
+  period_end: string;
+  totals: UsageMetrics;
+  models: Array<UsageMetrics & {
+    provider: string;
+    model: string;
+    route: string;
+    kind: string;
+  }>;
+};
+
 export type ProjectBrief = {
   status: ProjectBriefStatus;
   file_count: number;
@@ -571,6 +597,16 @@ export const api = {
   brief: {
     get: (projectId: string): Promise<ProjectBrief> =>
       apiFetch(`/v1/projects/${projectId}/brief`),
+  },
+  admin: {
+    usage: (days: number, project: string): Promise<UsageReport> => {
+      const params = new URLSearchParams({ days: String(days) });
+      if (project === "unattributed") params.set("unattributed", "true");
+      else if (project !== "all") params.set("project_id", project);
+      return apiFetch(`/v1/admin/usage?${params}`);
+    },
+    usageProjects: (): Promise<Array<{ id: string; name: string }>> =>
+      apiFetch('/v1/admin/usage/projects'),
   },
   suggestedUpdates: {
     list: (

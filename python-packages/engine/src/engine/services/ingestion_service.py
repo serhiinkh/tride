@@ -18,6 +18,7 @@ from engine.ingestion.docling_pipeline import DocumentTooLargeError
 from engine.ingestion.parse_client import parse_and_chunk_remote
 from engine.models import Chunk
 from engine.providers import get_embedding_provider
+from engine.providers.usage_context import usage_context
 from engine.queues import get_queue
 from engine.repositories import (
     ChunkRepository,
@@ -161,7 +162,8 @@ class IngestionService:
             return
 
         try:
-            embeddings = self._embedding.embed([r.content for r in unembedded])
+            with usage_context(unembedded[0].project_id, "document.embed"):
+                embeddings = self._embedding.embed([r.content for r in unembedded])
         except Exception as e:  # noqa: BLE001
             log.exception("embed_batch_job: embed call failed for store_file %s", store_file_id)
             self._store_files.mark_failed(store_file_id, f"embed failed: {e}")

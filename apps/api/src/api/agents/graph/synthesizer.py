@@ -16,6 +16,7 @@ monolithic agent used."""
 from __future__ import annotations
 
 import logging
+from urllib.parse import urlparse
 from typing import Any
 
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -25,6 +26,8 @@ from api.agents.graph.chat_model import get_synthesizer_chat_model
 from api.agents.graph.state import AgentState
 from engine.config import get_settings
 from engine.providers import get_llm_provider, resolve_gemini_auth
+from engine.providers.usage_context import usage_context
+from engine.providers.usage import model_call
 
 log = logging.getLogger(__name__)
 
@@ -99,7 +102,8 @@ def synthesizer_node(
     if _use_direct_provider():
         return _direct_provider_synthesizer_node(state, writer)
 
-    chat_model = get_synthesizer_chat_model(thinking=state.thinking)
+    with usage_context(state.project_id, "chat.synthesize"):
+        chat_model = get_synthesizer_chat_model(thinking=state.thinking)
 
     user_prompt = _build_user_prompt(state)
     messages = [
@@ -118,10 +122,46 @@ def synthesizer_node(
     # via the chat-model callback and emits `on_chat_model_stream`
     # events the runner forwards as SSE text_chunk.
     parts: list[str] = []
-    for chunk in chat_model.stream(messages):
-        text = chunk.content if isinstance(chunk.content, str) else ""
-        if text:
-            parts.append(text)
+    settings = get_settings()
+    is_openai = bool(settings.llm_gateway) or settings.llm_provider == "openai_compat"
+    provider = "openai_compat" if is_openai else "gemini"
+    configured_model = (
+        settings.llm_gateway_chat_model
+        if settings.llm_gateway
+        else (settings.openai_llm_model if is_openai else settings.gemini_llm_model)
+    )
+    pricing_provider = (
+        None
+        if settings.llm_gateway
+        else (
+            "gemini"
+            if not is_openai
+            else (
+                "openai"
+                if urlparse(settings.openai_llm_base_url or settings.openai_base_url).hostname
+                == "api.openai.com"
+                else None
+            )
+        )
+    )
+    with (
+        usage_context(state.project_id, "chat.synthesize"),
+        model_call(
+            provider=provider,
+            model=configured_model,
+            route="gateway" if settings.llm_gateway else "direct",
+            pricing_provider=pricing_provider,
+        ) as usage,
+    ):
+        for chunk in chat_model.stream(messages):
+            usage.langchain(chunk.usage_metadata)
+            if settings.llm_gateway and settings.llm_gateway_adapter == "litellm":
+                reported = (chunk.response_metadata.get("token_usage") or {}).get("cost")
+                if reported is not None:
+                    usage.reported_usd(reported)
+            text = chunk.text
+            if text:
+                parts.append(text)
 
     answer = "".join(parts)
     log.info(
@@ -153,10 +193,11 @@ def _direct_provider_synthesizer_node(
     )
 
     parts: list[str] = []
-    for text in llm.stream(_SYSTEM_PROMPT, user_prompt):
-        if text:
-            parts.append(text)
-            writer({"event": "text_chunk", "text": text})
+    with usage_context(state.project_id, "chat.synthesize"):
+        for text in llm.stream(_SYSTEM_PROMPT, user_prompt):
+            if text:
+                parts.append(text)
+                writer({"event": "text_chunk", "text": text})
 
     answer = "".join(parts)
     log.info(
@@ -169,6 +210,8 @@ def _direct_provider_synthesizer_node(
 
 def _use_direct_provider() -> bool:
     s = get_settings()
+    if s.llm_gateway:
+        return False
     auth_mode, _ = resolve_gemini_auth()
     return s.llm_provider == "gemini" and auth_mode == "vertex_ai"
 

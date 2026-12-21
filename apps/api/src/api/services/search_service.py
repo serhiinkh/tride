@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from api.vectors import Hit, get_vector_store
 from engine.providers import get_embedding_provider, get_llm_provider
+from engine.providers.usage_context import usage_context
 from engine.repositories import StoreRepository
 
 log = logging.getLogger(__name__)
@@ -183,7 +184,8 @@ class SearchService:
         if candidates_per_ranker == 0:
             return []
 
-        [embedding] = self._embedding.embed([query])
+        with usage_context(project_id, "search.embed"):
+            [embedding] = self._embedding.embed([query])
         hits = self._vector_store.search(
             self._session,
             project_id=project_id,
@@ -225,7 +227,8 @@ class SearchService:
         `"User: …"`, `"Assistant: …"` (oldest first). Caller decides how
         much history to include — typically the last 2-4 turns.
         """
-        variants = self._rewrite_queries(user_query, history_lines or [])
+        with usage_context(project_id, "search.rewrite"):
+            variants = self._rewrite_queries(user_query, history_lines or [])
         log.info("smart_search: %d variants for %r", len(variants), user_query)
         target_store = self._resolve_store(project_id, store_id)
 
@@ -299,13 +302,15 @@ class SearchService:
         query: str,
         contents: list[str],
         include_prompt: bool = False,
+        project_id: UUID | None = None,
     ) -> SummaryDTO:
         if not contents:
             return SummaryDTO(answer="The provided context does not contain an answer.")
 
         blocks = "\n\n".join(f"[{i + 1}] {c}" for i, c in enumerate(contents))
         user_prompt = f"Context:\n{blocks}\n\nQuestion: {query}"
-        text = self._llm.generate(_SYSTEM_PROMPT, user_prompt)
+        with usage_context(project_id, "search.answer"):
+            text = self._llm.generate(_SYSTEM_PROMPT, user_prompt)
         prompt = PromptDebugDTO(system=_SYSTEM_PROMPT, user=user_prompt) if include_prompt else None
         return SummaryDTO(answer=text, prompt=prompt)
 

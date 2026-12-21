@@ -5,6 +5,9 @@ description: Configure Gemini or an OpenAI-compatible model provider.
 
 # Model Providers
 
+To route all model calls through an optional gateway, see [AI Gateway](./ai-gateway).
+Leaving `LLM_GATEWAY` empty keeps the direct-provider behavior described below.
+
 The default Tride stack uses Google Gemini. You can also point Tride at any
 OpenAI-compatible endpoint, including Ollama, vLLM, OpenRouter, Together, Groq,
 or OpenAI.

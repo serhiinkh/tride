@@ -50,6 +50,7 @@ def test_gemini_vertex_client_uses_adc_project_and_location(monkeypatch) -> None
     )
 
     assert provider._client is not None
+    assert calls[0].pop("http_options").retry_options.attempts == 1
     assert calls == [
         {
             "vertexai": True,
@@ -89,4 +90,5 @@ def test_gemini_api_key_client_keeps_local_mode(monkeypatch) -> None:
     provider = gemini.GeminiLLM(api_key="secret", model="gemini-2.5-flash")
 
     assert provider._client is not None
+    assert calls[0].pop("http_options").retry_options.attempts == 1
     assert calls == [{"api_key": "secret"}]

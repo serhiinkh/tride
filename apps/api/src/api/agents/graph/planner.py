@@ -23,6 +23,7 @@ import re
 from typing import Any
 
 from engine.providers import get_llm_provider
+from engine.providers.usage_context import usage_context
 
 from api.agents.graph.state import AgentState, Plan
 
@@ -98,7 +99,8 @@ def planner_node(state: AgentState) -> dict[str, Any]:
     user_prompt = _build_prompt(state)
 
     try:
-        raw = llm.generate(_SYSTEM_PROMPT, user_prompt)
+        with usage_context(state.project_id, "chat.plan"):
+            raw = llm.generate(_SYSTEM_PROMPT, user_prompt)
         plan = _parse(raw)
     except Exception as e:  # noqa: BLE001 — never crash the graph on planner errors
         log.warning(

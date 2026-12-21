@@ -1,0 +1,94 @@
+---
+title: AI Gateway
+description: Route all Tride model calls through an optional OpenAI-compatible gateway.
+---
+
+# AI Gateway
+
+Tride can connect directly to providers or route all generation and embedding
+requests through one OpenAI-compatible gateway. The gateway is optional and is
+not a Python dependency of Tride. Deploy and configure it separately from Tride.
+
+## Configuration
+
+Set these variables for both the API and worker, then restart both processes:
+
+```env
+LLM_GATEWAY=https://gateway.example.com/v1
+LLM_GATEWAY_API_KEY=your-gateway-key
+LLM_GATEWAY_CHAT_MODEL=chat-model
+LLM_GATEWAY_EMBEDDING_MODEL=embedding-model
+EMBEDDING_DIM=768
+```
+
+`LLM_GATEWAY` is the complete API base URL. Include `/v1` if required by the
+gateway. URLs must use HTTP or HTTPS and must not contain credentials, query
+parameters, or fragments. The API key is optional for gateways without auth.
+Tride uses Bearer authentication in gateway mode.
+
+Both model aliases are required when the URL is set. They identify models in
+the gateway configuration, independently of `GEMINI_*_MODEL` and `OPENAI_*_MODEL`.
+Gateway mode takes precedence over `LLM_PROVIDER`, `EMBEDDING_PROVIDER`, direct
+endpoints, and direct-provider credentials. Upstream credentials and provider
+routing belong in the gateway.
+
+The routed operations include chat planning, streaming answers, query rewriting,
+search embeddings, query answers, document embeddings, summaries, and tags.
+There is no fallback to direct providers if the gateway fails. Existing
+operation-level error handling still applies, such as a failed optional summary
+or a planner's conservative fallback plan.
+
+Set `LLM_GATEWAY=` and restart both processes to restore direct-provider routing.
+No Tride database migration is needed. Tride does not provision gateway servers,
+databases, dashboards, upstream credentials, or Google Cloud authentication.
+Those settings belong to the separately operated gateway. This change does not
+add Terraform gateway provisioning or runtime variable wiring to the cloud deployment.
+
+## Compatibility contract
+
+Gateways must support OpenAI Chat Completions, server-sent streaming responses,
+function tools where used, and the Embeddings API. Streaming requests ask for
+usage with `stream_options.include_usage`. Tride's streaming reader accepts
+usage-only chunks without treating them as answer text.
+
+Embedding requests include `dimensions=EMBEDDING_DIM` and `encoding_format=float`
+to avoid the OpenAI SDK's implicit base64 encoding. Configure the gateway
+to support this parameter and return one vector per input at that width.
+Tride rejects mismatched counts or dimensions. Preserve the underlying embedding
+model, dimensionality, task behavior, and preprocessing when routing an existing
+index through a gateway. Matching dimensions alone does not make different
+embedding models compatible. Reindexing is a separate operator action.
+
+Gateway mode has the current OpenAI-compatible adapter's capabilities. It does
+not translate Gemini's thinking budget to provider-specific reasoning controls.
+Private gateways requiring GCP OIDC are not covered by this initial Bearer-key
+gateway configuration. Direct OpenAI-compatible OIDC support remains available.
+
+## Attribution and privacy
+
+`LLM_GATEWAY_ADAPTER=openai_compat` is the default. It sends standard API
+requests without custom attribution headers. Gateways can still measure usage
+and latency, but project and operation attribution are not supplied in this mode.
+
+For LiteLLM, set `LLM_GATEWAY_ADAPTER=litellm`. Its separate attribution adapter
+adds only the gateway's documented headers:
+
+| Header | Meaning |
+| --- | --- |
+| `x-litellm-spend-logs-metadata` | Application, operation, request ID, project UUID when available, and trace ID when available |
+| `x-litellm-tags` | Application, operation, and project tags |
+| `x-litellm-enable-message-redaction` | `true`, requesting content redaction in logging integrations |
+
+Adapter selection is explicit. Tride does not infer a gateway type from its URL.
+The LiteLLM mapping lives in `engine/providers/gateway_litellm.py`, separate from
+shared request context and model routing.
+
+Attribution metadata contains identifiers, not prompts, filenames, email
+addresses, or document contents. Ordinary model request bodies still contain
+the content the model needs to process. Configure gateway retention and access
+accordingly. Verify redaction in LiteLLM and any configured logging callbacks.
+
+The gateway can collect usage, latency, failures, and estimated costs. Tride also
+has [built-in model usage recording](./model-usage) for direct and gateway calls.
+Unknown gateway alias pricing remains unavailable unless a supported adapter
+returns a reported cost. Missing provider usage cannot be made exact by routing alone.

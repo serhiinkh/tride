@@ -266,6 +266,20 @@ For project MCP tools, prefer:
 - `INTERNAL_JOBS_ONLY=true` on the api process exposes only `/_internal/jobs` (Pub/Sub push handler, which has no app-level auth and is mounted only in this mode) — used in cloud where api and worker are separate Cloud Run services pointing at the same API image. Locally, `make worker` runs `apps/worker` as a Redis pull worker instead.
 - Backends behind protocols: storage (`LOCAL_STORAGE_DIR` by default, `GCS_BUCKET` when set) and queue (`QUEUE_BACKEND=redis|pubsub`). Secrets are plain env vars; Terraform wires Secret Manager values into Cloud Run env vars. Adding a third backend means implementing the protocol in `engine/<area>/<name>.py` and wiring it in `engine/<area>/__init__.py`.
 - **Bring your own model**: `LLM_PROVIDER` and `EMBEDDING_PROVIDER` switch between `gemini` (default) and `openai_compat` (anything OpenAI-API-shaped — Ollama, vLLM, OpenRouter, OpenAI Inc.). See README "Switching models" for the env block + the embedding-dim lookup table.
+- **Optional AI gateway**: non-empty `LLM_GATEWAY` takes precedence for all
+  generation and embedding calls, including the LangChain synthesizer. Use
+  separate gateway model aliases and credentials. Never silently fall back to
+  a direct provider. Attribution belongs in request-scoped context, not cached
+  clients. See `apps/docs/content/docs/operations/ai-gateway.mdx`.
+  The default `openai_compat` gateway adapter sends no attribution headers.
+  Gateway-specific headers belong in a separate adapter, selected explicitly
+  with `LLM_GATEWAY_ADAPTER`.
+- **Model usage**: record content-free invocation attempts through
+  `engine.providers.usage.model_call` and project/operation scope through
+  `usage_context`. Native Gemini snapshots and LangChain stream deltas have
+  different counting semantics. Never log prompts or raw provider errors in
+  usage records. Telemetry failures must preserve model results/errors.
+  See `apps/docs/content/docs/operations/model-usage.mdx`.
 - Test emails must use `example.com` (or another RFC 2606 reserved test domain) — Pydantic's `EmailStr` rejects `.test` / `.local` / `.localhost` as reserved special-use TLDs.
 
 ## Reusable utilities to know about

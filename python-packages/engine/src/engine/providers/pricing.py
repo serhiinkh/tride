@@ -1,0 +1,55 @@
+"""Small, reviewed standard text-token price snapshot. No network lookups.
+
+USD per million tokens, checked 2026-12-20 against:
+https://aistudio.google.com/docs/pricing
+https://cloud.google.com/model-garden/pricing
+https://developers.openai.com/api/docs/models/gpt-4o-mini
+https://developers.openai.com/api/docs/models/text-embedding-3-small
+"""
+
+from datetime import datetime, timezone
+from decimal import Decimal
+
+PRICING_VERSION = "2026-12-20"
+# provider/model -> input, output (including reasoning), cached input.
+_RATES = {
+    ("gemini", "gemini-4-hydrogen"): ("1.50", "7.50", "0.075"),
+    ("vertex_ai", "gemini-4-hydrogen"): ("1.50", "7.50", "0.075"),
+    ("gemini", "gemini-embedding-001"): ("0.15", "0", "0.15"),
+    ("vertex_ai", "gemini-embedding-001"): ("0.15", "0", "0.15"),
+    ("openai", "gpt-4o-mini"): ("0.15", "0.60", "0.075"),
+    ("openai", "gpt-4o-mini-2024-07-18"): ("0.15", "0.60", "0.075"),
+    ("openai", "text-embedding-3-small"): ("0.02", "0", "0.02"),
+}
+
+
+def estimate_cost(
+    provider: str | None,
+    model: str,
+    started_at: datetime,
+    input_tokens: int | None,
+    output_tokens: int | None,
+    cached_input_tokens: int | None,
+    *,
+    location: str | None = None,
+) -> Decimal | None:
+    rates = _RATES.get((provider, model))
+    if rates is None or input_tokens is None or output_tokens is None:
+        return None
+    # Gemini 4 cache-write billing changes after this reviewed snapshot's validity.
+    if model == "gemini-4-hydrogen" and started_at >= datetime(2027, 1, 12, tzinfo=timezone.utc):
+        return None
+    cached = cached_input_tokens or 0
+    if cached > input_tokens:
+        return None
+    input_rate, output_rate, cached_rate = map(Decimal, rates)
+    if provider == "vertex_ai" and model == "gemini-4-hydrogen":
+        if not location:
+            return None
+        if location != "global":
+            input_rate *= Decimal("1.1")
+            output_rate *= Decimal("1.1")
+            cached_rate *= Decimal("1.1")
+    return (
+        (input_tokens - cached) * input_rate + cached * cached_rate + output_tokens * output_rate
+    ) / Decimal(1_000_000)

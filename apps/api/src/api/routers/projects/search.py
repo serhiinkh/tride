@@ -54,10 +54,11 @@ def search(
 @router.post("/query", response_model=QueryResponse)
 def query(
     body: QueryRequest,
-    _: MemberContext = Depends(require_project_member()),
+    member: MemberContext = Depends(require_project_member()),
     svc: SearchService = Depends(get_search_service),
 ) -> QueryResponse:
     result = svc.summarize(
+        project_id=member.project_id,
         query=body.query,
         contents=[h.content for h in body.hits],
         include_prompt=body.include_prompt,
