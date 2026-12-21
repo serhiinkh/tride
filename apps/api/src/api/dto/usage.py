@@ -1,0 +1,38 @@
+from datetime import datetime
+from decimal import Decimal
+from uuid import UUID
+
+from pydantic import BaseModel
+
+
+class UsageMetricsDTO(BaseModel):
+    request_count: int
+    successful_count: int
+    failed_count: int
+    cancelled_count: int
+    usage_available_count: int
+    cost_available_count: int
+    total_tokens: int | None
+    input_tokens: int | None
+    output_tokens: int | None
+    estimated_cost_usd: Decimal | None
+    avg_latency_ms: float | None
+
+
+class ModelUsageDTO(UsageMetricsDTO):
+    provider: str
+    model: str
+    route: str
+    kind: str
+
+
+class UsageReportDTO(BaseModel):
+    period_start: datetime
+    period_end: datetime
+    totals: UsageMetricsDTO
+    models: list[ModelUsageDTO]
+
+
+class UsageProjectDTO(BaseModel):
+    id: UUID
+    name: str

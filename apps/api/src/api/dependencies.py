@@ -27,6 +27,7 @@ from api.services import (
     SuggestedUpdateService,
     SearchService,
 )
+from api.services.usage_service import UsageService
 from engine.db import get_session
 from engine.repositories import (
     ChunkRepository,
@@ -129,6 +130,10 @@ def get_connected_source_browser_service(
 
 
 # --- Annotated aliases (use these in router signatures) ---
+
+
+def get_usage_service(session: Session = Depends(get_session)) -> UsageService:
+    return UsageService(session)
 
 
 DbSession = Annotated[Session, Depends(get_session)]

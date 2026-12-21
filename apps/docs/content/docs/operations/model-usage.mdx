@@ -64,6 +64,28 @@ Sources for the snapshot: [Gemini API pricing](https://aistudio.google.com/docs/
 
 ## Logs and queries
 
+System administrators can open **Administration → Usage** from the project and
+account menu to see recorded tokens, estimated USD costs, and average latency
+for the last 7, 30, or 90 days. The model breakdown
+separates direct and gateway calls, generation and embeddings. Coverage counts
+show how many calls provided token counts or a supported price. Partial sums
+exclude unknown values. Latency is the full recorded duration of each attempt,
+including streaming, errors, and cancellations. Use **Refresh** for new calls.
+
+The default view includes all recorded calls, including unattributed calls and
+usage from deleted projects. Choose a project or **Unattributed calls** to narrow
+the report. Project options include all current projects, regardless of the
+administrator's project memberships. Usage is not part of project settings.
+
+The admin-only `GET /v1/admin/usage?days=30` endpoint returns the same aggregates.
+`days` accepts 1 through 90. Optional `project_id` filters by a project UUID,
+including a deleted project's UUID. `unattributed=true` filters calls with no
+project ID. These two filters cannot be combined. `GET /v1/admin/usage/projects`
+lists current project IDs and names for the filter. Both endpoints require a
+current authenticated user with `is_admin=true`. Being a project owner does not
+grant access. There is no project-member usage endpoint. Earlier unrecorded
+calls are not backfilled.
+
 With `LOG_FORMAT=json`, events have a `model_usage` object containing the same
 safe fields, plus `stored`. With text logging, the message contains JSON usage
 fields. `stored=false` means the independent ledger write failed. The response
@@ -91,6 +113,5 @@ ORDER BY operation, provider, model, status
 ```
 
 Use the unavailable counts alongside sums so partial coverage is visible.
-Project-facing reports and a usage UI are separate work. There is no automatic
-retention or deletion job in this first version. Database access and backups
+There is no automatic retention or deletion job in this first version. Database access and backups
 follow the existing Tride operator setup.

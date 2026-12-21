@@ -1618,6 +1618,124 @@
         "title": "MessagePairOut",
         "type": "object"
       },
+      "ModelUsageOut": {
+        "properties": {
+          "avg_latency_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Latency Ms"
+          },
+          "cancelled_count": {
+            "title": "Cancelled Count",
+            "type": "integer"
+          },
+          "cost_available_count": {
+            "title": "Cost Available Count",
+            "type": "integer"
+          },
+          "estimated_cost_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Estimated Cost Usd"
+          },
+          "failed_count": {
+            "title": "Failed Count",
+            "type": "integer"
+          },
+          "input_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Tokens"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "output_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Tokens"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "request_count": {
+            "title": "Request Count",
+            "type": "integer"
+          },
+          "route": {
+            "title": "Route",
+            "type": "string"
+          },
+          "successful_count": {
+            "title": "Successful Count",
+            "type": "integer"
+          },
+          "total_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Tokens"
+          },
+          "usage_available_count": {
+            "title": "Usage Available Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "request_count",
+          "successful_count",
+          "failed_count",
+          "cancelled_count",
+          "usage_available_count",
+          "cost_available_count",
+          "total_tokens",
+          "input_tokens",
+          "output_tokens",
+          "estimated_cost_usd",
+          "avg_latency_ms",
+          "provider",
+          "model",
+          "route",
+          "kind"
+        ],
+        "title": "ModelUsageOut",
+        "type": "object"
+      },
       "OAuthApproveRequest": {
         "properties": {
           "project_id": {
@@ -2500,6 +2618,155 @@
         "title": "ToolEventOut",
         "type": "object"
       },
+      "UsageMetricsOut": {
+        "properties": {
+          "avg_latency_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Latency Ms"
+          },
+          "cancelled_count": {
+            "title": "Cancelled Count",
+            "type": "integer"
+          },
+          "cost_available_count": {
+            "title": "Cost Available Count",
+            "type": "integer"
+          },
+          "estimated_cost_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Estimated Cost Usd"
+          },
+          "failed_count": {
+            "title": "Failed Count",
+            "type": "integer"
+          },
+          "input_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Tokens"
+          },
+          "output_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Tokens"
+          },
+          "request_count": {
+            "title": "Request Count",
+            "type": "integer"
+          },
+          "successful_count": {
+            "title": "Successful Count",
+            "type": "integer"
+          },
+          "total_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Tokens"
+          },
+          "usage_available_count": {
+            "title": "Usage Available Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "request_count",
+          "successful_count",
+          "failed_count",
+          "cancelled_count",
+          "usage_available_count",
+          "cost_available_count",
+          "total_tokens",
+          "input_tokens",
+          "output_tokens",
+          "estimated_cost_usd",
+          "avg_latency_ms"
+        ],
+        "title": "UsageMetricsOut",
+        "type": "object"
+      },
+      "UsageProjectOut": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "UsageProjectOut",
+        "type": "object"
+      },
+      "UsageReportOut": {
+        "properties": {
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/ModelUsageOut"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "period_end": {
+            "format": "date-time",
+            "title": "Period End",
+            "type": "string"
+          },
+          "period_start": {
+            "format": "date-time",
+            "title": "Period Start",
+            "type": "string"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/UsageMetricsOut"
+          }
+        },
+        "required": [
+          "period_start",
+          "period_end",
+          "totals",
+          "models"
+        ],
+        "title": "UsageReportOut",
+        "type": "object"
+      },
       "UserOut": {
         "properties": {
           "avatar_url": {
@@ -2603,6 +2870,103 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/v1/admin/usage": {
+      "get": {
+        "operationId": "get_usage_v1_admin_usage_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "maximum": 90,
+              "minimum": 1,
+              "title": "Days",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "unattributed",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Unattributed",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsageReportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Usage",
+        "tags": [
+          "administration"
+        ]
+      }
+    },
+    "/v1/admin/usage/projects": {
+      "get": {
+        "operationId": "usage_projects_v1_admin_usage_projects_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/UsageProjectOut"
+                  },
+                  "title": "Response Usage Projects V1 Admin Usage Projects Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Usage Projects",
+        "tags": [
+          "administration"
+        ]
+      }
+    },
     "/v1/auth/activate": {
       "post": {
         "description": "Consume an activation token, set password+name, and log the user in.",

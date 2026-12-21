@@ -1,4 +1,5 @@
 from datetime import datetime
+from decimal import Decimal
 from typing import Any, Literal
 from uuid import UUID
 
@@ -85,6 +86,42 @@ class ProjectOut(BaseModel):
     knowledge_review_last_run_at: datetime | None
     created_at: datetime
     your_role: str | None = None  # populated for routes that know the requester's role
+
+
+# --- Model usage ---
+
+
+class UsageMetricsOut(BaseModel):
+    request_count: int
+    successful_count: int
+    failed_count: int
+    cancelled_count: int
+    usage_available_count: int
+    cost_available_count: int
+    total_tokens: int | None
+    input_tokens: int | None
+    output_tokens: int | None
+    estimated_cost_usd: Decimal | None
+    avg_latency_ms: float | None
+
+
+class ModelUsageOut(UsageMetricsOut):
+    provider: str
+    model: str
+    route: str
+    kind: str
+
+
+class UsageReportOut(BaseModel):
+    period_start: datetime
+    period_end: datetime
+    totals: UsageMetricsOut
+    models: list[ModelUsageOut]
+
+
+class UsageProjectOut(BaseModel):
+    id: UUID
+    name: str
 
 
 # --- Members ---
