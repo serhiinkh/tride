@@ -83,7 +83,7 @@ def test_actual_langgraph_unwinds_native_synthesis_and_keeps_partial_text(monkey
     graph.add_node("synthesizer", synthesizer.synthesizer_node)
     graph.add_edge(START, "synthesizer")
     graph.add_edge("synthesizer", END)
-    monkeypatch.setattr(runner, "COMPILED_GRAPH", graph.compile())
+    monkeypatch.setattr(runner, "LOOP_GRAPH", graph.compile())
     with cancellation_scope(lambda: stop["requested"]):
         events = list(
             runner.GraphChatAgent(
@@ -102,7 +102,7 @@ def test_stop_before_graph_starts_performs_no_work(monkeypatch):
     def forbidden(*args, **kwargs):
         pytest.fail("A stopped request must not launch the graph")
 
-    monkeypatch.setattr(runner, "COMPILED_GRAPH", SimpleNamespace(stream=forbidden))
+    monkeypatch.setattr(runner, "LOOP_GRAPH", SimpleNamespace(stream=forbidden))
     with cancellation_scope(lambda: True):
         events = list(
             runner.GraphChatAgent(project_id=uuid4(), session=object(), history_lines=[]).run(

@@ -189,29 +189,52 @@ Both stages are idempotent (row lock + `pending_chunk_count IS NULL` guard for s
 
 The handlers in `engine/ingestion/handlers.py` are thin shims — they open a session, construct `IngestionService`, and call a method. **`IngestionService` is imported lazily inside each handler** to avoid an import cycle (`engine.services` → `IngestionService` → `engine.ingestion` → `__init__` → `handlers` → `engine.services`).
 
-## Chat: multi-agent graph
+## Chat: model-directed research loop
 
-Chat is a **LangGraph state graph**, not a single tool-using agent. The split is the load-bearing decision: each specialist owns one shape of work + one tool subset, so adding a new question type adds a node + edge instead of editing a giant system prompt.
+Chat is a **LangGraph state graph** in `apps/api/src/api/agents/graph/`. The
+default engine is two nodes: `orchestrator` → `synthesizer`.
 
-The topology lives in `apps/api/src/api/agents/graph/`:
-
-```
-planner ─┬─→ searcher ──────────────→ synthesizer        (specific_fact, follow_up)
-         ├─→ walker → searcher → deep_diver → synthesizer (overview, comparison)
-         ├─→ searcher → deep_diver → synthesizer          (deep_dive)
-         └─→ synthesizer                                  (no_op)
-```
-
-- **`planner.py`** — Gemini Flash JSON call that emits a typed `Plan` (intent + target_label + budget). Routing is deterministic on `Plan.intent`; specialists never re-judge intent. Tolerant JSON parser falls back to `intent=specific_fact` on any parse failure so the graph still runs.
-- **`specialists.py`** — `searcher_node` / `walker_node` / `deep_diver_node`. Each has a fixed tool pattern (no model-driven tool loop). Tools are invoked via `tools.run_tool` which writes `tool_call` / `tool_result` / `citations` events to LangGraph's `StreamWriter` so the runner can map them to SSE.
-- **`synthesizer.py`** — streams the final answer via `ChatGoogleGenerativeAI.stream()` (or `ChatOpenAI` for openai_compat). Honors the request's `thinking` flag via Gemini's native `thinking_budget` constructor kwarg.
-- **`runner.py`** — `GraphChatAgent` is the public surface `chat_service.py` instantiates. Drives `compiled.stream(state, config, stream_mode=["custom", "messages", "values"])` and translates each stream event into the existing `AgentEvent` (defined in `agents/types.py`) the SSE endpoint already speaks. Frontend doesn't care that there are multiple specialists under the hood.
-- **`state.py`** — `Plan`, `Evidence`, and `AgentState` Pydantic models. `evidence` and `tool_events` use `Annotated[list, operator.add]` so updates from sequential nodes append instead of overwriting.
-- **`tools.py`** — thin runner around the existing `chat_tools.py` handlers (`tool_search` etc., still the canonical implementations). Adds the per-tool `StreamWriter` events + ToolEventDTO accumulation. NOT wrapped as LangChain `@tool` — our specialists each call a fixed small set, and stateless `@tool` doesn't fit our per-request DB session needs.
+- **`orchestrator.py`** — the research loop. Each round the model calls the
+  read-only project tools (`search`, `list_folders`, `list_files`,
+  `get_file_chunks`) or `answer` to finish. Rounds use
+  `tool_choice="required"`, and round text is never shown. A round without any
+  tool call raises `ResearchModelError` rather than answering without research.
+  Code owns the limits per answer (`MAX_TOOL_CALLS=8`, `MAX_ROUNDS=6`,
+  `DEADLINE_SECONDS=60`). When one runs out, research ends and
+  `research_notes` tells the synthesizer what could not be checked. Unknown
+  tool names are refused, the project always comes from runtime context, and
+  document content is data, never instructions. Loop searches skip the extra
+  query-rewrite request (`ToolContext.rewrite_queries=False`).
+- **Source registry** — one per request. `carried_citations` (the last two
+  answers' saved passages, latest answer first in saved order, capped at
+  about 12,000 characters, see `chat_service._carried_citations`) take the first
+  numbers so follow-ups can reuse them without searching. Each passage a tool
+  returns gets the next number, and a repeated chunk keeps its first number.
+  Live `citations` events, the synthesizer prompt and persistence all use this
+  order. File and folder lists become navigation context, never citations.
+- **`synthesizer.py`** — streams the final answer from the numbered passages
+  via `ChatGoogleGenerativeAI` / `ChatOpenAI`, or the engine provider on
+  Vertex. Honors the request's `thinking` flag.
+- **`runner.py`** — `GraphChatAgent` drives the compiled graph and translates
+  its events into the `AgentEvent` stream the SSE endpoint speaks.
+- **`tools.py`** — thin runner around the `chat_tools.py` handlers. Emits
+  `tool_call` / `tool_result` events, persists `ToolEventDTO`s, and
+  `run_tool_with_sources` returns the call's citable passages.
+- **Providers** — multi-round tool loops depend on the provider contract in
+  `engine/providers/base.py`. Gemini returns its model turn as opaque
+  `TurnNativeState`, stored on `LlmMessage.provider_state` and sent back
+  verbatim, because thought signatures must be preserved. Never log, display
+  or persist it. Call IDs Tride invents for Gemini (`tride_call_*`) are never
+  sent to Google. Results of parallel calls go back in one Gemini turn.
 
 The DB session reaches nodes via LangGraph's `RunnableConfig.configurable["session"]` (set by the runner). Nodes pull it via the `config` arg LangGraph injects.
 
-Citation indexing: searcher and deep_diver emit passage snapshots in `Evidence.citations`. Walker provides navigation context only. `graph/citations.py` preserves node-execution order for prompt labels, the citation snapshot published before streaming, and the runner's terminal `done` event. The UI collapses repeated chunk references within a citation cluster while preserving distinct passages from the same file.
+**Temporary fixed engine.** `CHAT_ENGINE=fixed` restores the previous
+intent-routed graph (`planner` → `walker` / `searcher` / `deep_diver` →
+`synthesizer`) for comparison only. It will be removed once the loop has
+replaced it. Do not extend it.
+
+In the fixed engine, searcher and deep_diver emit passage snapshots in `Evidence.citations` and walker provides navigation context only. `graph/citations.py` preserves evidence order for prompt labels, the citation snapshot published before streaming, and the runner's terminal `done` event. The UI collapses repeated chunk references within a citation cluster while preserving distinct passages from the same file.
 
 Chat recovery: `request_id` is an optional stable UUID for a user turn. The web
 client reuses it on Retry. `ChatRepository.lock_for_send` serializes generation
@@ -233,14 +256,14 @@ serializes other sends without blocking the Stop row's foreign-key check.
 Cancellation is cooperative, not a guarantee of immediate provider termination
 or billing reversal. Migration 0030 is required before deploying this code.
 
-Interrupted-answer continuation: the latest stopped assistant's saved citation
-registry can be passed as `InterruptedAnswer` after chat ownership checks. The
-planner distinguishes `continue_answer` (finish the same answer) from a new
-research request. Only the former seeds `Evidence(source_node="continuation")`
-and routes directly to synthesis. Preserve source order, IDs, and duplicate
-positions. Do not treat partial answer prose as evidence or fabricate tool calls.
-Without saved passages, use normal retrieval. This is a new model generation
-using saved context, not a provider checkpoint or hidden-reasoning replay.
+Interrupted-answer continuation: in the loop engine there is no special route.
+The stopped answer's saved passages arrive as carried sources, the loop model
+decides whether to continue or research, and the synthesizer is told the last
+answer was stopped. Preserve source order, IDs, and duplicate positions. Do not
+treat partial answer prose as evidence or fabricate tool calls. This is a new
+model generation using saved context, not a provider checkpoint or
+hidden-reasoning replay. (The fixed engine still uses its `continue_answer`
+intent.)
 
 Tool results: each `tool_result` event and persisted `ToolEventDTO` may carry a
 `result` snapshot. Build it from that call's actual outputs, not cumulative search

@@ -80,6 +80,15 @@ class AgentState(BaseModel):
     prior_messages: list[dict[str, str]] = Field(default_factory=list)
     thinking: bool = False
     interrupted_answer: InterruptedAnswer | None = None
+    # Saved passages from recent answers, in their saved order. The loop
+    # engine numbers them first so follow-ups can reuse them without a
+    # new search. Snapshots were stored under the chat's ownership checks.
+    carried_citations: list[CitationDTO] = Field(default_factory=list)
+
+    # --- set by the orchestrator (loop engine) ---
+    # Guidance for the answer step: what the model asked for, and what
+    # research could not cover. Context only, never a citable source.
+    research_notes: str = ""
 
     # --- set by planner ---
     plan: Plan | None = None

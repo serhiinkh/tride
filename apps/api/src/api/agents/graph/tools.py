@@ -72,6 +72,22 @@ def run_tool(
     tool_events: list[ToolEventDTO],
     writer: StreamWriter | None = None,
 ) -> dict[str, Any]:
+    """Run a tool and return the handler's raw output dict."""
+    return run_tool_with_sources(
+        ctx, name, args, call_id=call_id, tool_events=tool_events, writer=writer
+    )[0]
+
+
+def run_tool_with_sources(
+    ctx: ToolContext,
+    name: str,
+    args: dict[str, Any],
+    *,
+    call_id: str,
+    tool_events: list[ToolEventDTO],
+    writer: StreamWriter | None = None,
+    emit_citations: bool = True,
+) -> tuple[dict[str, Any], list[CitationDTO]]:
     """Invoke one tool handler with full instrumentation: emit
     tool_call → run → emit tool_result (+ citations on search) → append
     a persisted ToolEventDTO. Returns the handler's raw output dict.
@@ -136,8 +152,9 @@ def run_tool(
 
     # Live citations snapshot — only after a search call, only if it
     # produced hits. Mirrors the monolithic agent's behavior so the
-    # frontend's [N] resolver works the same way.
-    if writer is not None and name == "search" and ctx.citations:
+    # frontend's [N] resolver works the same way. Callers that number
+    # sources themselves publish their own snapshot instead.
+    if emit_citations and writer is not None and name == "search" and ctx.citations:
         writer(
             {
                 "event": "citations",
@@ -145,7 +162,7 @@ def run_tool(
             }
         )
 
-    return result
+    return result, sources
 
 
 def build_citations(session: Session, hits: list) -> list[CitationDTO]:

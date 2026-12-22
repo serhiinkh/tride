@@ -40,12 +40,14 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from api.agents.graph.graph import COMPILED_GRAPH
+from api.agents.graph.graph import COMPILED_GRAPH, LOOP_GRAPH
 from api.agents.graph.state import AgentState
 from api.agents.graph.stream_content import answer_text as _extract_text
 from api.agents.types import AgentEvent, InterruptedAnswer
 from api.agents.graph.citations import collect_citations
 from engine.providers.cancellation import GenerationCancelled, check_cancelled
+from engine.config import get_settings
+from engine.dto import CitationDTO
 from engine.providers.base import LlmMessage, LLMProvider
 
 log = logging.getLogger(__name__)
@@ -64,6 +66,7 @@ class GraphChatAgent:
         thinking: bool = False,
         llm: LLMProvider | None = None,
         interrupted_answer: InterruptedAnswer | None = None,
+        carried_citations: list[CitationDTO] | None = None,
     ) -> None:
         # `llm` is accepted for signature parity with the monolithic
         # agent (it threaded a custom provider through for tests).
@@ -75,6 +78,7 @@ class GraphChatAgent:
         self._history_lines = history_lines
         self._thinking = thinking
         self._interrupted_answer = interrupted_answer
+        self._carried_citations = carried_citations or []
         self._llm = llm  # noqa: F841 — see comment
 
     def run(
@@ -91,7 +95,10 @@ class GraphChatAgent:
             prior_messages=_llm_messages_to_dicts(prior_messages),
             thinking=self._thinking,
             interrupted_answer=self._interrupted_answer,
+            carried_citations=self._carried_citations,
         )
+        loop_engine = get_settings().chat_engine == "loop"
+        graph = LOOP_GRAPH if loop_engine else COMPILED_GRAPH
 
         # `configurable` is how per-request data (DB session) flows
         # through to nodes. RunnableConfig is the canonical mechanism;
@@ -112,7 +119,7 @@ class GraphChatAgent:
         stopped = False
         try:
             check_cancelled()
-            for mode, payload in COMPILED_GRAPH.stream(
+            for mode, payload in graph.stream(
                 initial_state,
                 config=config,
                 stream_mode=["custom", "messages", "updates", "values"],

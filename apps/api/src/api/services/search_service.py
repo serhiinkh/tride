@@ -212,6 +212,7 @@ class SearchService:
         store_id: UUID | None = None,
         max_results_per_file: int | None = _DEFAULT_MAX_RESULTS_PER_FILE,
         file_ids: list[UUID] | None = None,
+        rewrite: bool = True,
     ) -> list[Hit]:
         """Conversation-aware retrieval with query rewriting.
 
@@ -226,9 +227,15 @@ class SearchService:
         `history_lines` is a list of pre-formatted lines like
         `"User: …"`, `"Assistant: …"` (oldest first). Caller decides how
         much history to include — typically the last 2-4 turns.
+
+        `rewrite=False` searches the query as given, for callers whose model
+        already writes and refines its own search phrases.
         """
-        with usage_context(project_id, "search.rewrite"):
-            variants = self._rewrite_queries(user_query, history_lines or [])
+        if rewrite:
+            with usage_context(project_id, "search.rewrite"):
+                variants = self._rewrite_queries(user_query, history_lines or [])
+        else:
+            variants = [user_query]
         log.info("smart_search: %d variants for %r", len(variants), user_query)
         target_store = self._resolve_store(project_id, store_id)
 
