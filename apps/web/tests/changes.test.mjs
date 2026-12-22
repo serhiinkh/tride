@@ -28,11 +28,16 @@ test("an agent is never shown as the person whose access it used", () => {
   assert.equal(changeActor(change()), "Alex");
   assert.equal(
     changeActor(change({ via: "agent", client_name: "Claude Code" })),
-    "Claude Code using Alex's access",
+    "Alex's Claude Code",
+  );
+  assert.equal(changeActor(change({ via: "agent" })), "Alex's agent");
+  assert.equal(
+    changeActor(change({ via: "agent", client_name: "Claude Code", actor_name: null })),
+    "Claude Code",
   );
   assert.equal(
     changeActor(change({ via: "agent", actor_name: null })),
-    "An agent using a member's access",
+    "An agent",
   );
 });
 test("missing names are not guessed", () => {

@@ -1,7 +1,7 @@
 import type { ProjectChange } from "./api";
 
-/** Who acted. An agent uses a person's access, which is not that person's
- *  approval, so both are named and the agent comes first. */
+/** Who acted. Most changes come through agents, so say whose agent it was. Never
+ *  name only the person, because using their access is not their approval. */
 export function changeActor(
   change: Pick<ProjectChange, "via" | "actor_name" | "client_name">,
 ): string {
@@ -20,7 +20,8 @@ export function changeProposer(change: ProjectChange): string | null {
 }
 
 function agentName(client: string | null, person: string | null): string {
-  return `${client ?? "An agent"} using ${person ? `${person}'s` : "a member's"} access`;
+  if (!person) return client ?? "An agent";
+  return `${person}'s ${client ?? "agent"}`;
 }
 
 /** What happened, worded to follow the actor: "Alex" + "edited notes.md". */
