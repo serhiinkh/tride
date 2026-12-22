@@ -376,6 +376,8 @@ For project MCP tools, prefer:
   model evaluations, and deployment/migration automation are separate workflows
   not currently configured in GitHub Actions.
 - Dependency audits run on PRs, pushes, weekly schedules, and manual dispatches.
+  They fail on high, critical and unknown severity, and only warn on low and
+  moderate.
   Dependabot proposes weekly updates. See `docs/DEPENDENCIES.md` for current
   compatibility overrides, tool versions, and scan limitations.
 - **Coverage is still sparse outside smoke + `tests/unit/`.** The unit suite now covers several backend services, MCP/OAuth helpers, retrieval policy, text patching, and route boundaries, but there is still no broad integration test matrix.

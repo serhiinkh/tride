@@ -33,12 +33,17 @@ the updated uv tool; older installations should update uv before syncing.
 
 - [`pnpm audit`](https://pnpm.io/cli/audit) checks the JavaScript lockfile against
   published npm advisories.
-- [PyPA `pip-audit`](https://github.com/pypa/pip-audit) checks an export of all
-  Python workspaces and dependency groups. Auditing does not install parser
-  dependencies or download models. The workflow retains lockfile hashes.
+- [`uv audit`](https://docs.astral.sh/uv/) checks every Python workspace and
+  dependency group in `uv.lock` against OSV, and flags archived or quarantined
+  packages. It installs nothing. The command is still experimental, so review its
+  output format when raising the uv version pinned in CI.
 - [Dependabot](https://docs.github.com/en/code-security/dependabot) checks npm/pnpm,
   uv, and GitHub Actions weekly. Minor/patch updates are grouped by ecosystem;
   majors remain separate review items. Automatic merging is not configured.
+
+High and critical advisories fail the workflow. Low and moderate ones only show a
+warning, so review them when they appear. Python severities come from
+[OSV](https://osv.dev), and an advisory without a known severity fails.
 
 The dependency-audit workflow runs on PRs, pushes to `main`, Mondays at 07:30 UTC,
 and manual dispatches. Configurations take effect after merging to the default

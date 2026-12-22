@@ -111,22 +111,25 @@ unit tests use a small in-memory tokenizer and do not download pretrained models
 
 ## Dependency maintenance
 
-The free `pnpm audit` and PyPA `pip-audit` scanners run for pull requests,
+The free `pnpm audit` and `uv audit` scanners run for pull requests,
 pushes to `main`, every Monday, and manual workflow dispatches. Python auditing
-exports every workspace and dependency group without installing the parser or
-models. Dependabot checks npm/pnpm, uv, and GitHub Actions weekly; compatible
+covers every workspace and dependency group in `uv.lock` without installing the
+parser or models. Dependabot checks npm/pnpm, uv, and GitHub Actions weekly; compatible
 minor/patch updates are grouped and major updates remain separate for review.
 These checks become active when their configuration reaches the default branch.
+
+High and critical advisories fail the check. Low and moderate ones show a warning
+and do not fail it. `uv audit` does not report severity, so
+`scripts/check_audit_severity.py` looks it up in OSV. A Python advisory without a
+known severity fails the check.
 
 To reproduce the scans:
 
 ```bash
 pnpm audit --audit-level low
-uv export --all-packages --all-groups --no-emit-workspace --frozen \
-  --format requirements-txt --output-file /tmp/tride-requirements-audit.txt
-uvx --from pip-audit==2.10.1 pip-audit \
-  --requirement /tmp/tride-requirements-audit.txt --require-hashes \
-  --disable-pip --progress-spinner off
+uvx uv@0.14.0 audit --frozen --preview-features audit-command \
+  --output-format json > /tmp/tride-python-audit.json
+python3 scripts/check_audit_severity.py /tmp/tride-python-audit.json
 ```
 
 Keep both lockfiles committed and use the repository's pinned pnpm version via

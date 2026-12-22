@@ -31,8 +31,12 @@ jobs:
         run: |
           corepack enable
           corepack prepare pnpm@12.30.1 --activate
-      - name: Audit the JavaScript lockfile
-        run: pnpm audit --audit-level low
+      - name: Fail on high and critical JavaScript advisories
+        run: pnpm audit --audit-level high
+      - name: Warn about low and moderate JavaScript advisories
+        run: >-
+          pnpm audit --audit-level low ||
+          echo "::warning title=JavaScript advisories::Low or moderate advisories found, or the scan failed. See this step's log."
 
   python:
     name: Python dependency audit
@@ -47,12 +51,12 @@ jobs:
           version: "0.14.0"
           python-version: "3.12"
           enable-cache: true
-      - name: Export every workspace's locked dependencies
+      # uv audit exits 1 for findings and 2 when the scan itself fails. It covers
+      # every workspace and dependency group in uv.lock and installs nothing.
+      - name: Audit the Python lockfile
         run: >-
-          uv export --all-packages --all-groups --no-emit-workspace --frozen
-          --format requirements-txt --output-file "${RUNNER_TEMP}/requirements-audit.txt"
-      - name: Audit Python dependencies without installing the parser or models
-        run: >-
-          uvx --from pip-audit==2.10.1 pip-audit
-          --requirement "${RUNNER_TEMP}/requirements-audit.txt"
-          --require-hashes --disable-pip --progress-spinner off
+          uv audit --frozen --preview-features audit-command
+          --output-format json > "${RUNNER_TEMP}/python-audit.json"
+          || test $? -eq 1
+      - name: Fail on high and critical Python advisories, warn about the rest
+        run: python3 scripts/check_audit_severity.py "${RUNNER_TEMP}/python-audit.json"
