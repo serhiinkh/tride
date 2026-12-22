@@ -495,7 +495,6 @@ class ProjectChangeOut(BaseModel):
     proposal_title: str | None = None
     proposal_rationale: str | None = None
     proposed_by_name: str | None = None
-    proposed_client_name: str | None = None
     after_sha256: str | None = None
     has_content: bool
     details: dict[str, Any]

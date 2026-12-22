@@ -1,27 +1,13 @@
 import type { ProjectChange } from "./api";
 
-/** Who acted. Most changes come through agents, so say whose agent it was. Never
- *  name only the person, because using their access is not their approval. */
+/** The person behind a change. Most changes come through that person's agent, so
+ *  the app names only the person. The agent is recorded but not shown. */
 export function changeActor(
   change: Pick<ProjectChange, "via" | "actor_name" | "client_name">,
 ): string {
   if (change.via === "sync") return `${change.client_name ?? "Connected source"} sync`;
-  if (change.via === "agent") return agentName(change.client_name, change.actor_name);
   if (change.via === "unknown") return "Unknown";
   return change.actor_name ?? "Unnamed member";
-}
-
-export function changeProposer(change: ProjectChange): string | null {
-  if (!change.suggested_update_id) return null;
-  if (change.proposed_client_name) {
-    return agentName(change.proposed_client_name, change.proposed_by_name);
-  }
-  return change.proposed_by_name;
-}
-
-function agentName(client: string | null, person: string | null): string {
-  if (!person) return client ?? "An agent";
-  return `${person}'s ${client ?? "agent"}`;
 }
 
 /** What happened, worded to follow the actor: "Alex" + "edited notes.md". */

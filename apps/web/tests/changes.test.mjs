@@ -3,7 +3,6 @@ import test from "node:test";
 import {
   changeAction,
   changeActor,
-  changeProposer,
   groupAction,
   groupChanges,
 } from "../src/lib/changes.ts";
@@ -16,33 +15,17 @@ const change = (values = {}) => ({
   actor_user_id: "alex",
   actor_name: "Alex",
   client_name: null,
-  suggested_update_id: null,
-  proposed_by_name: null,
-  proposed_client_name: null,
   details: {},
   created_at: "2026-01-01T00:00:00Z",
   ...values,
 });
 
-test("an agent is never shown as the person whose access it used", () => {
+test("a change through an agent names the person who controls it", () => {
   assert.equal(changeActor(change()), "Alex");
-  assert.equal(
-    changeActor(change({ via: "agent", client_name: "Claude Code" })),
-    "Alex's Claude Code",
-  );
-  assert.equal(changeActor(change({ via: "agent" })), "Alex's agent");
-  assert.equal(
-    changeActor(change({ via: "agent", client_name: "Claude Code", actor_name: null })),
-    "Claude Code",
-  );
-  assert.equal(
-    changeActor(change({ via: "agent", actor_name: null })),
-    "An agent",
-  );
+  assert.equal(changeActor(change({ via: "agent", client_name: "Claude Code" })), "Alex");
 });
 test("missing names are not guessed", () => {
   assert.equal(changeActor(change({ actor_name: null })), "Unnamed member");
-  assert.equal(changeProposer(change({ suggested_update_id: "s" })), null);
   assert.equal(
     changeActor(change({ via: "sync", client_name: "Google Drive", actor_name: null })),
     "Google Drive sync",

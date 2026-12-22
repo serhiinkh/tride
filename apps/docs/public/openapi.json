@@ -2244,17 +2244,6 @@
             ],
             "title": "Proposed By Name"
           },
-          "proposed_client_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Proposed Client Name"
-          },
           "reason": {
             "anyOf": [
               {

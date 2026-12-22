@@ -4,7 +4,7 @@ import { FileHistoryDialog } from "@/components/files/FileHistoryDialog";
 import { Button } from "@/components/ui/button";
 import type { useChanges } from "@/hooks/useChanges";
 import type { ProjectChange } from "@/lib/api";
-import { changeAction, changeActor, changeProposer } from "@/lib/changes";
+import { changeAction, changeActor } from "@/lib/changes";
 import { formatRelative } from "@/lib/utils";
 
 /** Suggestions that were applied or dismissed, with who decided and why. */
@@ -29,7 +29,7 @@ export function DecidedSuggestions({
     <>
       <ul className="scrollbar-thin flex max-h-[30rem] flex-col divide-y overflow-y-auto">
         {decided.changes.map((change) => {
-          const proposer = changeProposer(change);
+          const proposer = change.proposed_by_name;
           return (
             <li
               key={change.number}

@@ -321,7 +321,6 @@ export type ProjectChange = {
   proposal_title: string | null;
   proposal_rationale: string | null;
   proposed_by_name: string | null;
-  proposed_client_name: string | null;
   after_sha256: string | null;
   /** True when the text of this version is saved and can be compared. */
   has_content: boolean;

@@ -136,8 +136,9 @@ Key invariants:
 - Record in the same transaction as the change, as late as possible.
   `ChangeRecorder.record` locks the project's number sequence until commit, so
   never call it before downloads or model calls.
-- `agent` means a client used a person's access. It is not proof that the person
-  confirmed, so never show it as their approval.
+- `via="agent"` means a client used a person's access. The app shows only that
+  person, by the user's choice. Keep recording `via` and the client, because it is
+  not proof that the person confirmed, and it cannot be recovered later.
 - Never infer a missing name or reason, and never copy an email into history.
   `reason` is the actor's own. The proposer's is `proposal_rationale`.
 - Editable text (`.md`, `.txt`) also saves each version under

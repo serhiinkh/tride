@@ -14,7 +14,7 @@ import {
 import { useChangeContent, useChanges, useRestoreVersion } from "@/hooks/useChanges";
 import { useFileText } from "@/hooks/useFiles";
 import type { ProjectChange } from "@/lib/api";
-import { changeAction, changeActor, changeProposer } from "@/lib/changes";
+import { changeAction, changeActor } from "@/lib/changes";
 import { cn, formatRelative } from "@/lib/utils";
 
 type Props = {
@@ -154,7 +154,7 @@ function ChangeDetail({
   const content = useChangeContent(projectId, change.has_content ? change.number : undefined);
   const current = useFileText(projectId, change.file_id, change.has_content);
   const restore = useRestoreVersion(projectId, change.file_id);
-  const proposer = changeProposer(change);
+  const proposer = change.proposed_by_name;
   const isCurrent = current.data?.sha256 === change.after_sha256;
 
   const restoreVersion = () => {
