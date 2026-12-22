@@ -47,6 +47,7 @@ from engine.providers.base import (
 )
 from engine.providers.gateway import gateway_headers
 from engine.providers.usage import model_call
+from engine.providers.cancellation import cancellable_stream
 from engine.config import get_settings
 
 log = logging.getLogger(__name__)
@@ -291,7 +292,7 @@ class OpenAICompatLLM:
                 stream=True,
                 **self._request_options(stream=True),
             )
-            for chunk in response:
+            for chunk in cancellable_stream(response):
                 usage.openai(getattr(chunk, "usage", None), reported_usd=_reported_usd(self))
                 if not chunk.choices:
                     continue
@@ -354,7 +355,7 @@ class OpenAICompatLLM:
             # Per-index accumulator: {index: {"id", "name", "args_buffer"}}.
             tool_buf: dict[int, dict[str, str]] = {}
 
-            for chunk in response:
+            for chunk in cancellable_stream(response):
                 usage.openai(getattr(chunk, "usage", None), reported_usd=_reported_usd(self))
                 if not chunk.choices:
                     continue

@@ -22,6 +22,10 @@ from sqlalchemy.orm import Session
 
 from engine.dto import ChatDTO, ChatMessageDTO, CitationDTO, ToolEventDTO
 from engine.models import Chat, ChatMessage
+from engine.providers.cancellation import cancellation_scope
+from api.agents.types import InterruptedAnswer
+from api.repositories.chat_stop_repository import ChatStopRepository
+from api.services.chat_cancellation import ChatCancellation
 from engine.providers.base import LlmMessage
 from engine.repositories import ChatMessageRepository, ChatRepository
 
@@ -127,6 +131,13 @@ class ChatService:
         self._session.commit()
         return ChatDTO.model_validate(chat)
 
+    def stop(
+        self, *, project_id: UUID, chat_id: UUID, requester_user_id: UUID, request_id: UUID
+    ) -> None:
+        self._load_owned(project_id, chat_id, requester_user_id)
+        ChatStopRepository(self._session).request(chat_id, request_id)
+        self._session.commit()
+
     # --- send message (agent-backed retrieval) ---
 
     def send_message(
@@ -177,6 +188,7 @@ class ChatService:
         mode: str = "standard",
         replace_from_message_id: UUID | None = None,
         request_id: UUID | None = None,
+        cancellation: ChatCancellation | None = None,
     ) -> Iterator[StreamEvent]:
         """Streaming variant of `send_message`, driven by the chat agent. Yields:
 
@@ -194,8 +206,9 @@ class ChatService:
         for the first time.
 
         On success the assistant message + its tool_events + citations are
-        committed to the DB. The generator drains even if the HTTP client
-        disconnects mid-stream so the user's answer always persists.
+        committed to the DB. Disconnects leave generation running. An explicit
+        stop closes the active stream cooperatively and persists partial content
+        with status="stopped", using the same request replay rules.
         """
         chat = self._load_owned(project_id, chat_id, requester_user_id)
 
@@ -269,6 +282,7 @@ class ChatService:
             session=self._session,
             history_lines=_format_history_lines(prior),
             thinking=(mode == "thinking"),
+            interrupted_answer=_interrupted_answer(prior),
         )
         prior_llm = _to_llm_messages(prior)
 
@@ -277,9 +291,10 @@ class ChatService:
         tool_events_payload: list[dict[str, Any]] | None = None
         full_text = ""
         errored = False
+        stopped = False
 
         try:
-            for event in agent.run(prior_llm, content):
+            for event in _run_with_cancellation(agent, prior_llm, content, cancellation):
                 if event.kind == "tool_call":
                     yield StreamEvent("tool_call", event.data)
                 elif event.kind == "tool_result":
@@ -297,6 +312,7 @@ class ChatService:
                     text_parts.clear()
                     yield StreamEvent("text_clear", {})
                 elif event.kind == "done":
+                    stopped = event.data.get("stopped", False)
                     full_text = event.data["full_text"]
                     citations_payload = event.data["citations"] or None
                     tool_events_payload = event.data["tool_events"] or None
@@ -322,6 +338,7 @@ class ChatService:
             chat_id=chat.id,
             role="assistant",
             content=assistant_text,
+            status="stopped" if stopped else "completed",
             citations=citations_payload,
             tool_events=tool_events_payload,
             created_at=datetime.now(timezone.utc),
@@ -359,7 +376,7 @@ def _to_llm_messages(prior: list[ChatMessage]) -> list[LlmMessage]:
     out: list[LlmMessage] = []
     for m in recent:
         role = "user" if m.role == "user" else "assistant"
-        out.append(LlmMessage(role=role, content=m.content or ""))
+        out.append(LlmMessage(role=role, content=_history_content(m)))
     return out
 
 
@@ -372,7 +389,7 @@ def _format_history_lines(prior: list[ChatMessage]) -> list[str]:
     for m in recent:
         speaker = "User" if m.role == "user" else "Assistant"
         # Single-line, capped: the rewriter just needs topic anchors.
-        flat = " ".join((m.content or "").split())
+        flat = " ".join(_history_content(m).split())
         if len(flat) > 240:
             flat = flat[:237] + "…"
         out.append(f"{speaker}: {flat}")
@@ -405,6 +422,7 @@ def _message_to_dto(message) -> ChatMessageDTO:
         chat_id=message.chat_id,
         role=message.role,
         content=message.content,
+        status=getattr(message, "status", None) or "completed",
         citations=citations,
         tool_events=tool_events,
         created_at=message.created_at,
@@ -415,3 +433,41 @@ def _message_dict(message) -> dict[str, Any]:
     """JSON-ready dict matching `ChatMessageOut` so it can be dropped straight
     into an SSE `data:` payload. Same shape the block-and-show endpoint emits."""
     return _message_to_dto(message).model_dump(mode="json")
+
+
+def _run_with_cancellation(agent, prior, content, cancellation):
+    if cancellation is None:
+        yield from agent.run(prior, content)
+    else:
+        with cancellation_scope(cancellation):
+            yield from agent.run(prior, content)
+
+
+def _history_content(message: ChatMessage) -> str:
+    content = message.content or ""
+    if message.role == "assistant" and getattr(message, "status", None) == "stopped":
+        return "[The user stopped this response. It is incomplete.]\n" + content
+    return content
+
+
+def _interrupted_answer(prior: list[ChatMessage]) -> InterruptedAnswer | None:
+    """Only the immediately preceding stopped pair supplies reusable evidence.
+
+    Snapshots were saved under this chat's ownership checks. Do not recover
+    evidence by treating the previous answer's prose as source material.
+    """
+    if len(prior) < 2:
+        return None
+    question, answer = prior[-2:]
+    if (
+        question.role != "user"
+        or answer.role != "assistant"
+        or getattr(answer, "status", None) != "stopped"
+        or not answer.citations
+    ):
+        return None
+    return InterruptedAnswer(
+        question=question.content,
+        partial_answer=answer.content or "",
+        citations=[CitationDTO.model_validate(c) for c in answer.citations],
+    )

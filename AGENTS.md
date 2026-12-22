@@ -218,8 +218,29 @@ client reuses it on Retry. `ChatRepository.lock_for_send` serializes generation
 per chat until the message pair commits or rolls back. Retry checks for a saved
 pair before edit truncation, replaying it without a model call. Errors roll back
 the provisional user message. A browser stream ending without an assistant or
-error event is a failure, not success. Drafts remain in memory until a successful
-send. Do not retry an uncertain request with a fresh ID.
+error event is a failure, not success. Unaccepted drafts remain in memory. Clear the submitted draft on the first
+server `user` event, not at answer completion. Stop never restores it. Do not retry an uncertain request with a fresh ID.
+
+Chat cancellation: an explicit stop is independent of a browser disconnect.
+`POST /chats/{chat_id}/requests/{request_id}/stop` validates membership and chat
+ownership and records an idempotent PostgreSQL stop flag in `chat_stop_requests`.
+The producer checks through a request-scoped context at provider and tool
+boundaries. Close only the invocation's stream, never the shared cached client.
+`GenerationCancelled` bypasses error/retry fallbacks. Persist the partial pair
+with assistant `status="stopped"` and replay it without regenerating. Historical
+messages default to completed. Keep `FOR NO KEY UPDATE` for sends so their lock
+serializes other sends without blocking the Stop row's foreign-key check.
+Cancellation is cooperative, not a guarantee of immediate provider termination
+or billing reversal. Migration 0030 is required before deploying this code.
+
+Interrupted-answer continuation: the latest stopped assistant's saved citation
+registry can be passed as `InterruptedAnswer` after chat ownership checks. The
+planner distinguishes `continue_answer` (finish the same answer) from a new
+research request. Only the former seeds `Evidence(source_node="continuation")`
+and routes directly to synthesis. Preserve source order, IDs, and duplicate
+positions. Do not treat partial answer prose as evidence or fabricate tool calls.
+Without saved passages, use normal retrieval. This is a new model generation
+using saved context, not a provider checkpoint or hidden-reasoning replay.
 
 Tool results: each `tool_result` event and persisted `ToolEventDTO` may carry a
 `result` snapshot. Build it from that call's actual outputs, not cumulative search

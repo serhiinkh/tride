@@ -12,6 +12,7 @@ from tenacity import (
 )
 
 from engine.providers.usage import model_call
+from engine.providers.cancellation import cancellable_stream
 
 from engine.providers.base import (
     LlmMessage,
@@ -137,7 +138,7 @@ class GeminiLLM:
                 contents=user,
                 config=types.GenerateContentConfig(system_instruction=system),
             )
-            for chunk in response:
+            for chunk in cancellable_stream(response):
                 usage.gemini(getattr(chunk, "usage_metadata", None))
                 if chunk.text:
                     yield chunk.text
@@ -226,7 +227,7 @@ class GeminiLLM:
                 contents=contents,
                 config=config,
             )
-            for chunk in response:
+            for chunk in cancellable_stream(response):
                 usage.gemini(getattr(chunk, "usage_metadata", None))
                 for cand in getattr(chunk, "candidates", None) or []:
                     content = getattr(cand, "content", None)

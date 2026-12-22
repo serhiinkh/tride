@@ -43,8 +43,9 @@ from sqlalchemy.orm import Session
 from api.agents.graph.graph import COMPILED_GRAPH
 from api.agents.graph.state import AgentState
 from api.agents.graph.stream_content import answer_text as _extract_text
-from api.agents.types import AgentEvent
+from api.agents.types import AgentEvent, InterruptedAnswer
 from api.agents.graph.citations import collect_citations
+from engine.providers.cancellation import GenerationCancelled, check_cancelled
 from engine.providers.base import LlmMessage, LLMProvider
 
 log = logging.getLogger(__name__)
@@ -62,6 +63,7 @@ class GraphChatAgent:
         history_lines: list[str],
         thinking: bool = False,
         llm: LLMProvider | None = None,
+        interrupted_answer: InterruptedAnswer | None = None,
     ) -> None:
         # `llm` is accepted for signature parity with the monolithic
         # agent (it threaded a custom provider through for tests).
@@ -72,6 +74,7 @@ class GraphChatAgent:
         self._session = session
         self._history_lines = history_lines
         self._thinking = thinking
+        self._interrupted_answer = interrupted_answer
         self._llm = llm  # noqa: F841 — see comment
 
     def run(
@@ -87,6 +90,7 @@ class GraphChatAgent:
             history_lines=self._history_lines,
             prior_messages=_llm_messages_to_dicts(prior_messages),
             thinking=self._thinking,
+            interrupted_answer=self._interrupted_answer,
         )
 
         # `configurable` is how per-request data (DB session) flows
@@ -105,7 +109,9 @@ class GraphChatAgent:
         live_tool_events: list[dict[str, Any]] = []
         final_state: dict[str, Any] | None = None
 
+        stopped = False
         try:
+            check_cancelled()
             for mode, payload in COMPILED_GRAPH.stream(
                 initial_state,
                 config=config,
@@ -171,6 +177,8 @@ class GraphChatAgent:
                 # mode == "updates" intentionally ignored — we use
                 # values for the terminal snapshot and messages for
                 # per-token streaming.
+        except GenerationCancelled:
+            stopped = True
         except Exception as e:  # noqa: BLE001 — surface as terminal error
             log.exception("graph: agent run failed")
             yield AgentEvent("error", {"message": str(e)})
@@ -181,7 +189,7 @@ class GraphChatAgent:
         # accumulators if the graph ended without a final values frame.
         full_text = ""
         tool_events_payload: list[dict[str, Any]] = live_tool_events
-        if final_state is not None:
+        if final_state is not None and not stopped:
             answer = final_state.get("answer_text", "")
             if answer:
                 full_text = answer
@@ -215,6 +223,7 @@ class GraphChatAgent:
             "done",
             {
                 "full_text": full_text,
+                "stopped": stopped,
                 "citations": cumulative_citations,
                 "tool_events": tool_events_payload,
             },

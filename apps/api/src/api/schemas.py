@@ -258,6 +258,7 @@ class ToolEventOut(BaseModel):
 
 
 class ChatMessageOut(BaseModel):
+    status: Literal["completed", "stopped"] = "completed"
     id: UUID
     chat_id: UUID
     role: str

@@ -25,7 +25,7 @@ from typing import Any
 from engine.providers import get_llm_provider
 from engine.providers.usage_context import usage_context
 
-from api.agents.graph.state import AgentState, Plan
+from api.agents.graph.state import AgentState, Plan, Evidence
 
 log = logging.getLogger(__name__)
 
@@ -59,6 +59,12 @@ _SYSTEM_PROMPT = (
     "always means the prior answer was unsatisfactory and the user "
     "wants fresh research. When in doubt between no_op and a research "
     "intent, pick the research intent.\n"
+    '    - "continue_answer": the user asks only to finish the immediately '
+    "previous interrupted answer, without adding a new question or topic. "
+    "Examples: 'Continue please', 'go on', 'finish your answer'. Select this "
+    "only when recoverable interrupted-answer evidence is provided below. "
+    "Use the original saved evidence instead of searching again. A request "
+    "that introduces new information needs a normal research intent instead.\n"
     "  sub_tasks: array of focused sub-questions; populate ONLY for "
     "overview and comparison. Empty array otherwise.\n"
     "  target_label: a single category label string when the question "
@@ -113,6 +119,20 @@ def planner_node(state: AgentState) -> dict[str, Any]:
             rationale=f"planner-fallback: {type(e).__name__}",
         )
 
+    if plan.intent == "continue_answer":
+        if state.interrupted_answer is not None:
+            return {
+                "plan": plan,
+                "evidence": [
+                    Evidence(
+                        source_node="continuation", citations=state.interrupted_answer.citations
+                    )
+                ],
+            }
+        plan = Plan(
+            intent="follow_up", budget_tool_calls=3, rationale="no saved continuation evidence"
+        )
+
     log.info(
         "graph.planner: intent=%s target_label=%r budget=%d rationale=%r",
         plan.intent,
@@ -125,7 +145,16 @@ def planner_node(state: AgentState) -> dict[str, Any]:
 
 def _build_prompt(state: AgentState) -> str:
     history_block = "\n".join(state.history_lines) if state.history_lines else "(no prior turns)"
+    continuation = "No recoverable interrupted-answer evidence is available."
+    if state.interrupted_answer is not None:
+        interrupted = state.interrupted_answer
+        continuation = (
+            f"Recoverable interrupted-answer evidence is available ({len(interrupted.citations)} passages).\n"
+            f"Original request: {interrupted.question}\n"
+            f"Interrupted answer ending: {interrupted.partial_answer[-600:]}"
+        )
     return (
+        f"{continuation}\n\n"
         f"Recent conversation:\n{history_block}\n\n"
         f"User question: {state.user_message}\n\n"
         "Output JSON only."

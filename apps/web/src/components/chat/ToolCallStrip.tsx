@@ -15,14 +15,15 @@ type SourceClick = (source: Citation, truncated: boolean) => void;
 type Props = {
   items: ToolStripItem[];
   isStreaming?: boolean;
+  isStopped?: boolean;
   hasText?: boolean;
   files?: readonly ChatSourceFile[];
   onSourceClick?: SourceClick;
 };
 
 /** A collapsed timeline of reported actions and their saved result snapshots. */
-export function ToolCallStrip({ items, isStreaming = false, hasText = false, files, onSourceClick }: Props) {
-  const label = isStreaming ? chatProgressLabel(items, hasText) : "Completed";
+export function ToolCallStrip({ items, isStreaming = false, isStopped = false, hasText = false, files, onSourceClick }: Props) {
+  const label = isStreaming ? chatProgressLabel(items, hasText) : isStopped ? "Stopped" : "Completed";
   const thoughts = items.filter((item) => item.name === "thought" && item.summary);
   const actions = chatActivityRows(items.filter((item) => item.name !== "thought"), isStreaming, files);
   const heading = (
@@ -32,7 +33,7 @@ export function ToolCallStrip({ items, isStreaming = false, hasText = false, fil
     </span>
   );
   if (!actions.length && !thoughts.length) {
-    return isStreaming ? <div role="status" className="text-xs text-muted-foreground">{heading}</div> : null;
+    return isStreaming || isStopped ? <div role="status" className="text-xs text-muted-foreground">{heading}</div> : null;
   }
 
   return (

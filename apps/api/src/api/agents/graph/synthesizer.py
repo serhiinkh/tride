@@ -28,6 +28,7 @@ from api.agents.graph.citations import collect_citations
 from api.agents.graph.state import AgentState
 from api.agents.graph.stream_content import answer_text, gemini_summary
 from engine.dto import ToolEventDTO
+from engine.providers.cancellation import cancellable_stream, check_cancelled
 from engine.providers.base import LlmMessage, TurnTextChunk, TurnThought
 from engine.config import get_settings
 from engine.providers import get_llm_provider, resolve_gemini_auth
@@ -66,7 +67,8 @@ _SYSTEM_PROMPT = (
     "- Conversation history resolves follow-up references only. Prior answers, "
     "file summaries, folder labels, and specialist headings are not proof of facts. "
     "Omit details absent from the numbered passages.\n"
-    "- SEARCHER and DEEP_DIVER numbered passages are citable. WALKER lists "
+    "- Numbered retrieved passages, including saved passages reused for continuation, "
+    "are citable. WALKER lists "
     "are navigation context only. Never reproduce internal specialist headings "
     "or invent bracketed source labels.\n\n"
     "Answer style:\n"
@@ -96,6 +98,7 @@ def synthesizer_node(
     model — the runner picks up each chunk via `astream_events` and
     forwards as SSE. Returns the full text as the state update so
     downstream code (chat_service.send_message_stream) can persist it."""
+    check_cancelled()
     writer(
         {
             "event": "citations",
@@ -157,7 +160,7 @@ def synthesizer_node(
             pricing_provider=pricing_provider,
         ) as usage,
     ):
-        for chunk in chat_model.stream(messages):
+        for chunk in cancellable_stream(chat_model.stream(messages)):
             usage.langchain(chunk.usage_metadata)
             if settings.llm_gateway and settings.llm_gateway_adapter == "litellm":
                 reported = (chunk.response_metadata.get("token_usage") or {}).get("cost")
@@ -202,8 +205,13 @@ def _direct_provider_synthesizer_node(
     summaries = _SummaryStream(writer)
     with usage_context(state.project_id, "chat.synthesize"):
         if state.thinking:
-            for event in llm.generate_with_tools_stream(
-                _SYSTEM_PROMPT, [LlmMessage(role="user", content=user_prompt)], [], thinking=True
+            for event in cancellable_stream(
+                llm.generate_with_tools_stream(
+                    _SYSTEM_PROMPT,
+                    [LlmMessage(role="user", content=user_prompt)],
+                    [],
+                    thinking=True,
+                )
             ):
                 if isinstance(event, TurnThought):
                     summaries.append(event.text)
@@ -211,7 +219,7 @@ def _direct_provider_synthesizer_node(
                     parts.append(event.text)
                     writer({"event": "text_chunk", "text": event.text})
         else:
-            for text in llm.stream(_SYSTEM_PROMPT, user_prompt):
+            for text in cancellable_stream(llm.stream(_SYSTEM_PROMPT, user_prompt)):
                 if text:
                     parts.append(text)
                     writer({"event": "text_chunk", "text": text})
@@ -257,6 +265,23 @@ def _build_user_prompt(state: AgentState) -> str:
     (which is concat(ev.citations for ev in state.evidence) in order).
     Walker evidence has no `[N]` — it's scaffolding, not citable."""
     blocks: list[str] = [f"User question: {state.user_message}", ""]
+    if (
+        state.plan
+        and state.plan.intent == "continue_answer"
+        and state.interrupted_answer is not None
+    ):
+        blocks.extend(
+            [
+                "Continue the interrupted answer using the saved numbered passages below.",
+                f"Original request: {state.interrupted_answer.question}",
+                "The interrupted answer is in the conversation history.",
+                "Finish the remaining parts of the original request. Do not restart the whole answer "
+                "or repeat completed sections. If the last sentence was cut off, restate only that "
+                "sentence before continuing. Use the current numbered passages for citations. "
+                "The interrupted prose is context, not evidence. Do not add facts absent from the passages.",
+                "",
+            ]
+        )
     if state.plan and state.plan.sub_tasks:
         blocks.append("Sub-tasks the planner identified:")
         for task in state.plan.sub_tasks:

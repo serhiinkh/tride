@@ -6,6 +6,7 @@ import {
 } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { toast } from "sonner";
 
 import {
   api,
@@ -117,9 +118,9 @@ export function useSendMessage(projectId: string, chatId: string) {
  * tokens arrive, and replaces the streaming bubble with the persisted
  * assistant message at the end.
  *
- * `cancel()` aborts the fetch — the server keeps generating + persisting,
- * so the answer lands in the DB regardless. The next visit to the chat will
- * surface it via the regular `useChat` query.
+ * `cancel()` requests a durable backend stop and keeps reading its saved
+ * terminal answer. Navigation only aborts the fetch, leaving the server to
+ * finish. Acceptance clears the submitted draft, and Stop never restores it.
  */
 /** UI state for one tool the agent invoked. `summary` arrives later via
  *  the matching `tool_result` event — until then the strip shows a
@@ -147,6 +148,7 @@ export type FailedChatRequest = {
 export function useStreamMessage(projectId: string, chatId: string) {
   const qc = useQueryClient();
   const [isStreaming, setIsStreaming] = useState(false);
+  const [isStopping, setIsStopping] = useState(false);
   // Each chunk is kept separate so we could re-introduce per-chunk fade
   // animations later; today we just join() them for rendering.
   const [streamingChunks, setStreamingChunks] = useState<string[]>([]);
@@ -168,6 +170,7 @@ export function useStreamMessage(projectId: string, chatId: string) {
       abortRef.current = null;
       activeRequest.current = null;
       setIsStreaming(false);
+      setIsStopping(false);
       setStreamingChunks([]);
       setStreamingTools([]);
       setStreamingCitations([]);
@@ -189,6 +192,7 @@ export function useStreamMessage(projectId: string, chatId: string) {
     // A draft's first send already has its new id before the route rerenders.
     targetChatId = chatId,
     requestId: string = crypto.randomUUID(),
+    onAccepted?: () => void,
   ): Promise<boolean> => {
     if (abortRef.current) return false;
     const request = { content, mode, requestId, targetChatId, replaceFromMessageId };
@@ -198,6 +202,7 @@ export function useStreamMessage(projectId: string, chatId: string) {
     setStreamingTools([]);
     setStreamingCitations([]);
     setIsStreaming(true);
+    setIsStopping(false);
 
     const previous = qc.getQueryData<ChatWithMessages>(chatKey(projectId, targetChatId));
     // Optimistic truncation: drop the message we're replacing + every
@@ -210,6 +215,8 @@ export function useStreamMessage(projectId: string, chatId: string) {
 
     const controller = new AbortController();
     abortRef.current = controller;
+    let wasStopped = false;
+    let accepted = false;
 
     try {
       for await (const ev of api.chats.streamMessage(
@@ -243,6 +250,10 @@ export function useStreamMessage(projectId: string, chatId: string) {
 
         if (ev.event === "user") {
           appendMessage(qc, projectId, targetChatId, ev.data);
+          if (!accepted) {
+            accepted = true;
+            onAccepted?.();
+          }
         } else if (ev.event === "token") {
           setStreamingChunks((prev) => [...prev, ev.data.text]);
         } else if (ev.event === "thought") {
@@ -302,13 +313,14 @@ export function useStreamMessage(projectId: string, chatId: string) {
           // we still reset on it in case a future code path needs it.
           setStreamingChunks([]);
         } else if (ev.event === "assistant") {
+          wasStopped = ev.data.status === "stopped";
           appendMessage(qc, projectId, targetChatId, ev.data);
         } else if (ev.event === "error") {
           throw new ApiError(0, null, "Couldn't complete the answer.");
         }
       }
       qc.invalidateQueries({ queryKey: chatKey(projectId, targetChatId) });
-      return true;
+      return !wasStopped;
     } catch {
       if (abortRef.current !== controller || controller.signal.aborted) return false;
       // The server rolls back failed user turns and edit truncation. Remove
@@ -319,6 +331,7 @@ export function useStreamMessage(projectId: string, chatId: string) {
     } finally {
       if (abortRef.current === controller) {
         setIsStreaming(false);
+        setIsStopping(false);
         setStreamingChunks([]);
         setStreamingTools([]);
         setStreamingCitations([]);
@@ -329,22 +342,38 @@ export function useStreamMessage(projectId: string, chatId: string) {
     }
   };
 
-  const retry = () => failure
+  const retry = (onAccepted?: () => void) => failure
     ? send(
         failure.content,
         failure.mode,
         failure.replaceFromMessageId,
         failure.targetChatId,
         failure.requestId,
+        onAccepted,
       )
     : Promise.resolve(false);
 
-  const cancel = () => abortRef.current?.abort();
+  const cancel = async () => {
+    const request = activeRequest.current;
+    if (!request || isStopping) return;
+    setIsStopping(true);
+    try {
+      await api.chats.stopGeneration(projectId, request.targetChatId, request.requestId);
+      // Keep reading until the backend saves the stopped answer. A disconnect
+      // is independent of an intentional stop and must not hide persistence errors.
+    } catch {
+      if (activeRequest.current === request) {
+        setIsStopping(false);
+        toast.error("Couldn't stop the answer. Please try again.");
+      }
+    }
+  };
 
   return {
     send,
     cancel,
     isStreaming,
+    isStopping,
     streamingText,
     streamingChunks,
     streamingTools,

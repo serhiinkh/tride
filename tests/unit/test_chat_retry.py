@@ -156,7 +156,7 @@ def test_repository_locks_chat_row_and_refreshes_cached_state():
     queries = []
     repo = ChatRepository(SimpleNamespace(scalar=lambda query: queries.append(query)))
     repo.lock_for_send(uuid4())
-    assert "FOR UPDATE" in str(queries[0].compile(dialect=postgresql.dialect()))
+    assert "FOR NO KEY UPDATE" in str(queries[0].compile(dialect=postgresql.dialect()))
     assert queries[0].get_execution_options()["populate_existing"] is True
 
 

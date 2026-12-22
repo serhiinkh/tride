@@ -40,6 +40,7 @@ from sqlalchemy.orm import Session
 from api.agents.chat_tools import TOOL_HANDLERS, ToolContext
 from api.agents.graph.tool_results import build_tool_result, file_chunk_hits
 from api.folder_paths import display_path_for_folder_id
+from engine.providers.cancellation import check_cancelled
 from engine.dto import CitationDTO, ToolEventDTO
 from engine.repositories import FileRepository, FolderRepository, StoreRepository  # noqa: F401
 
@@ -94,6 +95,7 @@ def run_tool(
             }
         )
 
+    check_cancelled()
     citation_start = len(ctx.citations)
     handler = TOOL_HANDLERS.get(name)
     if handler is None:
@@ -105,6 +107,7 @@ def run_tool(
             log.exception("graph: tool %s failed", name)
             result = {"error": str(e)}
 
+    check_cancelled()
     live = build_citations(ctx.session, ctx.citations) if name == "search" and ctx.citations else []
     sources = live[citation_start:]
     if name == "get_file_chunks" and "error" not in result:

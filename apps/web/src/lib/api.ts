@@ -439,6 +439,7 @@ export type ToolEvent = {
 };
 
 export type ChatMessage = {
+  status?: "completed" | "stopped";
   id: string;
   chat_id: string;
   role: ChatMessageRole;
@@ -741,6 +742,8 @@ export const api = {
         method: "POST",
         body: JSON.stringify(input),
       }),
+    stopGeneration: (projectId: string, chatId: string, requestId: string): Promise<void> =>
+      apiFetch(`/v1/projects/${projectId}/chats/${chatId}/requests/${requestId}/stop`, {method: "POST"}),
     streamMessage: streamMessage,
   },
   folders: {
