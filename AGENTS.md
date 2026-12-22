@@ -236,12 +236,9 @@ default engine is two nodes: `orchestrator` → `synthesizer`.
 
 The DB session reaches nodes via LangGraph's `RunnableConfig.configurable["session"]` (set by the runner). Nodes pull it via the `config` arg LangGraph injects.
 
-**Temporary fixed engine.** `CHAT_ENGINE=fixed` restores the previous
-intent-routed graph (`planner` → `walker` / `searcher` / `deep_diver` →
-`synthesizer`) for comparison only. It will be removed once the loop has
-replaced it. Do not extend it.
-
-In the fixed engine, searcher and deep_diver emit passage snapshots in `Evidence.citations` and walker provides navigation context only. `graph/citations.py` preserves evidence order for prompt labels, the citation snapshot published before streaming, and the runner's terminal `done` event. The UI collapses repeated chunk references within a citation cluster while preserving distinct passages from the same file.
+The orchestrator emits passage snapshots in `Evidence(source_node="research").citations`
+and file and folder lists as `Evidence(source_node="navigation")`, context
+only. `graph/citations.py` preserves evidence order for prompt labels, the citation snapshot published before streaming, and the runner's terminal `done` event. The UI collapses repeated chunk references within a citation cluster while preserving distinct passages from the same file.
 
 Chat recovery: `request_id` is an optional stable UUID for a user turn. The web
 client reuses it on Retry. `ChatRepository.lock_for_send` serializes generation
@@ -263,14 +260,13 @@ serializes other sends without blocking the Stop row's foreign-key check.
 Cancellation is cooperative, not a guarantee of immediate provider termination
 or billing reversal. Migration 0030 is required before deploying this code.
 
-Interrupted-answer continuation: in the loop engine there is no special route.
+Interrupted-answer continuation: there is no special route.
 The stopped answer's saved passages arrive as carried sources, the loop model
 decides whether to continue or research, and the synthesizer is told the last
 answer was stopped. Preserve source order, IDs, and duplicate positions. Do not
 treat partial answer prose as evidence or fabricate tool calls. This is a new
 model generation using saved context, not a provider checkpoint or
-hidden-reasoning replay. (The fixed engine still uses its `continue_answer`
-intent.)
+hidden-reasoning replay.
 
 Tool results: each `tool_result` event and persisted `ToolEventDTO` may carry a
 `result` snapshot. Build it from that call's actual outputs, not cumulative search
@@ -290,7 +286,7 @@ summary is used, and gateway responses are not opted in.
 `make eval` drives `tests/eval/run_eval.py` against the live stack with curated questions in `tests/eval/questions.yaml`. Scores deterministic checks (must-mention, citation count, word count) plus an LLM-as-judge rubric pass; per-question + per-intent results land in `tests/eval/results-<timestamp>.json`. Edit `questions.yaml` to your project corpus before running.
 
 `tests/eval/benchmark/run_benchmark.py` compares chat engines on a fictional
-28-document corpus (`seed`, `run --engines fixed,loop,decision --repeats 3`, `report`).
+28-document corpus (`seed`, `run --engines loop,decision --repeats 3`, `report`).
 It runs in-process against the local database with real model requests and
 checks each answer for expected facts, no-retrieval turns and uncited answers
 to undocumented questions. Use repeated runs, because single runs vary widely.

@@ -7,9 +7,9 @@ cleanly with LangChain's `BaseChatModel.stream()` callbacks. Going
 through our own provider abstraction here would mean re-implementing
 the streaming-event plumbing the runner expects.
 
-For non-streaming nodes (planner, summarization), keep using
+For non-streaming calls (orchestrator rounds, summarization), keep using
 `get_llm_provider()` — they don't need the LangChain integration and
-staying provider-agnostic for the planner is more important.
+staying provider-agnostic there is more important.
 
 Thinking mode: `ChatGoogleGenerativeAI` accepts `thinking_budget` as a
 constructor kwarg (>=2.x). When the request has `thinking=True`, we

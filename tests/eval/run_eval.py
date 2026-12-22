@@ -64,9 +64,8 @@ ADMIN_PASSWORD = os.environ.get("TRIDE_ADMIN_PASSWORD", "local-dev-admin-passwor
 QUESTIONS_PATH = Path(__file__).parent / "questions.yaml"
 RESULTS_DIR = Path(__file__).parent
 
-# How long to wait per question before bailing. The graph runs planner
-# + walker + searcher + deep_diver + synthesizer; for overview-style
-# questions on Gemini Flash this lands in 8-15s, so 60s is plenty.
+# How long to wait per question before bailing. Research plus the answer
+# usually takes 5-25s, so 90s is plenty.
 PER_QUESTION_TIMEOUT_S = 90.0
 
 
@@ -269,7 +268,7 @@ def _judge(question: dict[str, Any], result: dict[str, Any]) -> tuple[int | None
             _JUDGE_SYSTEM,
             _judge_prompt(question["question"], result["answer"], rubric),
         )
-        # Tolerant parse: same forgiving pattern as planner / summarization.
+        # Tolerant parse: same forgiving pattern as summarization.
         import re
 
         text = raw.strip()

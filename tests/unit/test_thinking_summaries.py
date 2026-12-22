@@ -135,7 +135,7 @@ def test_runner_stream_and_replay_keep_summary_separate_and_actions_intact(
     if final_snapshot:
         frames.append(("values", {"answer_text": "The answer.", "tool_events": [action, summary]}))
     monkeypatch.setattr(
-        runner, "LOOP_GRAPH", SimpleNamespace(stream=lambda *args, **kw: iter(frames))
+        runner, "COMPILED_GRAPH", SimpleNamespace(stream=lambda *args, **kw: iter(frames))
     )
     events = list(
         runner.GraphChatAgent(

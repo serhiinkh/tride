@@ -10,7 +10,7 @@ from uuid import uuid4
 import pytest
 
 from api.agents.graph import orchestrator, runner, synthesizer
-from api.agents.graph.graph import build_loop_graph
+from api.agents.graph.graph import build_graph
 from api.agents.graph.state import AgentState
 from api.services.chat_service import _carried_citations
 from engine.dto import CitationDTO
@@ -72,8 +72,7 @@ class FakeTools:
         self.sources_by_query = sources_by_query or {}
         self.calls: list[tuple[str, dict]] = []
 
-    def __call__(self, ctx, name, args, *, call_id, tool_events, writer, emit_citations):
-        assert emit_citations is False
+    def __call__(self, ctx, name, args, *, call_id, tool_events, writer):
         self.calls.append((name, args))
         if name == "search":
             sources = self.sources_by_query.get(args.get("query"), [])
@@ -170,7 +169,7 @@ def test_model_sees_tool_results_paired_with_its_calls(monkeypatch):
     assert assistant.provider_state == "opaque-native-turn"
     assert (search_result.tool_call_id, list_result.tool_call_id) == ("c0_0", "c0_1")
     # File lists become navigation context for the answer, never sources.
-    walker = [ev for ev in update["evidence"] if ev.source_node == "walker"]
+    walker = [ev for ev in update["evidence"] if ev.source_node == "navigation"]
     assert walker[0].raw_chunks[0]["files"]["count"] == 1
 
 
@@ -267,7 +266,7 @@ def test_loop_graph_streams_only_the_answer_with_one_citation_order(monkeypatch)
     monkeypatch.setattr(orchestrator, "run_tool_with_sources", tools)
     monkeypatch.setattr(synthesizer, "_use_direct_provider", lambda: True)
     monkeypatch.setattr(synthesizer, "get_llm_provider", lambda: SimpleNamespace(stream=stream))
-    monkeypatch.setattr(runner, "LOOP_GRAPH", build_loop_graph())
+    monkeypatch.setattr(runner, "COMPILED_GRAPH", build_graph())
     agent = runner.GraphChatAgent(
         project_id=uuid4(), session=object(), history_lines=[], carried_citations=[saved]
     )

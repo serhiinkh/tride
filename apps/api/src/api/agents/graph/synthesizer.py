@@ -1,9 +1,8 @@
-"""Synthesizer node — composes specialist evidence into the final
+"""Synthesizer node — composes research evidence into the final
 markdown answer with `[N]` inline citations.
 
-This is the only node that streams text. All other nodes (planner,
-specialists) call the LLM in block-and-show mode if they need it. The
-runner watches `astream_events` for the synthesizer's chat-model
+This is the only node that streams text. The orchestrator calls the
+LLM in block-and-show mode. The runner watches `astream_events` for the synthesizer's chat-model
 stream and forwards each chunk as an SSE `text_chunk` event.
 
 Citation indexing: the runner concatenates `evidence[i].citations` (in
@@ -40,10 +39,10 @@ log = logging.getLogger(__name__)
 
 # Hard cap per chunk body to keep the synthesizer's prompt bounded.
 # Reading-order chunks already average ~1k chars; this protects against
-# the deep_diver pulling in a single giant table chunk.
+# a single giant table chunk.
 _MAX_CHUNK_CHARS = 2000
 # Cap on total evidence body. If somehow we exceed, prefer earlier
-# evidence (planner chose those first).
+# evidence (saved and earlier sources are numbered first).
 _MAX_EVIDENCE_CHARS = 60_000
 
 
@@ -119,8 +118,7 @@ def synthesizer_node(
     ]
 
     log.info(
-        "graph.synthesizer: streaming answer for intent=%s, evidence_nodes=%s",
-        state.plan.intent if state.plan else "?",
+        "graph.synthesizer: streaming answer, evidence_nodes=%s",
         [ev.source_node for ev in state.evidence],
     )
 
@@ -196,8 +194,7 @@ def _direct_provider_synthesizer_node(
     user_prompt = _build_direct_user_prompt(state)
 
     log.info(
-        "graph.synthesizer: direct-provider stream for intent=%s, evidence_nodes=%s",
-        state.plan.intent if state.plan else "?",
+        "graph.synthesizer: direct-provider stream, evidence_nodes=%s",
         [ev.source_node for ev in state.evidence],
     )
 
@@ -263,28 +260,11 @@ def _build_user_prompt(state: AgentState) -> str:
     """Format evidence into a single prompt body. Citations get
     cumulative `[N]` labels matching the runner's final citation array
     (which is concat(ev.citations for ev in state.evidence) in order).
-    Walker evidence has no `[N]` — it's scaffolding, not citable."""
+    Navigation context has no `[N]` — it's scaffolding, not citable."""
     blocks: list[str] = [f"User question: {state.user_message}", ""]
-    if (
-        state.plan
-        and state.plan.intent == "continue_answer"
-        and state.interrupted_answer is not None
-    ):
-        blocks.extend(
-            [
-                "Continue the interrupted answer using the saved numbered passages below.",
-                f"Original request: {state.interrupted_answer.question}",
-                "The interrupted answer is in the conversation history.",
-                "Finish the remaining parts of the original request. Do not restart the whole answer "
-                "or repeat completed sections. If the last sentence was cut off, restate only that "
-                "sentence before continuing. Use the current numbered passages for citations. "
-                "The interrupted prose is context, not evidence. Do not add facts absent from the passages.",
-                "",
-            ]
-        )
-    elif state.plan is None and state.interrupted_answer is not None:
-        # Loop engine: no intent label, so describe the situation and let
-        # the model tell a continuation from a new question.
+    if state.interrupted_answer is not None:
+        # Describe the situation and let the model tell a continuation
+        # from a new question.
         blocks.extend(
             [
                 "The user stopped the previous answer before it finished. It is in the "
@@ -298,13 +278,7 @@ def _build_user_prompt(state: AgentState) -> str:
     if state.research_notes:
         blocks.append(f"Research notes (guidance, not evidence): {state.research_notes}")
         blocks.append("")
-    if state.plan and state.plan.sub_tasks:
-        blocks.append("Sub-tasks the planner identified:")
-        for task in state.plan.sub_tasks:
-            blocks.append(f"  - {task}")
-        blocks.append("")
-
-    blocks.append("Evidence gathered by specialists:")
+    blocks.append("Evidence gathered by research:")
     blocks.append("")
 
     total_chars = 0
@@ -320,8 +294,8 @@ def _build_user_prompt(state: AgentState) -> str:
 
     # Structural context never displaces the numbered primary evidence.
     for ev in state.evidence:
-        if ev.source_node == "walker":
-            context = _render_walker(ev)
+        if ev.source_node == "navigation":
+            context = _render_navigation(ev)
             remaining = max(0, _MAX_EVIDENCE_CHARS - total_chars)
             blocks.append("Navigation context (not factual evidence):")
             blocks.append(context[:remaining])
@@ -353,13 +327,13 @@ def _render_history(state: AgentState) -> str:
     return "\n".join(lines)
 
 
-def _render_walker(ev) -> str:
+def _render_navigation(ev) -> str:
     """Walker evidence is `{"folders": ..., "files": {"count", "files": [...]}}`
     in raw_chunks[0]. Format as a compact summary the synthesizer can
     use to give the answer structure (which folders exist, what the
     file labels are) without trying to cite it."""
     if not ev.raw_chunks:
-        return "(walker produced no payload)"
+        return "(no navigation payload)"
     payload = ev.raw_chunks[0]
     folders = payload.get("folders", {})
     files = payload.get("files", {})

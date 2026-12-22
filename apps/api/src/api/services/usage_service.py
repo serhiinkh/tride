@@ -77,6 +77,7 @@ class UsageService:
 _ACTIVITIES = {
     "chat.synthesize": "answer_generation",
     "search.answer": "answer_generation",
+    # Recorded by the removed fixed-route planner. Kept so earlier usage still groups.
     "chat.plan": "answer_planning",
     "chat.orchestrate": "answer_planning",
     "chat.decide": "answer_planning",
