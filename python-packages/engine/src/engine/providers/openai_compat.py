@@ -41,6 +41,7 @@ from engine.providers.base import (
     LlmMessage,
     ToolCall,
     ToolSpec,
+    ToolChoice,
     TurnEvent,
     TurnTextChunk,
     TurnToolCall,
@@ -331,6 +332,7 @@ class OpenAICompatLLM:
         messages: list[LlmMessage],
         tools: list[ToolSpec],
         thinking: bool = False,  # noqa: ARG002 — see module docstring
+        tool_choice: ToolChoice = "auto",
     ) -> Iterator[TurnEvent]:
         """Streamed planning round. Translates between our `TurnEvent`
         union and OpenAI's `delta` chunks. The hard part is tool calls:
@@ -348,6 +350,7 @@ class OpenAICompatLLM:
                 model=self.model,
                 messages=[{"role": "system", "content": system}, *_to_openai_messages(messages)],
                 tools=_tool_specs_to_openai(tools) or None,
+                **({"tool_choice": "required"} if tool_choice == "required" and tools else {}),
                 stream=True,
                 **self._request_options(stream=True),
             )

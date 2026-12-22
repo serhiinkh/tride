@@ -283,6 +283,7 @@ class ChatService:
             history_lines=_format_history_lines(prior),
             thinking=(mode == "thinking"),
             interrupted_answer=_interrupted_answer(prior),
+            carried_citations=_carried_citations(prior),
         )
         prior_llm = _to_llm_messages(prior)
 
@@ -471,3 +472,36 @@ def _interrupted_answer(prior: list[ChatMessage]) -> InterruptedAnswer | None:
         partial_answer=answer.content or "",
         citations=[CitationDTO.model_validate(c) for c in answer.citations],
     )
+
+
+# Saved passages from recent answers that the next turn may reuse.
+_CARRIED_ANSWERS = 2
+_CARRIED_MAX_CHARS = 12_000
+
+
+def _carried_citations(prior: list[ChatMessage]) -> list[CitationDTO]:
+    """Saved sources of the last answers, for follow-ups without a search.
+
+    The latest answer's passages come first in their saved order, so its
+    `[N]` numbers stay valid in the next turn. Earlier answers add only
+    passages not already present. Stops before the character cap, never
+    mid-list, so numbering is never shifted. Snapshots were saved under
+    this chat's ownership checks.
+    """
+    answers = [m for m in reversed(prior) if m.role == "assistant" and m.citations][
+        :_CARRIED_ANSWERS
+    ]
+    carried: list[CitationDTO] = []
+    seen: set[UUID] = set()
+    total = 0
+    for index, answer in enumerate(answers):
+        for raw in answer.citations:
+            citation = CitationDTO.model_validate(raw)
+            if index > 0 and citation.chunk_id in seen:
+                continue
+            total += len(citation.content)
+            if total > _CARRIED_MAX_CHARS:
+                return carried
+            carried.append(citation)
+            seen.add(citation.chunk_id)
+    return carried

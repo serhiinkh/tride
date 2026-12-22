@@ -1,5 +1,6 @@
 """Continuation reuses saved primary passages rather than re-running retrieval."""
 
+from engine.config import get_settings
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -128,6 +129,9 @@ def test_real_graph_continues_without_any_tool_actions_and_keeps_citations(
     monkeypatch.setattr(synthesizer, "_use_direct_provider", lambda: True)
     monkeypatch.setattr(synthesizer, "get_llm_provider", lambda: SimpleNamespace(stream=stream))
     monkeypatch.setattr(runner, "COMPILED_GRAPH", build_graph())
+    # The intent-routed continuation path exists only in the fixed engine.
+    monkeypatch.setenv("CHAT_ENGINE", "fixed")
+    get_settings.cache_clear()
     agent = runner.GraphChatAgent(
         project_id=uuid4(), session=object(), history_lines=[], interrupted_answer=interrupted
     )

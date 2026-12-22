@@ -209,7 +209,7 @@ def test_runner_fallback_preserves_live_result_snapshots(monkeypatch):
         ("custom", {"event": "text_chunk", "text": "Answer"}),
     ]
     monkeypatch.setattr(
-        runner, "COMPILED_GRAPH", SimpleNamespace(stream=lambda *args, **kwargs: iter(frames))
+        runner, "LOOP_GRAPH", SimpleNamespace(stream=lambda *args, **kwargs: iter(frames))
     )
     events = list(
         runner.GraphChatAgent(project_id=uuid4(), session=object(), history_lines=[]).run(

@@ -90,7 +90,7 @@ def test_streamed_and_terminal_citations_match_before_answer(monkeypatch, serial
             },
         )
 
-    monkeypatch.setattr(runner, "COMPILED_GRAPH", SimpleNamespace(stream=stream))
+    monkeypatch.setattr(runner, "LOOP_GRAPH", SimpleNamespace(stream=stream))
     agent = runner.GraphChatAgent(project_id=state.project_id, session=object(), history_lines=[])
     events = list(agent.run([], state.user_message))
     assert [e.kind for e in events] == ["citations", "text_chunk", "done"]

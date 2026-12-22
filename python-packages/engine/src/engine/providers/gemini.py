@@ -18,7 +18,9 @@ from engine.providers.base import (
     LlmMessage,
     ToolCall,
     ToolSpec,
+    ToolChoice,
     TurnEvent,
+    TurnNativeState,
     TurnTextChunk,
     TurnThought,
     TurnToolCall,
@@ -162,7 +164,7 @@ class GeminiLLM:
         Retried at the setup level — the response is fully buffered (no
         partial state to replay), so this is safe.
         """
-        contents = [_to_gemini_content(m) for m in messages]
+        contents = _to_gemini_contents(messages)
         function_declarations = [_tool_spec_to_decl(t) for t in tools]
         config = types.GenerateContentConfig(
             system_instruction=system,
@@ -189,6 +191,7 @@ class GeminiLLM:
         messages: list[LlmMessage],
         tools: list[ToolSpec],
         thinking: bool = False,
+        tool_choice: ToolChoice = "auto",
     ) -> Iterator[TurnEvent]:
         """Streamed planning round. Same shape as `generate_with_tools`
         but yields events as Gemini emits them instead of buffering the
@@ -207,7 +210,7 @@ class GeminiLLM:
         auth/quota) is what would benefit from retry; transient failures
         mid-iteration bubble up.
         """
-        contents = [_to_gemini_content(m) for m in messages]
+        contents = _to_gemini_contents(messages)
         function_declarations = [_tool_spec_to_decl(t) for t in tools]
         config = types.GenerateContentConfig(
             system_instruction=system,
@@ -220,7 +223,15 @@ class GeminiLLM:
             )
             if thinking
             else None,
+            tool_config=types.ToolConfig(
+                function_calling_config=types.FunctionCallingConfig(mode="ANY")
+            )
+            if tool_choice == "required" and function_declarations
+            else None,
         )
+        # Every part of the model's turn, as returned. Gemini requires its
+        # thought signatures back verbatim on the next round of a tool loop.
+        native_parts: list[types.Part] = []
         with _usage_call(self) as usage:
             response = self._client.models.generate_content_stream(
                 model=self.model,
@@ -229,11 +240,12 @@ class GeminiLLM:
             )
             for chunk in cancellable_stream(response):
                 usage.gemini(getattr(chunk, "usage_metadata", None))
-                for cand in getattr(chunk, "candidates", None) or []:
+                for cand in (getattr(chunk, "candidates", None) or [])[:1]:
                     content = getattr(cand, "content", None)
                     if content is None:
                         continue
                     for part in getattr(content, "parts", None) or []:
+                        native_parts.append(part)
                         text = getattr(part, "text", None)
                         if text:
                             # Gemini marks thought parts with `thought=True`
@@ -247,11 +259,13 @@ class GeminiLLM:
                         if fc is not None:
                             yield TurnToolCall(
                                 call=ToolCall(
-                                    id=fc.id or f"call_{uuid.uuid4().hex[:8]}",
+                                    id=fc.id or _synthetic_call_id(),
                                     name=fc.name,
                                     arguments=dict(fc.args or {}),
                                 )
                             )
+        if tools and native_parts:
+            yield TurnNativeState(state=types.Content(role="model", parts=native_parts))
 
 
 # --- protocol ↔ Gemini SDK adapters ---
@@ -285,8 +299,48 @@ def _tool_spec_to_decl(spec: ToolSpec) -> types.FunctionDeclaration:
     )
 
 
+# Prefix for call IDs Tride invents when Gemini returns none. They pair
+# calls with results locally and are never sent back to Google.
+_SYNTHETIC_CALL_PREFIX = "tride_call_"
+
+
+def _synthetic_call_id() -> str:
+    return f"{_SYNTHETIC_CALL_PREFIX}{uuid.uuid4().hex[:8]}"
+
+
+def _native_call_id(call_id: str | None) -> str | None:
+    if not call_id or call_id.startswith(_SYNTHETIC_CALL_PREFIX):
+        return None
+    return call_id
+
+
+def _to_gemini_contents(messages: list[LlmMessage]) -> list[types.Content]:
+    """Map a conversation onto Gemini contents. Results for calls made in
+    the same model turn go back together in one user turn, as Gemini
+    expects for parallel function calls."""
+    out: list[types.Content] = []
+    for m in messages:
+        content = _to_gemini_content(m)
+        previous = out[-1] if out else None
+        if (
+            m.role == "tool"
+            and previous is not None
+            and previous.role == "user"
+            and previous.parts
+            and all(part.function_response is not None for part in previous.parts)
+        ):
+            previous.parts.extend(content.parts or [])
+            continue
+        out.append(content)
+    return out
+
+
 def _to_gemini_content(m: LlmMessage) -> types.Content:
-    """Map our LlmMessage onto a Gemini `Content`."""
+    """Map our LlmMessage onto a Gemini `Content`. An assistant turn that
+    came from Gemini is sent back exactly as returned (thought signatures
+    included); rebuilding it from text and calls would drop them."""
+    if m.role == "assistant" and isinstance(m.provider_state, types.Content):
+        return m.provider_state
     if m.role == "user":
         return types.Content(role="user", parts=[types.Part(text=m.content)])
     if m.role == "tool":
@@ -298,7 +352,7 @@ def _to_gemini_content(m: LlmMessage) -> types.Content:
             parts=[
                 types.Part(
                     function_response=types.FunctionResponse(
-                        id=m.tool_call_id,
+                        id=_native_call_id(m.tool_call_id),
                         name=m.tool_name or "tool",
                         response={"result": m.content},
                     )
@@ -313,7 +367,7 @@ def _to_gemini_content(m: LlmMessage) -> types.Content:
         parts.append(
             types.Part(
                 function_call=types.FunctionCall(
-                    id=call.id,
+                    id=_native_call_id(call.id),
                     name=call.name,
                     args=call.arguments,
                 )
@@ -339,7 +393,7 @@ def _extract_tool_calls(result) -> list[ToolCall]:
                 continue
             out.append(
                 ToolCall(
-                    id=fc.id or f"call_{uuid.uuid4().hex[:8]}",
+                    id=fc.id or _synthetic_call_id(),
                     name=fc.name,
                     arguments=dict(fc.args or {}),
                 )

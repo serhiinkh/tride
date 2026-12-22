@@ -51,6 +51,9 @@ class ToolContext:
     # here so we can build CitationDTOs at the end of the turn. Index +
     # 1 is the citation number the model sees as `id` in tool results.
     citations: list[Hit] = field(default_factory=list)
+    # False when the caller's model writes its own search phrases (the loop
+    # engine), so search skips the extra rewrite request.
+    rewrite_queries: bool = True
 
 
 # --- Tool specs (sent to the model) ---
@@ -177,6 +180,7 @@ def tool_search(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
         history_lines=ctx.history_lines,
         top_k=top_k,
         file_ids=document_scope.file_ids if document_scope else None,
+        rewrite=ctx.rewrite_queries,
     )
 
     files = _files_by_id(ctx.session, ctx.project_id, [h.file_id for h in hits])

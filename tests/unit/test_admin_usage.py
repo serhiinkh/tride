@@ -358,3 +358,10 @@ def _app(session, is_admin=True):
     app.dependency_overrides[current_user] = lambda: user
     app.dependency_overrides[get_usage_service] = lambda: UsageService(session)
     return app
+
+
+def test_loop_research_counts_as_answer_planning():
+    from api.services.usage_service import _activity
+
+    assert _activity("chat.orchestrate") == "answer_planning"
+    assert _activity("chat.plan") == "answer_planning"

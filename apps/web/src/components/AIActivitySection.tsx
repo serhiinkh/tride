@@ -34,7 +34,7 @@ function requests(count: number) {
 
 const activities = {
   answer_generation: { title: "Answer generation", description: "Writing answers from retrieved knowledge." },
-  answer_planning: { title: "Answer planning", description: "Deciding how to approach a question." },
+  answer_planning: { title: "Answer planning", description: "Deciding how to approach a question and which documents to check." },
   search_embeddings: { title: "Search embeddings", description: "Preparing search queries to find relevant content." },
   search_rewrite: { title: "Search query rewriting", description: "Refining queries to improve retrieval." },
   document_embeddings: { title: "Document embeddings", description: "Making document content searchable." },

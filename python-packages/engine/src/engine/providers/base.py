@@ -60,6 +60,11 @@ class LlmMessage:
     # responding to, plus the tool's name (Gemini wants both echoed back).
     tool_call_id: str | None = None
     tool_name: str | None = None
+    # Set on role="assistant" only: the provider's own record of the turn
+    # (for Gemini, the model Content with its thought signatures). Opaque
+    # and in-memory only: providers that need it echo it back verbatim on
+    # the next round. Never log, display or persist it.
+    provider_state: Any = field(default=None, repr=False, compare=False)
 
 
 @dataclass
@@ -89,8 +94,19 @@ class TurnThought:
     text: str
 
 
+@dataclass
+class TurnNativeState:
+    """Emitted once at the end of a round by providers that must receive
+    their own turn back verbatim (Gemini thought signatures). The loop
+    stores it on the assistant `LlmMessage.provider_state`."""
+
+    state: Any = field(repr=False)
+
+
+ToolChoice = Literal["auto", "required"]
+
 # Discriminated union the agent loop iterates per round.
-TurnEvent = Union[TurnTextChunk, TurnToolCall, TurnThought]
+TurnEvent = Union[TurnTextChunk, TurnToolCall, TurnThought, TurnNativeState]
 
 
 class LLMProvider(Protocol):
@@ -123,6 +139,7 @@ class LLMProvider(Protocol):
         messages: list[LlmMessage],
         tools: list[ToolSpec],
         thinking: bool = False,
+        tool_choice: ToolChoice = "auto",
     ) -> Iterator[TurnEvent]:
         """One round of an agentic loop, STREAMED. Yields `TurnTextChunk`
         as text arrives, `TurnToolCall` as the model emits each function
@@ -140,5 +157,8 @@ class LLMProvider(Protocol):
         decides per-question how much to think; trivial lookups stay
         fast, complex synthesis gets more reasoning. Thought content is
         surfaced via TurnThought events.
+
+        ``tool_choice="required"`` makes the model call at least one tool
+        in this round instead of writing text.
         """
         ...

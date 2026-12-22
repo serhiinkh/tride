@@ -282,6 +282,22 @@ def _build_user_prompt(state: AgentState) -> str:
                 "",
             ]
         )
+    elif state.plan is None and state.interrupted_answer is not None:
+        # Loop engine: no intent label, so describe the situation and let
+        # the model tell a continuation from a new question.
+        blocks.extend(
+            [
+                "The user stopped the previous answer before it finished. It is in the "
+                "conversation history.",
+                "If the user asks to continue it, finish the remaining parts of that request "
+                "without restarting or repeating completed sections. Otherwise answer the new "
+                "question. The interrupted prose is context, not evidence.",
+                "",
+            ]
+        )
+    if state.research_notes:
+        blocks.append(f"Research notes (guidance, not evidence): {state.research_notes}")
+        blocks.append("")
     if state.plan and state.plan.sub_tasks:
         blocks.append("Sub-tasks the planner identified:")
         for task in state.plan.sub_tasks:

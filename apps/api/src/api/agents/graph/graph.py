@@ -1,6 +1,11 @@
 """StateGraph wiring + compile.
 
-Topology (driven by `Plan.intent`):
+Two engines. The default "loop" engine is orchestrator → synthesizer:
+the model chooses its own retrieval steps (see orchestrator.py). The
+fixed-route engine below is kept temporarily behind CHAT_ENGINE=fixed
+for comparison and will be removed.
+
+Fixed-route topology (driven by `Plan.intent`):
 
   specific_fact, follow_up:
       planner → searcher → synthesizer
@@ -35,6 +40,7 @@ from __future__ import annotations
 
 from langgraph.graph import END, START, StateGraph
 
+from api.agents.graph.orchestrator import orchestrator_node
 from api.agents.graph.planner import planner_node
 from api.agents.graph.specialists import (
     deep_diver_node,
@@ -131,6 +137,21 @@ def build_graph():
     return g.compile()
 
 
+def build_loop_graph():
+    """The loop engine: the orchestrator's model-directed research, then
+    the synthesizer streams the answer from its numbered sources."""
+    g = StateGraph(AgentState)
+    g.add_node("orchestrator", orchestrator_node)
+    g.add_node("synthesizer", synthesizer_node)
+    g.add_edge(START, "orchestrator")
+    g.add_edge("orchestrator", "synthesizer")
+    g.add_edge("synthesizer", END)
+    return g.compile()
+
+
 # Compile once at import time. The graph is stateless w.r.t. requests —
 # all per-request data flows through AgentState + RunnableConfig.
+# COMPILED_GRAPH is the previous fixed-route engine, kept only for
+# comparison behind CHAT_ENGINE=fixed.
 COMPILED_GRAPH = build_graph()
+LOOP_GRAPH = build_loop_graph()
