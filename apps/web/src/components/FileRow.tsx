@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { MouseEvent as ReactMouseEvent } from "react";
 
 import { DeleteFileDialog } from "@/components/DeleteFileDialog";
+import { FileNameLink } from "@/components/files/FileNameLink";
 import { FileTags } from "@/components/files/FileTags";
 import { FileProcessingFeedback } from "@/components/files/FileProcessingFeedback";
 import { Badge } from "@/components/ui/badge";
@@ -30,7 +31,7 @@ type Props = {
   /** Drive-style row click — receives the event for shift/meta inspection. */
   onRowClick?: (event: ReactMouseEvent) => void;
   onRowDoubleClick?: (event: ReactMouseEvent) => void;
-  onEdit?: (file: ProjectFile) => void;
+  onOpen?: (file: ProjectFile) => void;
   onRename?: (file: ProjectFile) => void;
   onMove?: (file: ProjectFile) => void;
   onArchiveRestore?: (file: ProjectFile) => void;
@@ -44,7 +45,7 @@ export function FileRow({
   selected = false,
   onRowClick,
   onRowDoubleClick,
-  onEdit,
+  onOpen,
   onRename,
   onMove,
   onArchiveRestore,
@@ -57,7 +58,6 @@ export function FileRow({
 
   const interactive = Boolean(onRowClick);
   const directUpload = file.source_type === "direct_upload";
-  const editable = Boolean(onEdit) && isEditableDirectUpload(file);
   const archived = Boolean(file.archived_at);
   const showMenu = canDelete && directUpload;
   const connectorPath =
@@ -97,7 +97,7 @@ export function FileRow({
           <FileText className="h-4 w-4" />
         </div>
         <div className="min-w-0 flex-1">
-          <div className="truncate text-sm font-medium">{file.filename}</div>
+          <FileNameLink projectId={projectId} file={file} />
           <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
             <FileTags tags={fileTags(file)} summary={attachment?.summary} />
             <span>{formatBytes(file.byte_size)}</span>
@@ -156,16 +156,16 @@ export function FileRow({
 
                 Move to
               </DropdownMenuItem>
-              {editable && (
+              {onOpen && (
                 <DropdownMenuItem
                   onSelect={(e) => {
                     e.stopPropagation();
-                    onEdit?.(file);
+                    onOpen(file);
                   }}
                   className="gap-2"
                 >
 
-                  Edit
+                  Open
                 </DropdownMenuItem>
               )}
               <DropdownMenuItem

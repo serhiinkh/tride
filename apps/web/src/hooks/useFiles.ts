@@ -48,6 +48,16 @@ export function useFiles(projectId: string | undefined, scope: FilesScope = {}) 
   });
 }
 
+export function useFile(projectId: string | undefined, fileId: string | undefined) {
+  return useQuery<ProjectFile, ApiError>({
+    queryKey: [...filesAllKey(projectId ?? ""), fileId, "detail"],
+    queryFn: () => api.files.get(projectId!, fileId!),
+    enabled: !!projectId && !!fileId,
+    refetchInterval: (query) =>
+      query.state.data ? fileRefreshInterval([query.state.data]) : false,
+  });
+}
+
 export function useUploadFile(projectId: string) {
   const qc = useQueryClient();
   return useMutation<ProjectFile, ApiError, FileUploadInput>({
@@ -64,8 +74,11 @@ export function useRetryFile(projectId: string) {
   return useMutation<ProjectFile, ApiError, string>({
     mutationFn: (fileId) => api.files.retry(projectId, fileId),
     onSuccess: (updated) => {
-      qc.setQueriesData<ProjectFile[]>({ queryKey: filesAllKey(projectId) }, (files) =>
-        files?.map((file) => file.id === updated.id ? updated : file),
+      // This key also covers single files and their text, which are not lists.
+      qc.setQueriesData<unknown>({ queryKey: filesAllKey(projectId) }, (data: unknown) =>
+        Array.isArray(data)
+          ? data.map((file: ProjectFile) => (file.id === updated.id ? updated : file))
+          : data,
       );
     },
     onSettled: () => {

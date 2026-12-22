@@ -1,6 +1,6 @@
 import { ArrowLeft, Loader2 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useBlocker } from "react-router-dom";
 import { toast } from "sonner";
 
 import { FileHistoryDialog } from "@/components/files/FileHistoryDialog";
@@ -26,13 +26,7 @@ type Props = {
   onBack: () => void;
 };
 
-type PendingLeave =
-  | { kind: "back" }
-  | { kind: "link"; href: string }
-  | null;
-
 export function SimpleTextFileEditor({ projectId, file, onBack }: Props) {
-  const navigate = useNavigate();
   const text = useFileText(projectId, file.id, true);
   const updateText = useUpdateFileText(projectId, file.id);
   const [content, setContent] = useState("");
@@ -40,7 +34,6 @@ export function SimpleTextFileEditor({ projectId, file, onBack }: Props) {
   const [savedSha, setSavedSha] = useState<string | null>(null);
   const [reason, setReason] = useState("");
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [pendingLeave, setPendingLeave] = useState<PendingLeave>(null);
 
   useEffect(() => {
     if (!text.data) return;
@@ -52,29 +45,12 @@ export function SimpleTextFileEditor({ projectId, file, onBack }: Props) {
   const isDirty = content !== savedContent;
   const saveHint = isMacLike() ? "⌘S to save" : "Ctrl+S to save";
 
-  const back = () => {
-    if (!isDirty) {
-      onBack();
-      return;
-    }
-    setPendingLeave({ kind: "back" });
-  };
-
-  const finishLeave = (target: PendingLeave) => {
-    if (!target) return;
-    setPendingLeave(null);
-    if (target.kind === "back") {
-      onBack();
-      return;
-    }
-
-    const url = new URL(target.href, window.location.href);
-    if (url.origin === window.location.origin) {
-      navigate(`${url.pathname}${url.search}${url.hash}`);
-    } else {
-      window.location.assign(url.href);
-    }
-  };
+  // Covers links, the browser's Back button and navigation from code. Leaving the
+  // site or closing the tab is covered by `beforeunload` below.
+  const blocker = useBlocker(
+    ({ currentLocation, nextLocation }) =>
+      isDirty && currentLocation.pathname !== nextLocation.pathname,
+  );
 
   const save = (afterSave?: () => void) => {
     if (!savedSha || !isDirty) {
@@ -122,21 +98,6 @@ export function SimpleTextFileEditor({ projectId, file, onBack }: Props) {
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, [isDirty]);
 
-  useEffect(() => {
-    const onClick = (event: MouseEvent) => {
-      if (!isDirty || event.defaultPrevented) return;
-      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-      const target = event.target as Element | null;
-      const link = target?.closest("a[href]") as HTMLAnchorElement | null;
-      if (!link || link.target === "_blank" || link.hasAttribute("download")) return;
-
-      event.preventDefault();
-      setPendingLeave({ kind: "link", href: link.href });
-    };
-    document.addEventListener("click", onClick, true);
-    return () => document.removeEventListener("click", onClick, true);
-  }, [isDirty]);
-
   return (
     <>
       <section className="flex flex-col gap-3">
@@ -146,11 +107,11 @@ export function SimpleTextFileEditor({ projectId, file, onBack }: Props) {
               type="button"
               variant="ghost"
               size="icon"
-              onClick={back}
+              onClick={onBack}
               disabled={updateText.isPending}
               className="size-8 shrink-0 text-muted-foreground"
-              aria-label="Back to Data"
-              title="Back to Data"
+              aria-label="Back"
+              title="Back"
             >
               <ArrowLeft className="size-4" />
             </Button>
@@ -231,7 +192,10 @@ export function SimpleTextFileEditor({ projectId, file, onBack }: Props) {
         />
       )}
 
-      <Dialog open={pendingLeave !== null} onOpenChange={(open) => !open && setPendingLeave(null)}>
+      <Dialog
+        open={blocker.state === "blocked"}
+        onOpenChange={(open) => !open && blocker.reset?.()}
+      >
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Unsaved changes</DialogTitle>
@@ -243,7 +207,7 @@ export function SimpleTextFileEditor({ projectId, file, onBack }: Props) {
             <Button
               type="button"
               variant="ghost"
-              onClick={() => setPendingLeave(null)}
+              onClick={() => blocker.reset?.()}
               disabled={updateText.isPending}
             >
               Cancel
@@ -251,14 +215,14 @@ export function SimpleTextFileEditor({ projectId, file, onBack }: Props) {
             <Button
               type="button"
               variant="outline"
-              onClick={() => finishLeave(pendingLeave)}
+              onClick={() => blocker.proceed?.()}
               disabled={updateText.isPending}
             >
               Discard
             </Button>
             <Button
               type="button"
-              onClick={() => save(() => finishLeave(pendingLeave))}
+              onClick={() => save(() => blocker.proceed?.())}
               disabled={
                 text.isLoading || updateText.isPending || !savedSha || !isDirty
               }
