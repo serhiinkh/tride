@@ -9,6 +9,7 @@ import {
   type FileUploadInput,
   type ProjectFile,
 } from "@/lib/api";
+import { changesAllKey } from "@/lib/changesKey";
 import { fileRefreshInterval } from "@/lib/fileProcessing";
 
 type FilesScope = { folderId?: string; rootOnly?: boolean };
@@ -25,7 +26,7 @@ const filesKey = (projectId: string, scope: FilesScope = {}) =>
 export const filesAllKey = (projectId: string) =>
   ["projects", projectId, "files"] as const;
 
-const fileTextKey = (projectId: string, fileId: string) =>
+export const fileTextKey = (projectId: string, fileId: string) =>
   ["projects", projectId, "files", fileId, "text"] as const;
 
 /**
@@ -93,6 +94,7 @@ export function useUpdateFileText(projectId: string, fileId: string) {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: filesAllKey(projectId) });
       qc.invalidateQueries({ queryKey: fileTextKey(projectId, fileId) });
+      qc.invalidateQueries({ queryKey: changesAllKey(projectId) });
     },
   });
 }

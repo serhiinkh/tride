@@ -54,6 +54,8 @@ class FileChange:
     version_key: str | None = None
     details: dict[str, Any] = field(default_factory=dict)
     suggestion: SuggestedUpdate | None = None
+    # The actor's own words, exactly as given. Never filled in for them.
+    reason: str | None = None
 
 
 class ChangeRecorder:
@@ -87,6 +89,7 @@ class ChangeRecorder:
                     after_sha256=change.after_sha256,
                     version_key=change.version_key,
                     details=change.details,
+                    reason=(change.reason or "").strip() or None,
                     created_at=now,
                     **self._proposal(change.suggestion),
                 )

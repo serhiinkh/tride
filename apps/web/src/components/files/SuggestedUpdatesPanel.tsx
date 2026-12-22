@@ -1,12 +1,11 @@
 import { applyPatch, parsePatch } from "diff";
 import { Check, ChevronDown, ChevronLeft, ChevronRight, FileText, Folder, Info, Loader2, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import ReactDiffViewer, {
-  DiffMethod,
-  type ReactDiffViewerStylesOverride,
-} from "react-diff-viewer-continued";
 import { toast } from "sonner";
 
+import { DecidedSuggestions } from "@/components/files/DecidedSuggestions";
+import { ReasonDialog } from "@/components/files/ReasonDialog";
+import { TextDiff } from "@/components/files/TextDiff";
 import {
   Accordion,
   AccordionContent,
@@ -17,12 +16,14 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Tooltip,
   TooltipContent,
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { useChanges } from "@/hooks/useChanges";
 import { useFileText } from "@/hooks/useFiles";
 import {
   useApplySuggestedUpdate,
@@ -39,10 +40,12 @@ type Props = {
 
 export function SuggestedUpdatesPanel({ projectId, files }: Props) {
   const suggestedUpdates = useSuggestedUpdates(projectId, "open");
+  const decided = useChanges(projectId, { decisionsOnly: true });
   const apply = useApplySuggestedUpdate(projectId);
   const setStatus = useSetSuggestedUpdateStatus(projectId);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [fileTreeOpen, setFileTreeOpen] = useState(true);
+  const [dismissing, setDismissing] = useState<SuggestedUpdate | null>(null);
 
   const filesById = useMemo(
     () => new Map(files.map((file) => [file.id, file])),
@@ -70,7 +73,7 @@ export function SuggestedUpdatesPanel({ projectId, files }: Props) {
     }
   }, [openUpdates, selectedId]);
 
-  if (suggestedUpdates.isLoading) {
+  if (suggestedUpdates.isLoading || decided.isLoading) {
     return <Card className="h-20 animate-pulse bg-muted/20" />;
   }
   if (suggestedUpdates.isError) {
@@ -82,7 +85,7 @@ export function SuggestedUpdatesPanel({ projectId, files }: Props) {
       </Card>
     );
   }
-  if (openUpdates.length === 0) {
+  if (openUpdates.length === 0 && decided.changes.length === 0 && !decided.isError) {
     return null;
   }
 
@@ -96,11 +99,14 @@ export function SuggestedUpdatesPanel({ projectId, files }: Props) {
     });
   };
 
-  const dismissUpdate = (item: SuggestedUpdate) => {
+  const dismissUpdate = (item: SuggestedUpdate, reason?: string) => {
     setStatus.mutate(
-      { suggestedUpdateId: item.id, status: "dismissed" },
+      { suggestedUpdateId: item.id, status: "dismissed", reason },
       {
-        onSuccess: () => toast.success("Dismissed"),
+        onSuccess: () => {
+          setDismissing(null);
+          toast.success("Dismissed");
+        },
         onError: (err) =>
           toast.error("Could not update suggested update", {
             description: err.detail(),
@@ -111,7 +117,7 @@ export function SuggestedUpdatesPanel({ projectId, files }: Props) {
 
   return (
     <Card className="overflow-hidden p-0">
-      <Accordion type="single" collapsible defaultValue="suggested-updates">
+      <Accordion type="single" collapsible defaultValue={openUpdates.length > 0 ? "suggested-updates" : undefined}>
         <AccordionItem value="suggested-updates" className="border-b-0">
           <AccordionTrigger className="px-4 py-3 hover:no-underline">
             <div className="flex min-w-0 items-center gap-3 text-left">
@@ -126,38 +132,67 @@ export function SuggestedUpdatesPanel({ projectId, files }: Props) {
             </div>
           </AccordionTrigger>
           <AccordionContent className="p-0">
-            <div
-              className={cn(
-                "grid min-h-[30rem] min-w-0 border-t",
-                fileTreeOpen
-                  ? "lg:grid-cols-[19rem_minmax(0,1fr)]"
-                  : "lg:grid-cols-[2.75rem_minmax(0,1fr)]",
-              )}
-            >
-              <SuggestedUpdateList
-                tree={updateTree}
-                open={fileTreeOpen}
-                onOpenChange={setFileTreeOpen}
-                selectedId={selectedUpdate?.id ?? null}
-                onSelect={setSelectedId}
-              />
-              {selectedUpdate && (
-                <SuggestedUpdateReview
-                  projectId={projectId}
-                  item={selectedUpdate}
-                  file={selectedFile}
-                  isBusy={isBusy}
-                  isApplying={
-                    apply.isPending && apply.variables === selectedUpdate.id
-                  }
-                  onApply={applyUpdate}
-                  onDismiss={dismissUpdate}
-                />
-              )}
-            </div>
+            <Tabs defaultValue={openUpdates.length > 0 ? "open" : "decided"}>
+              <div className="border-t px-4 py-2">
+                <TabsList>
+                  <TabsTrigger value="open">Open</TabsTrigger>
+                  <TabsTrigger value="decided">Decided</TabsTrigger>
+                </TabsList>
+              </div>
+              <TabsContent value="open" className="mt-0">
+                {openUpdates.length === 0 ? (
+                  <p className="border-t px-4 py-10 text-center text-sm text-muted-foreground">
+                    No open suggestions
+                  </p>
+                ) : (
+                <div
+                  className={cn(
+                    "grid min-h-[30rem] min-w-0 border-t",
+                    fileTreeOpen
+                      ? "lg:grid-cols-[19rem_minmax(0,1fr)]"
+                      : "lg:grid-cols-[2.75rem_minmax(0,1fr)]",
+                  )}
+                >
+                  <SuggestedUpdateList
+                    tree={updateTree}
+                    open={fileTreeOpen}
+                    onOpenChange={setFileTreeOpen}
+                    selectedId={selectedUpdate?.id ?? null}
+                    onSelect={setSelectedId}
+                  />
+                  {selectedUpdate && (
+                    <SuggestedUpdateReview
+                      projectId={projectId}
+                      item={selectedUpdate}
+                      file={selectedFile}
+                      isBusy={isBusy}
+                      isApplying={
+                        apply.isPending && apply.variables === selectedUpdate.id
+                      }
+                      onApply={applyUpdate}
+                      onDismiss={setDismissing}
+                    />
+                  )}
+                </div>
+                )}
+              </TabsContent>
+              <TabsContent value="decided" className="mt-0 border-t">
+                <DecidedSuggestions projectId={projectId} decided={decided} />
+              </TabsContent>
+            </Tabs>
           </AccordionContent>
         </AccordionItem>
       </Accordion>
+      {dismissing && (
+        <ReasonDialog
+          title="Dismiss this suggestion?"
+          description={dismissing.title}
+          confirmLabel="Dismiss"
+          isPending={setStatus.isPending}
+          onConfirm={(reason) => dismissUpdate(dismissing, reason)}
+          onClose={() => setDismissing(null)}
+        />
+      )}
     </Card>
   );
 }
@@ -425,7 +460,6 @@ function SuggestedUpdateDiff({
   file: ProjectFile | undefined;
 }) {
   const text = useFileText(projectId, item.target_file_id, Boolean(item.patch));
-  const isDarkTheme = useIsDarkTheme();
 
   if (!item.patch) {
     return (
@@ -512,21 +546,13 @@ function SuggestedUpdateDiff({
 
   return (
     <div className="min-w-0 flex-1 overflow-hidden" aria-label={file?.filename}>
-      <div className="max-h-[32rem] min-w-0 overflow-y-auto overflow-x-hidden text-xs [&_.diff-container]:max-w-full [&_pre]:whitespace-pre-wrap [&_pre]:break-words [&_table]:w-full [&_table]:table-fixed [&_td]:max-w-0">
-        <ReactDiffViewer
-          oldValue={currentContent ?? ""}
-          newValue={patched ?? ""}
-          splitView
-          compareMethod={DiffMethod.LINES}
-          showDiffOnly
-          extraLinesSurroundingDiff={4}
-          leftTitle="Current"
-          rightTitle="Suggested"
-          disableWorker
-          useDarkTheme={isDarkTheme}
-          styles={diffViewerStyles}
-        />
-      </div>
+      <TextDiff
+        before={currentContent ?? ""}
+        after={patched}
+        beforeTitle="Current"
+        afterTitle="Suggested"
+        className="max-h-[32rem]"
+      />
     </div>
   );
 }
@@ -569,30 +595,6 @@ function ReasonForUpdate({ item }: { item: SuggestedUpdate }) {
       </Tooltip>
     </TooltipProvider>
   );
-}
-
-function useIsDarkTheme() {
-  const [isDark, setIsDark] = useState(() =>
-    typeof document === "undefined"
-      ? false
-      : document.documentElement.classList.contains("dark"),
-  );
-
-  useEffect(() => {
-    if (typeof document === "undefined") return;
-
-    const root = document.documentElement;
-    const observer = new MutationObserver(() => {
-      setIsDark(root.classList.contains("dark"));
-    });
-
-    observer.observe(root, { attributes: true, attributeFilter: ["class"] });
-    setIsDark(root.classList.contains("dark"));
-
-    return () => observer.disconnect();
-  }, []);
-
-  return isDark;
 }
 
 type SuggestedUpdateTreeFile = {
@@ -691,85 +693,3 @@ function sortSuggestedUpdateTree(folder: SuggestedUpdateTreeFolder) {
     }
   }
 }
-
-const diffViewerStyles: ReactDiffViewerStylesOverride = {
-  variables: {
-    light: {
-      diffViewerBackground: "hsl(var(--background))",
-      diffViewerColor: "hsl(var(--foreground))",
-      diffViewerTitleBackground: "hsl(var(--muted))",
-      diffViewerTitleColor: "hsl(var(--foreground))",
-      diffViewerTitleBorderColor: "hsl(var(--border))",
-      gutterBackground: "hsl(var(--muted))",
-      gutterColor: "hsl(var(--muted-foreground))",
-      addedBackground: "hsl(142 60% 94%)",
-      addedColor: "hsl(var(--foreground))",
-      removedBackground: "hsl(0 85% 96%)",
-      removedColor: "hsl(var(--foreground))",
-      wordAddedBackground: "hsl(142 60% 86%)",
-      wordRemovedBackground: "hsl(0 85% 90%)",
-    },
-    dark: {
-      diffViewerBackground: "hsl(var(--background))",
-      diffViewerColor: "hsl(var(--foreground))",
-      diffViewerTitleBackground: "hsl(var(--muted))",
-      diffViewerTitleColor: "hsl(var(--foreground))",
-      diffViewerTitleBorderColor: "hsl(var(--border))",
-      gutterBackground: "hsl(var(--muted))",
-      gutterColor: "hsl(var(--muted-foreground))",
-      addedBackground: "hsl(142 45% 18%)",
-      addedColor: "hsl(var(--foreground))",
-      removedBackground: "hsl(0 55% 18%)",
-      removedColor: "hsl(var(--foreground))",
-      wordAddedBackground: "hsl(142 55% 28%)",
-      wordRemovedBackground: "hsl(0 65% 28%)",
-    },
-  },
-  diffContainer: {
-    borderRadius: 0,
-    borderWidth: 0,
-    maxWidth: "100%",
-    minWidth: 0,
-    overflowX: "hidden",
-    width: "100%",
-    pre: {
-      maxWidth: "100%",
-      overflowWrap: "anywhere",
-      whiteSpace: "pre-wrap",
-      width: "auto",
-    },
-    fontFamily:
-      'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace',
-    fontSize: "12px",
-  },
-  splitView: {
-    tableLayout: "fixed",
-    width: "100%",
-  },
-  content: {
-    maxWidth: 0,
-    overflow: "hidden",
-    width: "50%",
-  },
-  line: {
-    minHeight: "1.5rem",
-  },
-  lineContent: {
-    overflowWrap: "anywhere",
-    wordBreak: "break-word",
-    whiteSpace: "pre-wrap",
-  },
-  contentText: {
-    lineHeight: "1.5rem",
-    overflowWrap: "anywhere",
-    wordBreak: "break-word",
-    whiteSpace: "pre-wrap",
-  },
-  gutter: {
-    minWidth: "3rem",
-  },
-  titleBlock: {
-    fontWeight: 600,
-  },
-};
-

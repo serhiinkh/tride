@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 
 import { PageContainer } from "@/components/PageContainer";
 import { PageHeader } from "@/components/PageHeader";
+import { RecentActivity } from "@/components/RecentActivity";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import {
@@ -116,6 +117,7 @@ export function DashboardPage() {
           </Empty>
         ) : (
           <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+            <RecentActivity projectId={projectId} />
             <ChartCard
               title="Knowledge Base Growth Over Time"
               description={`${activeProjectFiles.length} active file${plural(activeProjectFiles.length)}`}

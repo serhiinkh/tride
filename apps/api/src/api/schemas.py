@@ -355,6 +355,7 @@ class EditableTextOut(BaseModel):
 class EditableTextUpdate(BaseModel):
     content: str
     expected_sha256: str = Field(min_length=64, max_length=64)
+    reason: str | None = Field(default=None, max_length=2000)
 
 
 # --- Connected Sources ---
@@ -454,6 +455,7 @@ class SuggestedUpdateCreate(BaseModel):
 
 class SuggestedUpdateStatusUpdate(BaseModel):
     status: SuggestedUpdateStatus
+    reason: str | None = Field(default=None, max_length=2000)
 
 
 class SuggestedUpdateOut(BaseModel):
@@ -472,6 +474,49 @@ class SuggestedUpdateOut(BaseModel):
     created_at: datetime
     updated_at: datetime
     status_changed_at: datetime | None = None
+
+
+# --- Change history ---
+
+
+class ProjectChangeOut(BaseModel):
+    number: int
+    file_id: UUID
+    filename: str
+    action: str
+    # web, agent, sync or unknown. An agent used the person's access, which is
+    # not proof that the person approved.
+    via: str
+    actor_user_id: UUID | None = None
+    actor_name: str | None = None
+    client_name: str | None = None
+    reason: str | None = None
+    suggested_update_id: UUID | None = None
+    proposal_title: str | None = None
+    proposal_rationale: str | None = None
+    proposed_by_name: str | None = None
+    after_sha256: str | None = None
+    has_content: bool
+    details: dict[str, Any]
+    created_at: datetime
+
+
+class ProjectChangesOut(BaseModel):
+    changes: list[ProjectChangeOut]
+    # Pass as `before_number` for the next, older page. Null on the last page.
+    next_before_number: int | None = None
+
+
+class ProjectChangeContentOut(BaseModel):
+    # Null when there was no earlier content, or history does not have it.
+    before: str | None = None
+    after: str
+    before_missing: bool
+
+
+class ProjectChangeRestore(BaseModel):
+    expected_sha256: str = Field(min_length=64, max_length=64)
+    reason: str | None = Field(default=None, max_length=2000)
 
 
 # --- Search / Query ---

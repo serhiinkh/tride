@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 
+import { FileHistoryDialog } from "@/components/files/FileHistoryDialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -14,6 +15,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useFileText, useUpdateFileText } from "@/hooks/useFiles";
 import { type ApiError, type ProjectFile } from "@/lib/api";
@@ -36,6 +38,8 @@ export function SimpleTextFileEditor({ projectId, file, onBack }: Props) {
   const [content, setContent] = useState("");
   const [savedContent, setSavedContent] = useState("");
   const [savedSha, setSavedSha] = useState<string | null>(null);
+  const [reason, setReason] = useState("");
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [pendingLeave, setPendingLeave] = useState<PendingLeave>(null);
 
   useEffect(() => {
@@ -78,11 +82,12 @@ export function SimpleTextFileEditor({ projectId, file, onBack }: Props) {
       return;
     }
     updateText.mutate(
-      { content, expected_sha256: savedSha },
+      { content, expected_sha256: savedSha, reason: reason.trim() || undefined },
       {
         onSuccess: (updatedFile) => {
           setSavedContent(content);
           setSavedSha(updatedFile.sha256);
+          setReason("");
           toast.success(`Saved "${file.filename}"`);
           afterSave?.();
         },
@@ -105,7 +110,7 @@ export function SimpleTextFileEditor({ projectId, file, onBack }: Props) {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [content, isDirty, savedSha]);
+  }, [content, isDirty, savedSha, reason]);
 
   useEffect(() => {
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
@@ -135,7 +140,7 @@ export function SimpleTextFileEditor({ projectId, file, onBack }: Props) {
   return (
     <>
       <section className="flex flex-col gap-3">
-        <div className="flex min-h-9 items-center gap-3">
+        <div className="flex min-h-9 flex-wrap items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-2">
             <Button
               type="button"
@@ -160,6 +165,41 @@ export function SimpleTextFileEditor({ projectId, file, onBack }: Props) {
               )}
             </div>
           </div>
+          <div className="flex flex-1 items-center justify-end gap-2">
+            {isDirty && (
+              <>
+                <Input
+                  value={reason}
+                  onChange={(event) => setReason(event.target.value)}
+                  maxLength={2000}
+                  aria-label="Reason for this change (optional)"
+                  placeholder="Reason (optional)"
+                  className="h-8 max-w-72"
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  className="h-8"
+                  disabled={updateText.isPending || !savedSha}
+                  onClick={() => save()}
+                >
+                  {updateText.isPending && (
+                    <Loader2 data-icon="inline-start" className="animate-spin" />
+                  )}
+                  Save
+                </Button>
+              </>
+            )}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-8"
+              onClick={() => setHistoryOpen(true)}
+            >
+              History
+            </Button>
+          </div>
         </div>
 
         {text.isLoading ? (
@@ -180,6 +220,16 @@ export function SimpleTextFileEditor({ projectId, file, onBack }: Props) {
           />
         )}
       </section>
+
+      {historyOpen && (
+        <FileHistoryDialog
+          projectId={projectId}
+          fileId={file.id}
+          filename={file.filename}
+          hasUnsavedChanges={isDirty}
+          onClose={() => setHistoryOpen(false)}
+        />
+      )}
 
       <Dialog open={pendingLeave !== null} onOpenChange={(open) => !open && setPendingLeave(null)}>
         <DialogContent className="sm:max-w-md">

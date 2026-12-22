@@ -78,13 +78,13 @@ def test_update_suggested_update_status_returns_updated_record() -> None:
 
     response = suggested_updates_router.update_suggested_update_status(
         suggested_update_id=suggested_update_id,
-        body=SuggestedUpdateStatusUpdate(status="resolved"),
+        body=SuggestedUpdateStatusUpdate(status="resolved", reason="Done"),
         member=_member(project_id),
         suggested_updates=service,
     )
 
     assert response.status == "resolved"
-    assert service.status_args == (project_id, suggested_update_id, "resolved")
+    assert service.status_args == (project_id, suggested_update_id, "resolved", "Done")
 
 
 def test_list_suggested_updates_filters_status() -> None:
@@ -156,7 +156,7 @@ class FakeSuggestedUpdateService:
         self.apply_error = apply_error
         self.create_args: dict | None = None
         self.list_args: tuple[UUID, str | None] | None = None
-        self.status_args: tuple[UUID, UUID, str] | None = None
+        self.status_args: tuple[UUID, UUID, str, str | None] | None = None
         self.apply_args: tuple[UUID, UUID] | None = None
 
     def create(self, **kwargs) -> SuggestedUpdateDTO:
@@ -191,9 +191,10 @@ class FakeSuggestedUpdateService:
         suggested_update_id: UUID,
         status: str,
         actor: Actor,
+        reason: str | None = None,
     ) -> SuggestedUpdateDTO:
         assert actor.via == "web" and actor.user_id is not None
-        self.status_args = (project_id, suggested_update_id, status)
+        self.status_args = (project_id, suggested_update_id, status, reason)
         if self.status_error:
             raise self.status_error
         assert self.suggested_update is not None

@@ -136,14 +136,21 @@ Key invariants:
 - Record in the same transaction as the change, as late as possible.
   `ChangeRecorder.record` locks the project's number sequence until commit, so
   never call it before downloads or model calls.
-- `agent` means a client used a person's access. It is not proof that the person
-  confirmed, so never show it as their approval.
+- `via="agent"` means a client used a person's access. The app shows only that
+  person, by the user's choice. Keep recording `via` and the client, because it is
+  not proof that the person confirmed, and it cannot be recovered later.
 - Never infer a missing name or reason, and never copy an email into history.
   `reason` is the actor's own. The proposer's is `proposal_rationale`.
+  The app shows it as the reason of an applied suggestion that has none of its
+  own, but never as the reason for a dismissal.
 - Editable text (`.md`, `.txt`) also saves each version under
   `{project_id}/versions/{file_id}/`. The current content keeps its own storage
   key. Deleting a file deletes its versions and keeps the record.
 - Folder create and rename, and file attribute edits, are not recorded.
+- `ProjectChangeService` reads history (`/v1/projects/{id}/changes`) and restores a
+  version through the normal edit path. The web wording lives in
+  `apps/web/src/lib/changes.ts`. After a mutation that adds history, invalidate
+  `changesAllKey(projectId)`.
 
 ## Auth flow
 

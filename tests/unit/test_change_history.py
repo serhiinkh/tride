@@ -14,8 +14,15 @@ from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.orm import Session
 
 import api.services.file_service as file_service
+import api.services.project_change_service as project_change_service
 from api import mcp_server
-from api.services import FileService, FolderService, SuggestedUpdateService
+from api.services import (
+    FileService,
+    FolderService,
+    ProjectChangeNotFoundError,
+    ProjectChangeService,
+    SuggestedUpdateService,
+)
 from api.services.file_service import FileConflictError
 from engine.models import (
     DocumentMetadata,
@@ -55,6 +62,7 @@ def env(monkeypatch, tmp_path):
     storage = LocalDiskStorage(str(tmp_path))
     queued: list = []
     monkeypatch.setattr(file_service, "get_file_storage", lambda: storage)
+    monkeypatch.setattr(project_change_service, "get_file_storage", lambda: storage)
     monkeypatch.setattr(
         file_service,
         "get_queue",
@@ -338,3 +346,100 @@ def test_mcp_changes_are_credited_to_the_agent() -> None:
     assert mcp_server._current_agent(token) == Actor.agent(user_id, "client-1")
     with pytest.raises(ValueError, match="user binding"):
         mcp_server._current_agent(SimpleNamespace(client_id="client-1"))
+
+
+def _history(env) -> ProjectChangeService:
+    return ProjectChangeService(env.session)
+
+
+def test_restore_adds_a_version_and_checks_for_conflicts(env) -> None:
+    file = _upload(env)
+    old_sha = file.sha256
+    file = _edit(env, file, "two\n", env.alex)
+
+    with pytest.raises(FileConflictError):
+        _history(env).restore(
+            project_id=env.project, number=1, expected_sha256=old_sha, actor=env.sam
+        )
+    env.session.rollback()
+    restored = _history(env).restore(
+        project_id=env.project,
+        number=1,
+        expected_sha256=file.sha256,
+        actor=env.sam,
+        reason="The edit was a mistake",
+    )
+
+    assert restored == ("one\n", old_sha)
+    assert env.files.read_editable_text(env.project, file.id) == ("one\n", old_sha)
+    changes = env.changes()
+    assert [c.action for c in changes] == ["uploaded", "edited", "version_restored"]
+    assert changes[-1].details == {"from_number": 1}
+    assert changes[-1].reason == "The edit was a mistake"
+    assert changes[-1].actor_user_id == env.sam.user_id
+
+
+def test_content_compares_a_change_with_what_it_replaced(env) -> None:
+    file = _upload(env)
+    file = _edit(env, file, "two\n", env.alex)
+    env.files.archive(env.project, file.id, actor=env.alex)
+    history = _history(env)
+
+    first, second = history.content(env.project, 1), history.content(env.project, 2)
+    assert (first.before, first.after, first.before_missing) == (None, "one\n", False)
+    assert (second.before, second.after, second.before_missing) == ("one\n", "two\n", False)
+    # Archiving saved no content. Another project's member finds nothing either.
+    for project_id, number in ((env.project, 3), (env.project, 99), (uuid4(), 1)):
+        with pytest.raises(ProjectChangeNotFoundError):
+            history.content(project_id, number)
+    env.files.delete(env.project, file.id, actor=env.alex)
+    with pytest.raises(ProjectChangeNotFoundError):
+        history.content(env.project, 1)
+
+
+def test_missing_earlier_content_is_reported_not_shown_as_empty(env) -> None:
+    file = _upload(env)
+    _edit(env, file, "two\n", env.alex)
+    env.session.query(ProjectChange).filter_by(number=1).delete()
+    env.session.commit()
+
+    content = _history(env).content(env.project, 2)
+    assert (content.before, content.before_missing) == (None, True)
+
+
+def test_list_pages_newest_first_and_filters(env) -> None:
+    file = _upload(env)
+    other = _upload(env, "other\n", name="other.md")
+    suggestion = _suggest(env, file, "one\n", "two\n")
+    SuggestedUpdateService(env.session).set_status(
+        project_id=env.project,
+        suggested_update_id=suggestion.id,
+        status="dismissed",
+        actor=env.sam,
+        reason="  Already fixed  ",
+    )
+    history = _history(env)
+
+    first = history.list(env.project, limit=2)
+    assert [c.number for c in first.changes] == [3, 2]
+    last = history.list(env.project, limit=2, before_number=first.next_before_number)
+    assert [c.number for c in last.changes] == [1]
+    assert last.next_before_number is None
+    assert [c.number for c in history.list(env.project, limit=9, file_id=other.id).changes] == [2]
+    (decision,) = history.list(env.project, limit=9, decisions_only=True).changes
+    assert (decision.action, decision.reason) == ("suggestion_dismissed", "Already fixed")
+    assert history.list(uuid4(), limit=9).changes == []
+
+
+def test_reason_is_saved_only_when_given(env) -> None:
+    file = _upload(env)
+    for content, reason in (("two\n", "Agreed with the client"), ("three\n", "   ")):
+        file = env.files.update_editable_text(
+            project_id=env.project,
+            file_id=file.id,
+            content=content,
+            expected_sha256=file.sha256,
+            actor=env.alex,
+            reason=reason,
+        )
+    assert [c.reason for c in env.changes()] == [None, "Agreed with the client", None]
