@@ -34,7 +34,7 @@ export function SidebarChats() {
           <MessageSquarePlus aria-hidden="true" />
         </Button>
       </div>
-      <nav aria-label="Project chats" className="min-h-0 flex-1 overflow-y-auto pb-3">
+      <nav aria-label="Project chats" className="scrollbar-thin min-h-0 flex-1 overflow-y-auto pb-3">
         {chats.isLoading ? (
           <p role="status" className="px-2 py-2 text-xs text-muted-foreground">Loading chats…</p>
         ) : chats.isError ? (
