@@ -3,6 +3,7 @@ import { useState } from "react";
 
 import { CreateProjectDialog } from "@/components/CreateProjectDialog";
 import { PageContainer } from "@/components/PageContainer";
+import { PageHeader } from "@/components/PageHeader";
 import { ProjectCard } from "@/components/ProjectCard";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -15,21 +16,19 @@ export function ProjectsPage() {
 
   return (
     <PageContainer>
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Projects</h1>
-          <p className="text-sm text-muted-foreground">
-            Each project is a workspace for sources you can ask questions about.
-          </p>
-        </div>
-        {!isEmpty && (
-          <Button onClick={() => setCreateOpen(true)}>
-            <Plus data-icon="inline-start" />
-            New project
-          </Button>
-        )}
-      </div>
+    <div className="space-y-4">
+      <PageHeader
+        title="Projects"
+        description="Each project is a workspace for sources you can ask questions about."
+        actions={
+          !isEmpty && (
+            <Button size="sm" onClick={() => setCreateOpen(true)}>
+              <Plus data-icon="inline-start" />
+              New project
+            </Button>
+          )
+        }
+      />
 
       {isLoading ? (
         <ProjectsSkeleton />

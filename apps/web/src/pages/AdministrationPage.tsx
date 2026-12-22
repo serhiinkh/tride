@@ -21,7 +21,7 @@ export function AdministrationPage() {
   }
   return <PageContainer>
     <div className="max-w-5xl space-y-4">
-      <PageHeader title="Administration" />
+      <PageHeader title="Administration" description="System-wide activity across Tride." />
       <div className="grid gap-6 md:grid-cols-[12rem_1fr]">
         <nav className="flex flex-wrap gap-1 md:flex-col" aria-label="Administration sections">
           <Button asChild variant="secondary" className="justify-start"><Link to="/admin/ai-activity" aria-current="page">AI activity</Link></Button>

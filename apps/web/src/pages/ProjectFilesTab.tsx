@@ -359,7 +359,7 @@ export function ProjectFilesTab() {
 
   if (projectId && editTarget) {
     return (
-      <PageContainer className="scrollbar-thin scrollbar-stable">
+      <PageContainer>
         <SimpleTextFileEditor
           projectId={projectId}
           file={editTarget}
@@ -370,7 +370,7 @@ export function ProjectFilesTab() {
   }
 
   return (
-    <PageContainer className="scrollbar-thin scrollbar-stable">
+    <PageContainer>
       <input
         ref={fileUpload.inputRef}
         type="file"
