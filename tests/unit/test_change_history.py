@@ -2,16 +2,19 @@
 
 from __future__ import annotations
 
+import asyncio
 import difflib
 import sqlite3
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
+from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 from sqlalchemy import create_engine, event
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.compiler import compiles
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 import api.services.file_service as file_service
 import api.services.project_change_service as project_change_service
@@ -91,6 +94,7 @@ def env(monkeypatch, tmp_path):
         session.commit()
         yield SimpleNamespace(
             session=session,
+            engine=engine,
             storage=storage,
             queued=queued,
             project=project.id,
@@ -344,7 +348,7 @@ def test_mcp_changes_are_credited_to_the_agent() -> None:
     user_id = uuid4()
     token = SimpleNamespace(user_id=user_id, client_id="client-1")
     assert mcp_server._current_agent(token) == Actor.agent(user_id, "client-1")
-    with pytest.raises(ValueError, match="user binding"):
+    with pytest.raises(ToolError, match="user binding"):
         mcp_server._current_agent(SimpleNamespace(client_id="client-1"))
 
 
@@ -443,3 +447,148 @@ def test_reason_is_saved_only_when_given(env) -> None:
             reason=reason,
         )
     assert [c.reason for c in env.changes()] == [None, "Agreed with the client", None]
+
+
+@pytest.fixture
+def call_tool(env, monkeypatch):
+    """Call an MCP tool as Alex's agent."""
+    server: dict[str, MCPServer] = {}
+    build = MCPServer.streamable_http_app
+
+    def capture(self, *args, **kwargs):
+        server["app"] = self
+        return build(self, *args, **kwargs)
+
+    monkeypatch.setattr(MCPServer, "streamable_http_app", capture)
+    monkeypatch.setattr(mcp_server, "get_sessionmaker", lambda: sessionmaker(env.engine))
+    token = SimpleNamespace(
+        user_id=env.agent.user_id,
+        project_id=env.project,
+        client_id="client-1",
+        scopes=["search:read", "files:write"],
+    )
+    monkeypatch.setattr(mcp_server, "get_access_token", lambda: token)
+    mcp_server.create_mcp_app()
+
+    def call(name: str, **arguments):
+        result = asyncio.run(server["app"].call_tool(name, arguments))
+        env.session.expire_all()
+        return result.structured_content, result.content[0].text
+
+    return call
+
+
+def _patch(old: str, new: str) -> str:
+    return "".join(difflib.unified_diff(old.splitlines(True), new.splitlines(True), "a", "b"))
+
+
+def test_agent_catches_up_without_missing_changes(env, call_tool) -> None:
+    file = _upload(env)
+    other = _upload(env, "other\n", name="other.md")
+    first, _ = call_tool("list_changes")
+    assert [c["number"] for c in first["changes"]] == [1, 2]
+    assert (first["next_since_number"], first["has_more"]) == (2, False)
+
+    file = _edit(env, file, "two\n", env.sam)
+    _edit(env, file, "three\n", env.alex)
+    page, text = call_tool("list_changes", since_number=2, limit=1)
+    assert ([c["number"] for c in page["changes"]], page["has_more"]) == ([3], True)
+    assert "since_number=3" in text
+    page, text = call_tool("list_changes", since_number=3, limit=1)
+    assert ([c["number"] for c in page["changes"]], page["has_more"]) == ([4], False)
+    assert text.startswith("#4 ") and "notes.md: edited by Alex" in text
+
+    # Filtering by file still moves past the other file's changes.
+    filtered, _ = call_tool("list_changes", since_number=0, file_id=str(other.id))
+    assert [c["number"] for c in filtered["changes"]] == [2]
+    assert filtered["next_since_number"] == 4
+    empty, text = call_tool("list_changes", since_number=4)
+    assert empty["changes"] == [] and "No changes found" in text
+
+
+def test_agent_reads_what_a_change_did(env, call_tool) -> None:
+    file = _upload(env)
+    _edit(env, file, "two\n", env.alex)
+    change, _ = call_tool("read_change", number=2)
+    assert change["diff"].splitlines()[-2:] == ["-one", "+two"]
+    env.files.archive(env.project, file.id, actor=env.alex)
+    with pytest.raises(ToolError, match="no saved text"):
+        call_tool("read_change", number=3)
+
+
+def test_agent_passes_on_the_users_reason(env, call_tool) -> None:
+    file = _upload(env)
+    call_tool(
+        "apply_text_patch",
+        file_id=str(file.id),
+        expected_sha256=file.sha256,
+        patch=_patch("one\n", "two\n"),
+        reason=" The client asked ",
+    )
+    applied, _ = call_tool(
+        "suggest_update",
+        file_id=str(file.id),
+        title="A",
+        problem="p",
+        patch=_patch("two\n", "three\n"),
+        rationale="The contract says so",
+    )
+    call_tool("apply_suggested_update", suggested_update_id=applied["suggested_update_id"])
+
+    edited, decided = env.changes()[1:]
+    assert (edited.action, edited.via, edited.reason) == ("edited", "agent", "The client asked")
+    # No reason was passed, so none is recorded for the person.
+    assert (decided.action, decided.reason) == ("suggestion_applied", None)
+    _, text = call_tool("list_changes")
+    assert "Reason: The client asked" in text and "Reason: The contract says so" in text
+    with pytest.raises(ToolError, match="at most 2000"):
+        call_tool(
+            "dismiss_suggested_update",
+            suggested_update_id=applied["suggested_update_id"],
+            reason="x" * 2001,
+        )
+
+
+def test_agent_sees_what_was_turned_down_before(env, call_tool) -> None:
+    file = _upload(env)
+    first = _suggest(env, file, "one\n", "two\n")
+    call_tool(
+        "dismiss_suggested_update",
+        suggested_update_id=str(first.id),
+        reason="Already approved",
+    )
+    again, text = call_tool(
+        "suggest_update",
+        file_id=str(file.id),
+        title="Try again",
+        problem="p",
+        patch=_patch("one\n", "two\n"),
+    )
+    (earlier,) = again["earlier_dismissed"]
+    assert (earlier["title"], earlier["dismissal_reason"]) == ("Fix the date", "Already approved")
+    assert "Fix the date (reason: Already approved)" in text
+
+    other = _upload(env, "x\n", name="other.md")
+    clean, _ = call_tool(
+        "suggest_update",
+        file_id=str(other.id),
+        title="B",
+        problem="p",
+        patch=_patch("x\n", "y\n"),
+    )
+    assert clean["earlier_dismissed"] == []
+    listed, text = call_tool("list_suggested_updates", status="dismissed")
+    assert [u["dismissal_reason"] for u in listed["suggested_updates"]] == ["Already approved"]
+    assert "dismissed because: Already approved" in text
+
+
+def test_agent_is_told_why_a_write_failed(env, call_tool) -> None:
+    file = _upload(env)
+    _edit(env, file, "two\n", env.alex)
+    with pytest.raises(ToolError, match="file changed since it was loaded"):
+        call_tool(
+            "apply_text_patch",
+            file_id=str(file.id),
+            expected_sha256=file.sha256,
+            patch=_patch("one\n", "three\n"),
+        )

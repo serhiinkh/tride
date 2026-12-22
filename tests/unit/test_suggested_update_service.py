@@ -369,6 +369,7 @@ class FakeFileService:
         expected_sha256: str,
         actor: Actor,
         suggestion,
+        reason: str | None = None,
     ):
         self.update_args = (project_id, file_id, content, expected_sha256)
         self.recorded = (actor, suggestion)

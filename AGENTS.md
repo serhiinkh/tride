@@ -147,6 +147,9 @@ Key invariants:
   `{project_id}/versions/{file_id}/`. The current content keeps its own storage
   key. Deleting a file deletes its versions and keeps the record.
 - Folder create and rename, and file attribute edits, are not recorded.
+- MCP `list_changes` returns `next_since_number`, read before the rows, so an agent
+  that passes it back never misses a change. Agent reasons appear as the person's
+  own, so tool descriptions must keep telling agents not to invent them.
 - `ProjectChangeService` reads history (`/v1/projects/{id}/changes`) and restores a
   version through the normal edit path. The web wording lives in
   `apps/web/src/lib/changes.ts`. After a mutation that adds history, invalidate
@@ -357,6 +360,8 @@ For project MCP tools, prefer:
 - `context` to expand around a chunk returned by search
 - `suggest_update` when an agent should propose a reviewable file change
 - `list_suggested_updates` to inspect pending suggested updates
+- `list_changes` to catch up since the last number you saw, and `read_change` for a diff
+- `reason` on write tools only as the user gave it, never invented
 - `apply_suggested_update` / `dismiss_suggested_update` only when the MCP client has `files:write` and the user intentionally confirmed the action
 
 ## Conventions worth knowing before editing

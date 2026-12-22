@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import difflib
 from datetime import datetime
 from typing import Any
 from uuid import UUID
@@ -11,6 +12,7 @@ from mcp.server.auth.settings import (
     RevocationOptions,
 )
 from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult, TextContent
 from starlette.applications import Starlette
 from starlette.responses import JSONResponse
@@ -29,6 +31,8 @@ from api.services import (
     FileTooLargeError,
     KnowledgeReviewProjectNotFoundError,
     KnowledgeReviewService,
+    ProjectChangeNotFoundError,
+    ProjectChangeService,
     ProjectSnapshotService,
     SuggestedUpdateInvalidError,
     SuggestedUpdateNotFoundError,
@@ -41,6 +45,11 @@ from engine.db import get_sessionmaker
 from engine.services import Actor
 
 JsonObject = dict[str, Any]
+
+MAX_REASON_CHARS = 2000
+MAX_CHANGES = 200
+MAX_DIFF_CHARS = 20_000
+EARLIER_DISMISSALS = 5
 
 
 def create_mcp_app() -> Starlette:
@@ -138,9 +147,9 @@ def create_mcp_app() -> Starlette:
                     active_only=True,
                 )
         except (ValueError, ChunkNotFoundError, FileNotFoundError) as e:
-            raise ValueError("chunk context not found for authorized project") from e
+            raise ToolError("chunk context not found for authorized project") from e
         if any(chunk.file_id != requested_file_id for chunk in chunks):
-            raise ValueError("chunk_id does not belong to file_id")
+            raise ToolError("chunk_id does not belong to file_id")
         result = {
             "file_id": file_id,
             "chunk_id": chunk_id,
@@ -222,7 +231,7 @@ def create_mcp_app() -> Starlette:
             _parse_uuid(parent_item_id, "parent_item_id") if parent_item_id else None
         )
         if requested_source_id is None and requested_parent_item_id is not None:
-            raise ValueError("parent_item_id requires source_id")
+            raise ToolError("parent_item_id requires source_id")
         try:
             with get_sessionmaker()() as session:
                 service = DocumentDiscoveryService(session)
@@ -252,7 +261,7 @@ def create_mcp_app() -> Starlette:
                     }
                     result["summary"] = _format_connected_tree_summary(result)
         except DocumentDiscoveryNotFoundError as e:
-            raise ValueError("tree node not found for authorized project") from e
+            raise ToolError("tree node not found for authorized project") from e
         return _tool_result(result)
 
     @mcp.tool(name="read_document_card")
@@ -273,7 +282,7 @@ def create_mcp_app() -> Starlette:
                     file_id=requested_file_id,
                 )
         except DocumentDiscoveryNotFoundError as e:
-            raise ValueError("file not found for authorized project") from e
+            raise ToolError("file not found for authorized project") from e
         result = {
             "file": dto.file,
             "source": dto.source,
@@ -353,14 +362,18 @@ def create_mcp_app() -> Starlette:
 
         `title` should be short and descriptive; `problem` explains what's
         wrong with the current content; `rationale` explains why the proposed
-        fix is correct.
+        fix is correct. Keep `rationale` to one or two short sentences: members
+        see it as the reason for the change once the update is applied.
+
+        The reply lists earlier updates for this file that were dismissed, and
+        why. If yours repeats one of them, tell the user.
         """
         token = _current_access_token()
         project_id = _current_project_id()
         try:
             target_file_id = UUID(file_id)
         except ValueError as e:
-            raise ValueError("file_id must be a UUID") from e
+            raise ToolError("file_id must be a UUID") from e
         try:
             with get_sessionmaker()() as session:
                 dto = SuggestedUpdateService(session).create(
@@ -374,10 +387,16 @@ def create_mcp_app() -> Starlette:
                     source_client_id=token.client_id,
                     source_user_id=getattr(token, "user_id", None),
                 )
+                dismissed = SuggestedUpdateService(session).list(
+                    project_id,
+                    status="dismissed",
+                    target_file_id=target_file_id,
+                    limit=EARLIER_DISMISSALS,
+                )
         except SuggestedUpdateNotFoundError as e:
-            raise ValueError("target file not found for authorized project") from e
+            raise ToolError("target file not found for authorized project") from e
         except SuggestedUpdateInvalidError as e:
-            raise ValueError(str(e)) from e
+            raise ToolError(str(e)) from e
         result = _normalise_suggested_update(dto)
         added, removed = _patch_line_counts(dto.patch or "")
         result["preview"] = {
@@ -389,6 +408,20 @@ def create_mcp_app() -> Starlette:
             f"(+{added} / -{removed} lines). A user can apply or dismiss it via the "
             f"Suggested Updates panel."
         )
+        result["earlier_dismissed"] = [
+            {
+                "suggested_update_id": str(row.id),
+                "title": row.title,
+                "rationale": row.rationale,
+                "dismissal_reason": row.dismissal_reason,
+            }
+            for row in dismissed
+        ]
+        if dismissed:
+            result["summary"] += "\n\nEarlier dismissed updates for this file:\n" + "\n".join(
+                f"- {row.title} (reason: {row.dismissal_reason or 'not given'})"
+                for row in dismissed
+            )
         return _tool_result(result)
 
     @mcp.tool(name="run_knowledge_review")
@@ -427,7 +460,7 @@ def create_mcp_app() -> Starlette:
                     source_user_id=getattr(token, "user_id", None),
                 )
         except KnowledgeReviewProjectNotFoundError as e:
-            raise ValueError("project not found for authorized token") from e
+            raise ToolError("project not found for authorized token") from e
         result = {
             "reviewed_at": dto.reviewed_at.isoformat(),
             "suggested_updates": [
@@ -446,7 +479,8 @@ def create_mcp_app() -> Starlette:
         """List Suggested Updates in the authorized project.
 
         `status` filters by lifecycle state: `open` (default), `applied`,
-        `dismissed`, or `null` for all. Use to find pending reviewer-actionable
+        `dismissed`, or `null` for all. Dismissed ones include the reason, if
+        one was given, so check them before proposing something similar. Use to find pending reviewer-actionable
         items before calling `apply_suggested_update` / `dismiss_suggested_update`.
         """
         project_id = _current_project_id()
@@ -458,7 +492,7 @@ def create_mcp_app() -> Starlette:
                     status=status_filter,
                 )
         except SuggestedUpdateInvalidError as e:
-            raise ValueError(str(e)) from e
+            raise ToolError(str(e)) from e
         result = {
             "status": status_filter,
             "suggested_updates": [_normalise_suggested_update(row) for row in rows],
@@ -470,7 +504,9 @@ def create_mcp_app() -> Starlette:
         return _tool_result(result)
 
     @mcp.tool(name="apply_suggested_update")
-    async def apply_suggested_update(suggested_update_id: str) -> CallToolResult:
+    async def apply_suggested_update(
+        suggested_update_id: str, reason: str | None = None
+    ) -> CallToolResult:
         """Apply a Suggested Update to its target file and mark it `applied`.
         Requires the `files:write` OAuth scope.
 
@@ -479,6 +515,10 @@ def create_mcp_app() -> Starlette:
         applied as a unified diff against the file's content at the time of
         proposal; if the file has changed since then, apply fails with a
         conflict and the reviewer must refresh.
+
+        `reason` is shown to the project's members as the user's own reason for
+        this. Pass why, in one short sentence, only as the user told you. If they
+        gave no reason, leave it out. Never invent one.
         """
         token = _current_access_token()
         _require_scope(token, "files:write")
@@ -493,19 +533,20 @@ def create_mcp_app() -> Starlette:
                     project_id=project_id,
                     suggested_update_id=requested_suggested_update_id,
                     actor=_current_agent(token),
+                    reason=_parse_reason(reason),
                 )
         except SuggestedUpdateNotFoundError as e:
-            raise ValueError("suggested update not found for authorized project") from e
+            raise ToolError("suggested update not found for authorized project") from e
         except EditableTextUnsupportedError as e:
-            raise ValueError("suggested update target is not directly editable") from e
+            raise ToolError("suggested update target is not directly editable") from e
         except EditableTextDecodeError as e:
-            raise ValueError("suggested update target is not valid UTF-8") from e
+            raise ToolError("suggested update target is not valid UTF-8") from e
         except FileTooLargeError as e:
-            raise ValueError(str(e)) from e
+            raise ToolError(str(e)) from e
         except FileConflictError as e:
-            raise ValueError(str(e)) from e
+            raise ToolError(str(e)) from e
         except SuggestedUpdateInvalidError as e:
-            raise ValueError(str(e)) from e
+            raise ToolError(str(e)) from e
         result = _normalise_suggested_update(dto)
         result["summary"] = (
             f"Applied suggested update {dto.id} to file {dto.target_file_id}. "
@@ -514,12 +555,20 @@ def create_mcp_app() -> Starlette:
         return _tool_result(result)
 
     @mcp.tool(name="dismiss_suggested_update")
-    async def dismiss_suggested_update(suggested_update_id: str) -> CallToolResult:
+    async def dismiss_suggested_update(
+        suggested_update_id: str, reason: str | None = None
+    ) -> CallToolResult:
         """Mark a Suggested Update as `dismissed` without applying it.
         Requires the `files:write` OAuth scope.
 
         Call only after the user has explicitly chosen to reject the proposed
         change. The target file is not modified.
+
+        `reason` is shown to the project's members as the user's own reason for
+        this. Pass why, in one short sentence, only as the user told you. If they
+        gave no reason, leave it out. Never invent one.
+        Agents see it before proposing something similar, so ask the user why if
+        it is not clear.
         """
         token = _current_access_token()
         _require_scope(token, "files:write")
@@ -535,11 +584,12 @@ def create_mcp_app() -> Starlette:
                     suggested_update_id=requested_suggested_update_id,
                     status="dismissed",
                     actor=_current_agent(token),
+                    reason=_parse_reason(reason),
                 )
         except SuggestedUpdateNotFoundError as e:
-            raise ValueError("suggested update not found for authorized project") from e
+            raise ToolError("suggested update not found for authorized project") from e
         except SuggestedUpdateInvalidError as e:
-            raise ValueError(str(e)) from e
+            raise ToolError(str(e)) from e
         result = _normalise_suggested_update(dto)
         result["summary"] = f"Dismissed suggested update {dto.id}."
         return _tool_result(result)
@@ -567,11 +617,11 @@ def create_mcp_app() -> Starlette:
                     requested_file_id,
                 )
         except FileNotFoundError as e:
-            raise ValueError("file not found for authorized project") from e
+            raise ToolError("file not found for authorized project") from e
         except EditableTextUnsupportedError as e:
-            raise ValueError(_suggested_update_guidance("file is not directly editable")) from e
+            raise ToolError(_suggested_update_guidance("file is not directly editable")) from e
         except EditableTextDecodeError as e:
-            raise ValueError(_suggested_update_guidance("file is not valid UTF-8")) from e
+            raise ToolError(_suggested_update_guidance("file is not valid UTF-8")) from e
         result = {
             "file_id": file_id,
             "content": content,
@@ -585,6 +635,7 @@ def create_mcp_app() -> Starlette:
         file_id: str,
         expected_sha256: str,
         patch: str,
+        reason: str | None = None,
     ) -> CallToolResult:
         """Apply a unified diff to a directly-uploaded Markdown or text file.
         Requires `files:write`.
@@ -598,6 +649,10 @@ def create_mcp_app() -> Starlette:
         apply/dismiss-suggested_update flow for agent-driven changes — that
         keeps a human in the loop. Use this tool only for trusted automation
         or when the user has explicitly asked for direct patching.
+
+        `reason` is shown to the project's members as the user's own reason for
+        this. Pass why, in one short sentence, only as the user told you. If they
+        gave no reason, leave it out. Never invent one.
         """
         token = _current_access_token()
         _require_scope(token, "files:write")
@@ -619,24 +674,99 @@ def create_mcp_app() -> Starlette:
                     content=patched,
                     expected_sha256=expected_sha256,
                     actor=_current_agent(token),
+                    reason=_parse_reason(reason),
                 )
         except FileNotFoundError as e:
-            raise ValueError("file not found for authorized project") from e
+            raise ToolError("file not found for authorized project") from e
         except EditableTextUnsupportedError as e:
-            raise ValueError(_suggested_update_guidance("file is not directly editable")) from e
+            raise ToolError(_suggested_update_guidance("file is not directly editable")) from e
         except EditableTextDecodeError as e:
-            raise ValueError(_suggested_update_guidance("file is not valid UTF-8")) from e
+            raise ToolError(_suggested_update_guidance("file is not valid UTF-8")) from e
         except FileTooLargeError as e:
-            raise ValueError(str(e)) from e
+            raise ToolError(str(e)) from e
         except FileConflictError as e:
-            raise ValueError(str(e)) from e
+            raise ToolError(str(e)) from e
         except PatchApplyError as e:
-            raise ValueError(f"patch did not apply cleanly: {e}") from e
+            raise ToolError(f"patch did not apply cleanly: {e}") from e
         result = _normalise_file(dto)
         result["summary"] = (
             f"Applied patch to file {dto.id}. New sha256 is {dto.sha256}; "
             "re-ingestion has been queued."
         )
+        return _tool_result(result)
+
+    @mcp.tool(name="list_changes")
+    async def list_changes(
+        since_number: int | None = None,
+        file_id: str | None = None,
+        limit: int = 50,
+    ) -> CallToolResult:
+        """List what changed in the authorized project: file edits, uploads,
+        deletions, Drive syncs and decisions on suggested updates, oldest first,
+        with who made each change and why.
+
+        Use it to catch up. The reply ends with a number: remember it, and pass it
+        as `since_number` next time to get only newer changes. When `has_more` is
+        true, call again with that number. Without `since_number` you get the
+        newest `limit` changes. `file_id` narrows it to one file. To see what a
+        change added and removed, pass its number to `read_change`.
+        """
+        project_id = _current_project_id()
+        if not 1 <= limit <= MAX_CHANGES:
+            raise ToolError(f"limit must be between 1 and {MAX_CHANGES}")
+        if since_number is not None and since_number < 0:
+            raise ToolError("since_number must not be negative")
+        requested_file_id = _parse_uuid(file_id, "file_id") if file_id else None
+        with get_sessionmaker()() as session:
+            page = ProjectChangeService(session).since(
+                project_id,
+                since_number=since_number,
+                limit=limit,
+                file_id=requested_file_id,
+            )
+        result = {
+            "changes": [_normalise_change(change) for change in page.changes],
+            "next_since_number": page.next_since_number,
+            "has_more": page.has_more,
+        }
+        result["summary"] = _format_changes_summary(result)
+        return _tool_result(result)
+
+    @mcp.tool(name="read_change")
+    async def read_change(number: int) -> CallToolResult:
+        """Show what one change from `list_changes` added and removed, as a unified
+        diff. Works for changes with `has_diff`: edits to Markdown and text files
+        uploaded directly to the project.
+        """
+        project_id = _current_project_id()
+        try:
+            with get_sessionmaker()() as session:
+                content = ProjectChangeService(session).content(project_id, number)
+        except ProjectChangeNotFoundError as e:
+            raise ToolError("this change has no saved text to compare") from e
+        except EditableTextDecodeError as e:
+            raise ToolError("the saved text is not valid UTF-8") from e
+        diff = "\n".join(
+            difflib.unified_diff(
+                (content.before or "").splitlines(),
+                content.after.splitlines(),
+                "before",
+                "after",
+                lineterm="",
+            )
+        )
+        result = {
+            "number": number,
+            "diff": diff[:MAX_DIFF_CHARS],
+            "truncated": len(diff) > MAX_DIFF_CHARS,
+            "before_missing": content.before_missing,
+        }
+        notes = []
+        if content.before_missing:
+            notes.append("The text before this change was not saved, so all of it shows as added.")
+        if result["truncated"]:
+            notes.append(f"Only the first {MAX_DIFF_CHARS} characters are shown.")
+        result["summary"] = "\n".join([*notes, result["diff"] or "No text differences."])
         return _tool_result(result)
 
     app = mcp.streamable_http_app(stateless_http=True)
@@ -648,14 +778,14 @@ def _current_project_id() -> UUID:
     token = _current_access_token()
     project_id = getattr(token, "project_id", None)
     if project_id is None:
-        raise ValueError("OAuth token is missing project binding")
+        raise ToolError("OAuth token is missing project binding")
     return project_id
 
 
 def _current_access_token() -> Any:
     token = get_access_token()
     if token is None:
-        raise ValueError("OAuth token is missing")
+        raise ToolError("OAuth token is missing")
     return token
 
 
@@ -663,20 +793,27 @@ def _current_agent(token: Any) -> Actor:
     """The client acting with a user's access. Not proof the user confirmed."""
     user_id = getattr(token, "user_id", None)
     if user_id is None:
-        raise ValueError("OAuth token is missing user binding")
+        raise ToolError("OAuth token is missing user binding")
     return Actor.agent(user_id=user_id, client_id=token.client_id)
 
 
 def _require_scope(token: Any, scope: str) -> None:
     if scope not in set(getattr(token, "scopes", [])):
-        raise PermissionError(f"OAuth scope required: {scope}")
+        raise ToolError(f"OAuth scope required: {scope}")
 
 
 def _parse_uuid(value: str, name: str) -> UUID:
     try:
         return UUID(value)
     except ValueError as e:
-        raise ValueError(f"{name} must be a UUID") from e
+        raise ToolError(f"{name} must be a UUID") from e
+
+
+def _parse_reason(value: str | None) -> str | None:
+    reason = (value or "").strip()
+    if len(reason) > MAX_REASON_CHARS:
+        raise ToolError(f"reason must be at most {MAX_REASON_CHARS} characters")
+    return reason or None
 
 
 def _parse_optional_datetime(value: str | None, name: str) -> datetime | None:
@@ -685,13 +822,14 @@ def _parse_optional_datetime(value: str | None, name: str) -> datetime | None:
     try:
         return datetime.fromisoformat(value.replace("Z", "+00:00"))
     except ValueError as e:
-        raise ValueError(f"{name} must be an ISO-8601 datetime") from e
+        raise ToolError(f"{name} must be an ISO-8601 datetime") from e
 
 
 def _suggested_update_status_filter(status: str | None) -> str | None:
     if status in (None, "", "all"):
         return None
-    return status
+    # Applied updates are stored as resolved.
+    return "resolved" if status == "applied" else status
 
 
 def _tool_result(result: JsonObject) -> CallToolResult:
@@ -761,6 +899,7 @@ def _normalise_suggested_update(suggested_update: Any) -> JsonObject:
         "problem": suggested_update.problem,
         "patch": suggested_update.patch,
         "rationale": suggested_update.rationale,
+        "dismissal_reason": suggested_update.dismissal_reason,
         "citations": suggested_update.citations,
         "source_client_id": suggested_update.source_client_id,
         "source_user_id": (
@@ -775,6 +914,24 @@ def _normalise_suggested_update(suggested_update: Any) -> JsonObject:
             if suggested_update.status_changed_at is not None
             else None
         ),
+    }
+
+
+def _normalise_change(change: Any) -> JsonObject:
+    return {
+        "number": change.number,
+        "changed_at": change.created_at.isoformat(),
+        "file_id": str(change.file_id),
+        "filename": change.filename,
+        "action": change.action,
+        "changed_by": change.actor_name,
+        "via": change.via,
+        "client_name": change.client_name,
+        "reason": change.reason,
+        "suggestion_title": change.proposal_title,
+        "suggestion_rationale": change.proposal_rationale,
+        "details": change.details,
+        "has_diff": change.version_key is not None,
     }
 
 
@@ -851,6 +1008,36 @@ def _format_context_summary(chunks: list[JsonObject]) -> str:
     return "\n".join(lines)
 
 
+def _format_changes_summary(result: JsonObject) -> str:
+    lines = [_format_change_line(change) for change in result["changes"]]
+    if not lines:
+        lines = ["No changes found."]
+    number = result["next_since_number"]
+    lines.append(
+        f"More changes follow. Call again with since_number={number}."
+        if result["has_more"]
+        else f"Up to date. Next time pass since_number={number}."
+    )
+    return "\n".join(lines)
+
+
+def _format_change_line(change: JsonObject) -> str:
+    line = f"#{change['number']} {change['changed_at'][:16]} {change['filename']}: "
+    line += change["action"].replace("_", " ")
+    details = change["details"]
+    if "from" in details and "to" in details:
+        line += f" from {details['from']} to {details['to']}"
+    author = change["client_name"] if change["via"] == "sync" else change["changed_by"]
+    if author:
+        line += f" by {author}"
+    if change["suggestion_title"]:
+        line += f" ({change['suggestion_title']})"
+    # A suggestion's reasoning explains applying it, never dismissing it.
+    applied = change["action"] == "suggestion_applied"
+    reason = change["reason"] or (change["suggestion_rationale"] if applied else None)
+    return f"{line}. Reason: {reason}" if reason else line
+
+
 def _format_suggested_updates_summary(
     suggested_updates: list[JsonObject],
     *,
@@ -865,6 +1052,11 @@ def _format_suggested_updates_summary(
         lines.append(
             f"- {item['suggested_update_id']} status={item['status']} "
             f"file={item['target_file_id']}: {item['title']}"
+            + (
+                f" (dismissed because: {reason})"
+                if (reason := item.get("dismissal_reason"))
+                else ""
+            )
         )
     return "\n".join(lines)
 

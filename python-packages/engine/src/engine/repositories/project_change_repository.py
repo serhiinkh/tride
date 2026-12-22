@@ -58,6 +58,49 @@ class ProjectChangeRepository:
             self._s.execute(query.order_by(ProjectChange.number.desc()).limit(limit)).scalars()
         )
 
+    def latest_number(self, project_id: UUID) -> int:
+        return (
+            self._s.execute(
+                select(func.max(ProjectChange.number)).where(ProjectChange.project_id == project_id)
+            ).scalar_one()
+            or 0
+        )
+
+    def list_between(
+        self,
+        project_id: UUID,
+        *,
+        after_number: int,
+        up_to_number: int,
+        limit: int,
+        file_id: UUID | None = None,
+    ) -> list[ProjectChange]:
+        """Oldest first."""
+        query = select(ProjectChange).where(
+            ProjectChange.project_id == project_id,
+            ProjectChange.number > after_number,
+            ProjectChange.number <= up_to_number,
+        )
+        if file_id is not None:
+            query = query.where(ProjectChange.file_id == file_id)
+        return list(self._s.execute(query.order_by(ProjectChange.number).limit(limit)).scalars())
+
+    def dismissal_reasons(self, project_id: UUID, suggestion_ids: list[UUID]) -> dict[UUID, str]:
+        """The reason of each suggestion's latest dismissal, where one was given."""
+        if not suggestion_ids:
+            return {}
+        rows = self._s.execute(
+            select(ProjectChange.suggested_update_id, ProjectChange.reason)
+            .where(
+                ProjectChange.project_id == project_id,
+                ProjectChange.action == "suggestion_dismissed",
+                ProjectChange.suggested_update_id.in_(suggestion_ids),
+            )
+            .order_by(ProjectChange.number)
+        )
+        latest = {suggestion_id: reason for suggestion_id, reason in rows}
+        return {key: reason for key, reason in latest.items() if reason}
+
     def get(self, project_id: UUID, number: int) -> ProjectChange | None:
         return self._s.execute(
             select(ProjectChange).where(

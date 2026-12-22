@@ -39,11 +39,16 @@ class SuggestedUpdateRepository:
         project_id: UUID,
         *,
         status: str | None = None,
+        target_file_id: UUID | None = None,
+        limit: int | None = None,
     ) -> list[SuggestedUpdate]:
         stmt = select(SuggestedUpdate).where(SuggestedUpdate.project_id == project_id)
         if status is not None:
             stmt = stmt.where(SuggestedUpdate.status == status)
-        return list(self._s.execute(stmt.order_by(SuggestedUpdate.created_at.desc())).scalars())
+        if target_file_id is not None:
+            stmt = stmt.where(SuggestedUpdate.target_file_id == target_file_id)
+        stmt = stmt.order_by(SuggestedUpdate.created_at.desc()).limit(limit)
+        return list(self._s.execute(stmt).scalars())
 
     def set_status(
         self,
