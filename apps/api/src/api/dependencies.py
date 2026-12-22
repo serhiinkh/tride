@@ -23,6 +23,7 @@ from api.services import (
     FileService,
     FolderService,
     ProjectBriefService,
+    ProjectChangeService,
     ProjectService,
     SuggestedUpdateService,
     SearchService,
@@ -115,6 +116,12 @@ def get_suggested_update_service(
     session: Session = Depends(get_session),
 ) -> SuggestedUpdateService:
     return SuggestedUpdateService(session)
+
+
+def get_project_change_service(
+    session: Session = Depends(get_session),
+) -> ProjectChangeService:
+    return ProjectChangeService(session)
 
 
 def get_connected_source_service(

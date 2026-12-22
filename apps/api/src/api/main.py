@@ -9,6 +9,7 @@ from api.routers import auth, auth_oidc, internal, avatars, admin
 from api.routers import oauth as oauth_router
 from api.routers.projects import (
     brief_router,
+    changes_router,
     chats_router,
     connected_sources_callback_router,
     connected_sources_router,
@@ -90,6 +91,7 @@ def create_app() -> FastAPI:
         app.include_router(connected_sources_router)
         app.include_router(connected_sources_callback_router)
         app.include_router(suggested_updates_router)
+        app.include_router(changes_router)
         app.include_router(oauth_router.router)
         # /_internal/jobs is deliberately NOT mounted here. It has no auth of its
         # own and relies on Cloud Run OIDC, which only guards the worker service

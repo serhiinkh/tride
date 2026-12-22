@@ -6,6 +6,7 @@ import {
   type SuggestedUpdate,
   type SuggestedUpdateStatus,
 } from "@/lib/api";
+import { changesAllKey } from "@/lib/changesKey";
 
 const suggestedUpdatesKey = (
   projectId: string,
@@ -36,6 +37,7 @@ export function useApplySuggestedUpdate(projectId: string) {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: suggestedUpdatesAllKey(projectId) });
       qc.invalidateQueries({ queryKey: filesAllKey(projectId) });
+      qc.invalidateQueries({ queryKey: changesAllKey(projectId) });
     },
   });
 }
@@ -45,12 +47,13 @@ export function useSetSuggestedUpdateStatus(projectId: string) {
   return useMutation<
     SuggestedUpdate,
     ApiError,
-    { suggestedUpdateId: string; status: SuggestedUpdateStatus }
+    { suggestedUpdateId: string; status: SuggestedUpdateStatus; reason?: string }
   >({
-    mutationFn: ({ suggestedUpdateId, status }) =>
-      api.suggestedUpdates.updateStatus(projectId, suggestedUpdateId, { status }),
+    mutationFn: ({ suggestedUpdateId, status, reason }) =>
+      api.suggestedUpdates.updateStatus(projectId, suggestedUpdateId, { status, reason }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: suggestedUpdatesAllKey(projectId) });
+      qc.invalidateQueries({ queryKey: changesAllKey(projectId) });
     },
   });
 }

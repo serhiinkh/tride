@@ -34,6 +34,10 @@ from api.services.knowledge_review_service import (
     KnowledgeReviewProjectNotFoundError,
     KnowledgeReviewService,
 )
+from api.services.project_change_service import (
+    ProjectChangeNotFoundError,
+    ProjectChangeService,
+)
 from api.services.project_service import (
     AccountCreationNotAllowedError,
     CannotRemoveLastOwnerError,
@@ -85,6 +89,8 @@ __all__ = [
     "KnowledgeReviewService",
     "InvalidProjectSlugError",
     "MemberAlreadyExistsError",
+    "ProjectChangeNotFoundError",
+    "ProjectChangeService",
     "ProjectNotFoundError",
     "ProjectSlugConflictError",
     "ProjectService",

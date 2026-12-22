@@ -442,13 +442,18 @@ class FileService:
         content: str,
         expected_sha256: str,
         actor: Actor,
+        reason: str | None = None,
+        restored_from: int | None = None,
     ) -> FileDTO:
+        """`restored_from` is the number of the change whose content this is."""
         staged = self.stage_editable_text(
             project_id=project_id,
             file_id=file_id,
             content=content,
             expected_sha256=expected_sha256,
             actor=actor,
+            reason=reason,
+            restored_from=restored_from,
         )
         self._session.commit()
         return self.finish_editable_text(staged)
@@ -462,6 +467,8 @@ class FileService:
         expected_sha256: str,
         actor: Actor,
         suggestion: SuggestedUpdate | None = None,
+        reason: str | None = None,
+        restored_from: int | None = None,
     ) -> StagedText:
         """Write new content and its history without committing, so a caller can
         commit it together with the decision that caused it. After committing,
@@ -483,7 +490,13 @@ class FileService:
 
         before_sha = row.sha256
         sha = hashlib.sha256(data).hexdigest()
-        action = "edited" if suggestion is None else "suggestion_applied"
+        action = "edited"
+        details: dict = {}
+        if suggestion is not None:
+            action = "suggestion_applied"
+        elif restored_from is not None:
+            action = "version_restored"
+            details = {"from_number": restored_from}
         if sha == before_sha:
             if suggestion is not None:
                 self._changes.record(
@@ -496,6 +509,7 @@ class FileService:
                         before_sha256=before_sha,
                         after_sha256=sha,
                         suggestion=suggestion,
+                        reason=reason,
                     ),
                 )
             return StagedText(file=row, store_file=None)
@@ -534,7 +548,9 @@ class FileService:
                 before_sha256=before_sha,
                 after_sha256=sha,
                 version_key=version_key,
+                details=details,
                 suggestion=suggestion,
+                reason=reason,
             ),
         )
         # Last, so a database error leaves the current content untouched.

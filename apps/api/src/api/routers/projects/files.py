@@ -236,6 +236,7 @@ def update_file_text(
                 content=body.content,
                 expected_sha256=body.expected_sha256,
                 actor=Actor.web(member.user.id),
+                reason=body.reason,
             )
         )
     except FileNotFoundError:

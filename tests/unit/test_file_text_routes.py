@@ -59,7 +59,7 @@ def test_update_file_text_saves_with_expected_sha() -> None:
 
     response = files_router.update_file_text(
         file_id=file_id,
-        body=EditableTextUpdate(content="# Updated\n", expected_sha256="a" * 64),
+        body=EditableTextUpdate(content="# Updated\n", expected_sha256="a" * 64, reason="New date"),
         member=_member(project_id),
         files=service,
     )
@@ -67,7 +67,7 @@ def test_update_file_text_saves_with_expected_sha() -> None:
     assert response.sha256 == "b" * 64
     assert response.source_type == "direct_upload"
     assert response.attachments[0].status == "in_progress"
-    assert service.update_args == (project_id, file_id, "# Updated\n", "a" * 64)
+    assert service.update_args == (project_id, file_id, "# Updated\n", "a" * 64, "New date")
 
 
 def test_update_file_text_returns_conflict_for_stale_sha() -> None:
@@ -225,7 +225,7 @@ class FakeFileService:
         self.archive_error = archive_error
         self.restore_error = restore_error
         self.read_args: tuple[UUID, UUID] | None = None
-        self.update_args: tuple[UUID, UUID, str, str] | None = None
+        self.update_args: tuple[UUID, UUID, str, str, str | None] | None = None
         self.metadata_args: tuple[UUID, UUID, str | None, UUID | None, bool] | None = None
         self.archive_args: tuple[UUID, UUID] | None = None
         self.restore_args: tuple[UUID, UUID] | None = None
@@ -245,9 +245,10 @@ class FakeFileService:
         content: str,
         expected_sha256: str,
         actor: Actor,
+        reason: str | None = None,
     ) -> FileDTO:
         assert actor.via == "web" and actor.user_id is not None
-        self.update_args = (project_id, file_id, content, expected_sha256)
+        self.update_args = (project_id, file_id, content, expected_sha256, reason)
         if self.update_error:
             raise self.update_error
         assert self.file is not None

@@ -150,6 +150,7 @@ export type EditableText = {
 export type EditableTextUpdate = {
   content: string;
   expected_sha256: string;
+  reason?: string;
 };
 
 export type ConnectedSource = {
@@ -302,6 +303,41 @@ export type SuggestedUpdate = {
 
 export type SuggestedUpdateStatusUpdate = {
   status: SuggestedUpdateStatus;
+  reason?: string;
+};
+
+export type ProjectChange = {
+  /** Per-project sequence. Higher is newer. */
+  number: number;
+  file_id: string;
+  filename: string;
+  action: string;
+  via: "web" | "agent" | "sync" | "unknown";
+  actor_user_id: string | null;
+  actor_name: string | null;
+  client_name: string | null;
+  reason: string | null;
+  suggested_update_id: string | null;
+  proposal_title: string | null;
+  proposal_rationale: string | null;
+  proposed_by_name: string | null;
+  proposed_client_name: string | null;
+  after_sha256: string | null;
+  /** True when the text of this version is saved and can be compared. */
+  has_content: boolean;
+  details: { from?: string; to?: string; from_number?: number };
+  created_at: string;
+};
+
+export type ProjectChanges = {
+  changes: ProjectChange[];
+  next_before_number: number | null;
+};
+
+export type ProjectChangeContent = {
+  before: string | null;
+  after: string;
+  before_missing: boolean;
 };
 
 export type FileMetadataUpdate = {
@@ -621,6 +657,34 @@ export const api = {
     },
     usageProjects: (): Promise<Array<{ id: string; name: string }>> =>
       apiFetch('/v1/admin/usage/projects'),
+  },
+  changes: {
+    list: (
+      projectId: string,
+      opts: {
+        fileId?: string;
+        decisionsOnly?: boolean;
+        beforeNumber?: number | null;
+      } = {},
+    ): Promise<ProjectChanges> => {
+      const qs = new URLSearchParams();
+      if (opts.fileId) qs.set("file_id", opts.fileId);
+      if (opts.decisionsOnly) qs.set("decisions_only", "true");
+      if (opts.beforeNumber) qs.set("before_number", String(opts.beforeNumber));
+      const qstr = qs.toString();
+      return apiFetch(`/v1/projects/${projectId}/changes${qstr ? `?${qstr}` : ""}`);
+    },
+    content: (projectId: string, number: number): Promise<ProjectChangeContent> =>
+      apiFetch(`/v1/projects/${projectId}/changes/${number}/content`),
+    restore: (
+      projectId: string,
+      number: number,
+      expectedSha256: string,
+    ): Promise<EditableText> =>
+      apiFetch(`/v1/projects/${projectId}/changes/${number}/restore`, {
+        method: "POST",
+        body: JSON.stringify({ expected_sha256: expectedSha256 }),
+      }),
   },
   suggestedUpdates: {
     list: (

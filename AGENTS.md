@@ -144,6 +144,10 @@ Key invariants:
   `{project_id}/versions/{file_id}/`. The current content keeps its own storage
   key. Deleting a file deletes its versions and keeps the record.
 - Folder create and rename, and file attribute edits, are not recorded.
+- `ProjectChangeService` reads history (`/v1/projects/{id}/changes`) and restores a
+  version through the normal edit path. The web wording lives in
+  `apps/web/src/lib/changes.ts`. After a mutation that adds history, invalidate
+  `changesAllKey(projectId)`.
 
 ## Auth flow
 

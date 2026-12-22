@@ -80,6 +80,7 @@ def update_suggested_update_status(
             suggested_update_id=suggested_update_id,
             status=body.status,
             actor=Actor.web(member.user.id),
+            reason=body.reason,
         )
     except SuggestedUpdateNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "suggested update not found")

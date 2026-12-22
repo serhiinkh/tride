@@ -37,6 +37,51 @@ class ProjectChangeRepository:
             ).scalars()
         )
 
+    def list_recent(
+        self,
+        project_id: UUID,
+        *,
+        limit: int,
+        file_id: UUID | None = None,
+        before_number: int | None = None,
+        decisions_only: bool = False,
+    ) -> list[ProjectChange]:
+        """Newest first."""
+        query = select(ProjectChange).where(ProjectChange.project_id == project_id)
+        if file_id is not None:
+            query = query.where(ProjectChange.file_id == file_id)
+        if before_number is not None:
+            query = query.where(ProjectChange.number < before_number)
+        if decisions_only:
+            query = query.where(ProjectChange.suggested_update_id.is_not(None))
+        return list(
+            self._s.execute(query.order_by(ProjectChange.number.desc()).limit(limit)).scalars()
+        )
+
+    def get(self, project_id: UUID, number: int) -> ProjectChange | None:
+        return self._s.execute(
+            select(ProjectChange).where(
+                ProjectChange.project_id == project_id, ProjectChange.number == number
+            )
+        ).scalar_one_or_none()
+
+    def previous_version(self, change: ProjectChange) -> ProjectChange | None:
+        """The saved content this change started from, if history has it."""
+        if change.before_sha256 is None:
+            return None
+        return self._s.execute(
+            select(ProjectChange)
+            .where(
+                ProjectChange.project_id == change.project_id,
+                ProjectChange.file_id == change.file_id,
+                ProjectChange.number < change.number,
+                ProjectChange.after_sha256 == change.before_sha256,
+                ProjectChange.version_key.is_not(None),
+            )
+            .order_by(ProjectChange.number.desc())
+            .limit(1)
+        ).scalar_one_or_none()
+
     def latest_version(self, project_id: UUID, file_id: UUID) -> ProjectChange | None:
         """The newest change of this file that has saved content."""
         return self._s.execute(

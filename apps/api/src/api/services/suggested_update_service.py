@@ -179,6 +179,7 @@ class SuggestedUpdateService:
         suggested_update_id: UUID,
         status: SuggestedUpdateStatus,
         actor: Actor,
+        reason: str | None = None,
     ) -> SuggestedUpdateDTO:
         if status not in SUGGESTED_UPDATE_STATUSES:
             raise SuggestedUpdateInvalidError("invalid suggested update status")
@@ -198,7 +199,13 @@ class SuggestedUpdateService:
         self._changes.record(
             project_id,
             actor,
-            FileChange(file.id, file.filename, _DECISIONS[status], suggestion=suggested_update),
+            FileChange(
+                file.id,
+                file.filename,
+                _DECISIONS[status],
+                suggestion=suggested_update,
+                reason=reason,
+            ),
         )
         self._session.commit()
         self._session.refresh(suggested_update)
