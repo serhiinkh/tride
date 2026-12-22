@@ -11,7 +11,7 @@ worker running, `make up` + `make worker`):
 
     uv run --package api python tests/eval/benchmark/run_benchmark.py seed
     uv run --package api python tests/eval/benchmark/run_benchmark.py run \\
-        --engines fixed,loop,decision --repeats 3
+        --engines loop,decision --repeats 3
     uv run --package api python tests/eval/benchmark/run_benchmark.py report RESULTS.json
 
 `seed` creates the project "Chat benchmark" (slug `chat-benchmark`), owned by
@@ -19,9 +19,9 @@ the first admin, with the corpus folders and documents, and waits for
 ingestion. Run it from the repository root used by the parser, because local
 file storage is a relative path. Everything in the corpus is fictional.
 
-Engines: `fixed` (previous intent routes), `loop` (model-directed research
-without routing) and `decision` (routing with gemini-decision-2, which needs a
-Gemini API key).
+Variants: `loop` (research for every message) and `decision` (routing with
+gemini-decision-2 first, which needs a Gemini API key). The fixed-route engine
+compared in the first runs was removed after that comparison.
 
 Each `run` creates new chats in that project and makes real model requests,
 about 1 USD per engine at three repeats with Gemini.
@@ -62,9 +62,8 @@ _CITATION = re.compile(r"\[\d+\]")
 
 # Engine variants: name -> environment for that run.
 ENGINES = {
-    "fixed": {"CHAT_ENGINE": "fixed", "CHAT_DECISION_MODEL": "off"},
-    "loop": {"CHAT_ENGINE": "loop", "CHAT_DECISION_MODEL": "off"},
-    "decision": {"CHAT_ENGINE": "loop", "CHAT_DECISION_MODEL": "gemini-decision-2"},
+    "loop": {"CHAT_DECISION_MODEL": "off"},
+    "decision": {"CHAT_DECISION_MODEL": "gemini-decision-2"},
 }
 
 
@@ -159,7 +158,7 @@ def run(engines: list[str], repeats: int, only: set[str] | None) -> Path:
                         results.append(record)
                         status = "pass" if record["passed"] else "FAIL"
                         print(
-                            f"{engine:5} r{repeat} {conversation['id']:22} t{index} {status} "
+                            f"{engine:8} r{repeat} {conversation['id']:22} t{index} {status} "
                             f"{len(record['tools'])} tools {record['total_s']:5.1f}s"
                         )
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
@@ -296,7 +295,7 @@ def main() -> None:
     seed_cmd.add_argument("--timeout", type=int, default=900)
     run_cmd = sub.add_parser("run", help="run the conversations")
     run_cmd.add_argument(
-        "--engines", default="fixed,loop", help=f"comma-separated: {', '.join(ENGINES)}"
+        "--engines", default="loop,decision", help=f"comma-separated: {', '.join(ENGINES)}"
     )
     run_cmd.add_argument("--repeats", type=int, default=3)
     run_cmd.add_argument("--only", help="comma-separated conversation ids")

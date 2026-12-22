@@ -106,7 +106,7 @@ def test_folder_and_file_outputs_keep_actual_items_and_root_count():
     assert files.items[0].path == "/Policies"
 
 
-def test_each_search_records_only_its_own_hits_and_preserves_cumulative_citations(monkeypatch):
+def test_each_search_records_only_its_own_hits(monkeypatch):
     first, second = source("First result"), source("Second result")
     ctx = SimpleNamespace(session=object(), citations=[])
     queue = [first, second]
@@ -120,7 +120,7 @@ def test_each_search_records_only_its_own_hits_and_preserves_cumulative_citation
     monkeypatch.setattr(tools, "build_citations", lambda session, hits: list(hits))
     events, saved = [], []
     for number in [1, 2]:
-        tools.run_tool(
+        tools.run_tool_with_sources(
             ctx, "search", {}, call_id=str(number), tool_events=saved, writer=events.append
         )
     snapshots = [event["result"] for event in events if event["event"] == "tool_result"]
@@ -128,10 +128,7 @@ def test_each_search_records_only_its_own_hits_and_preserves_cumulative_citation
     assert snapshots[0]["items"][0]["source"]["chunk_id"] == str(first.chunk_id)
     assert snapshots[1]["items"][0]["source"]["chunk_id"] == str(second.chunk_id)
     assert snapshots == [event.result.model_dump(mode="json") for event in saved]
-    assert [citation["chunk_id"] for citation in events[-1]["citations"]] == [
-        str(first.chunk_id),
-        str(second.chunk_id),
-    ]
+    assert not any(event["event"] == "citations" for event in events)
 
 
 def test_deep_read_snapshot_uses_the_returned_chunk_and_attachment(monkeypatch):
@@ -158,10 +155,11 @@ def test_deep_read_snapshot_uses_the_returned_chunk_and_attachment(monkeypatch):
 
     monkeypatch.setattr(tools, "build_citations", build)
     saved, events = [], []
-    returned = tools.run_tool(
+    returned, sources = tools.run_tool_with_sources(
         ctx, "get_file_chunks", {}, call_id="read", tool_events=saved, writer=events.append
     )
     assert returned is result
+    assert sources == [original]
     assert seen[0].chunk_id == original.chunk_id
     assert seen[0].store_file_id == original.store_file_id
     assert saved[0].result.items[0].source == original
@@ -209,7 +207,7 @@ def test_runner_fallback_preserves_live_result_snapshots(monkeypatch):
         ("custom", {"event": "text_chunk", "text": "Answer"}),
     ]
     monkeypatch.setattr(
-        runner, "LOOP_GRAPH", SimpleNamespace(stream=lambda *args, **kwargs: iter(frames))
+        runner, "COMPILED_GRAPH", SimpleNamespace(stream=lambda *args, **kwargs: iter(frames))
     )
     events = list(
         runner.GraphChatAgent(project_id=uuid4(), session=object(), history_lines=[]).run(

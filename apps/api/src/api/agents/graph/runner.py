@@ -11,16 +11,15 @@ The compiled graph is driven via `compiled.stream(state, config,
 stream_mode=["custom", "messages", "updates"])`. The runner consumes
 the resulting `(mode, payload)` tuples and yields:
 
-  - `mode == "custom"` (StreamWriter payloads from specialist nodes):
+  - `mode == "custom"` (StreamWriter payloads from graph nodes):
       payload `{"event": "tool_call", ...}`   → AgentEvent("tool_call",  ...)
       payload `{"event": "tool_result", ...}` → AgentEvent("tool_result", ...)
       payload `{"event": "citations", ...}`   → AgentEvent("citations",  ...)
 
   - `mode == "messages"` (LangChain chat-model streaming chunks):
       filter to `metadata.langgraph_node == "synthesizer"` so only the
-      final-answer stream becomes AgentEvent("text_chunk", ...) — the
-      planner's JSON output is internal scaffolding the user shouldn't
-      see streamed.
+      final-answer stream becomes AgentEvent("text_chunk", ...). Research
+      rounds are internal and never streamed.
 
   - `mode == "updates"` (per-node state deltas):
       track the synthesizer's `answer_text` so the terminal `done`
@@ -40,13 +39,12 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from api.agents.graph.graph import COMPILED_GRAPH, LOOP_GRAPH
+from api.agents.graph.graph import COMPILED_GRAPH
 from api.agents.graph.state import AgentState
 from api.agents.graph.stream_content import answer_text as _extract_text
 from api.agents.types import AgentEvent, InterruptedAnswer
 from api.agents.graph.citations import collect_citations
 from engine.providers.cancellation import GenerationCancelled, check_cancelled
-from engine.config import get_settings
 from engine.dto import CitationDTO
 from engine.providers.base import LlmMessage, LLMProvider
 
@@ -97,8 +95,7 @@ class GraphChatAgent:
             interrupted_answer=self._interrupted_answer,
             carried_citations=self._carried_citations,
         )
-        loop_engine = get_settings().chat_engine == "loop"
-        graph = LOOP_GRAPH if loop_engine else COMPILED_GRAPH
+        graph = COMPILED_GRAPH
 
         # `configurable` is how per-request data (DB session) flows
         # through to nodes. RunnableConfig is the canonical mechanism;
@@ -169,7 +166,7 @@ class GraphChatAgent:
                     # payload is (chunk, metadata)
                     chunk, metadata = payload
                     if metadata.get("langgraph_node") != "synthesizer":
-                        # Skip planner chunks etc. — not user-facing.
+                        # Only the answer is user-facing.
                         continue
                     text = _extract_text(chunk)
                     if text:
@@ -219,9 +216,7 @@ class GraphChatAgent:
         # Defensive: strip [N] markers that don't correspond to a real
         # citation. The synthesizer's prompt forbids inventing numbers,
         # but Gemini Flash will occasionally still emit phantom [N]
-        # markers (especially when no citable evidence was gathered, or
-        # when the planner mis-classified to no_op and the synthesizer
-        # ran with no specialist evidence at all). A phantom marker
+        # markers (especially when no citable evidence was gathered). A phantom marker
         # renders as a broken badge; better to delete it before the
         # answer reaches the UI + DB.
         full_text = _strip_phantom_citations(full_text, len(cumulative_citations))
@@ -244,7 +239,7 @@ def _from_custom(payload: Any) -> AgentEvent | None:
     """Map a `stream_mode='custom'` payload to an AgentEvent.
 
     All payloads carry an `event` key naming the kind (set by
-    `tools.run_tool`). Anything without that key is ignored — keeps
+    `tools.run_tool_with_sources` and the orchestrator). Anything without that key is ignored — keeps
     the runner robust to nodes adding ad-hoc custom events later that
     we don't yet know how to surface."""
     if not isinstance(payload, dict):

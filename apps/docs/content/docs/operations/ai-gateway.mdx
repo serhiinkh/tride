@@ -35,8 +35,8 @@ routing belong in the gateway.
 The routed operations include chat research, streaming answers, query rewriting,
 search embeddings, query answers, document embeddings, summaries, and tags.
 There is no fallback to direct providers if the gateway fails. Existing
-operation-level error handling still applies, such as a failed optional summary
-or a planner's conservative fallback plan. Chat research uses tool calling and
+operation-level error handling still applies, such as a failed optional summary.
+Chat research uses tool calling and
 requires a tool call in each research round, so the gateway model must support
 function calling and `tool_choice: "required"`.
 

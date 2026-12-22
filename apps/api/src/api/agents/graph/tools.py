@@ -3,29 +3,26 @@
 The handlers themselves are reused verbatim — we don't re-wrap them as
 LangChain `@tool` functions because (a) they need per-request context
 (DB session, project_id, citation registry) that doesn't fit a
-stateless `@tool` signature, and (b) our specialists each call a fixed
-small set of tools, so we don't need the model-driven tool-loop that
-`@tool + bind_tools + ToolNode` would buy us.
+stateless `@tool` signature, and (b) the orchestrator runs its own
+provider-level tool loop with code-owned limits, so it doesn't need
+`@tool + bind_tools + ToolNode`.
 
-Instead, every tool invocation goes through `run_tool`, which:
+Instead, every tool invocation goes through `run_tool_with_sources`, which:
   1. Writes a `tool_call` payload to LangGraph's `StreamWriter` so
      the runner's `stream(stream_mode="custom")` loop can map it to
      an SSE `tool_call` event for the frontend.
   2. Writes a `tool_result` event with a one-line synopsis after the
      handler returns.
-  3. For `search` calls specifically, also writes a `citations` event
-     with the cumulative CitationDTO snapshot, so the UI can promote
-     `[N]` markers to clickable badges as the synthesizer streams its
-     answer.
-  4. Appends a ToolEventDTO to the passed-in `tool_events` list — the
+  3. Appends a ToolEventDTO to the passed-in `tool_events` list — the
      runner persists this on the assistant message so the tool-call
      strip survives a reload.
 
 Each payload includes `"event": "<kind>"` so the runner can switch on
 the event type when consuming the custom stream.
 
-Returns the raw handler result dict so the caller (a specialist node)
-can use it to construct Evidence.
+Returns the raw handler result and the call's citable passages. The
+orchestrator numbers them in its source registry and publishes the
+`citations` snapshot itself.
 """
 
 from __future__ import annotations
@@ -63,21 +60,6 @@ def make_context(
     )
 
 
-def run_tool(
-    ctx: ToolContext,
-    name: str,
-    args: dict[str, Any],
-    *,
-    call_id: str,
-    tool_events: list[ToolEventDTO],
-    writer: StreamWriter | None = None,
-) -> dict[str, Any]:
-    """Run a tool and return the handler's raw output dict."""
-    return run_tool_with_sources(
-        ctx, name, args, call_id=call_id, tool_events=tool_events, writer=writer
-    )[0]
-
-
 def run_tool_with_sources(
     ctx: ToolContext,
     name: str,
@@ -86,15 +68,14 @@ def run_tool_with_sources(
     call_id: str,
     tool_events: list[ToolEventDTO],
     writer: StreamWriter | None = None,
-    emit_citations: bool = True,
 ) -> tuple[dict[str, Any], list[CitationDTO]]:
     """Invoke one tool handler with full instrumentation: emit
-    tool_call → run → emit tool_result (+ citations on search) → append
-    a persisted ToolEventDTO. Returns the handler's raw output dict.
+    tool_call → run → emit tool_result → append a persisted ToolEventDTO.
+    Returns the handler's raw output and the call's citable passages.
 
     `call_id` is the stable id the UI uses to match a tool_call event
-    to its tool_result event. The caller (specialist node) generates it
-    so multiple calls within one node get distinct ids.
+    to its tool_result event. The caller generates it so multiple calls
+    within one node get distinct ids.
 
     `writer` is LangGraph's `StreamWriter` (injected into the calling
     node via the `writer` parameter); when present, custom events flow
@@ -149,18 +130,6 @@ def run_tool_with_sources(
             result=snapshot,
         )
     )
-
-    # Live citations snapshot — only after a search call, only if it
-    # produced hits. Mirrors the monolithic agent's behavior so the
-    # frontend's [N] resolver works the same way. Callers that number
-    # sources themselves publish their own snapshot instead.
-    if emit_citations and writer is not None and name == "search" and ctx.citations:
-        writer(
-            {
-                "event": "citations",
-                "citations": [c.model_dump(mode="json") for c in live],
-            }
-        )
 
     return result, sources
 

@@ -283,7 +283,7 @@ def _result(
     evidence = [Evidence(source_node="research", citations=registry.citations)]
     if navigation:
         evidence.append(
-            Evidence(source_node="walker", summary="navigation", raw_chunks=[navigation])
+            Evidence(source_node="navigation", summary="navigation", raw_chunks=[navigation])
         )
     return {
         "evidence": evidence,
@@ -336,7 +336,6 @@ def _run_tool(
             call_id=f"loop_{uuid4().hex[:8]}",
             tool_events=tool_events,
             writer=writer,
-            emit_citations=False,
         )
     numbers = [registry.add(source) for source in sources]
     if sources:

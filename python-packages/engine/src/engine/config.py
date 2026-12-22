@@ -35,10 +35,6 @@ class Settings(BaseSettings):
     gemini_api_key: str = ""
     gemini_embed_model: str = "gemini-embedding-001"
     gemini_llm_model: str = "gemini-2.5-flash"
-    # Temporary, for comparison only: "loop" lets the model choose
-    # its retrieval steps, "fixed" keeps the previous intent-routed graph.
-    # Removed once the loop has replaced the fixed routes.
-    chat_engine: Literal["loop", "fixed"] = "loop"
     # Routes each chat message before research with a Gemini decision model.
     # Needs the Gemini Developer API with an API key and no gateway. Other
     # setups, and "off", research every message.

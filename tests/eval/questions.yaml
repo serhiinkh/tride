@@ -13,12 +13,12 @@
 # Field reference:
 #   id                       — unique slug, used in the results file
 #   project_name             — name of the project to send the question to
-#   intent                   — what the planner is expected to classify
+#   intent                   — question category, used to group results
 #   question                 — the user message
 #   expected_must_mention    — substrings the answer MUST contain (case-insensitive)
 #   expected_min_citations   — minimum number of citations on the answer
 #   expected_min_words       — soft floor on answer length
-#   expected_label_used      — the planner's expected `target_label` (or null)
+#   expected_label_used      — expected label scope (or null, currently unchecked)
 #   rubric                   — free-form criteria the LLM judge scores against
 #
 # Coverage targets: 3-4 questions per intent (specific_fact, overview,
