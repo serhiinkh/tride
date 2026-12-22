@@ -2,6 +2,7 @@ import { type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 
 import { PageContainer } from "@/components/PageContainer";
+import { PageHeader } from "@/components/PageHeader";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import {
@@ -31,10 +32,20 @@ export function DashboardPage() {
   const files = useFiles(projectId);
   const chats = useChats(projectId);
 
+  const header = (
+    <PageHeader
+      title="Dashboard"
+      description={project.data?.description || "Your project's knowledge and activity."}
+    />
+  );
+
   if (project.isLoading || files.isLoading || chats.isLoading) {
     return (
       <PageContainer>
-        <DashboardSkeleton />
+        <div className="flex flex-col gap-4">
+          {header}
+          <DashboardSkeleton />
+        </div>
       </PageContainer>
     );
   }
@@ -83,15 +94,8 @@ export function DashboardPage() {
 
   return (
     <PageContainer>
-      <div className="flex flex-col gap-6">
-        <div>
-          <h1 className="truncate text-2xl font-semibold tracking-tight">
-            {project.data.name}
-          </h1>
-          <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
-            {project.data.description || "Your project's knowledge and activity."}
-          </p>
-        </div>
+      <div className="flex flex-col gap-4">
+        {header}
 
         {isEmpty ? (
           <Empty className="border py-12">
@@ -279,13 +283,10 @@ function EmptyChart({ label }: { label: string }) {
 
 function DashboardSkeleton() {
   return (
-    <div className="space-y-4">
-      <Card className="h-24 animate-pulse bg-muted/30" />
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-        {[0, 1, 2, 3].map((item) => (
-          <Card key={item} className="h-64 animate-pulse bg-muted/30" />
-        ))}
-      </div>
+    <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+      {[0, 1, 2, 3].map((item) => (
+        <Card key={item} className="h-64 animate-pulse bg-muted/30" />
+      ))}
     </div>
   );
 }

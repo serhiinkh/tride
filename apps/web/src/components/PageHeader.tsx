@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
 
+/** The one header for pages inside PageContainer: page name, short description
+ * and optional small actions. */
 export function PageHeader({
   title,
   description,

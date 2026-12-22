@@ -3,13 +3,14 @@ import { Check, ChevronsUpDown } from "lucide-react";
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 
+import { RailTooltip } from "@/components/AppSidebar/RailTooltip";
 import { CreateProjectDialog } from "@/components/CreateProjectDialog";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useAuth, useLogout } from "@/hooks/useAuth";
 import { useProject, useProjects } from "@/hooks/useProjects";
 
-export function ProjectSwitcher() {
+export function ProjectSwitcher({ collapsed = false }: { collapsed?: boolean }) {
   const navigate = useNavigate();
   const { projectId } = useParams<{ projectId: string }>();
   const projects = useProjects();
@@ -22,14 +23,22 @@ export function ProjectSwitcher() {
   return (
     <>
       <DropdownMenu>
-        <DropdownMenuTrigger asChild>
+        {collapsed ? (
+          <RailTooltip label={label}>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon" className="size-8 shrink-0" aria-label={`Project and account menu: ${label}`}>
+                <Avatar url={current.data?.avatar_url} name={label} className="size-7" />
+              </Button>
+            </DropdownMenuTrigger>
+          </RailTooltip>
+        ) : <DropdownMenuTrigger asChild>
           <Button variant="ghost" className="h-10 w-full min-w-0 justify-start gap-2 px-2" aria-label={`Project and account menu: ${label}`}>
             <Avatar url={current.data?.avatar_url} name={label} className="size-7" />
             <span className="min-w-0 flex-1 truncate text-left">{label}</span>
             <ChevronsUpDown aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
           </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" className="max-h-[80vh] w-72 overflow-y-auto">
+        </DropdownMenuTrigger>}
+        <DropdownMenuContent align="start" side={collapsed ? "right" : "bottom"} sideOffset={collapsed ? 12 : 4} className="max-h-[80vh] w-72 overflow-y-auto">
           <div className="px-2 py-1.5 text-xs text-muted-foreground">Projects</div>
           {projects.isLoading ? <DropdownMenuItem disabled>Loading projects…</DropdownMenuItem>
             : projects.isError ? <DropdownMenuItem disabled>Could not load projects</DropdownMenuItem>
