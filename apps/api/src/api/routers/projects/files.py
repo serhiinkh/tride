@@ -38,6 +38,7 @@ from api.services import (
     UnsupportedFileTypeError,
 )
 from api.services.file_service import FileRetryUnavailableError, FolderNotFoundError
+from engine.services import Actor
 
 router = APIRouter(
     prefix="/v1/projects/{project_id}/files",
@@ -62,6 +63,7 @@ async def upload_file(
             filename=file.filename or f"upload-{member.project_id}",
             mime_type=file.content_type or "application/octet-stream",
             data=data,
+            actor=Actor.web(member.user.id),
             attributes=_parse_json(attributes),
             chunking_strategy=_parse_json(chunking_strategy),
             store_id=store_id,
@@ -152,6 +154,7 @@ def update_file_metadata(
             files.update_metadata(
                 project_id=member.project_id,
                 file_id=file_id,
+                actor=Actor.web(member.user.id),
                 filename=body.filename,
                 folder_id=body.folder_id,
                 folder_id_provided="folder_id" in body.model_fields_set,
@@ -177,7 +180,9 @@ def archive_file(
     files: FileService = Depends(get_file_service),
 ) -> FileOut:
     try:
-        return _file_dto_to_out(files.archive(member.project_id, file_id))
+        return _file_dto_to_out(
+            files.archive(member.project_id, file_id, actor=Actor.web(member.user.id))
+        )
     except FileNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "file not found")
 
@@ -189,7 +194,9 @@ def restore_file(
     files: FileService = Depends(get_file_service),
 ) -> FileOut:
     try:
-        return _file_dto_to_out(files.restore(member.project_id, file_id))
+        return _file_dto_to_out(
+            files.restore(member.project_id, file_id, actor=Actor.web(member.user.id))
+        )
     except FileNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "file not found")
 
@@ -228,6 +235,7 @@ def update_file_text(
                 file_id=file_id,
                 content=body.content,
                 expected_sha256=body.expected_sha256,
+                actor=Actor.web(member.user.id),
             )
         )
     except FileNotFoundError:
@@ -274,7 +282,7 @@ def delete_file(
     files: FileService = Depends(get_file_service),
 ):
     try:
-        files.delete(member.project_id, file_id)
+        files.delete(member.project_id, file_id, actor=Actor.web(member.user.id))
     except FileNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "file not found")
 

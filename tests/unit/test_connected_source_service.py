@@ -9,6 +9,7 @@ import pytest
 
 from engine.connectors.base import ConnectorFile, ConnectorFolder, DownloadedConnectorFile
 from engine.connectors.crypto import encrypt_text
+from engine.services.change_recorder import Actor
 from engine.services.connected_source_service import (
     ConnectedSourceNotFoundError,
     ConnectedSourceService,
@@ -49,6 +50,7 @@ def test_sync_source_creates_connector_file_and_queues_ingestion() -> None:
     service._sources = FakeConnectedSourceRepository(source)  # noqa: SLF001
     service._items = items  # noqa: SLF001
     service._members = OwnerIsMember()  # noqa: SLF001
+    service._changes = FakeRecorder()  # noqa: SLF001
     service._files = files  # noqa: SLF001
     service._stores = FakeStoreRepository()  # noqa: SLF001
     service._store_files = store_files  # noqa: SLF001
@@ -59,6 +61,9 @@ def test_sync_source_creates_connector_file_and_queues_ingestion() -> None:
 
     assert dto.status == "active"
     assert dto.last_error is None
+    assert [(a.via, c.action, c.filename) for a, c in service._changes.recorded] == [  # noqa: SLF001
+        ("sync", "synced", "Plan.md")
+    ]
     assert len(files.added) == 1
     file_row = files.added[0]
     assert file_row.source_type == "connector"
@@ -129,18 +134,19 @@ def test_ignore_folder_marks_descendants_and_archives_linked_files() -> None:
         ignored_at=None,
         ignored_by_user_id=None,
     )
-    file_row = SimpleNamespace(id=file_id, archived_at=None)
+    file_row = SimpleNamespace(id=file_id, filename="Plan.md", archived_at=None)
     service = ConnectedSourceService(FakeSession(), providers={"google_drive": FakeProvider()})
     service._sources = FakeConnectedSourceRepository(source)  # noqa: SLF001
     service._items = FakeConnectedSourceItemRepository([folder, child])  # noqa: SLF001
     service._members = OwnerIsMember()  # noqa: SLF001
+    service._changes = FakeRecorder()  # noqa: SLF001
     service._files = FakeFileRepository([file_row])  # noqa: SLF001
 
     service.ignore_item(
         project_id=project_id,
         source_id=source.id,
         item_id=folder.id,
-        ignored_by_user_id=user_id,
+        actor=Actor.web(user_id),
     )
 
     assert folder.sync_status == "ignored"
@@ -151,6 +157,8 @@ def test_ignore_folder_marks_descendants_and_archives_linked_files() -> None:
     assert child.ignored_at is not None
     assert child.last_error is None
     assert file_row.archived_at is not None
+    ((actor, change),) = service._changes.recorded  # noqa: SLF001
+    assert (actor, change.action) == (Actor.web(user_id), "archived")
 
 
 def test_sync_source_skips_files_inside_ignored_folder() -> None:
@@ -191,6 +199,7 @@ def test_sync_source_skips_files_inside_ignored_folder() -> None:
     service._sources = FakeConnectedSourceRepository(source)  # noqa: SLF001
     service._items = items  # noqa: SLF001
     service._members = OwnerIsMember()  # noqa: SLF001
+    service._changes = FakeRecorder()  # noqa: SLF001
     service._files = files  # noqa: SLF001
     service._stores = FakeStoreRepository()  # noqa: SLF001
     service._store_files = store_files  # noqa: SLF001
@@ -222,6 +231,7 @@ def test_sync_source_aborts_if_source_is_deleted_after_provider_listing() -> Non
     service._sources = FakeConnectedSourceRepository(source, exists_values=[False])  # noqa: SLF001
     service._items = items  # noqa: SLF001
     service._members = OwnerIsMember()  # noqa: SLF001
+    service._changes = FakeRecorder()  # noqa: SLF001
     service._files = files  # noqa: SLF001
     service._stores = FakeStoreRepository()  # noqa: SLF001
     service._store_files = store_files  # noqa: SLF001
@@ -284,6 +294,14 @@ class FakeProvider:
             content=b"# Plan\n",
             mime_type=file.content_mime_type,
         )
+
+
+class FakeRecorder:
+    def __init__(self) -> None:
+        self.recorded: list = []
+
+    def record(self, project_id, actor, *changes) -> None:
+        self.recorded.extend((actor, change) for change in changes)
 
 
 class FakeSession:
@@ -403,3 +421,61 @@ class OwnerIsMember:
 
     def find(self, project_id, user_id):
         return object()
+
+
+def test_resync_records_what_changed_under_the_sync() -> None:
+    project_id = uuid4()
+    source = _source(project_id)
+
+    def _item(external_id: str, file_id: UUID, **values) -> SimpleNamespace:
+        return SimpleNamespace(
+            id=uuid4(),
+            connected_source_id=source.id,
+            project_id=project_id,
+            file_id=file_id,
+            item_type="file",
+            external_id=external_id,
+            parent_external_id="folder-2",
+            version="0",
+            checksum="old",
+            external_modified_at=None,
+            sync_status="synced",
+            trashed=False,
+            ignored_at=None,
+            **values,
+        )
+
+    changed = SimpleNamespace(
+        id=uuid4(),
+        filename="Old plan.md",
+        folder_path="/Drive docs",
+        sha256="a" * 64,
+        storage_key="key",
+        archived_at=None,
+    )
+    removed = SimpleNamespace(id=uuid4(), filename="Gone.md", archived_at=None)
+    service = ConnectedSourceService(FakeSession(), providers={"google_drive": FakeProvider()})
+    service._sources = FakeConnectedSourceRepository(source)  # noqa: SLF001
+    service._items = FakeConnectedSourceItemRepository(  # noqa: SLF001
+        [_item("doc-1", changed.id), _item("doc-2", removed.id)]
+    )
+    service._members = OwnerIsMember()  # noqa: SLF001
+    service._changes = FakeRecorder()  # noqa: SLF001
+    service._files = FakeFileRepository([changed, removed])  # noqa: SLF001
+    service._stores = FakeStoreRepository()  # noqa: SLF001
+    service._store_files = FakeStoreFileRepository()  # noqa: SLF001
+    service._storage = FakeStorage()  # noqa: SLF001
+    service._queue = FakeQueue()  # noqa: SLF001
+
+    service.sync_source(source.id)
+
+    recorded = service._changes.recorded  # noqa: SLF001
+    assert {actor for actor, _ in recorded} == {Actor.sync("google_drive")}
+    assert [(c.action, c.filename, c.details) for _, c in recorded] == [
+        ("renamed", "Plan.md", {"from": "Old plan.md", "to": "Plan.md"}),
+        ("moved", "Plan.md", {"from": "/Drive docs", "to": "/Drive docs/Specs"}),
+        ("synced", "Plan.md", {}),
+        ("archived", "Gone.md", {}),
+    ]
+    assert recorded[2][1].before_sha256 == "a" * 64
+    assert recorded[2][1].after_sha256 == changed.sha256

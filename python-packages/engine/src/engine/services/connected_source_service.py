@@ -32,6 +32,7 @@ from engine.repositories import (
     StoreRepository,
 )
 from engine.repositories.connected_source_repository import OWNER_LEFT_REASON, PAUSED_STATUS
+from engine.services.change_recorder import Actor, ChangeRecorder, FileChange
 from engine.storage import get_file_storage
 
 
@@ -119,6 +120,7 @@ class ConnectedSourceService:
         self._stores = StoreRepository(session)
         self._store_files = StoreFileRepository(session)
         self._storage = get_file_storage()
+        self._changes = ChangeRecorder(session)
         self._queue = get_queue()
         self._providers = providers or {GOOGLE_DRIVE_PROVIDER: GoogleDriveProvider()}
 
@@ -189,16 +191,16 @@ class ConnectedSourceService:
         self._session.commit()
         return self._to_dto(source)
 
-    def disconnect(self, project_id: UUID, source_id: UUID) -> None:
+    def disconnect(self, project_id: UUID, source_id: UUID, *, actor: Actor) -> None:
         source = self._sources.get(project_id, source_id)
         if source is None:
             raise ConnectedSourceNotFoundError(str(source_id))
         now = datetime.now(timezone.utc)
+        changes: list[FileChange] = []
         for item in self._items.list_by_source(source.id):
             if item.file_id:
-                file_row = self._files.get_by_id(item.file_id)
-                if file_row is not None and file_row.archived_at is None:
-                    file_row.archived_at = now
+                self._archive_file(item.file_id, now, changes)
+        self._changes.record(project_id, actor, *changes)
         owner_user_id, provider_name = source.owner_user_id, source.provider
         encrypted = source.encrypted_credentials
         self._sources.delete(source)
@@ -235,7 +237,7 @@ class ConnectedSourceService:
         project_id: UUID,
         source_id: UUID,
         item_id: UUID,
-        ignored_by_user_id: UUID,
+        actor: Actor,
     ) -> None:
         source = self._sources.get(project_id, source_id)
         if source is None:
@@ -244,13 +246,15 @@ class ConnectedSourceService:
         if item is None or item.sync_status == "deleted" or item.trashed:
             raise ConnectedSourceItemNotFoundError(str(item_id))
         now = datetime.now(timezone.utc)
+        changes: list[FileChange] = []
         for affected_item in self._item_and_descendants(source, item):
             affected_item.ignored_at = now
-            affected_item.ignored_by_user_id = ignored_by_user_id
+            affected_item.ignored_by_user_id = actor.user_id
             affected_item.sync_status = "ignored"
             affected_item.last_error = None
             if affected_item.file_id:
-                self._archive_file(affected_item.file_id, now)
+                self._archive_file(affected_item.file_id, now, changes)
+        self._changes.record(project_id, actor, *changes)
         self._session.commit()
 
     def restore_item(
@@ -259,6 +263,7 @@ class ConnectedSourceService:
         project_id: UUID,
         source_id: UUID,
         item_id: UUID,
+        actor: Actor,
     ) -> None:
         source = self._sources.get(project_id, source_id)
         if source is None:
@@ -266,6 +271,7 @@ class ConnectedSourceService:
         item = self._items.get(project_id, source_id, item_id)
         if item is None or item.sync_status == "deleted" or item.trashed:
             raise ConnectedSourceItemNotFoundError(str(item_id))
+        changes: list[FileChange] = []
         for affected_item in self._item_and_descendants(source, item):
             affected_item.ignored_at = None
             affected_item.ignored_by_user_id = None
@@ -273,8 +279,10 @@ class ConnectedSourceService:
             affected_item.last_error = None
             if affected_item.file_id:
                 file_row = self._files.get_by_id(affected_item.file_id)
-                if file_row is not None:
+                if file_row is not None and file_row.archived_at is not None:
                     file_row.archived_at = None
+                    changes.append(FileChange(file_row.id, file_row.filename, "unarchived"))
+        self._changes.record(project_id, actor, *changes)
         self._session.commit()
 
     def enqueue_due_sources(self) -> int:
@@ -320,6 +328,9 @@ class ConnectedSourceService:
         self._session.commit()
 
         ingest_store_file_ids: list[UUID] = []
+        # Recorded together at the end. Recording locks the project's change
+        # sequence, which must not be held while files download.
+        changes: list[FileChange] = []
         try:
             credentials = json.loads(decrypt_text(source.encrypted_credentials))
             credentials, connector_folders, connector_files = provider.list_items(
@@ -376,6 +387,7 @@ class ConnectedSourceService:
                         connector_file=connector_file,
                         now=now,
                         existing_item=item,
+                        changes=changes,
                     )
                     continue
                 store_file_id = self._sync_file(
@@ -384,6 +396,7 @@ class ConnectedSourceService:
                     provider=provider,
                     credentials=credentials,
                     now=now,
+                    changes=changes,
                 )
                 if store_file_id is not None:
                     ingest_store_file_ids.append(store_file_id)
@@ -392,13 +405,14 @@ class ConnectedSourceService:
                     credentials = latest
 
             self._raise_if_source_deleted(source.id)
-            self._archive_missing_items(source, seen_external_ids, now)
+            self._archive_missing_items(source, seen_external_ids, now, changes)
             source.credential_metadata = _credential_metadata(credentials)
             source.status = "active"
             source.last_sync_at = now
             source.next_sync_at = now + self._sync_interval()
             source.last_error = None
             source.updated_at = now
+            self._changes.record(source.project_id, Actor.sync(source.provider), *changes)
             self._session.commit()
         except ConnectedSourceNotFoundError:
             self._session.rollback()
@@ -473,6 +487,7 @@ class ConnectedSourceService:
         connector_file: ConnectorFile,
         now: datetime,
         existing_item: ConnectedSourceItem | None,
+        changes: list[FileChange],
     ) -> None:
         item = existing_item
         if item is None:
@@ -501,7 +516,7 @@ class ConnectedSourceService:
         self._update_item_metadata(item, connector_file, now)
         item.sync_status = "ignored"
         if item.file_id:
-            self._archive_file(item.file_id, now)
+            self._archive_file(item.file_id, now, changes)
 
     def _sync_folder(
         self,
@@ -554,6 +569,7 @@ class ConnectedSourceService:
         provider: ConnectorProvider,
         credentials: dict[str, Any],
         now: datetime,
+        changes: list[FileChange],
     ) -> UUID | None:
         item = self._items.get_by_external_id(source.id, connector_file.external_id)
         if item is None:
@@ -592,6 +608,7 @@ class ConnectedSourceService:
         item.ignored_at = None
         item.ignored_by_user_id = None
         if unchanged:
+            changes.extend(_location_changes(existing_file, connector_file))
             existing_file.filename = _safe_filename(connector_file.name)
             existing_file.mime_type = connector_file.content_mime_type
             existing_file.folder_path = connector_file.display_path
@@ -638,7 +655,19 @@ class ConnectedSourceService:
             self._files.add(existing_file)
             self._session.flush()
             item.file_id = existing_file.id
+            changes.append(FileChange(file_id, filename, "synced", after_sha256=sha))
         else:
+            changes.extend(_location_changes(existing_file, connector_file))
+            if existing_file.sha256 != sha:
+                changes.append(
+                    FileChange(
+                        existing_file.id,
+                        filename,
+                        "synced",
+                        before_sha256=existing_file.sha256,
+                        after_sha256=sha,
+                    )
+                )
             self._storage.put(existing_file.storage_key, downloaded.content, downloaded.mime_type)
             existing_file.folder_path = connector_file.display_path
             existing_file.filename = filename
@@ -674,6 +703,7 @@ class ConnectedSourceService:
         source: ConnectedSource,
         seen_external_ids: set[str],
         now: datetime,
+        changes: list[FileChange],
     ) -> None:
         for item in self._items.list_by_source(source.id):
             if item.external_id in seen_external_ids:
@@ -682,12 +712,13 @@ class ConnectedSourceService:
             item.trashed = True
             item.last_seen_at = now
             if item.file_id:
-                self._archive_file(item.file_id, now)
+                self._archive_file(item.file_id, now, changes)
 
-    def _archive_file(self, file_id: UUID, now: datetime) -> None:
+    def _archive_file(self, file_id: UUID, now: datetime, changes: list[FileChange]) -> None:
         file_row = self._files.get_by_id(file_id)
         if file_row is not None and file_row.archived_at is None:
             file_row.archived_at = now
+            changes.append(FileChange(file_row.id, file_row.filename, "archived"))
 
     def _item_and_descendants(
         self,
@@ -772,6 +803,30 @@ def _credential_metadata(credentials: dict[str, Any]) -> dict[str, Any]:
 
 def _unsupported(filename: str) -> bool:
     return Path(filename).suffix.lower() not in ALLOWED_CONNECTOR_EXTENSIONS
+
+
+def _location_changes(file: File, connector_file: ConnectorFile) -> list[FileChange]:
+    """What a sync is about to change about a file besides its content."""
+    changes: list[FileChange] = []
+    filename = _safe_filename(connector_file.name)
+    if file.filename != filename:
+        changes.append(
+            FileChange(
+                file.id, filename, "renamed", details={"from": file.filename, "to": filename}
+            )
+        )
+    if file.folder_path != connector_file.display_path:
+        changes.append(
+            FileChange(
+                file.id,
+                filename,
+                "moved",
+                details={"from": file.folder_path, "to": connector_file.display_path},
+            )
+        )
+    if file.archived_at is not None:
+        changes.append(FileChange(file.id, filename, "unarchived"))
+    return changes
 
 
 def _safe_filename(filename: str) -> str:

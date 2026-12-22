@@ -53,6 +53,7 @@ from api.services.project_service import ProjectService
 from engine.config import get_settings
 from engine.db import get_sessionmaker
 from engine.providers.decisions import get_decision_provider
+from engine.services import Actor
 
 HERE = Path(__file__).parent
 CORPUS = HERE / "corpus"
@@ -91,6 +92,7 @@ def seed(timeout_s: int) -> None:
                         filename=doc.name,
                         mime_type="text/markdown",
                         data=doc.read_bytes(),
+                        actor=Actor.web(project.created_by_user_id),
                         folder_id=folder.id,
                     )
             print(f"created {SLUG!r} with {len(list(CORPUS.rglob('*.md')))} documents")

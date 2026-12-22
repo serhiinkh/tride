@@ -18,9 +18,15 @@ from api.services.file_service import (
 from api.text_patch import PatchApplyError, apply_unified_diff
 from engine.models import SuggestedUpdate
 from engine.repositories import FileRepository
+from engine.services import Actor, ChangeRecorder, FileChange
 
 SuggestedUpdateStatus = Literal["open", "resolved", "dismissed"]
 SUGGESTED_UPDATE_STATUSES: set[str] = {"open", "resolved", "dismissed"}
+_DECISIONS: dict[str, str] = {
+    "open": "suggestion_reopened",
+    "resolved": "suggestion_resolved",
+    "dismissed": "suggestion_dismissed",
+}
 
 
 class SuggestedUpdateNotFoundError(LookupError):
@@ -36,6 +42,7 @@ class SuggestedUpdateService:
         self._session = session
         self._files = FileRepository(session)
         self._suggested_updates = SuggestedUpdateRepository(session)
+        self._changes = ChangeRecorder(session)
 
     def create(
         self,
@@ -111,8 +118,9 @@ class SuggestedUpdateService:
         *,
         project_id: UUID,
         suggested_update_id: UUID,
+        actor: Actor,
     ) -> SuggestedUpdateDTO:
-        suggested_update = self._suggested_updates.get(project_id, suggested_update_id)
+        suggested_update = self._suggested_updates.lock(project_id, suggested_update_id)
         if suggested_update is None:
             raise SuggestedUpdateNotFoundError(str(suggested_update_id))
         if suggested_update.status != "open":
@@ -133,11 +141,13 @@ class SuggestedUpdateService:
         except PatchApplyError as e:
             raise SuggestedUpdateInvalidError(f"patch did not apply cleanly: {e}") from e
 
-        files.update_editable_text(
+        staged = files.stage_editable_text(
             project_id=project_id,
             file_id=suggested_update.target_file_id,
             content=next_content,
             expected_sha256=suggested_update.target_file_sha256,
+            actor=actor,
+            suggestion=suggested_update,
         )
         self._suggested_updates.set_status(
             suggested_update,
@@ -145,6 +155,7 @@ class SuggestedUpdateService:
             changed_at=_now(),
         )
         self._session.commit()
+        files.finish_editable_text(staged)
         self._session.refresh(suggested_update)
         return SuggestedUpdateDTO.model_validate(suggested_update)
 
@@ -167,16 +178,27 @@ class SuggestedUpdateService:
         project_id: UUID,
         suggested_update_id: UUID,
         status: SuggestedUpdateStatus,
+        actor: Actor,
     ) -> SuggestedUpdateDTO:
         if status not in SUGGESTED_UPDATE_STATUSES:
             raise SuggestedUpdateInvalidError("invalid suggested update status")
-        suggested_update = self._suggested_updates.get(project_id, suggested_update_id)
+        suggested_update = self._suggested_updates.lock(project_id, suggested_update_id)
         if suggested_update is None:
             raise SuggestedUpdateNotFoundError(str(suggested_update_id))
+        file = self._files.get(project_id, suggested_update.target_file_id)
+        if file is None:
+            raise SuggestedUpdateNotFoundError(str(suggested_update_id))
+        if suggested_update.status == status:
+            return SuggestedUpdateDTO.model_validate(suggested_update)
         self._suggested_updates.set_status(
             suggested_update,
             status=status,
             changed_at=_now(),
+        )
+        self._changes.record(
+            project_id,
+            actor,
+            FileChange(file.id, file.filename, _DECISIONS[status], suggestion=suggested_update),
         )
         self._session.commit()
         self._session.refresh(suggested_update)

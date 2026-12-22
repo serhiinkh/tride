@@ -18,6 +18,7 @@ from api.services import (
 )
 from api.services.file_service import FolderNotFoundError
 from engine.dto import UserDTO
+from engine.services import Actor
 
 
 def test_get_file_text_returns_direct_upload_content() -> None:
@@ -243,7 +244,9 @@ class FakeFileService:
         file_id: UUID,
         content: str,
         expected_sha256: str,
+        actor: Actor,
     ) -> FileDTO:
+        assert actor.via == "web" and actor.user_id is not None
         self.update_args = (project_id, file_id, content, expected_sha256)
         if self.update_error:
             raise self.update_error
@@ -255,10 +258,12 @@ class FakeFileService:
         *,
         project_id: UUID,
         file_id: UUID,
+        actor: Actor,
         filename: str | None = None,
         folder_id: UUID | None = None,
         folder_id_provided: bool = False,
     ) -> FileDTO:
+        assert actor.via == "web" and actor.user_id is not None
         self.metadata_args = (
             project_id,
             file_id,
@@ -271,14 +276,16 @@ class FakeFileService:
         assert self.file is not None
         return self.file
 
-    def archive(self, project_id: UUID, file_id: UUID) -> FileDTO:
+    def archive(self, project_id: UUID, file_id: UUID, *, actor: Actor) -> FileDTO:
+        assert actor.via == "web" and actor.user_id is not None
         self.archive_args = (project_id, file_id)
         if self.archive_error:
             raise self.archive_error
         assert self.file is not None
         return self.file
 
-    def restore(self, project_id: UUID, file_id: UUID) -> FileDTO:
+    def restore(self, project_id: UUID, file_id: UUID, *, actor: Actor) -> FileDTO:
+        assert actor.via == "web" and actor.user_id is not None
         self.restore_args = (project_id, file_id)
         if self.restore_error:
             raise self.restore_error

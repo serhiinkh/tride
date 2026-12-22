@@ -22,6 +22,7 @@ from api.services import (
     SuggestedUpdateNotFoundError,
     SuggestedUpdateService,
 )
+from engine.services import Actor
 
 router = APIRouter(
     prefix="/v1/projects/{project_id}/suggested-updates",
@@ -44,6 +45,7 @@ def create_suggested_update(
             patch=body.patch,
             rationale=body.rationale,
             citations=body.citations,
+            source_user_id=member.user.id,
         )
     except SuggestedUpdateNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "target file not found")
@@ -77,6 +79,7 @@ def update_suggested_update_status(
             project_id=member.project_id,
             suggested_update_id=suggested_update_id,
             status=body.status,
+            actor=Actor.web(member.user.id),
         )
     except SuggestedUpdateNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "suggested update not found")
@@ -95,6 +98,7 @@ def apply_suggested_update(
         dto = suggested_updates.apply(
             project_id=member.project_id,
             suggested_update_id=suggested_update_id,
+            actor=Actor.web(member.user.id),
         )
     except SuggestedUpdateNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "suggested update not found")

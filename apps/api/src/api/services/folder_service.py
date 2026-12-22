@@ -18,7 +18,8 @@ from sqlalchemy.orm import Session
 from api.folder_paths import display_path_for_folder, internal_folder_path
 from engine.dto import FolderDTO
 from engine.models import File, Folder
-from engine.repositories import FolderRepository
+from engine.repositories import FileRepository, FolderRepository
+from engine.services import Actor, ChangeRecorder, FileChange
 
 _NAME_MAX = 255
 # Forbid characters that would break the path-as-string convention.
@@ -38,6 +39,8 @@ class FolderService:
     def __init__(self, session: Session) -> None:
         self._session = session
         self._folders = FolderRepository(session)
+        self._files = FileRepository(session)
+        self._changes = ChangeRecorder(session)
 
     def create(
         self,
@@ -94,7 +97,7 @@ class FolderService:
         self._session.refresh(folder)
         return self._to_dto(folder)
 
-    def delete(self, *, project_id: UUID, folder_id: UUID) -> None:
+    def delete(self, *, project_id: UUID, folder_id: UUID, actor: Actor) -> None:
         """Delete a folder and everything beneath it.
 
         We can't rely on a raw FK cascade because ``StoreFile.file_id`` is
@@ -121,34 +124,42 @@ class FolderService:
         )
         file_svc = FileService(self._session)
         for f in files_in_subtree:
-            file_svc.delete(project_id, f.id)
+            file_svc.delete(project_id, f.id, actor=actor)
 
         # FK cascade removes descendant folder rows.
         self._folders.delete(folder)
         self._session.commit()
 
-    def archive(self, *, project_id: UUID, folder_id: UUID) -> FolderDTO:
+    def archive(self, *, project_id: UUID, folder_id: UUID, actor: Actor) -> FolderDTO:
         folder = self._folders.find_by_id(folder_id)
         if folder is None or folder.project_id != project_id:
             raise FolderNotFoundError(str(folder_id))
         archived_at = datetime.now(timezone.utc)
+        affected = self._files.list_in_subtree(project_id, folder.path, archived=False)
         self._folders.set_archived_at_for_subtree(
             project_id=project_id,
             folder_path=folder.path,
             archived_at=archived_at,
         )
+        self._changes.record(
+            project_id, actor, *(FileChange(f.id, f.filename, "archived") for f in affected)
+        )
         self._session.commit()
         self._session.refresh(folder)
         return self._to_dto(folder)
 
-    def restore(self, *, project_id: UUID, folder_id: UUID) -> FolderDTO:
+    def restore(self, *, project_id: UUID, folder_id: UUID, actor: Actor) -> FolderDTO:
         folder = self._folders.find_by_id(folder_id)
         if folder is None or folder.project_id != project_id:
             raise FolderNotFoundError(str(folder_id))
+        affected = self._files.list_in_subtree(project_id, folder.path, archived=True)
         self._folders.set_archived_at_for_subtree(
             project_id=project_id,
             folder_path=folder.path,
             archived_at=None,
+        )
+        self._changes.record(
+            project_id, actor, *(FileChange(f.id, f.filename, "unarchived") for f in affected)
         )
         self._session.commit()
         self._session.refresh(folder)
