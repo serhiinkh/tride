@@ -1,5 +1,6 @@
 import { Loader2 } from "lucide-react";
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { toast } from "sonner";
 
 import { ReasonDialog } from "@/components/files/ReasonDialog";
@@ -52,7 +53,18 @@ export function FileHistoryDialog({
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="flex h-[85vh] max-w-[min(72rem,calc(100vw-2rem))] flex-col gap-0 p-0">
         <DialogHeader className="border-b px-4 py-3 pr-12">
-          <DialogTitle className="truncate text-base">{filename}</DialogTitle>
+          <DialogTitle className="truncate text-base">
+            <Link
+              to={`/projects/${projectId}/files/${fileId}`}
+              className="underline-offset-4 hover:underline"
+              onClick={(event) => {
+                // Opening it in a new tab leaves this window as it is.
+                if (!event.metaKey && !event.ctrlKey && !event.shiftKey) onClose();
+              }}
+            >
+              {filename}
+            </Link>
+          </DialogTitle>
           <DialogDescription className="text-xs">
             Who changed this file, and what they changed.
           </DialogDescription>

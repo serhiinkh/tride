@@ -5,6 +5,7 @@ import { AdministrationPage } from "@/pages/AdministrationPage";
 import { RedirectIfAuthed } from "@/components/RedirectIfAuthed";
 import { RequireAuth } from "@/components/RequireAuth";
 import { LoginPage } from "@/pages/LoginPage";
+import { FilePage } from "@/pages/FilePage";
 import { GoogleDriveConnectDonePage } from "@/pages/GoogleDriveConnectDonePage";
 import { OAuthConsentPage } from "@/pages/OAuthConsentPage";
 import { DashboardPage } from "@/pages/DashboardPage";
@@ -49,6 +50,7 @@ export function App() {
             <Route path="dashboard" element={<DashboardPage />} />
             <Route path="chat/:chatId?" element={<ProjectChatTab />} />
             <Route path="files" element={<ProjectFilesTab />} />
+            <Route path="files/:fileId" element={<FilePage />} />
             <Route path="files/f/:folderId" element={<ProjectFilesTab />} />
             <Route path="files/c/:sourceId" element={<ProjectFilesTab />} />
             <Route

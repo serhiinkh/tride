@@ -20,11 +20,11 @@ import { NewFolderDialog } from "@/components/files/NewFolderDialog";
 import { RenameFileDialog } from "@/components/files/RenameFileDialog";
 import { RenameFolderDialog } from "@/components/files/RenameFolderDialog";
 import { SuggestedUpdatesPanel } from "@/components/files/SuggestedUpdatesPanel";
+import { FileNameLink } from "@/components/files/FileNameLink";
 import { FileTags } from "@/components/files/FileTags";
-import { FileRow, isEditableDirectUpload } from "@/components/FileRow";
+import { FileRow } from "@/components/FileRow";
 import { PageContainer } from "@/components/PageContainer";
 import { PageHeader } from "@/components/PageHeader";
-import { SimpleTextFileEditor } from "@/components/SimpleTextFileEditor";
 import { FileProcessingFeedback } from "@/components/files/FileProcessingFeedback";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -190,7 +190,8 @@ export function ProjectFilesTab() {
   const [deleteTarget, setDeleteTarget] = useState<Folder | null>(null);
   const [archiveFolderTarget, setArchiveFolderTarget] = useState<Folder | null>(null);
   const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
-  const [editTarget, setEditTarget] = useState<ProjectFile | null>(null);
+  const openFile = (file: ProjectFile) =>
+    navigate(`/projects/${projectId}/files/${file.id}`);
   const [renameFileTarget, setRenameFileTarget] = useState<ProjectFile | null>(null);
   const [moveFileTarget, setMoveFileTarget] = useState<ProjectFile | null>(null);
   const [archiveFileTarget, setArchiveFileTarget] = useState<ProjectFile | null>(null);
@@ -357,18 +358,6 @@ export function ProjectFilesTab() {
       connectedRootSources.length > 0;
   const allSelected = sel.count > 0 && sel.count === orderedKeys.length;
 
-  if (projectId && editTarget) {
-    return (
-      <PageContainer>
-        <SimpleTextFileEditor
-          projectId={projectId}
-          file={editTarget}
-          onBack={() => setEditTarget(null)}
-        />
-      </PageContainer>
-    );
-  }
-
   return (
     <PageContainer>
       <input
@@ -390,7 +379,7 @@ export function ProjectFilesTab() {
                   projectId={projectId}
                   folderId={folderId}
                   onNewFolder={() => setNewFolderOpen(true)}
-                  onCreatedTextFile={setEditTarget}
+                  onCreatedTextFile={openFile}
                   onUploadFiles={fileUpload.open}
                   uploadingFiles={fileUpload.busy}
                 />
@@ -614,18 +603,8 @@ export function ProjectFilesTab() {
                           ? (e) => sel.handleClick(key, e)
                           : undefined
                       }
-                      onRowDoubleClick={() => {
-                        if (
-                          canModify &&
-                          !isConnectedView &&
-                          isEditableDirectUpload(file)
-                        ) {
-                          setEditTarget(file);
-                        }
-                      }}
-                      onEdit={
-                        !isConnectedView && canModify ? setEditTarget : undefined
-                      }
+                      onRowDoubleClick={() => openFile(file)}
+                      onOpen={openFile}
                       onRename={
                         !isConnectedView && canModify
                           ? setRenameFileTarget
@@ -1040,7 +1019,7 @@ function ConnectedFileRow({
         <FileText className="size-4" />
       </div>
       <div className="min-w-0 flex-1">
-        <div className="truncate text-sm font-medium">{file.filename}</div>
+        <FileNameLink projectId={projectId} file={file} />
         <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
           <FileTags tags={fileTags(file)} summary={attachment?.summary} />
           <span>{formatBytes(file.byte_size)}</span>
