@@ -96,6 +96,18 @@ class CallUsage:
             reasoning_tokens=reasoning,
         )
 
+    def decision(self, usage: Any) -> None:
+        """Gemini Decisions API usage: input tokens only, never output."""
+        if usage is None:
+            return
+        tokens = _integer(_get(usage, "total_input_tokens"))
+        self._snapshot(
+            input_tokens=tokens,
+            output_tokens=0 if tokens is not None else None,
+            total_tokens=_integer(_get(usage, "total_tokens")),
+            cached_input_tokens=_integer(_get(usage, "total_cached_tokens")),
+        )
+
     def openai(self, usage: Any, *, embedding: bool = False, reported_usd: bool = False) -> None:
         if usage is None:
             return

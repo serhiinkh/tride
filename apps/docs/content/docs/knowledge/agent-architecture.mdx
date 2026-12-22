@@ -9,6 +9,24 @@ Chat answers in two steps. First, the model researches the question with
 project tools. Then it writes the answer from the sources it found, with
 numbered citations.
 
+## Routing
+
+Before research, a quick decision chooses how much work each message needs:
+
+- **Answer directly** when the conversation or the saved sources already cover
+  it, such as a greeting or "say that in one sentence".
+- **Quick lookup** when one search should find a single fact. If a second
+  decision confirms the passages answer the question, research ends there.
+  Otherwise research continues with those passages already found.
+- **Research** for everything else, and whenever the decision is unsure.
+
+By default the decision uses `gemini-decision-2`, a Gemini model that scores
+fixed options instead of writing text. It answers in well under a second and
+costs a small fraction of a research round. It needs the Gemini Developer API
+with an API key. With Vertex AI, an OpenAI-compatible provider or a gateway,
+or with `CHAT_DECISION_MODEL=off`, every message goes to research. If a
+decision fails, chat researches as usual.
+
 ## Research
 
 The model decides each step itself. It can:

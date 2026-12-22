@@ -39,6 +39,10 @@ class Settings(BaseSettings):
     # its retrieval steps, "fixed" keeps the previous intent-routed graph.
     # Removed once the loop has replaced the fixed routes.
     chat_engine: Literal["loop", "fixed"] = "loop"
+    # Routes each chat message before research with a Gemini decision model.
+    # Needs the Gemini Developer API with an API key and no gateway. Other
+    # setups, and "off", research every message.
+    chat_decision_model: str = "gemini-decision-2"
     vertex_ai_project: str = ""
     vertex_ai_location: str = "us-central1"
 

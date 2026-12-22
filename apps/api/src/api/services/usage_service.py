@@ -79,6 +79,7 @@ _ACTIVITIES = {
     "search.answer": "answer_generation",
     "chat.plan": "answer_planning",
     "chat.orchestrate": "answer_planning",
+    "chat.decide": "answer_planning",
     "search.embed": "search_embeddings",
     "search.rewrite": "search_rewrite",
     "document.embed": "document_embeddings",

@@ -47,6 +47,7 @@ from engine.providers.base import (
     TurnToolCall,
 )
 from engine.providers.cancellation import check_cancelled
+from engine.providers.decisions import GeminiDecisionProvider, get_decision_provider
 from engine.providers.usage_context import usage_context
 
 log = logging.getLogger(__name__)
@@ -64,6 +65,17 @@ PASSAGE_PREVIEW_CHARS = 1_200
 MAX_TOOL_RESULT_CHARS = 16_000
 
 ANSWER_TOOL = "answer"
+
+# Decision gate (optional, CHAT_DECISION_MODEL). Thresholds lean towards
+# research: a wrong "answer directly" means no research at all.
+DIRECT_THRESHOLD = 0.8
+LOOKUP_THRESHOLD = 0.6
+ANSWERED_THRESHOLD = 0.75
+LOOKUP_TOP_K = 8
+GATE_HISTORY_MESSAGES = 4
+GATE_MESSAGE_CHARS = 500
+GATE_SOURCE_PREVIEW_CHARS = 150
+GATE_PASSAGE_CHARS = 600
 
 _TOOL_DESCRIPTIONS = {
     "search": (
@@ -168,13 +180,41 @@ def orchestrator_node(
     ctx.rewrite_queries = False
     llm = get_llm_provider()
     registry = _Registry(list(state.carried_citations))
+    carried_count = len(registry.citations)
     tool_events: list[ToolEventDTO] = []
     navigation: dict[str, Any] = {}
-    messages = _initial_messages(state, registry)
     notes = ""
     stop_reason = ""
     tool_calls_used = 0
     deadline = time.monotonic() + DEADLINE_SECONDS
+
+    decider = get_decision_provider()
+    route = _route(decider, state, registry) if decider is not None else "research"
+    if route == "lookup":
+        # One search with the question, rewritten with the conversation so
+        # follow-ups resolve. If the passages answer it, research is done.
+        ctx.rewrite_queries = True
+        _run_tool(
+            ctx,
+            ToolCall(
+                id="lookup",
+                name="search",
+                arguments={"query": state.user_message, "top_k": LOOKUP_TOP_K},
+            ),
+            registry,
+            navigation,
+            tool_events,
+            writer,
+        )
+        ctx.rewrite_queries = False
+        tool_calls_used = 1
+        found = registry.citations[carried_count:]
+        if found and _answered(decider, state, found):
+            route = "direct"
+    if route == "direct":
+        return _result(registry, navigation, tool_events, notes, stop_reason, tool_calls_used)
+
+    messages = _initial_messages(state, registry, carried_count)
 
     with usage_context(state.project_id, "chat.orchestrate"):
         for round_no in range(1, MAX_ROUNDS + 1):
@@ -228,6 +268,12 @@ def orchestrator_node(
         else:
             stop_reason = "rounds"
 
+    return _result(registry, navigation, tool_events, notes, stop_reason, tool_calls_used)
+
+
+def _result(
+    registry, navigation, tool_events, notes, stop_reason, tool_calls_used
+) -> dict[str, Any]:
     log.info(
         "graph.orchestrator: finished with %d tool calls, %d sources, stop=%s",
         tool_calls_used,
@@ -355,16 +401,30 @@ def _render_for_model(
     return text
 
 
-def _initial_messages(state: AgentState, registry: _Registry) -> list[LlmMessage]:
+def _initial_messages(
+    state: AgentState, registry: _Registry, carried_count: int | None = None
+) -> list[LlmMessage]:
     messages = [
         LlmMessage(role="user" if m.get("role") == "user" else "assistant", content=content)
         for m in state.prior_messages
         if (content := m.get("content"))
     ]
+    carried_count = len(registry.citations) if carried_count is None else carried_count
     lines: list[str] = []
-    if registry.citations:
-        lines.append("Saved sources from recent answers, reusable without searching:")
-        for number, citation in enumerate(registry.citations, start=1):
+    groups = (
+        ("Saved sources from recent answers, reusable without searching:", 0, carried_count),
+        (
+            "Results of a search for the question, already done:",
+            carried_count,
+            len(registry.citations),
+        ),
+    )
+    for heading, start, end in groups:
+        if start >= end:
+            continue
+        lines.append(heading)
+        for number in range(start + 1, end + 1):
+            citation = registry.citations[number - 1]
             page = f" p.{citation.page_no}" if citation.page_no is not None else ""
             preview = _clip(" ".join(citation.content.split()), CARRIED_PREVIEW_CHARS)
             lines.append(f"[{number}] {citation.filename}{page}: {preview}")
@@ -394,3 +454,104 @@ def _research_notes(notes: str, stop_reason: str) -> str:
 
 def _clip(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+def _route(decider: GeminiDecisionProvider, state: AgentState, registry: _Registry) -> str:
+    """Decide how much research the message needs: "direct", "lookup" or
+    "research". Falls back to "research" when unsure or on any error."""
+    criteria = {
+        "conversation": (
+            "The reply needs no project documents: a greeting, thanks, or rewriting, "
+            "shortening, translating or explaining an earlier answer."
+        ),
+        "lookup": (
+            "One search of the project's documents should find the answer: a single "
+            "fact stated in one place."
+        ),
+        "research": (
+            "Needs several searches or reading documents: combining facts from different "
+            "documents, following a reference such as a role to the person holding it, "
+            "comparing, listing, summarizing, or calculating from several facts."
+        ),
+    }
+    if registry.citations:
+        criteria["saved_sources"] = (
+            "The saved sources listed above already contain everything needed to reply."
+        )
+    try:
+        with usage_context(state.project_id, "chat.decide"):
+            answers = decider.decide(
+                _gate_input(state, registry),
+                {
+                    "route": {
+                        "type": "choice",
+                        "instructions": "How should the assistant reply to the new message?",
+                        "criteria": criteria,
+                    }
+                },
+            )
+    except Exception:  # noqa: BLE001 — the gate is optional, research still works
+        log.warning("graph.orchestrator: decision gate failed, researching", exc_info=True)
+        return "research"
+    route = answers["route"]
+    direct = route.p("conversation") + route.p("saved_sources")
+    decision = (
+        "direct"
+        if direct >= DIRECT_THRESHOLD
+        else "lookup"
+        if route.p("lookup") >= LOOKUP_THRESHOLD
+        else "research"
+    )
+    log.info(
+        "graph.orchestrator: gate %s (%s)",
+        decision,
+        ", ".join(f"{k}={v:.2f}" for k, v in sorted(route.probabilities.items())),
+    )
+    return decision
+
+
+def _answered(decider: GeminiDecisionProvider, state: AgentState, found: list[CitationDTO]) -> bool:
+    """Whether one search already answers the question."""
+    passages = "\n".join(
+        f"[{n}] {c.filename}: {_clip(' '.join(c.content.split()), GATE_PASSAGE_CHARS)}"
+        for n, c in enumerate(found, start=1)
+    )
+    try:
+        with usage_context(state.project_id, "chat.decide"):
+            answers = decider.decide(
+                f"{_gate_input(state, None)}\n\nPassages found:\n{passages}",
+                {
+                    "answered": {
+                        "type": "noul",
+                        "instructions": (
+                            "Do the passages fully answer the new message, without needing "
+                            "any other document?"
+                        ),
+                    }
+                },
+            )
+    except Exception:  # noqa: BLE001
+        log.warning("graph.orchestrator: answered check failed, researching", exc_info=True)
+        return False
+    yes = answers["answered"].p("yes")
+    log.info("graph.orchestrator: lookup answered=%.2f", yes)
+    return yes >= ANSWERED_THRESHOLD
+
+
+def _gate_input(state: AgentState, registry: _Registry | None) -> str:
+    lines: list[str] = []
+    recent = [m for m in state.prior_messages if m.get("content")][-GATE_HISTORY_MESSAGES:]
+    if recent:
+        lines.append("Recent conversation:")
+        for m in recent:
+            speaker = "User" if m.get("role") == "user" else "Assistant"
+            lines.append(f"{speaker}: {_clip(' '.join(m['content'].split()), GATE_MESSAGE_CHARS)}")
+        lines.append("")
+    if registry is not None and registry.citations:
+        lines.append("Saved sources from recent answers:")
+        for n, c in enumerate(registry.citations, start=1):
+            preview = _clip(" ".join(c.content.split()), GATE_SOURCE_PREVIEW_CHARS)
+            lines.append(f"[{n}] {c.filename}: {preview}")
+        lines.append("")
+    lines.append(f"New message: {state.user_message}")
+    return "\n".join(lines)
