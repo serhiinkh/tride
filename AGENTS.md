@@ -282,6 +282,14 @@ summary is used, and gateway responses are not opted in.
 
 `make eval` drives `tests/eval/run_eval.py` against the live stack with curated questions in `tests/eval/questions.yaml`. Scores deterministic checks (must-mention, citation count, word count) plus an LLM-as-judge rubric pass; per-question + per-intent results land in `tests/eval/results-<timestamp>.json`. Edit `questions.yaml` to your project corpus before running.
 
+`tests/eval/benchmark/run_benchmark.py` compares chat engines on a fictional
+28-document corpus (`seed`, `run --engines fixed,loop --repeats 3`, `report`).
+It runs in-process against the local database with real model requests and
+checks each answer for expected facts, no-retrieval turns and uncited answers
+to undocumented questions. Use repeated runs, because single runs vary widely.
+A run costs real model credits (about 1 USD per engine at three repeats with
+Gemini), so run it deliberately, not as a routine check.
+
 ## Data shape (non-obvious bits)
 
 - **Each attachment owns its chunks.** Attaching the same `File` to two `Store`s parses + embeds twice, producing two independent `Chunk` sets. This is intentional — different attachments can have different `chunking_strategy` and different `attributes` for filter-time scoping.

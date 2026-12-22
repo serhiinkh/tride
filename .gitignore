@@ -74,3 +74,4 @@ data/
 .claude/skills/
 
 tests/eval/results-*.json
+tests/eval/benchmark/results-*.json

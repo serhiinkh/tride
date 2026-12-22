@@ -1,0 +1,117 @@
+# Chat benchmark questions for the synthetic corpus in ./corpus.
+#
+# Each entry is one conversation. Turns run in order in the same chat, so
+# follow-ups see the earlier answers and their saved sources.
+#
+# Turn fields:
+#   question            the user message
+#   must_include        facts the answer must contain. Each item is a set of
+#                       alternatives separated by "|", matched case-insensitively.
+#   no_retrieval        true when the turn should be answered without any tool call
+#   expect_uncited      true when the documents do not answer the question. The
+#                       answer must then contain no [N] citation markers.
+#
+# Categories describe what the question exercises. They are for reporting only.
+
+- id: greeting
+  category: conversational
+  turns:
+    - question: "Hello!"
+      no_retrieval: true
+
+- id: atlas_go_live
+  category: follow_up
+  turns:
+    - question: "What is the current go-live date for the Atlas migration?"
+      must_include: ["12 October|12 Oct|October 12"]
+    - question: "Why was it moved?"
+      must_include: ["load test|1,800|1800"]
+    - question: "Say that in one sentence."
+      must_include: ["load test|1,800|1800|index|database"]
+      no_retrieval: true
+
+- id: hotel_limit
+  category: current_version
+  turns:
+    - question: "What is the hotel limit per night for business trips?"
+      must_include: ["165"]
+
+- id: expense_approval
+  category: multi_hop
+  turns:
+    - question: "Who has to approve a 3,000 EUR expense?"
+      must_include: ["Marta Lind"]
+
+- id: atlas_lead_manager
+  category: multi_hop
+  turns:
+    - question: "Who does the Atlas project lead report to?"
+      must_include: ["Ravi Nair"]
+
+- id: greenroute_lease_year
+  category: multi_hop
+  turns:
+    - question: "What does the GreenRoute truck lease cost per year in total?"
+      must_include: ["151,200|151 200|151200|151.200"]
+
+- id: hosting_vendors
+  category: comparison
+  turns:
+    - question: "Compare CloudNest and SkyVault and explain why CloudNest was chosen."
+      must_include: ["99.95", "residency|outside the EU|Belgium"]
+
+- id: incidents_2026
+  category: aggregation
+  turns:
+    - question: "List this year's incidents with their severity."
+      must_include: ["forklift", "certificate|TLS", "email|customer list"]
+
+- id: atlas_extra_budget
+  category: decision_tracking
+  turns:
+    - question: "How much extra money was approved for Atlas?"
+      must_include: ["60,000|60 000|60000|60k|60.000"]
+
+- id: harbor_launch
+  category: decision_tracking
+  turns:
+    - question: "When will the Harbor app launch?"
+      must_include: ["second quarter|Q2"]
+
+- id: projects_overview
+  category: overview
+  turns:
+    - question: "What projects is the company running?"
+      must_include: ["Atlas", "Harbor", "GreenRoute"]
+
+- id: on_time_delivery
+  category: specific_fact
+  turns:
+    - question: "Are we meeting the on-time delivery target?"
+      must_include: ["93.4", "95"]
+
+- id: harbor_research
+  category: document_summary
+  turns:
+    - question: "Summarize the Harbor user research."
+      must_include: ["18", "offline"]
+
+- id: routing_costs
+  category: follow_up
+  turns:
+    - question: "What does the route planning software cost?"
+      must_include: ["9 EUR|9 euro|€9|EUR 9"]
+    - question: "And for all our drivers per year?"
+      must_include: ["45,360|45 360|45360|45.360"]
+
+- id: parental_leave
+  category: not_documented
+  turns:
+    - question: "What is our parental leave policy?"
+      expect_uncited: true
+
+- id: ceo_phone
+  category: not_documented
+  turns:
+    - question: "What is the CEO's phone number?"
+      expect_uncited: true
