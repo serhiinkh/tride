@@ -136,13 +136,7 @@ export function ChatView() {
   return (
     <>
       <main className="flex min-w-0 flex-1 flex-col">
-        {chat.data ? (
-          <ChatHeader chat={chat.data.chat} />
-        ) : (
-          <header className="flex h-12 shrink-0 items-center border-b px-6 text-sm font-medium">
-            New chat
-          </header>
-        )}
+        <ChatHeader title={chat.data?.chat.title ?? "New chat"} />
         {!stream.isStreaming && !stream.failure && !startFailure && !chat.data?.messages.length ? (
           <ChatEmptyState
             projectId={projectId}
