@@ -1,16 +1,14 @@
-import { MessageSquarePlus } from "lucide-react";
 import { useParams } from "react-router-dom";
-import { toast } from "sonner";
 
+import { NewChatButton } from "@/components/AppSidebar/NewChatButton";
 import { Button } from "@/components/ui/button";
-import { useChats, useCreateChat } from "@/hooks/useChats";
+import { useChats } from "@/hooks/useChats";
 import { SidebarChatRow } from "@/components/AppSidebar/SidebarChatRow";
 
 /** Project-scoped history; the API returns most recently updated chats first. */
 export function SidebarChats() {
   const { projectId } = useParams<{ projectId: string }>();
   const chats = useChats(projectId);
-  const createChat = useCreateChat(projectId!);
 
   if (!projectId) return <div className="flex-1" />;
 
@@ -20,19 +18,7 @@ export function SidebarChats() {
         <h2 id="sidebar-chats-title" className="text-xs font-medium text-muted-foreground">
           Chats
         </h2>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="size-7"
-          aria-label="New project chat"
-          title="New chat"
-          disabled={createChat.isPending}
-          onClick={() => createChat.mutate(undefined, {
-            onError: (error) => toast.error("Couldn't start chat", { description: error.message }),
-          })}
-        >
-          <MessageSquarePlus aria-hidden="true" />
-        </Button>
+        <NewChatButton projectId={projectId} />
       </div>
       <nav aria-label="Project chats" className="scrollbar-thin min-h-0 flex-1 overflow-y-auto pb-3">
         {chats.isLoading ? (

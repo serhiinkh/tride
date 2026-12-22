@@ -17,7 +17,7 @@ function readStoredOpen(): boolean {
 
 /**
  * Logged-in app layout: persistent left sidebar + main content area. The
- * sidebar can collapse to a thin strip via its toggle; preference is
+ * sidebar can collapse to an icon rail via its toggle; preference is
  * persisted in localStorage so it sticks across reloads.
  */
 export function AppShell() {
