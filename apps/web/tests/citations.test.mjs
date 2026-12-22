@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { uniqueCitationRefs } from "../src/lib/citations.ts";
+import { splitCitationText, uniqueCitationRefs } from "../src/lib/citations.ts";
 
 const citations = [
   { file_id: "orion", page_no: 1, chunk_id: "owner" },
@@ -17,4 +17,20 @@ test("collapses repeated chunks while retaining the first clickable index", () =
 });
 test("ignores out-of-range and non-integer references", () => {
   assert.deepEqual(uniqueCitationRefs([0, -1, 5, NaN, 1.5, 2], citations), [2]);
+});
+
+test("citation clusters keep the text around them", () => {
+  assert.deepEqual(splitCitationText("Starts in May [1], then June [2][3]. Done"), [
+    "Starts in May ",
+    { refs: [1], text: "[1]" },
+    ", then June ",
+    { refs: [2, 3], text: "[2][3]" },
+    ". Done",
+  ]);
+  assert.deepEqual(splitCitationText("A [1] [2, 4] b"), [
+    "A ",
+    { refs: [1, 2, 4], text: "[1] [2, 4]" },
+    " b",
+  ]);
+  assert.deepEqual(splitCitationText("No markers [x] or []"), ["No markers [x] or []"]);
 });
