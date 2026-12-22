@@ -2,6 +2,7 @@ import { Loader2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { ReasonDialog } from "@/components/files/ReasonDialog";
 import { TextDiff } from "@/components/files/TextDiff";
 import { Button } from "@/components/ui/button";
 import {
@@ -159,12 +160,13 @@ function ChangeDetail({
   const current = useFileText(projectId, change.file_id, change.has_content);
   const restore = useRestoreVersion(projectId, change.file_id);
   const suggestion = unappliedSuggestion(change);
+  const [confirming, setConfirming] = useState(false);
   const isCurrent = current.data?.sha256 === change.after_sha256;
 
-  const restoreVersion = () => {
+  const restoreVersion = (reason?: string) => {
     if (!current.data) return;
     restore.mutate(
-      { number: change.number, expectedSha256: current.data.sha256 },
+      { number: change.number, expectedSha256: current.data.sha256, reason },
       {
         onSuccess: () => {
           toast.success("Version restored");
@@ -200,12 +202,9 @@ function ChangeDetail({
               <Button
                 size="sm"
                 variant="outline"
-                disabled={hasUnsavedChanges || restore.isPending}
-                onClick={restoreVersion}
+                disabled={hasUnsavedChanges}
+                onClick={() => setConfirming(true)}
               >
-                {restore.isPending && (
-                  <Loader2 data-icon="inline-start" className="animate-spin" />
-                )}
                 Restore this version
               </Button>
               {hasUnsavedChanges && (
@@ -242,6 +241,16 @@ function ChangeDetail({
           />
         </>
       ) : null}
+      {confirming && (
+        <ReasonDialog
+          title="Restore this version?"
+          description="It becomes the newest version of the file. The current text stays in the history."
+          confirmLabel="Restore"
+          isPending={restore.isPending}
+          onConfirm={restoreVersion}
+          onClose={() => setConfirming(false)}
+        />
+      )}
     </section>
   );
 }

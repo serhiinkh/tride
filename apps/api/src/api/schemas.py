@@ -516,6 +516,7 @@ class ProjectChangeContentOut(BaseModel):
 
 class ProjectChangeRestore(BaseModel):
     expected_sha256: str = Field(min_length=64, max_length=64)
+    reason: str | None = Field(default=None, max_length=2000)
 
 
 # --- Search / Query ---

@@ -89,6 +89,7 @@ def restore_version(
             number=number,
             expected_sha256=body.expected_sha256,
             actor=Actor.web(member.user.id),
+            reason=body.reason,
         )
     except ProjectChangeNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "saved version not found")

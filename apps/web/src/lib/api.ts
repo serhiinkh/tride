@@ -679,10 +679,11 @@ export const api = {
       projectId: string,
       number: number,
       expectedSha256: string,
+      reason?: string,
     ): Promise<EditableText> =>
       apiFetch(`/v1/projects/${projectId}/changes/${number}/restore`, {
         method: "POST",
-        body: JSON.stringify({ expected_sha256: expectedSha256 }),
+        body: JSON.stringify({ expected_sha256: expectedSha256, reason }),
       }),
   },
   suggestedUpdates: {

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { DecidedSuggestions } from "@/components/files/DecidedSuggestions";
-import { DismissSuggestionDialog } from "@/components/files/DismissSuggestionDialog";
+import { ReasonDialog } from "@/components/files/ReasonDialog";
 import { TextDiff } from "@/components/files/TextDiff";
 import {
   Accordion,
@@ -184,10 +184,12 @@ export function SuggestedUpdatesPanel({ projectId, files }: Props) {
         </AccordionItem>
       </Accordion>
       {dismissing && (
-        <DismissSuggestionDialog
-          title={dismissing.title}
+        <ReasonDialog
+          title="Dismiss this suggestion?"
+          description={dismissing.title}
+          confirmLabel="Dismiss"
           isPending={setStatus.isPending}
-          onDismiss={(reason) => dismissUpdate(dismissing, reason)}
+          onConfirm={(reason) => dismissUpdate(dismissing, reason)}
           onClose={() => setDismissing(null)}
         />
       )}

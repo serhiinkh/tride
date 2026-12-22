@@ -61,7 +61,13 @@ class ProjectChangeService:
         )
 
     def restore(
-        self, *, project_id: UUID, number: int, expected_sha256: str, actor: Actor
+        self,
+        *,
+        project_id: UUID,
+        number: int,
+        expected_sha256: str,
+        actor: Actor,
+        reason: str | None = None,
     ) -> tuple[str, str]:
         """Save a change's content as the file's newest version. This is a normal
         edit with the same conflict check, so nothing is removed from history.
@@ -74,6 +80,7 @@ class ProjectChangeService:
             content=content,
             expected_sha256=expected_sha256,
             actor=actor,
+            reason=reason,
             restored_from=change.number,
         )
         return content, file.sha256

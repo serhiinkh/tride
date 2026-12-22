@@ -14,16 +14,21 @@ import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
-/** Mount it only while open, so the reason starts empty. */
-export function DismissSuggestionDialog({
+/** Confirms an action and asks for an optional reason. Mount it only while open,
+ *  so the reason starts empty. */
+export function ReasonDialog({
   title,
+  description,
+  confirmLabel,
   isPending,
-  onDismiss,
+  onConfirm,
   onClose,
 }: {
   title: string;
+  description: string;
+  confirmLabel: string;
   isPending: boolean;
-  onDismiss: (reason?: string) => void;
+  onConfirm: (reason?: string) => void;
   onClose: () => void;
 }) {
   const [reason, setReason] = useState("");
@@ -35,17 +40,17 @@ export function DismissSuggestionDialog({
           className="flex flex-col gap-4"
           onSubmit={(event) => {
             event.preventDefault();
-            onDismiss(reason.trim() || undefined);
+            onConfirm(reason.trim() || undefined);
           }}
         >
           <DialogHeader>
-            <DialogTitle>Dismiss this suggestion?</DialogTitle>
-            <DialogDescription>{title}</DialogDescription>
+            <DialogTitle>{title}</DialogTitle>
+            <DialogDescription>{description}</DialogDescription>
           </DialogHeader>
           <Field>
-            <Label htmlFor="dismiss-reason">Reason (optional)</Label>
+            <Label htmlFor="change-reason">Reason (optional)</Label>
             <Input
-              id="dismiss-reason"
+              id="change-reason"
               value={reason}
               maxLength={2000}
               onChange={(event) => setReason(event.target.value)}
@@ -57,7 +62,7 @@ export function DismissSuggestionDialog({
             </Button>
             <Button type="submit" disabled={isPending}>
               {isPending && <Loader2 data-icon="inline-start" className="animate-spin" />}
-              Dismiss
+              {confirmLabel}
             </Button>
           </DialogFooter>
         </form>

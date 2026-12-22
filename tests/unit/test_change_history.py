@@ -363,7 +363,11 @@ def test_restore_adds_a_version_and_checks_for_conflicts(env) -> None:
         )
     env.session.rollback()
     restored = _history(env).restore(
-        project_id=env.project, number=1, expected_sha256=file.sha256, actor=env.sam
+        project_id=env.project,
+        number=1,
+        expected_sha256=file.sha256,
+        actor=env.sam,
+        reason="The edit was a mistake",
     )
 
     assert restored == ("one\n", old_sha)
@@ -371,6 +375,7 @@ def test_restore_adds_a_version_and_checks_for_conflicts(env) -> None:
     changes = env.changes()
     assert [c.action for c in changes] == ["uploaded", "edited", "version_restored"]
     assert changes[-1].details == {"from_number": 1}
+    assert changes[-1].reason == "The edit was a mistake"
     assert changes[-1].actor_user_id == env.sam.user_id
 
 

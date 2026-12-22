@@ -44,9 +44,13 @@ export function useChangeContent(projectId: string, number: number | undefined) 
 
 export function useRestoreVersion(projectId: string, fileId: string) {
   const qc = useQueryClient();
-  return useMutation<EditableText, ApiError, { number: number; expectedSha256: string }>({
-    mutationFn: ({ number, expectedSha256 }) =>
-      api.changes.restore(projectId, number, expectedSha256),
+  return useMutation<
+    EditableText,
+    ApiError,
+    { number: number; expectedSha256: string; reason?: string }
+  >({
+    mutationFn: ({ number, expectedSha256, reason }) =>
+      api.changes.restore(projectId, number, expectedSha256, reason),
     onSuccess: (text) => {
       qc.setQueryData(fileTextKey(projectId, fileId), text);
     },
