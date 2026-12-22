@@ -3,7 +3,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 import { type Citation } from "@/lib/api";
-import { uniqueCitationRefs } from "@/lib/citations";
+import { splitCitationText, uniqueCitationRefs } from "@/lib/citations";
 import { cn } from "@/lib/utils";
 
 type Props = {
@@ -105,30 +105,13 @@ function splitCitations(
   citations: Citation[],
   onCiteClick?: (index: number) => void,
 ): ReactNode[] {
-  // A "cluster" is one-or-more bracketed refs separated only by whitespace
-  // or commas — i.e. attribution that visually belongs to the same claim.
-  const clusterRe = /((?:\[[\d,\s]+\][\s,]*)+)/g;
-  const parts = text.split(clusterRe);
-
-  return parts.map((part, i) => {
-    if (!/^\[/.test(part)) return part;
-
-    // Collect every number from every bracket in the cluster, in order.
-    const allRefs: number[] = [];
-    for (const m of part.matchAll(/\[([\d,\s]+)\]/g)) {
-      for (const tok of m[1].split(",")) {
-        const n = parseInt(tok.trim(), 10);
-        if (Number.isFinite(n) && n > 0 && n <= citations.length) {
-          allRefs.push(n);
-        }
-      }
-    }
-    if (!allRefs.length) return part;
-
-    const unique = uniqueCitationRefs(allRefs, citations);
-
+  return splitCitationText(text).map((part, i) => {
+    if (typeof part === "string") return part;
+    const unique = uniqueCitationRefs(part.refs, citations);
+    if (!unique.length) return part.text;
     return (
-      <span key={i} className="inline-flex items-center gap-0.5 align-baseline">
+      // Centered on the line's text, not sitting on its baseline.
+      <span key={i} className="mx-0.5 inline-flex items-center gap-0.5 align-middle">
         {unique.map((n) => (
           <CitationBadge
             key={n}
@@ -161,7 +144,7 @@ function CitationBadge({
       onClick={onClick}
       title={tooltip}
       aria-label={`Source ${n}: ${tooltip}`}
-      className="ml-0.5 inline-flex h-4 min-w-[1rem] items-center justify-center rounded bg-primary/15 px-1 text-[10px] font-medium leading-none text-primary transition-colors hover:bg-primary/30 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+      className="inline-flex h-4 min-w-[1rem] items-center justify-center rounded bg-primary/15 px-1 text-[10px] font-medium leading-none text-primary transition-colors hover:bg-primary/30 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
     >
       {n}
     </button>
