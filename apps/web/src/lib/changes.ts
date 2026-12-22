@@ -51,7 +51,29 @@ function folderName(path: string): string {
   return path.replace(/^\/|\/$/g, "") || "the top level";
 }
 
-export type ChangeGroup = { change: ProjectChange; count: number };
+const SHORT_ACTIONS: Record<string, string> = {
+  uploaded: "uploaded",
+  edited: "edited",
+  version_restored: "restored to an earlier version",
+  renamed: "renamed",
+  moved: "moved",
+  archived: "archived",
+  unarchived: "restored from the archive",
+  deleted: "deleted",
+  synced: "synced",
+  suggestion_applied: "suggestion applied",
+  suggestion_dismissed: "suggestion dismissed",
+  suggestion_resolved: "suggestion closed",
+  suggestion_reopened: "suggestion reopened",
+};
+
+/** What happened without saying who, worded to follow a file name. */
+export function shortAction(change: ProjectChange): string {
+  return SHORT_ACTIONS[change.action] ?? "changed";
+}
+
+/** `filenames` has one entry per changed file, newest first. */
+export type ChangeGroup = { change: ProjectChange; filenames: string[] };
 
 const BULK_ACTIONS = new Set([
   "uploaded",
@@ -66,19 +88,20 @@ const BULK_GAP_MS = 60_000;
 /** One sync, folder deletion or bulk upload changes many files in a row, so
  *  they read as one entry. Edits and decisions always stay separate. */
 export function groupChanges(changes: ProjectChange[]): ChangeGroup[] {
-  const groups: { change: ProjectChange; oldest: ProjectChange; files: Set<string> }[] = [];
+  const groups: { change: ProjectChange; oldest: ProjectChange; files: Map<string, string> }[] =
+    [];
   for (const change of changes) {
     // Nobody did this. It belongs in the file's own history only.
     if (change.action === "baseline") continue;
     const last = groups.at(-1);
     if (last && isSameBulkAction(last.oldest, change)) {
       last.oldest = change;
-      last.files.add(change.file_id);
+      if (!last.files.has(change.file_id)) last.files.set(change.file_id, change.filename);
     } else {
-      groups.push({ change, oldest: change, files: new Set([change.file_id]) });
+      groups.push({ change, oldest: change, files: new Map([[change.file_id, change.filename]]) });
     }
   }
-  return groups.map(({ change, files }) => ({ change, count: files.size }));
+  return groups.map(({ change, files }) => ({ change, filenames: [...files.values()] }));
 }
 
 function isSameBulkAction(newer: ProjectChange, older: ProjectChange): boolean {
@@ -92,7 +115,12 @@ function isSameBulkAction(newer: ProjectChange, older: ProjectChange): boolean {
   );
 }
 
-export function groupAction({ change, count }: ChangeGroup): string {
-  if (count === 1) return changeAction(change);
-  return changeAction({ ...change, details: {} }, `${count} files`);
+export function groupTarget({ change, filenames }: ChangeGroup): string {
+  return filenames.length === 1 ? change.filename : `${filenames.length} files`;
+}
+
+export function groupAction(group: ChangeGroup): string {
+  const { change, filenames } = group;
+  if (filenames.length === 1) return changeAction(change);
+  return changeAction({ ...change, details: {} }, groupTarget(group));
 }

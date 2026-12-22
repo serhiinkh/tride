@@ -5,6 +5,8 @@ import {
   changeActor,
   groupAction,
   groupChanges,
+  groupTarget,
+  shortAction,
 } from "../src/lib/changes.ts";
 
 const change = (values = {}) => ({
@@ -65,4 +67,7 @@ test("files changed together become one entry, edits stay separate", () => {
     "uploaded notes.md",
     "uploaded notes.md",
   ]);
+  assert.equal(groupTarget(groups[0]), "2 files");
+  assert.deepEqual(groups[0].filenames, ["notes.md", "notes.md"]);
+  assert.equal(`${groupTarget(groups[1])} ${shortAction(groups[1].change)}`, "notes.md deleted");
 });
