@@ -4,7 +4,7 @@ import { FileHistoryDialog } from "@/components/files/FileHistoryDialog";
 import { Button } from "@/components/ui/button";
 import type { useChanges } from "@/hooks/useChanges";
 import type { ProjectChange } from "@/lib/api";
-import { changeAction, changeActor } from "@/lib/changes";
+import { changeAction, changeActor, changeReason } from "@/lib/changes";
 import { formatRelative } from "@/lib/utils";
 
 /** Suggestions that were applied or dismissed, with who decided and why. */
@@ -30,6 +30,7 @@ export function DecidedSuggestions({
       <ul className="scrollbar-thin flex max-h-[30rem] flex-col divide-y overflow-y-auto">
         {decided.changes.map((change) => {
           const proposer = change.proposed_by_name;
+          const reason = changeReason(change);
           return (
             <li
               key={change.number}
@@ -41,7 +42,7 @@ export function DecidedSuggestions({
                   {changeActor(change)} {changeAction(change)}
                 </p>
                 <p className="break-words text-muted-foreground">
-                  {change.reason ? `Reason: ${change.reason}` : "No reason given"}
+                  {reason ? `Reason: ${reason}` : "No reason given"}
                 </p>
                 <p className="text-xs text-muted-foreground">
                   {proposer && `Suggested by ${proposer} · `}

@@ -14,7 +14,12 @@ import {
 import { useChangeContent, useChanges, useRestoreVersion } from "@/hooks/useChanges";
 import { useFileText } from "@/hooks/useFiles";
 import type { ProjectChange } from "@/lib/api";
-import { changeAction, changeActor } from "@/lib/changes";
+import {
+  changeAction,
+  changeActor,
+  changeReason,
+  unappliedSuggestion,
+} from "@/lib/changes";
 import { cn, formatRelative } from "@/lib/utils";
 
 type Props = {
@@ -113,6 +118,7 @@ export function FileHistoryDialog({
 }
 
 function ChangeSummary({ change }: { change: ProjectChange }) {
+  const reason = changeReason(change);
   const time = (
     <time dateTime={change.created_at} title={new Date(change.created_at).toLocaleString()}>
       {formatRelative(change.created_at)}
@@ -132,9 +138,7 @@ function ChangeSummary({ change }: { change: ProjectChange }) {
         <span className="font-medium">{changeActor(change)}</span>{" "}
         {changeAction(change, "this file")}
       </span>
-      {change.reason && (
-        <span className="line-clamp-2 break-words text-xs">{change.reason}</span>
-      )}
+      {reason && <span className="line-clamp-2 break-words text-xs">{reason}</span>}
       <span className="text-xs text-muted-foreground">{time}</span>
     </>
   );
@@ -154,7 +158,7 @@ function ChangeDetail({
   const content = useChangeContent(projectId, change.has_content ? change.number : undefined);
   const current = useFileText(projectId, change.file_id, change.has_content);
   const restore = useRestoreVersion(projectId, change.file_id);
-  const proposer = change.proposed_by_name;
+  const suggestion = unappliedSuggestion(change);
   const isCurrent = current.data?.sha256 === change.after_sha256;
 
   const restoreVersion = () => {
@@ -180,16 +184,10 @@ function ChangeDetail({
     <section className="flex min-h-0 min-w-0 flex-col" aria-label="Selected change">
       <div className="flex flex-wrap items-start justify-between gap-3 border-b px-4 py-3">
         <dl className="flex min-w-0 flex-1 flex-col gap-1 text-sm">
-          {change.suggested_update_id && (
-            <Fact label="Suggestion">{change.proposal_title}</Fact>
-          )}
-          {proposer && <Fact label="Suggested by">{proposer}</Fact>}
-          {change.proposal_rationale && (
-            <Fact label="Why it was suggested">{change.proposal_rationale}</Fact>
-          )}
+          {suggestion && <Fact label="Suggestion">{suggestion}</Fact>}
           {change.action !== "baseline" && (
             <Fact label="Reason">
-              {change.reason ?? <span className="text-muted-foreground">Not given</span>}
+              {changeReason(change) ?? <span className="text-muted-foreground">Not given</span>}
             </Fact>
           )}
         </dl>

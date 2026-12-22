@@ -10,6 +10,19 @@ export function changeActor(
   return change.actor_name ?? "Unnamed member";
 }
 
+/** Why the file changed: the person's own reason, else the one given with the
+ *  suggestion they applied. A suggestion's reason never explains its dismissal. */
+export function changeReason(change: ProjectChange): string | null {
+  if (change.action !== "suggestion_applied") return change.reason;
+  return change.reason ?? change.proposal_rationale ?? change.proposal_title;
+}
+
+/** Title of a suggestion that was decided without changing the file. Nothing
+ *  else says what it was about. */
+export function unappliedSuggestion(change: ProjectChange): string | null {
+  return change.action === "suggestion_applied" ? null : change.proposal_title;
+}
+
 /** What happened, worded to follow the actor: "Alex" + "edited notes.md". */
 export function changeAction(change: ProjectChange, target = change.filename): string {
   const { from, to } = change.details;

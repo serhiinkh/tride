@@ -141,6 +141,8 @@ Key invariants:
   not proof that the person confirmed, and it cannot be recovered later.
 - Never infer a missing name or reason, and never copy an email into history.
   `reason` is the actor's own. The proposer's is `proposal_rationale`.
+  The app shows it as the reason of an applied suggestion that has none of its
+  own, but never as the reason for a dismissal.
 - Editable text (`.md`, `.txt`) also saves each version under
   `{project_id}/versions/{file_id}/`. The current content keeps its own storage
   key. Deleting a file deletes its versions and keeps the record.

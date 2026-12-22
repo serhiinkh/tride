@@ -3,10 +3,12 @@ import test from "node:test";
 import {
   changeAction,
   changeActor,
+  changeReason,
   groupAction,
   groupChanges,
   groupTarget,
   shortAction,
+  unappliedSuggestion,
 } from "../src/lib/changes.ts";
 
 const change = (values = {}) => ({
@@ -70,4 +72,15 @@ test("files changed together become one entry, edits stay separate", () => {
   assert.equal(groupTarget(groups[0]), "2 files");
   assert.deepEqual(groups[0].filenames, ["notes.md", "notes.md"]);
   assert.equal(`${groupTarget(groups[1])} ${shortAction(groups[1].change)}`, "notes.md deleted");
+});
+test("an applied suggestion has one reason, a dismissal keeps only its own", () => {
+  const proposal = { reason: null, proposal_title: "Update price", proposal_rationale: "New quote" };
+  const applied = change({ action: "suggestion_applied", ...proposal });
+  assert.equal(changeReason(applied), "New quote");
+  assert.equal(changeReason({ ...applied, reason: "Agreed" }), "Agreed");
+  assert.equal(changeReason({ ...applied, proposal_rationale: null }), "Update price");
+  assert.equal(unappliedSuggestion(applied), null);
+  const dismissed = { ...applied, action: "suggestion_dismissed" };
+  assert.equal(changeReason(dismissed), null);
+  assert.equal(unappliedSuggestion(dismissed), "Update price");
 });

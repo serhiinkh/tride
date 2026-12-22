@@ -13,10 +13,12 @@ import { useChanges } from "@/hooks/useChanges";
 import type { ProjectChange } from "@/lib/api";
 import {
   changeActor,
+  changeReason,
   groupAction,
   groupChanges,
   groupTarget,
   shortAction,
+  unappliedSuggestion,
   type ChangeGroup,
 } from "@/lib/changes";
 import { formatRelative } from "@/lib/utils";
@@ -109,6 +111,8 @@ function ActivityRow({
 }) {
   const [showDetails, setShowDetails] = useState(false);
   const { change, filenames } = group;
+  const reason = changeReason(change);
+  const suggestion = unappliedSuggestion(change);
   const canOpen = filenames.length === 1 && change.has_content;
 
   return (
@@ -154,13 +158,8 @@ function ActivityRow({
               ` and ${filenames.length - MAX_FILENAMES} more`}
           </p>
         )}
-        {change.proposal_title && (
-          <p className="break-words">Suggestion: {change.proposal_title}</p>
-        )}
-        {change.suggested_update_id && change.proposed_by_name && (
-          <p className="break-words">Suggested by {change.proposed_by_name}</p>
-        )}
-        {change.reason && <p className="break-words">Reason: {change.reason}</p>}
+        {suggestion && <p className="break-words">Suggestion: {suggestion}</p>}
+        {reason && <p className="break-words">Reason: {reason}</p>}
         <p className="text-muted-foreground">
           {new Date(change.created_at).toLocaleString()}
         </p>
