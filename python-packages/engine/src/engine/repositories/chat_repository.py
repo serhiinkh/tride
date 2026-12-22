@@ -15,11 +15,11 @@ class ChatRepository:
         return self._s.get(Chat, chat_id)
 
     def lock_for_send(self, chat_id: UUID) -> Chat | None:
-        """Serialize generation and retries across API processes until commit/rollback."""
+        """Serialize sends with NO KEY UPDATE, allowing stop rows to reference the chat."""
         return self._s.scalar(
             select(Chat)
             .where(Chat.id == chat_id)
-            .with_for_update()
+            .with_for_update(key_share=True)
             .execution_options(populate_existing=True)
         )
 

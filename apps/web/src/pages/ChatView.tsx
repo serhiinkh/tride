@@ -25,7 +25,7 @@ export function ChatView() {
   const stream = useStreamMessage(projectId!, chatId ?? "");
   const creatingRef = useRef(false);
   const [startFailure, setStartFailure] = useState<{ content: string; mode: ChatMode } | null>(null);
-  const [clearAfterRetry, setClearAfterRetry] = useState(0);
+  const [clearAfterAcceptance, setClearAfterAcceptance] = useState(0);
   const draftContent = useRef("");
   const onDraftChange = useCallback((value: string) => { draftContent.current = value; }, []);
 
@@ -39,14 +39,14 @@ export function ChatView() {
     setStartFailure(null);
   }, [projectId, chatId]);
 
-  const onSend = async (content: string, mode: ChatMode) => {
+  const onSend = async (content: string, mode: ChatMode, onAccepted?: () => void) => {
     if (creatingRef.current || stream.isStreaming) return false;
     if (chatId) {
       setStartFailure(null);
       if (stream.failure?.content === content && stream.failure.mode === mode) {
-        return stream.retry();
+        return stream.retry(onAccepted);
       }
-      return stream.send(content, mode);
+      return stream.send(content, mode, undefined, chatId, undefined, onAccepted);
     }
     creatingRef.current = true;
     try {
@@ -54,7 +54,7 @@ export function ChatView() {
       // This component stays mounted across the optional chat-id route, so the
       // first response keeps streaming while the URL becomes a saved chat.
       setStartFailure(null);
-      const result = stream.send(content, mode, undefined, created.id);
+      const result = stream.send(content, mode, undefined, created.id, undefined, onAccepted);
       navigate(`/projects/${projectId}/chat/${created.id}`, { replace: true });
       return await result;
     } catch {
@@ -68,13 +68,13 @@ export function ChatView() {
   const onRetry = async () => {
     const question = startFailure?.content ?? stream.failure?.content;
     const draftBeforeRetry = draftContent.current;
-    const completed = startFailure
-      ? await onSend(startFailure.content, startFailure.mode)
-      : await stream.retry();
-    if (completed && draftBeforeRetry.trim() === question &&
-        draftContent.current === draftBeforeRetry) {
-      setClearAfterRetry((value) => value + 1);
-    }
+    const onAccepted = () => {
+      if (draftBeforeRetry.trim() === question && draftContent.current === draftBeforeRetry) {
+        setClearAfterAcceptance((value) => value + 1);
+      }
+    };
+    if (startFailure) await onSend(startFailure.content, startFailure.mode, onAccepted);
+    else await stream.retry(onAccepted);
   };
 
   // Edit-and-resend on a prior user turn. The hook truncates the local
@@ -167,8 +167,10 @@ export function ChatView() {
         <Composer
           onSend={onSend}
           disabled={stream.isStreaming || createChat.isPending}
+          onStop={stream.isStreaming ? () => void stream.cancel() : undefined}
+          isStopping={stream.isStopping}
           onDraftChange={onDraftChange}
-          clearAfterRetry={clearAfterRetry}
+          clearAfterAcceptance={clearAfterAcceptance}
           conversationKey={`${projectId}/${chatId ?? "draft"}`}
         />
       </main>

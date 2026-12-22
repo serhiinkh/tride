@@ -6,6 +6,7 @@ model participates in autogeneration.
 """
 
 from engine.models.base import Base
+from engine.models.chat_stop_request import ChatStopRequest
 from engine.models.chat import Chat
 from engine.models.chat_message import ChatMessage, ChatMessageRole
 from engine.models.chunk import Chunk
@@ -33,6 +34,7 @@ from engine.models.user_identity import UserIdentity
 __all__ = [
     "Base",
     "Chat",
+    "ChatStopRequest",
     "ChatMessage",
     "ChatMessageRole",
     "Chunk",

@@ -19,6 +19,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
+from api.agents.types import InterruptedAnswer
 from engine.dto import CitationDTO, ToolEventDTO
 
 
@@ -28,6 +29,7 @@ Intent = Literal[
     "deep_dive",  # one named document
     "comparison",  # comparing 2+ things
     "follow_up",  # refers back to the previous turn
+    "continue_answer",  # finish a stopped answer using its saved evidence
     "no_op",  # chitchat / already-answered
 ]
 
@@ -77,6 +79,7 @@ class AgentState(BaseModel):
     # dataclass). The runner builds these from ChatMessage rows.
     prior_messages: list[dict[str, str]] = Field(default_factory=list)
     thinking: bool = False
+    interrupted_answer: InterruptedAnswer | None = None
 
     # --- set by planner ---
     plan: Plan | None = None

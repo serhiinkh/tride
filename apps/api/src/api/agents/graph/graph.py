@@ -15,6 +15,9 @@ Topology (driven by `Plan.intent`):
       (searcher locates the named doc + provides citations,
        deep_diver reads it in full)
 
+  continue_answer:
+      planner → synthesizer (reuse the stopped answer's saved passages)
+
   no_op:
       planner → synthesizer
       (chitchat / already-answered; synthesizer replies directly)
@@ -51,6 +54,10 @@ def _route_after_planner(state: AgentState) -> str:
     if state.plan is None:
         return "searcher"  # defensive — planner failure already coerced to specific_fact
     intent = state.plan.intent
+    if intent == "continue_answer":
+        return (
+            "synthesizer" if state.interrupted_answer is not None and state.evidence else "searcher"
+        )
     if intent in ("specific_fact", "follow_up"):
         return "searcher"
     if intent in ("overview", "comparison"):

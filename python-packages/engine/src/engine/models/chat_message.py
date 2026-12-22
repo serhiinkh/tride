@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import Enum, ForeignKey, Text
+from sqlalchemy import Enum, ForeignKey, Text, String
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -21,6 +21,9 @@ class ChatMessage(Base):
     )
     role: Mapped[str] = mapped_column(ChatMessageRole, nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="completed", server_default="completed"
+    )
     # Snapshot of the chunks shown to the LLM at write time. Null for user
     # messages. Schema is a list of {chunk_id, file_id, store_file_id, content,
     # page_no, score, filename}; see CitationDTO.

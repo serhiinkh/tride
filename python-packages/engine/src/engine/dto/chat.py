@@ -53,6 +53,7 @@ class ChatMessageDTO(BaseModel):
     chat_id: UUID
     role: Literal["user", "assistant"]
     content: str
+    status: Literal["completed", "stopped"] = "completed"
     citations: list[CitationDTO] | None = None
     tool_events: list[ToolEventDTO] | None = None
     created_at: datetime

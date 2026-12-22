@@ -8,6 +8,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from pydantic import BaseModel
+from engine.dto import CitationDTO
+
 
 @dataclass
 class AgentEvent:
@@ -28,3 +31,11 @@ class AgentEvent:
 
     kind: str
     data: dict[str, Any]
+
+
+class InterruptedAnswer(BaseModel):
+    """Saved answer context available for an explicit continuation request."""
+
+    question: str
+    partial_answer: str
+    citations: list[CitationDTO]

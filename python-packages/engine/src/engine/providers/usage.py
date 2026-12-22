@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+from engine.providers.cancellation import GenerationCancelled, check_cancelled
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -145,6 +146,7 @@ def model_call(
     pricing_provider: str | None = None,
     location: str | None = None,
 ) -> Iterator[CallUsage]:
+    check_cancelled()
     project_id, operation = current_usage_context()
     started_at = datetime.now(timezone.utc)
     started = perf_counter()
@@ -152,10 +154,11 @@ def model_call(
     status, error_type, error_status = "success", None, None
     try:
         yield usage
+        check_cancelled()
     except BaseException as error:
         status = (
             "cancelled"
-            if isinstance(error, (GeneratorExit, KeyboardInterrupt))
+            if isinstance(error, (GeneratorExit, KeyboardInterrupt, GenerationCancelled))
             or type(error).__name__ == "CancelledError"
             else "error"
         )

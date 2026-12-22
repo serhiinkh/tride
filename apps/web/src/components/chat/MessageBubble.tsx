@@ -57,7 +57,7 @@ export function MessageBubble({ message, onCiteClick, onSourceClick, onEdit }: P
   if (!isUser) {
     return (
       <div className="flex flex-col gap-2">
-        {toolEvents.length > 0 && <ToolCallStrip items={toolEvents} files={citations} onSourceClick={onSourceClick} />}
+        {(toolEvents.length > 0 || message.status === "stopped") && <ToolCallStrip items={toolEvents} isStopped={message.status === "stopped"} files={citations} onSourceClick={onSourceClick} />}
         <AssistantMarkdown
           content={message.content}
           citations={citations}

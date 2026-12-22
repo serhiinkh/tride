@@ -1,4 +1,4 @@
-import { ArrowUp, Check, ChevronDown } from "lucide-react";
+import { ArrowUp, Check, ChevronDown, Square, Loader2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import {
@@ -11,10 +11,12 @@ import { type ChatMode } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 type Props = {
-  onSend: (content: string, mode: ChatMode) => void | boolean | Promise<boolean>;
+  onSend: (content: string, mode: ChatMode, onAccepted: () => void) => void | boolean | Promise<boolean>;
   disabled: boolean;
+  onStop?: () => void;
+  isStopping?: boolean;
   onDraftChange?: (value: string) => void;
-  clearAfterRetry?: number;
+  clearAfterAcceptance?: number;
   conversationKey: string;
 };
 
@@ -42,8 +44,10 @@ const MODE_DESCRIPTION: Record<ChatMode, string> = {
 export function Composer({
   onSend,
   disabled,
+  onStop,
+  isStopping = false,
   onDraftChange,
-  clearAfterRetry = 0,
+  clearAfterAcceptance = 0,
   conversationKey,
 }: Props) {
   const [value, setValue] = useState("");
@@ -64,8 +68,8 @@ export function Composer({
     previousConversation.current = conversationKey;
   }, [conversationKey]);
   useEffect(() => {
-    if (clearAfterRetry) setValue("");
-  }, [clearAfterRetry]);
+    if (clearAfterAcceptance) setValue("");
+  }, [clearAfterAcceptance]);
 
   // Auto-grow: reset height to recompute scrollHeight, then cap at ~6 lines.
   useEffect(() => {
@@ -80,8 +84,10 @@ export function Composer({
     if (!canSend || submitting.current) return;
     submitting.current = true;
     try {
-      const accepted = await onSend(value.trim(), mode);
-      if (accepted !== false) setValue("");
+      const submittedValue = value;
+      await onSend(value.trim(), mode, () => {
+        setValue((current) => current === submittedValue ? "" : current);
+      });
     } finally {
       submitting.current = false;
     }
@@ -163,18 +169,21 @@ export function Composer({
           </DropdownMenu>
           <button
             type="button"
-            onClick={submit}
-            disabled={!canSend}
-            aria-label="Send message"
-            title="Send (Enter)"
+            onClick={onStop ?? submit}
+            disabled={onStop ? isStopping : !canSend}
+            aria-label={onStop ? isStopping ? "Stopping generation" : "Stop generating" : "Send message"}
+            title={onStop ? isStopping ? "Stopping…" : "Stop generating" : "Send (Enter)"}
             className={cn(
               "absolute bottom-2 right-2 flex size-8 items-center justify-center rounded-full transition-colors",
-              canSend
+              (onStop || canSend)
                 ? "bg-primary text-primary-foreground hover:bg-primary/90"
                 : "cursor-not-allowed bg-muted-foreground/20 text-muted-foreground",
             )}
           >
-            <ArrowUp className="size-4" />
+            {onStop ? isStopping
+              ? <Loader2 aria-hidden="true" className="size-4 animate-spin motion-reduce:animate-none" />
+              : <Square aria-hidden="true" className="size-3.5 fill-current" />
+              : <ArrowUp className="size-4" />}
           </button>
         </div>
       </div>

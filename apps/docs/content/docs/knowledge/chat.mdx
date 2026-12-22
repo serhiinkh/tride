@@ -43,10 +43,37 @@ are not source evidence. Their availability depends on the model. If none are
 returned, the activity list shows the actions as usual. Gateway connections do
 not display reasoning summaries in this version.
 
+## Stop an Answer
+
+Select **Stop generating** in the composer to stop an answer. While the backend
+finishes stopping, the control shows **Stopping**. Any text already received is
+saved with **Stopped**, along with its available sources and activity. The
+composer clears when the server accepts your question and stays empty after Stop.
+Use the question’s edit control in the conversation to revise it. Stopping does
+not show a Retry error. Stopped answers remain available after reload.
+
+Stopping is cooperative. A provider call already waiting for its response may
+finish before the stop takes effect. No further actions start after the stop is
+observed. Navigating away or closing the tab does not request Stop and leaves
+the answer generating in the background. If completion wins the race with Stop,
+the completed answer is kept.
+
+## Continue an Interrupted Answer
+
+If an interrupted answer has saved source passages, ask **Continue please** to
+finish it using those passages. Tride carries the partial answer into the next
+call and reuses the saved evidence instead of searching again. An incomplete
+last sentence may be restated before the remaining answer continues.
+
+If you add a new question, Tride can search for additional information. If Stop
+happened before any source passages were saved, retrieval may still be needed.
+Continuation uses saved text and passages in a new model call.
+
 ## Retry a Failed Answer
 
-If an answer fails, select **Retry** beside the question. Your draft stays in the
-composer so you can edit it. Retrying uses the original question and answer mode.
+If an answer fails, select **Retry** beside the question. If sending fails before
+the server accepts the question, your draft stays in the composer. After acceptance,
+the input stays clear. Retrying uses the original question and answer mode.
 If the answer was saved after a connection problem, Tride recovers it without
 adding another question. A revised draft stays in the composer after a retry.
 

@@ -447,6 +447,15 @@
             "title": "Role",
             "type": "string"
           },
+          "status": {
+            "default": "completed",
+            "enum": [
+              "completed",
+              "stopped"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
           "tool_events": {
             "anyOf": [
               {
@@ -4531,7 +4540,7 @@
     },
     "/v1/projects/{project_id}/chats/{chat_id}/messages/stream": {
       "post": {
-        "description": "SSE variant of `POST /messages`. Emits `event: user`, then a stream of\n`event: token`, then a terminal `event: assistant` (success) or\n`event: error` (failure).\n\nCancellation contract: if the client disconnects, the LLM keeps generating\nand the assistant message is committed to the DB anyway — the user gets\ntheir answer next time they open the chat. To make this work the actual\nwork runs on a background thread with its own DB session; FastAPI is free\nto cancel the response generator without killing the producer.",
+        "description": "SSE variant of `POST /messages`. Emits `event: user`, then a stream of\n`event: token`, then a terminal `event: assistant` (success) or\n`event: error` (failure).\n\nDisconnects leave generation running so the answer survives navigation.\nAn explicit POST to /requests/{request_id}/stop instead asks the producer\nto unwind cooperatively and save a stopped partial answer. The producer\nowns its DB session independently of the response connection.",
         "operationId": "send_message_stream_v1_projects__project_id__chats__chat_id__messages_stream_post",
         "parameters": [
           {
@@ -4585,6 +4594,61 @@
           }
         },
         "summary": "Send Message Stream",
+        "tags": [
+          "chats"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/chats/{chat_id}/requests/{request_id}/stop": {
+      "post": {
+        "operationId": "stop_generation_v1_projects__project_id__chats__chat_id__requests__request_id__stop_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "chat_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Chat Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Request Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stop Generation",
         "tags": [
           "chats"
         ]

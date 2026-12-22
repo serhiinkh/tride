@@ -34,6 +34,7 @@ from api.schemas import (
 )
 from api.services import ChatNotFoundError, ChatService, ChatTitleTooLongError
 from api.services.chat_service import StreamEvent
+from api.services.chat_cancellation import ChatCancellation
 from engine.dto import ChatDTO, ChatMessageDTO
 
 router = APIRouter(
@@ -132,11 +133,10 @@ def send_message_stream(
     `event: token`, then a terminal `event: assistant` (success) or
     `event: error` (failure).
 
-    Cancellation contract: if the client disconnects, the LLM keeps generating
-    and the assistant message is committed to the DB anyway — the user gets
-    their answer next time they open the chat. To make this work the actual
-    work runs on a background thread with its own DB session; FastAPI is free
-    to cancel the response generator without killing the producer.
+    Disconnects leave generation running so the answer survives navigation.
+    An explicit POST to /requests/{request_id}/stop instead asks the producer
+    to unwind cooperatively and save a stopped partial answer. The producer
+    owns its DB session independently of the response connection.
     """
 
     # Validate ownership before opening the stream so a 404 stays a proper 404
@@ -164,6 +164,9 @@ def send_message_stream(
                     mode=body.mode,
                     request_id=body.request_id,
                     replace_from_message_id=body.replace_from_message_id,
+                    cancellation=ChatCancellation(chat_id, body.request_id)
+                    if body.request_id
+                    else None,
                 ):
                     events.put(ev)
         except Exception:  # noqa: BLE001 -- never expose raw producer errors
@@ -189,6 +192,24 @@ def send_message_stream(
         # they arrive rather than getting batched.
         headers={"X-Accel-Buffering": "no", "Cache-Control": "no-cache"},
     )
+
+
+@router.post("/{chat_id}/requests/{request_id}/stop", status_code=status.HTTP_204_NO_CONTENT)
+def stop_generation(
+    chat_id: UUID,
+    request_id: UUID,
+    ctx: MemberContext = Depends(require_project_member()),
+    svc: ChatService = Depends(get_chat_service),
+) -> None:
+    try:
+        svc.stop(
+            project_id=ctx.project_id,
+            chat_id=chat_id,
+            requester_user_id=ctx.user.id,
+            request_id=request_id,
+        )
+    except ChatNotFoundError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "chat not found")
 
 
 @router.patch("/{chat_id}", response_model=ChatOut)
@@ -229,6 +250,7 @@ def _message_to_out(dto: ChatMessageDTO) -> ChatMessageOut:
         chat_id=dto.chat_id,
         role=dto.role,
         content=dto.content,
+        status=dto.status,
         citations=(
             [CitationOut(**c.model_dump()) for c in dto.citations] if dto.citations else None
         ),
