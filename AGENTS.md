@@ -205,6 +205,13 @@ default engine is two nodes: `orchestrator` → `synthesizer`.
   tool names are refused, the project always comes from runtime context, and
   document content is data, never instructions. Loop searches skip the extra
   query-rewrite request (`ToolContext.rewrite_queries=False`).
+- **Routing** — before the loop, `orchestrator._route` asks a decision
+  provider (`engine/providers/decisions.py`) to answer directly, do one
+  lookup (then `_answered` checks the passages), or research. Thresholds lean
+  towards research, and any decision error researches.
+  `CHAT_DECISION_MODEL` defaults to `gemini-decision-2` (Gemini Decisions API,
+  API key only). Other setups and `off` skip routing. Do not route with the
+  chat model instead: measured, it saved little and skipped needed research. Unit tests run with routing off (`tests/unit/conftest.py`).
 - **Source registry** — one per request. `carried_citations` (the last two
   answers' saved passages, latest answer first in saved order, capped at
   about 12,000 characters, see `chat_service._carried_citations`) take the first
@@ -283,7 +290,7 @@ summary is used, and gateway responses are not opted in.
 `make eval` drives `tests/eval/run_eval.py` against the live stack with curated questions in `tests/eval/questions.yaml`. Scores deterministic checks (must-mention, citation count, word count) plus an LLM-as-judge rubric pass; per-question + per-intent results land in `tests/eval/results-<timestamp>.json`. Edit `questions.yaml` to your project corpus before running.
 
 `tests/eval/benchmark/run_benchmark.py` compares chat engines on a fictional
-28-document corpus (`seed`, `run --engines fixed,loop --repeats 3`, `report`).
+28-document corpus (`seed`, `run --engines fixed,loop,decision --repeats 3`, `report`).
 It runs in-process against the local database with real model requests and
 checks each answer for expected facts, no-retrieval turns and uncited answers
 to undocumented questions. Use repeated runs, because single runs vary widely.

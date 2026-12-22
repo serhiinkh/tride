@@ -11,7 +11,7 @@ worker running, `make up` + `make worker`):
 
     uv run --package api python tests/eval/benchmark/run_benchmark.py seed
     uv run --package api python tests/eval/benchmark/run_benchmark.py run \\
-        --engines fixed,loop --repeats 3
+        --engines fixed,loop,decision --repeats 3
     uv run --package api python tests/eval/benchmark/run_benchmark.py report RESULTS.json
 
 `seed` creates the project "Chat benchmark" (slug `chat-benchmark`), owned by
@@ -19,7 +19,9 @@ the first admin, with the corpus folders and documents, and waits for
 ingestion. Run it from the repository root used by the parser, because local
 file storage is a relative path. Everything in the corpus is fictional.
 
-Engines: `fixed` (previous intent routes) and `loop` (model-directed research).
+Engines: `fixed` (previous intent routes), `loop` (model-directed research
+without routing) and `decision` (routing with gemini-decision-2, which needs a
+Gemini API key).
 
 Each `run` creates new chats in that project and makes real model requests,
 about 1 USD per engine at three repeats with Gemini.
@@ -50,6 +52,7 @@ from api.services.folder_service import FolderService
 from api.services.project_service import ProjectService
 from engine.config import get_settings
 from engine.db import get_sessionmaker
+from engine.providers.decisions import get_decision_provider
 
 HERE = Path(__file__).parent
 CORPUS = HERE / "corpus"
@@ -59,8 +62,9 @@ _CITATION = re.compile(r"\[\d+\]")
 
 # Engine variants: name -> environment for that run.
 ENGINES = {
-    "fixed": {"CHAT_ENGINE": "fixed"},
-    "loop": {"CHAT_ENGINE": "loop"},
+    "fixed": {"CHAT_ENGINE": "fixed", "CHAT_DECISION_MODEL": "off"},
+    "loop": {"CHAT_ENGINE": "loop", "CHAT_DECISION_MODEL": "off"},
+    "decision": {"CHAT_ENGINE": "loop", "CHAT_DECISION_MODEL": "gemini-decision-2"},
 }
 
 
@@ -130,6 +134,7 @@ def run(engines: list[str], repeats: int, only: set[str] | None) -> Path:
         for engine in engines:
             os.environ.update(ENGINES[engine])
             get_settings.cache_clear()
+            get_decision_provider.cache_clear()
             with get_sessionmaker()() as session:
                 project = _project(session)
                 if project is None:

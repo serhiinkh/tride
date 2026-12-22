@@ -16,6 +16,8 @@ _RATES = {
     ("gemini", "gemini-4-hydrogen"): ("1.50", "7.50", "0.075"),
     ("vertex_ai", "gemini-4-hydrogen"): ("1.50", "7.50", "0.075"),
     ("gemini", "gemini-embedding-001"): ("0.15", "0", "0.15"),
+    # Decision models bill input only (checked 2026-12-22, AI Studio model page).
+    ("gemini", "gemini-decision-2"): ("0.10", "0", "0.10"),
     ("vertex_ai", "gemini-embedding-001"): ("0.15", "0", "0.15"),
     ("openai", "gpt-4o-mini"): ("0.15", "0.60", "0.075"),
     ("openai", "gpt-4o-mini-2024-07-18"): ("0.15", "0.60", "0.075"),

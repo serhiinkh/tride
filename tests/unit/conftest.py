@@ -4,7 +4,7 @@
 import pytest
 
 from engine.config import get_settings
-from engine.providers import usage
+from engine.providers import decisions, usage
 
 _OIDC_SETTINGS = (
     "OIDC_GOOGLE_CLIENT_ID",
@@ -18,6 +18,15 @@ _OIDC_SETTINGS = (
 @pytest.fixture(autouse=True)
 def isolate_model_usage(monkeypatch):
     monkeypatch.setattr(usage, "persist_usage", lambda values: None)
+
+
+@pytest.fixture(autouse=True)
+def no_decision_model(monkeypatch):
+    """Chat routing makes model requests, so it is off unless a test enables it."""
+    monkeypatch.setenv("CHAT_DECISION_MODEL", "off")
+    decisions.get_decision_provider.cache_clear()
+    yield
+    decisions.get_decision_provider.cache_clear()
 
 
 @pytest.fixture(autouse=True)
