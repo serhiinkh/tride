@@ -22,6 +22,18 @@ class SuggestedUpdateRepository:
             )
         ).scalar_one_or_none()
 
+    def lock(self, project_id: UUID, suggested_update_id: UUID) -> SuggestedUpdate | None:
+        """Hold the row until commit, so a suggestion is decided only once."""
+        return self._s.execute(
+            select(SuggestedUpdate)
+            .where(
+                SuggestedUpdate.id == suggested_update_id,
+                SuggestedUpdate.project_id == project_id,
+            )
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        ).scalar_one_or_none()
+
     def list_by_project(
         self,
         project_id: UUID,

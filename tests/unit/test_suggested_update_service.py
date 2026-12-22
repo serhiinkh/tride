@@ -13,6 +13,9 @@ from api.services.suggested_update_service import (
     SuggestedUpdateService,
 )
 import api.services.suggested_update_service as suggested_update_service
+from engine.services import Actor
+
+ACTOR = Actor.web(uuid4())
 
 
 def _make_patch(old: str, new: str, filename: str = "test.md") -> str:
@@ -93,7 +96,7 @@ def test_apply_suggested_update_updates_text_and_resolves(monkeypatch) -> None:
         suggested_updates=suggested_updates,
     )
 
-    dto = service.apply(project_id=project_id, suggested_update_id=suggested_update_id)
+    dto = service.apply(project_id=project_id, suggested_update_id=suggested_update_id, actor=ACTOR)
 
     assert dto.status == "resolved"
     assert fake_file_service.update_args == (
@@ -127,7 +130,7 @@ def test_apply_suggested_update_rejects_stale_file(monkeypatch) -> None:
     )
 
     with pytest.raises(suggested_update_service.FileConflictError):
-        service.apply(project_id=project_id, suggested_update_id=suggested_update_id)
+        service.apply(project_id=project_id, suggested_update_id=suggested_update_id, actor=ACTOR)
 
 
 def test_create_suggested_update_requires_existing_target_file() -> None:
@@ -264,7 +267,7 @@ def test_set_status_updates_project_scoped_suggested_update() -> None:
     suggested_updates = FakeSuggestedUpdateRepository(existing=[suggested_update])
     service = _service(
         session=session,
-        files=FakeFileRepository(existing_file_ids=set()),
+        files=FakeFileRepository(existing_file_ids={suggested_update.target_file_id}),
         suggested_updates=suggested_updates,
     )
 
@@ -272,6 +275,7 @@ def test_set_status_updates_project_scoped_suggested_update() -> None:
         project_id=project_id,
         suggested_update_id=suggested_update_id,
         status="resolved",
+        actor=ACTOR,
     )
 
     assert dto.status == "resolved"
@@ -290,7 +294,7 @@ def test_set_status_can_dismiss_suggested_update() -> None:
     suggested_updates = FakeSuggestedUpdateRepository(existing=[suggested_update])
     service = _service(
         session=session,
-        files=FakeFileRepository(existing_file_ids=set()),
+        files=FakeFileRepository(existing_file_ids={suggested_update.target_file_id}),
         suggested_updates=suggested_updates,
     )
 
@@ -298,12 +302,27 @@ def test_set_status_can_dismiss_suggested_update() -> None:
         project_id=project_id,
         suggested_update_id=suggested_update_id,
         status="dismissed",
+        actor=ACTOR,
     )
 
     assert dto.status == "dismissed"
     assert suggested_update.status_changed_at is not None
     assert suggested_updates.status_updates == ["dismissed"]
+    ((_, actor, (change,)),) = service._changes.recorded
+    assert (actor, change.action, change.suggestion) == (
+        ACTOR,
+        "suggestion_dismissed",
+        suggested_update,
+    )
     assert session.commits == 1
+
+
+class FakeRecorder:
+    def __init__(self) -> None:
+        self.recorded: list = []
+
+    def record(self, project_id, actor, *changes) -> None:
+        self.recorded.append((project_id, actor, changes))
 
 
 class FakeSession:
@@ -330,7 +349,7 @@ class FakeFileRepository:
     def get(self, project_id: UUID, file_id: UUID):
         if file_id not in self._existing_file_ids:
             return None
-        return SimpleNamespace(sha256="a" * 64)
+        return SimpleNamespace(id=file_id, filename="test.md", sha256="a" * 64)
 
 
 class FakeFileService:
@@ -341,15 +360,22 @@ class FakeFileService:
     def read_editable_text(self, project_id: UUID, file_id: UUID) -> tuple[str, str]:
         return self.text
 
-    def update_editable_text(
+    def stage_editable_text(
         self,
         *,
         project_id: UUID,
         file_id: UUID,
         content: str,
         expected_sha256: str,
+        actor: Actor,
+        suggestion,
     ):
         self.update_args = (project_id, file_id, content, expected_sha256)
+        self.recorded = (actor, suggestion)
+        return "staged"
+
+    def finish_editable_text(self, staged) -> None:
+        assert staged == "staged"
 
 
 class FakeSuggestedUpdateRepository:
@@ -370,6 +396,8 @@ class FakeSuggestedUpdateRepository:
             ),
             None,
         )
+
+    lock = get
 
     def list_by_project(
         self,
@@ -400,6 +428,7 @@ def _service(
     service._session = session
     service._files = files
     service._suggested_updates = suggested_updates
+    service._changes = FakeRecorder()
     return service
 
 

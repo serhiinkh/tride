@@ -8,6 +8,7 @@ This is the only way files enter a project.
 from __future__ import annotations
 
 import hashlib
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -18,16 +19,18 @@ from api.dto import ChunkPreviewDTO, FileDTO, StoreFileDTO
 from api.folder_paths import display_path_for_folder_id
 from engine.config import get_settings
 from engine.document_tags import normalize_tags
-from engine.models import File, StoreFile
+from engine.models import File, StoreFile, SuggestedUpdate
 from engine.queues import get_queue
 from engine.repositories import (
     ChunkRepository,
     DocumentMetadataRepository,
     FileRepository,
     FolderRepository,
+    ProjectChangeRepository,
     StoreRepository,
     StoreFileRepository,
 )
+from engine.services import UNKNOWN_ACTOR, Actor, ChangeRecorder, FileChange
 from engine.storage import get_file_storage
 
 
@@ -134,6 +137,14 @@ class DefaultStoreMissingError(RuntimeError):
     because ProjectService.create() always provisions one)."""
 
 
+@dataclass(frozen=True)
+class StagedText:
+    """Text written but not committed. `store_file` is None if nothing changed."""
+
+    file: File
+    store_file: StoreFile | None
+
+
 class FileService:
     def __init__(self, session: Session) -> None:
         self._session = session
@@ -144,6 +155,8 @@ class FileService:
         self._folders = FolderRepository(session)
         self._storage = get_file_storage()
         self._queue = get_queue()
+        self._changes = ChangeRecorder(session)
+        self._changes_repo = ProjectChangeRepository(session)
         self._folder_display_cache: dict[UUID, dict[UUID, str]] = {}
         self._document_metadata = DocumentMetadataRepository(session)
         self._topics_cache: dict[UUID, list[str]] = {}
@@ -179,6 +192,7 @@ class FileService:
         filename: str,
         mime_type: str,
         data: bytes,
+        actor: Actor,
         attributes: dict | None = None,
         chunking_strategy: dict | None = None,
         store_id: UUID | None = None,
@@ -244,6 +258,21 @@ class FileService:
             status="in_progress",
         )
         self._store_files.add(store_file)
+        self._changes.record(
+            project_id,
+            actor,
+            FileChange(
+                file_row.id,
+                filename,
+                "uploaded",
+                after_sha256=sha,
+                version_key=(
+                    self._save_version(file_row, data)
+                    if ext in EDITABLE_DIRECT_UPLOAD_EXTENSIONS
+                    else None
+                ),
+            ),
+        )
         self._session.commit()
 
         self._queue.enqueue("ingest_job", {"store_file_id": str(store_file.id)})
@@ -288,22 +317,24 @@ class FileService:
         attachments = self._store_files.list_by_file(project_id, file_id)
         return self._to_dto(row, attachments)
 
-    def archive(self, project_id: UUID, file_id: UUID) -> FileDTO:
+    def archive(self, project_id: UUID, file_id: UUID, *, actor: Actor) -> FileDTO:
         row = self._files.get(project_id, file_id)
         if row is None:
             raise FileNotFoundError(str(file_id))
         if row.archived_at is None:
             self._files.set_archived_at(row, datetime.now(timezone.utc))
+            self._changes.record(project_id, actor, FileChange(row.id, row.filename, "archived"))
             self._session.commit()
             self._session.refresh(row)
         return self.get(project_id, file_id)
 
-    def restore(self, project_id: UUID, file_id: UUID) -> FileDTO:
+    def restore(self, project_id: UUID, file_id: UUID, *, actor: Actor) -> FileDTO:
         row = self._files.get(project_id, file_id)
         if row is None:
             raise FileNotFoundError(str(file_id))
         if row.archived_at is not None:
             self._files.set_archived_at(row, None)
+            self._changes.record(project_id, actor, FileChange(row.id, row.filename, "unarchived"))
             self._session.commit()
             self._session.refresh(row)
         return self.get(project_id, file_id)
@@ -332,6 +363,7 @@ class FileService:
         *,
         project_id: UUID,
         file_id: UUID,
+        actor: Actor,
         filename: str | None = None,
         folder_id: UUID | None = None,
         folder_id_provided: bool = False,
@@ -346,6 +378,11 @@ class FileService:
         if _extension(new_filename) != _extension(row.filename):
             raise FileNameInvalidError("rename cannot change the file extension")
 
+        changes: list[FileChange] = []
+        if new_filename != row.filename:
+            details = {"from": row.filename, "to": new_filename}
+            changes.append(FileChange(row.id, new_filename, "renamed", details=details))
+
         target_folder_id = row.folder_id
         target_folder_path = row.folder_path
         if folder_id_provided:
@@ -357,7 +394,15 @@ class FileService:
                     raise FolderNotFoundError(str(folder_id))
                 target_folder_path = folder.path
                 if folder.archived_at is not None:
+                    if row.archived_at is None:
+                        changes.append(FileChange(row.id, new_filename, "archived"))
                     self._files.set_archived_at(row, folder.archived_at)
+            if target_folder_id != row.folder_id:
+                details = {
+                    "from": self._display_path_for_folder(project_id, row.folder_id),
+                    "to": self._display_path_for_folder(project_id, target_folder_id),
+                }
+                changes.append(FileChange(row.id, new_filename, "moved", details=details))
 
         self._files.update_location_metadata(
             row,
@@ -365,6 +410,7 @@ class FileService:
             folder_id=target_folder_id,
             folder_path=target_folder_path,
         )
+        self._changes.record(project_id, actor, *changes)
         self._session.commit()
         return self.get(project_id, file_id)
 
@@ -395,8 +441,35 @@ class FileService:
         file_id: UUID,
         content: str,
         expected_sha256: str,
+        actor: Actor,
     ) -> FileDTO:
-        row = self._files.get(project_id, file_id)
+        staged = self.stage_editable_text(
+            project_id=project_id,
+            file_id=file_id,
+            content=content,
+            expected_sha256=expected_sha256,
+            actor=actor,
+        )
+        self._session.commit()
+        return self.finish_editable_text(staged)
+
+    def stage_editable_text(
+        self,
+        *,
+        project_id: UUID,
+        file_id: UUID,
+        content: str,
+        expected_sha256: str,
+        actor: Actor,
+        suggestion: SuggestedUpdate | None = None,
+    ) -> StagedText:
+        """Write new content and its history without committing, so a caller can
+        commit it together with the decision that caused it. After committing,
+        pass the result to `finish_editable_text`.
+
+        Saving unchanged content writes nothing. An applied suggestion is still
+        recorded, because it is a decision."""
+        row = self._files.lock(project_id, file_id)
         if row is None:
             raise FileNotFoundError(str(file_id))
         _ensure_editable_direct_upload(row)
@@ -408,7 +481,24 @@ class FileService:
         if len(data) > max_bytes:
             raise FileTooLargeError(f"file exceeds max size of {max_bytes} bytes")
 
+        before_sha = row.sha256
         sha = hashlib.sha256(data).hexdigest()
+        action = "edited" if suggestion is None else "suggestion_applied"
+        if sha == before_sha:
+            if suggestion is not None:
+                self._changes.record(
+                    project_id,
+                    actor,
+                    FileChange(
+                        row.id,
+                        row.filename,
+                        action,
+                        before_sha256=before_sha,
+                        after_sha256=sha,
+                        suggestion=suggestion,
+                    ),
+                )
+            return StagedText(file=row, store_file=None)
 
         attachments = self._store_files.list_by_file(project_id, file_id)
         default_store = self._stores.get_default_for_project(project_id)
@@ -421,7 +511,8 @@ class FileService:
         attributes = dict(previous.attributes or {}) if previous is not None else {}
         chunking_strategy = dict(previous.chunking_strategy or {}) if previous is not None else {}
 
-        self._storage.put(row.storage_key, data, row.mime_type)
+        self._keep_unrecorded_content(row)
+        version_key = self._save_version(row, data)
         self._files.update_content_metadata(row, sha256=sha, byte_size=len(data))
         self._store_files.delete_all_for_file(project_id, file_id)
         store_file = StoreFile(
@@ -433,17 +524,72 @@ class FileService:
             status="in_progress",
         )
         self._store_files.add(store_file)
-        self._session.commit()
+        self._changes.record(
+            project_id,
+            actor,
+            FileChange(
+                row.id,
+                row.filename,
+                action,
+                before_sha256=before_sha,
+                after_sha256=sha,
+                version_key=version_key,
+                suggestion=suggestion,
+            ),
+        )
+        # Last, so a database error leaves the current content untouched.
+        self._storage.put(row.storage_key, data, row.mime_type)
+        return StagedText(file=row, store_file=store_file)
 
-        self._queue.enqueue("ingest_job", {"store_file_id": str(store_file.id)})
-        return self._to_dto(row, [store_file])
+    def finish_editable_text(self, staged: StagedText) -> FileDTO:
+        """Queue processing for committed content."""
+        if staged.store_file is None:
+            return self.get(staged.file.project_id, staged.file.id)
+        self._queue.enqueue("ingest_job", {"store_file_id": str(staged.store_file.id)})
+        return self._to_dto(staged.file, [staged.store_file])
 
-    def delete(self, project_id: UUID, file_id: UUID) -> None:
-        row = self._files.get(project_id, file_id)
+    def _save_version(self, row: File, data: bytes) -> str:
+        """Store an immutable copy. The current content keeps its own key, so an
+        older app version still reads and writes files correctly."""
+        key = f"{row.project_id}/versions/{row.id}/{uuid4()}"
+        self._storage.put(key, data, row.mime_type)
+        return key
+
+    def _keep_unrecorded_content(self, row: File) -> None:
+        """Before overwriting content history does not have, save it uncredited.
+        Covers files from before history existed, and edits by an older version."""
+        latest = self._changes_repo.latest_version(row.project_id, row.id)
+        if latest is not None and latest.after_sha256 == row.sha256:
+            return
+        data = self._storage.get(row.storage_key)
+        self._changes.record(
+            row.project_id,
+            UNKNOWN_ACTOR,
+            FileChange(
+                row.id,
+                row.filename,
+                "baseline",
+                after_sha256=row.sha256,
+                version_key=self._save_version(row, data),
+            ),
+        )
+
+    def delete(self, project_id: UUID, file_id: UUID, *, actor: Actor) -> None:
+        """Delete the file and its saved versions. The record of who changed and
+        deleted it stays."""
+        row = self._files.lock(project_id, file_id)
         if row is None:
             raise FileNotFoundError(str(file_id))
         self._store_files.delete_all_for_file(project_id, file_id)
-        self._storage.delete(row.storage_key)
+        version_keys = self._changes_repo.version_keys(project_id, file_id)
+        self._changes_repo.clear_version_keys(project_id, file_id)
+        self._changes.record(
+            project_id,
+            actor,
+            FileChange(row.id, row.filename, "deleted", before_sha256=row.sha256),
+        )
+        for key in (*version_keys, row.storage_key):
+            self._storage.delete(key)
         self._files.delete(row)
         self._session.commit()
 

@@ -12,10 +12,12 @@ from api.dto import SuggestedUpdateDTO
 from api.schemas import SuggestedUpdateCreate, SuggestedUpdateStatusUpdate
 from api.services import FileConflictError, SuggestedUpdateNotFoundError
 from engine.dto import UserDTO
+from engine.services import Actor
 
 
 def test_create_suggested_update_routes_to_authorized_project() -> None:
     project_id = uuid4()
+    member = _member(project_id)
     file_id = uuid4()
     service = FakeSuggestedUpdateService(
         suggested_update=_suggested_update(project_id=project_id, file_id=file_id)
@@ -29,7 +31,7 @@ def test_create_suggested_update_routes_to_authorized_project() -> None:
             patch="--- a/x.md\n+++ b/x.md\n@@ -1 +1 @@\n-old\n+new\n",
             citations=[{"chunk_id": "chunk-1"}],
         ),
-        member=_member(project_id),
+        member=member,
         suggested_updates=service,
     )
 
@@ -43,6 +45,7 @@ def test_create_suggested_update_routes_to_authorized_project() -> None:
         "patch": "--- a/x.md\n+++ b/x.md\n@@ -1 +1 @@\n-old\n+new\n",
         "rationale": None,
         "citations": [{"chunk_id": "chunk-1"}],
+        "source_user_id": member.user.id,
     }
 
 
@@ -168,7 +171,9 @@ class FakeSuggestedUpdateService:
         *,
         project_id: UUID,
         suggested_update_id: UUID,
+        actor: Actor,
     ) -> SuggestedUpdateDTO:
+        assert actor.via == "web" and actor.user_id is not None
         self.apply_args = (project_id, suggested_update_id)
         if self.apply_error:
             raise self.apply_error
@@ -185,7 +190,9 @@ class FakeSuggestedUpdateService:
         project_id: UUID,
         suggested_update_id: UUID,
         status: str,
+        actor: Actor,
     ) -> SuggestedUpdateDTO:
+        assert actor.via == "web" and actor.user_id is not None
         self.status_args = (project_id, suggested_update_id, status)
         if self.status_error:
             raise self.status_error

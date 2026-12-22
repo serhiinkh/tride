@@ -25,6 +25,7 @@ from engine.models.oauth import (
 from engine.models.suggested_update import SuggestedUpdate, SuggestedUpdateStatus
 from engine.models.project import Project
 from engine.models.project_brief import ProjectBrief
+from engine.models.project_change import ProjectChange
 from engine.models.project_member import ProjectMember, ProjectRole
 from engine.models.store import Store
 from engine.models.store_file import StoreFile, StoreFileStatus
@@ -53,6 +54,7 @@ __all__ = [
     "SuggestedUpdateStatus",
     "Project",
     "ProjectBrief",
+    "ProjectChange",
     "ProjectMember",
     "ProjectRole",
     "Store",

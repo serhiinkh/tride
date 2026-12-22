@@ -38,6 +38,7 @@ from api.services import (
 from api.text_patch import PatchApplyError, apply_unified_diff
 from engine.config import get_settings
 from engine.db import get_sessionmaker
+from engine.services import Actor
 
 JsonObject = dict[str, Any]
 
@@ -491,6 +492,7 @@ def create_mcp_app() -> Starlette:
                 dto = SuggestedUpdateService(session).apply(
                     project_id=project_id,
                     suggested_update_id=requested_suggested_update_id,
+                    actor=_current_agent(token),
                 )
         except SuggestedUpdateNotFoundError as e:
             raise ValueError("suggested update not found for authorized project") from e
@@ -532,6 +534,7 @@ def create_mcp_app() -> Starlette:
                     project_id=project_id,
                     suggested_update_id=requested_suggested_update_id,
                     status="dismissed",
+                    actor=_current_agent(token),
                 )
         except SuggestedUpdateNotFoundError as e:
             raise ValueError("suggested update not found for authorized project") from e
@@ -615,6 +618,7 @@ def create_mcp_app() -> Starlette:
                     file_id=requested_file_id,
                     content=patched,
                     expected_sha256=expected_sha256,
+                    actor=_current_agent(token),
                 )
         except FileNotFoundError as e:
             raise ValueError("file not found for authorized project") from e
@@ -653,6 +657,14 @@ def _current_access_token() -> Any:
     if token is None:
         raise ValueError("OAuth token is missing")
     return token
+
+
+def _current_agent(token: Any) -> Actor:
+    """The client acting with a user's access. Not proof the user confirmed."""
+    user_id = getattr(token, "user_id", None)
+    if user_id is None:
+        raise ValueError("OAuth token is missing user binding")
+    return Actor.agent(user_id=user_id, client_id=token.client_id)
 
 
 def _require_scope(token: Any, scope: str) -> None:

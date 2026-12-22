@@ -1,0 +1,80 @@
+from uuid import UUID
+
+from sqlalchemy import func, select, update
+from sqlalchemy.orm import Session
+
+from engine.models import OAuthClient, Project, ProjectChange, User
+
+
+class ProjectChangeRepository:
+    def __init__(self, session: Session) -> None:
+        self._s = session
+
+    def next_number(self, project_id: UUID) -> int:
+        """Lock the project until commit and return its next change number.
+
+        The lock makes numbers visible in order, so a reader that has seen
+        number N never misses a lower one. `FOR NO KEY UPDATE` does not block
+        inserts that reference the project."""
+        self._s.execute(
+            select(Project.id).where(Project.id == project_id).with_for_update(key_share=True)
+        )
+        latest = self._s.execute(
+            select(func.max(ProjectChange.number)).where(ProjectChange.project_id == project_id)
+        ).scalar_one()
+        return (latest or 0) + 1
+
+    def add_all(self, changes: list[ProjectChange]) -> None:
+        self._s.add_all(changes)
+        self._s.flush()
+
+    def list_by_project(self, project_id: UUID) -> list[ProjectChange]:
+        return list(
+            self._s.execute(
+                select(ProjectChange)
+                .where(ProjectChange.project_id == project_id)
+                .order_by(ProjectChange.number)
+            ).scalars()
+        )
+
+    def latest_version(self, project_id: UUID, file_id: UUID) -> ProjectChange | None:
+        """The newest change of this file that has saved content."""
+        return self._s.execute(
+            select(ProjectChange)
+            .where(
+                ProjectChange.project_id == project_id,
+                ProjectChange.file_id == file_id,
+                ProjectChange.version_key.is_not(None),
+            )
+            .order_by(ProjectChange.number.desc())
+            .limit(1)
+        ).scalar_one_or_none()
+
+    def version_keys(self, project_id: UUID, file_id: UUID) -> list[str]:
+        return list(
+            self._s.execute(
+                select(ProjectChange.version_key).where(
+                    ProjectChange.project_id == project_id,
+                    ProjectChange.file_id == file_id,
+                    ProjectChange.version_key.is_not(None),
+                )
+            ).scalars()
+        )
+
+    def clear_version_keys(self, project_id: UUID, file_id: UUID) -> None:
+        self._s.execute(
+            update(ProjectChange)
+            .where(ProjectChange.project_id == project_id, ProjectChange.file_id == file_id)
+            .values(version_key=None)
+        )
+
+    def user_name(self, user_id: UUID | None) -> str | None:
+        user = self._s.get(User, user_id) if user_id is not None else None
+        return (user.name or "").strip() or None if user is not None else None
+
+    def client_name(self, client_id: str | None) -> str | None:
+        client = self._s.get(OAuthClient, client_id) if client_id is not None else None
+        if client is None:
+            return None
+        name = str((client.client_metadata or {}).get("client_name") or "").strip()
+        return name[:255] or None

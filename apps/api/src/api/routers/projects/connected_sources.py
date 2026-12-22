@@ -39,6 +39,7 @@ from engine.connectors.google_drive import GoogleDriveAPIError
 from engine.connectors.crypto import decrypt_text, encrypt_text
 from engine.repositories import ProjectMemberRepository
 from engine.services import (
+    Actor,
     ConnectedSourceDTO,
     ConnectedSourceItemNotFoundError,
     ConnectedSourceNotFoundError,
@@ -224,7 +225,7 @@ def ignore_connected_source_item(
             project_id=member.project_id,
             source_id=source_id,
             item_id=item_id,
-            ignored_by_user_id=member.user.id,
+            actor=Actor.web(member.user.id),
         )
     except (ConnectedSourceNotFoundError, ConnectedSourceItemNotFoundError):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "connected source item not found")
@@ -245,6 +246,7 @@ def restore_connected_source_item(
             project_id=member.project_id,
             source_id=source_id,
             item_id=item_id,
+            actor=Actor.web(member.user.id),
         )
     except (ConnectedSourceNotFoundError, ConnectedSourceItemNotFoundError):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "connected source item not found")
@@ -257,7 +259,7 @@ def disconnect_connected_source(
     sources: ConnectedSourceService = Depends(get_connected_source_service),
 ) -> None:
     try:
-        sources.disconnect(member.project_id, source_id)
+        sources.disconnect(member.project_id, source_id, actor=Actor.web(member.user.id))
     except ConnectedSourceNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "connected source not found")
 

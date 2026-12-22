@@ -11,6 +11,7 @@ from engine.repositories.document_metadata_repository import (
 )
 from engine.repositories.file_repository import FileRepository
 from engine.repositories.folder_repository import FolderRepository
+from engine.repositories.project_change_repository import ProjectChangeRepository
 from engine.repositories.project_member_repository import ProjectMemberRepository
 from engine.repositories.project_repository import ProjectRepository
 from engine.repositories.store_repository import StoreRepository
@@ -28,6 +29,7 @@ __all__ = [
     "DocumentMetadataRepository",
     "FileRepository",
     "FolderRepository",
+    "ProjectChangeRepository",
     "ProjectMemberRepository",
     "ProjectRepository",
     "StoreRepository",

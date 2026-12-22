@@ -10,6 +10,7 @@ import api.routers.projects.folders as folders_router
 from api.auth.membership import MemberContext, Role
 from api.services import FolderNotFoundError
 from engine.dto import FolderDTO, UserDTO
+from engine.services import Actor
 
 
 def test_archive_folder_returns_archived_folder() -> None:
@@ -70,14 +71,16 @@ class FakeFolderService:
         self.archive_args: tuple[UUID, UUID] | None = None
         self.restore_args: tuple[UUID, UUID] | None = None
 
-    def archive(self, *, project_id: UUID, folder_id: UUID) -> FolderDTO:
+    def archive(self, *, project_id: UUID, folder_id: UUID, actor: Actor) -> FolderDTO:
+        assert actor.via == "web" and actor.user_id is not None
         self.archive_args = (project_id, folder_id)
         if self.archive_error:
             raise self.archive_error
         assert self.folder is not None
         return self.folder
 
-    def restore(self, *, project_id: UUID, folder_id: UUID) -> FolderDTO:
+    def restore(self, *, project_id: UUID, folder_id: UUID, actor: Actor) -> FolderDTO:
+        assert actor.via == "web" and actor.user_id is not None
         self.restore_args = (project_id, folder_id)
         if self.restore_error:
             raise self.restore_error

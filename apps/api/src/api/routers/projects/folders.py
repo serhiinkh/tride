@@ -15,6 +15,7 @@ from api.services import (
     FolderService,
 )
 from engine.dto import FolderDTO
+from engine.services import Actor
 
 router = APIRouter(
     prefix="/v1/projects/{project_id}/folders",
@@ -72,7 +73,9 @@ def archive_folder(
     svc: FolderService = Depends(get_folder_service),
 ) -> FolderOut:
     try:
-        dto = svc.archive(project_id=ctx.project_id, folder_id=folder_id)
+        dto = svc.archive(
+            project_id=ctx.project_id, folder_id=folder_id, actor=Actor.web(ctx.user.id)
+        )
     except FolderNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "folder not found")
     return _to_out(dto)
@@ -85,7 +88,9 @@ def restore_folder(
     svc: FolderService = Depends(get_folder_service),
 ) -> FolderOut:
     try:
-        dto = svc.restore(project_id=ctx.project_id, folder_id=folder_id)
+        dto = svc.restore(
+            project_id=ctx.project_id, folder_id=folder_id, actor=Actor.web(ctx.user.id)
+        )
     except FolderNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "folder not found")
     return _to_out(dto)
@@ -98,7 +103,7 @@ def delete_folder(
     svc: FolderService = Depends(get_folder_service),
 ):
     try:
-        svc.delete(project_id=ctx.project_id, folder_id=folder_id)
+        svc.delete(project_id=ctx.project_id, folder_id=folder_id, actor=Actor.web(ctx.user.id))
     except FolderNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "folder not found")
 

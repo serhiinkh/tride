@@ -12,7 +12,7 @@ import httpx
 
 from engine.connectors.crypto import encrypt_text
 from engine.connectors.google_drive import GoogleDriveProvider
-from engine.services import ConnectedSourceService
+from engine.services import Actor, ConnectedSourceService
 
 
 class FakeProvider:
@@ -43,6 +43,7 @@ def _service(*, remaining: int, provider: FakeProvider, credentials: dict | None
         count_owned=lambda *, owner_user_id, provider: remaining,
     )
     service._items = SimpleNamespace(list_by_source=lambda source_id: [])
+    service._changes = SimpleNamespace(record=lambda project_id, actor, *changes: None)
     service._providers = {"google_drive": provider}
     return service, source, deleted
 
@@ -53,7 +54,7 @@ def test_last_source_revokes_access() -> None:
         remaining=0, provider=provider, credentials={"refresh_token": "r"}
     )
 
-    service.disconnect(uuid4(), source.id)
+    service.disconnect(uuid4(), source.id, actor=Actor.web(uuid4()))
 
     assert deleted == [source]
     assert provider.revoked == [{"refresh_token": "r"}]
@@ -65,7 +66,7 @@ def test_other_sources_keep_access() -> None:
         remaining=1, provider=provider, credentials={"refresh_token": "r"}
     )
 
-    service.disconnect(uuid4(), source.id)
+    service.disconnect(uuid4(), source.id, actor=Actor.web(uuid4()))
 
     assert deleted == [source]
     assert provider.revoked == []
@@ -78,7 +79,7 @@ def test_revocation_failure_does_not_block_disconnect() -> None:
             remaining=0, provider=provider, credentials={"refresh_token": "r"}
         )
 
-        service.disconnect(uuid4(), source.id)
+        service.disconnect(uuid4(), source.id, actor=Actor.web(uuid4()))
 
         assert deleted == [source]
 
@@ -87,7 +88,7 @@ def test_source_without_credentials_is_not_revoked() -> None:
     provider = FakeProvider()
     service, source, _ = _service(remaining=0, provider=provider, credentials=None)
 
-    service.disconnect(uuid4(), source.id)
+    service.disconnect(uuid4(), source.id, actor=Actor.web(uuid4()))
 
     assert provider.revoked == []
 

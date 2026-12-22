@@ -116,13 +116,34 @@ projects  ←─ project_members ─→  user_id
    │
    ├─→ folders             (Drive-like organization, archived/restored by subtree)
    ├─→ files               (uploaded or synced source files, deduped by sha256 within project)
-   └─→ suggested_updates   (agent-suggested file changes for user review)
+   ├─→ suggested_updates   (agent-suggested file changes for user review)
+   └─→ project_changes     (append-only record of who changed or decided what)
 ```
 
 Key invariants:
 - Each project has exactly one row in `stores` with `is_default = true` (enforced by partial unique index `uq_stores_project_default`). Created atomically by `ProjectService.create()`.
 - A `store_files` row owns its chunks (cascade delete). Attaching the same file twice creates two store_files rows with two independent chunk sets.
 - API URL surface uses `/v1/projects/{project_id}/...` — the store is implicit (default) but `?store_id=` is reserved as an optional override for the multi-store-per-project future.
+
+### Change history
+
+`project_changes` records every file change and suggestion decision. Rules:
+
+- Service methods that change a file or decide a suggestion take a required
+  `actor: Actor` (`engine/services/change_recorder.py`). Routes pass
+  `Actor.web(member.user.id)`, MCP tools `Actor.agent(...)`, Drive sync
+  `Actor.sync(...)`. A new write path must record its change too.
+- Record in the same transaction as the change, as late as possible.
+  `ChangeRecorder.record` locks the project's number sequence until commit, so
+  never call it before downloads or model calls.
+- `agent` means a client used a person's access. It is not proof that the person
+  confirmed, so never show it as their approval.
+- Never infer a missing name or reason, and never copy an email into history.
+  `reason` is the actor's own. The proposer's is `proposal_rationale`.
+- Editable text (`.md`, `.txt`) also saves each version under
+  `{project_id}/versions/{file_id}/`. The current content keeps its own storage
+  key. Deleting a file deletes its versions and keeps the record.
+- Folder create and rename, and file attribute edits, are not recorded.
 
 ## Auth flow
 

@@ -23,6 +23,28 @@ class FileRepository:
             stmt = stmt.where(File.archived_at.is_(None))
         return self._s.execute(stmt).scalar_one_or_none()
 
+    def lock(self, project_id: UUID, file_id: UUID) -> File | None:
+        """Read the current row and hold it until commit, so concurrent edits
+        and decisions on one file run one after another."""
+        return self._s.execute(
+            select(File)
+            .where(File.id == file_id, File.project_id == project_id)
+            .with_for_update(key_share=True)
+            .execution_options(populate_existing=True)
+        ).scalar_one_or_none()
+
+    def list_in_subtree(self, project_id: UUID, folder_path: str, *, archived: bool) -> list[File]:
+        archived_filter = File.archived_at.is_not(None) if archived else File.archived_at.is_(None)
+        return list(
+            self._s.execute(
+                select(File).where(
+                    File.project_id == project_id,
+                    File.folder_path.like(folder_path + "%"),
+                    archived_filter,
+                )
+            ).scalars()
+        )
+
     def get_by_id(self, file_id: UUID) -> File | None:
         """Project-agnostic lookup. Used by ingestion where the project was
         already enforced when the StoreFile was created."""
