@@ -82,6 +82,11 @@ _SYSTEM_PROMPT = (
     "- Be specific: name actual systems, tools, numbers, roles, "
     "technologies surfaced by the evidence. Generic answers are a "
     "failure.\n"
+    "- When the user asks for a diagram, flow, timeline or chart, draw it as a "
+    "fenced `mermaid` code block, which the app shows as a picture. Put labels "
+    'with punctuation in double quotes, like A["Review (Sam)"]. Draw only what '
+    "the evidence supports. Never put `[N]` markers inside the block. Cite the "
+    "facts in a short text next to it. Do not add diagrams nobody asked for.\n"
     "- If the evidence does not contain the answer, say so plainly "
     "in one or two sentences (no `[N]` markers). Don't invent.\n"
     "- If there is NO evidence section at all (chitchat / greeting), "

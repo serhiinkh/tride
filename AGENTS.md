@@ -166,8 +166,8 @@ lazily. Keep these rules when changing it:
 - Front matter is split off and edited in its own field (`lib/frontMatter.ts`),
   because Milkdown would turn it into a heading.
 - Never load images or other remote content from file text. Mermaid diagrams
-  (`lib/diagram.ts`) are shown as an SVG inside an `<img>`, which isolates them.
-  Do not insert that SVG into the page.
+  (`lib/diagram.ts`, also used in chat answers) are shown as an SVG inside an
+  `<img>`, which isolates them. Do not insert that SVG into the page.
 
 ## Auth flow
 

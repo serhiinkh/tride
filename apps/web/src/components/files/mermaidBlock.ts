@@ -85,9 +85,16 @@ class MermaidView implements NodeView {
     const current = ++this.renders;
     const source = this.node.textContent;
     const dark = document.documentElement.classList.contains("dark");
-    const image = source.trim() ? await renderDiagram(this.id, source, dark) : null;
+    const diagram = source.trim() ? await renderDiagram(this.id, source, dark) : null;
     if (current !== this.renders) return;
-    this.dom.classList.toggle("has-diagram", image !== null);
+    let image: HTMLImageElement | undefined;
+    if (diagram) {
+      image = new Image(diagram.width, diagram.height);
+      image.alt = "Diagram";
+      image.draggable = false;
+      image.src = diagram.src;
+    }
+    this.dom.classList.toggle("has-diagram", image !== undefined);
     this.diagram.replaceChildren(...(image ? [image] : []));
     this.message.textContent =
       image || !source.trim() ? "" : "This diagram cannot be drawn. Check its text.";
