@@ -32,7 +32,7 @@ jobs:
           python-version: "3.12"
           enable-cache: true
       - name: Install locked API and test dependencies
-        run: uv sync --frozen --package api --group dev
+        run: uv sync --frozen --package api --package worker --group dev
       - name: Lint Python
         run: uv run --no-sync ruff check .
       - name: Check Python formatting

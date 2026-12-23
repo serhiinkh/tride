@@ -285,9 +285,11 @@ class ConnectedSourceService:
         self._changes.record(project_id, actor, *changes)
         self._session.commit()
 
-    def enqueue_due_sources(self) -> int:
+    def enqueue_due_sources(self, *, include_failed: bool = False) -> int:
+        """`include_failed` also retries sources whose last sync failed. Leave it off
+        where the queue redelivers failed jobs, or retries pile up."""
         now = datetime.now(timezone.utc)
-        due = self._sources.list_due(now)
+        due = self._sources.list_due(now, include_failed=include_failed)
         for source in due:
             self._queue.enqueue(
                 "connected_source_sync_job", {"connected_source_id": str(source.id)}
