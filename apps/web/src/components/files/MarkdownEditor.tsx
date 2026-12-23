@@ -9,6 +9,7 @@ import { toolbar } from "@milkdown/crepe/feature/toolbar";
 import { imageSchema, remarkPreserveEmptyLinePlugin } from "@milkdown/kit/preset/commonmark";
 import { type Ref, useEffect, useImperativeHandle, useRef, useState } from "react";
 
+import { insertDiagram, mermaidEditing, mermaidView } from "@/components/files/mermaidBlock";
 import { readSettings, splitFrontMatter, writeSettings } from "@/lib/frontMatter";
 
 import "./MarkdownEditor.css";
@@ -91,14 +92,19 @@ export default function MarkdownEditor({
       ariaLabel: label,
     });
     editor
-      .addFeature(blockEdit)
+      .addFeature(blockEdit, {
+        buildMenu: (menu) =>
+          menu
+            .getGroup("advanced")
+            .addItem("diagram", { label: "Diagram", icon: "", onRun: insertDiagram }),
+      })
       .addFeature(cursor)
       .addFeature(linkTooltip)
       .addFeature(listItem)
       .addFeature(placeholder, { text: "Write something, or type / for options" })
       .addFeature(table)
       .addFeature(toolbar);
-    editor.editor.use(imageAsText);
+    editor.editor.use(imageAsText).use(mermaidView).use(mermaidEditing);
     // It saves empty lines as `<br />`.
     void editor.editor.remove(remarkPreserveEmptyLinePlugin);
     editor.on((listener) =>
