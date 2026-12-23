@@ -130,6 +130,12 @@ export function FileHistoryDialog({
   );
 }
 
+/** Nobody is asked why they edited a file by hand, so a missing reason says nothing. */
+function asksReason(change: ProjectChange): boolean {
+  if (change.action === "baseline") return false;
+  return change.reason !== null || change.action !== "edited" || change.via !== "web";
+}
+
 function ChangeSummary({ change }: { change: ProjectChange }) {
   const reason = changeReason(change);
   const time = (
@@ -199,7 +205,7 @@ function ChangeDetail({
       <div className="flex flex-wrap items-start justify-between gap-3 border-b px-4 py-3">
         <dl className="flex min-w-0 flex-1 flex-col gap-1 text-sm">
           {suggestion && <Fact label="Suggestion">{suggestion}</Fact>}
-          {change.action !== "baseline" && (
+          {asksReason(change) && (
             <Fact label="Reason">
               {changeReason(change) ?? <span className="text-muted-foreground">Not given</span>}
             </Fact>

@@ -60,6 +60,19 @@ Tags use sentence case and preserve common acronyms such as API and SQL.
 
 ## Editable Text Files
 
+Markdown files open formatted. Click anywhere and type, select text to format it,
+or type `/` to add a heading, list, table or code block. Use the **Markdown** tab
+to edit the raw text, with highlighting and search (`Cmd+F` or `Ctrl+F` while typing).
+Saving rewrites only the blocks you edited. Editing a table
+cell can realign that whole table.
+
+- Settings between `---` lines at the top of a file have their own box above the
+  text. Clearing the box removes them. To add settings to a file that has none, use
+  the **Markdown** tab.
+- Images are shown as text, because loading an image from a file can reveal that
+  you opened it.
+- Text files, and Markdown files longer than 100,000 characters, open as plain text.
+
 Direct-upload text and Markdown files can be updated through suggested updates. Binary formats such as PDF and DOCX are proposal-only: Tride can show the suggested change, but it cannot safely rewrite the original binary document.
 
 ## Change History
@@ -74,7 +87,8 @@ select **History** to see what each change added and removed. **Restore this
 version** saves the old text as a new version, so nothing is lost. If someone
 else changed the file in the meantime, Tride asks you to check their change first.
 
-When you save or restore, you can add a reason. It is optional, and Tride never fills it in.
+When you restore a version, you can add a reason. It is optional, and Tride never fills it in.
+Tride does not ask for a reason when you edit a file yourself.
 
 - History starts when this feature is installed. The first edit of an older file
   also saves its previous text.
