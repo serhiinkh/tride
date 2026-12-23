@@ -5,7 +5,8 @@ Tools are registered in `TOOL_SPECS` (the schemas the model sees) and
 `TOOL_HANDLERS` (callable implementations). The handler signature is
 `(ctx: ToolContext, args: dict) -> dict` — the agent looks up by name.
 
-All tools are read-only and project-scoped. Membership is enforced
+All tools here are read-only and project-scoped (`edit_tools.py` has the ones
+that prepare a file edit). Membership is enforced
 upstream by the chat router's dep, so we don't re-check here.
 """
 
@@ -54,6 +55,10 @@ class ToolContext:
     # False when the caller's model writes its own search phrases (the loop
     # engine), so search skips the extra rewrite request.
     rewrite_queries: bool = True
+    # The person asking. None switches off the tools that prepare edits.
+    user_id: UUID | None = None
+    # Files with a change already prepared in this answer.
+    proposed_file_ids: set[UUID] = field(default_factory=set)
 
 
 # --- Tool specs (sent to the model) ---

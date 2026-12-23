@@ -1259,6 +1259,52 @@
         "title": "FileOut",
         "type": "object"
       },
+      "FileProposalOut": {
+        "description": "A file change prepared in this answer.",
+        "properties": {
+          "file_id": {
+            "format": "uuid",
+            "title": "File Id",
+            "type": "string"
+          },
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "lines_added": {
+            "title": "Lines Added",
+            "type": "integer"
+          },
+          "lines_removed": {
+            "title": "Lines Removed",
+            "type": "integer"
+          },
+          "patch": {
+            "title": "Patch",
+            "type": "string"
+          },
+          "suggested_update_id": {
+            "format": "uuid",
+            "title": "Suggested Update Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "suggested_update_id",
+          "file_id",
+          "filename",
+          "title",
+          "lines_added",
+          "lines_removed",
+          "patch"
+        ],
+        "title": "FileProposalOut",
+        "type": "object"
+      },
       "FolderCreate": {
         "properties": {
           "name": {
@@ -2944,6 +2990,47 @@
         "title": "SuggestedUpdateOut",
         "type": "object"
       },
+      "SuggestedUpdateRefOut": {
+        "description": "A suggested update shown in an answer. Read its state from the suggested update.",
+        "properties": {
+          "file_id": {
+            "format": "uuid",
+            "title": "File Id",
+            "type": "string"
+          },
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "lines_added": {
+            "title": "Lines Added",
+            "type": "integer"
+          },
+          "lines_removed": {
+            "title": "Lines Removed",
+            "type": "integer"
+          },
+          "suggested_update_id": {
+            "format": "uuid",
+            "title": "Suggested Update Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "suggested_update_id",
+          "file_id",
+          "filename",
+          "title",
+          "lines_added",
+          "lines_removed"
+        ],
+        "title": "SuggestedUpdateRefOut",
+        "type": "object"
+      },
       "SuggestedUpdateStatusUpdate": {
         "properties": {
           "reason": {
@@ -3074,6 +3161,23 @@
               "$ref": "#/components/schemas/ToolResultItemOut"
             },
             "title": "Items",
+            "type": "array"
+          },
+          "proposal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileProposalOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "suggestions": {
+            "items": {
+              "$ref": "#/components/schemas/SuggestedUpdateRefOut"
+            },
+            "title": "Suggestions",
             "type": "array"
           },
           "total": {
@@ -7185,6 +7289,56 @@
       }
     },
     "/v1/projects/{project_id}/suggested-updates/{suggested_update_id}": {
+      "get": {
+        "operationId": "get_suggested_update_v1_projects__project_id__suggested_updates__suggested_update_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "suggested_update_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Suggested Update Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuggestedUpdateOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Suggested Update",
+        "tags": [
+          "suggested updates"
+        ]
+      },
       "patch": {
         "operationId": "update_suggested_update_status_v1_projects__project_id__suggested_updates__suggested_update_id__patch",
         "parameters": [

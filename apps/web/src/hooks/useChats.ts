@@ -22,6 +22,7 @@ import {
   type SendMessageInput,
   type ToolResult,
 } from "@/lib/api";
+import { suggestedUpdatesAllKey } from "@/hooks/useSuggestedUpdates";
 
 const chatsKey = (projectId: string) => ["projects", projectId, "chats"] as const;
 const chatKey = (projectId: string, chatId: string) =>
@@ -315,6 +316,9 @@ export function useStreamMessage(projectId: string, chatId: string) {
         } else if (ev.event === "assistant") {
           wasStopped = ev.data.status === "stopped";
           appendMessage(qc, projectId, targetChatId, ev.data);
+          if (ev.data.tool_events?.some((event) => event.result?.proposal)) {
+            qc.invalidateQueries({ queryKey: suggestedUpdatesAllKey(projectId) });
+          }
         } else if (ev.event === "error") {
           throw new ApiError(0, null, "Couldn't complete the answer.");
         }

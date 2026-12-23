@@ -67,6 +67,19 @@ def list_suggested_updates(
     return [_to_out(dto) for dto in rows]
 
 
+@router.get("/{suggested_update_id}", response_model=SuggestedUpdateOut)
+def get_suggested_update(
+    suggested_update_id: UUID,
+    member: MemberContext = Depends(require_project_member()),
+    suggested_updates: SuggestedUpdateService = Depends(get_suggested_update_service),
+) -> SuggestedUpdateOut:
+    try:
+        dto = suggested_updates.get(member.project_id, suggested_update_id)
+    except SuggestedUpdateNotFoundError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "suggested update not found")
+    return _to_out(dto)
+
+
 @router.patch("/{suggested_update_id}", response_model=SuggestedUpdateOut)
 def update_suggested_update_status(
     suggested_update_id: UUID,

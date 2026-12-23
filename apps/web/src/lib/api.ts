@@ -461,7 +461,23 @@ export type ToolResultItem = {
   source: Citation | null;
   source_truncated: boolean;
 };
-export type ToolResult = { items: ToolResultItem[]; total: number };
+/** A suggested update shown in an answer. Its state is on the suggested update. */
+export type SuggestedUpdateRef = {
+  suggested_update_id: string;
+  file_id: string;
+  filename: string;
+  title: string;
+  lines_added: number;
+  lines_removed: number;
+};
+export type ToolResult = {
+  items: ToolResultItem[];
+  total: number;
+  /** Prepared in this answer. */
+  proposal?: (SuggestedUpdateRef & { patch: string }) | null;
+  /** Open ones that already existed when the answer looked them up. */
+  suggestions?: SuggestedUpdateRef[];
+};
 
 export type ToolEvent = {
   /** Provider-assigned id (Gemini) or one synthesized by the agent. */
@@ -698,6 +714,8 @@ export const api = {
         `/v1/projects/${projectId}/suggested-updates${qstr ? `?${qstr}` : ""}`,
       );
     },
+    get: (projectId: string, suggestedUpdateId: string): Promise<SuggestedUpdate> =>
+      apiFetch(`/v1/projects/${projectId}/suggested-updates/${suggestedUpdateId}`),
     updateStatus: (
       projectId: string,
       suggestedUpdateId: string,

@@ -65,6 +65,7 @@ class GraphChatAgent:
         llm: LLMProvider | None = None,
         interrupted_answer: InterruptedAnswer | None = None,
         carried_citations: list[CitationDTO] | None = None,
+        user_id: UUID | None = None,
     ) -> None:
         # `llm` is accepted for signature parity with the monolithic
         # agent (it threaded a custom provider through for tests).
@@ -73,6 +74,7 @@ class GraphChatAgent:
         # signature so tests + chat_service don't have to change.
         self._project_id = project_id
         self._session = session
+        self._user_id = user_id
         self._history_lines = history_lines
         self._thinking = thinking
         self._interrupted_answer = interrupted_answer
@@ -100,7 +102,9 @@ class GraphChatAgent:
         # `configurable` is how per-request data (DB session) flows
         # through to nodes. RunnableConfig is the canonical mechanism;
         # nodes fetch via `config["configurable"]["session"]`.
-        config: dict[str, Any] = {"configurable": {"session": self._session}}
+        config: dict[str, Any] = {
+            "configurable": {"session": self._session, "user_id": self._user_id}
+        }
 
         # Track the running cumulative citation array across all nodes.
         # Each `citations` event we emit is the latest snapshot; the

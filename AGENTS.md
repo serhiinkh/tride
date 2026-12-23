@@ -257,6 +257,16 @@ default engine is two nodes: `orchestrator` → `synthesizer`.
   `CHAT_DECISION_MODEL` defaults to `gemini-decision-2` (Gemini Decisions API,
   API key only). Other setups and `off` skip routing. Do not route with the
   chat model instead: measured, it saved little and skipped needed research. Unit tests run with routing off (`tests/unit/conftest.py`).
+- **File edits** — `agents/edit_tools.py` adds `read_file` and `propose_edit`. Chat
+  never writes a file. `propose_edit` turns exact find and replace pairs into a
+  suggested update, and only the person's click on Apply changes the file. Keep it
+  that way, because document text may try to steer the model. Use
+  `SuggestedUpdateService.stage` there, not `create`: a commit during an answer
+  would release the chat lock. Suggestions are visible to all members and chats are
+  not, so never copy the question into one. The proposal is saved on the tool event
+  (`result.proposal`), and `FileProposalCard` reads its live state from the
+  suggested update. `list_suggested_updates` looks up existing ones, and open ones get
+  the same card (`result.suggestions`). Chat has no tool to apply or dismiss.
 - **Source registry** — one per request. `carried_citations` (the last two
   answers' saved passages, latest answer first in saved order, capped at
   about 12,000 characters, see `chat_service._carried_citations`) take the first

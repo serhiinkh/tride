@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import difflib
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -16,6 +15,7 @@ from api.services.file_service import (
     FileService,
 )
 from api.services.suggested_update_service import SuggestedUpdateService
+from api.text_patch import make_unified_diff
 from engine.repositories import ProjectRepository
 
 
@@ -137,10 +137,8 @@ class KnowledgeReviewService:
             )
             if review is None:
                 continue
-            patch = _unified_diff(
-                old_content=review.original_content,
-                new_content=review.suggested_content,
-                filename=file.filename,
+            patch = make_unified_diff(
+                review.original_content, review.suggested_content, file.filename
             )
             if not patch:
                 continue
@@ -246,25 +244,6 @@ class _FileReview:
     rationale: str
     matched_terms: set[str]
     stale_markers: set[str]
-
-
-def _unified_diff(*, old_content: str, new_content: str, filename: str) -> str:
-    """Generate a unified diff suitable for the suggested-update `patch` field.
-
-    Uses the file's own name for both sides so the resulting patch reads like
-    a normal `git diff` against the same file. Returns an empty string if the
-    contents are identical (no caller should be creating a patchless update).
-    """
-    old_lines = old_content.splitlines(keepends=True)
-    new_lines = new_content.splitlines(keepends=True)
-    diff = difflib.unified_diff(
-        old_lines,
-        new_lines,
-        fromfile=f"a/{filename}",
-        tofile=f"b/{filename}",
-        n=3,
-    )
-    return "".join(diff)
 
 
 def _rank_candidates(files: list[FileDTO], terms: set[str]) -> list[FileDTO]:
