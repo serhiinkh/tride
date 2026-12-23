@@ -32,6 +32,15 @@ class ProjectChangePageDTO(BaseModel):
     next_before_number: int | None = None
 
 
+class ProjectChangesSinceDTO(BaseModel):
+    """Oldest first."""
+
+    changes: list[ProjectChangeDTO]
+    # Pass as `since_number` next time.
+    next_since_number: int
+    has_more: bool
+
+
 class ProjectChangeContentDTO(BaseModel):
     before: str | None = None
     after: str

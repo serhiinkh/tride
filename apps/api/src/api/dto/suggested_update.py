@@ -23,3 +23,5 @@ class SuggestedUpdateDTO(BaseModel):
     created_at: datetime
     updated_at: datetime
     status_changed_at: datetime | None = None
+    # Why it was dismissed, if a reason was given. Set only when listing.
+    dismissal_reason: str | None = None

@@ -36,7 +36,17 @@ The MCP server exposes project-scoped tools.
   before chunk-level search.
 
 `list_suggested_updates`
-: Lists suggested updates for the authorized project.
+: Lists suggested updates for the authorized project. Dismissed ones include the
+  reason, if one was given.
+
+`list_changes`
+: Lists what changed in the project, who changed it and why, oldest first. The
+  reply ends with a number. Pass it as `since_number` next time to get only newer
+  changes. It can be narrowed to one file.
+
+`read_change`
+: Shows what one change added and removed. Works for edits to direct-upload text
+  and Markdown files.
 
 `run_knowledge_review`
 : Runs a user-initiated review after a project change and creates Suggested
@@ -49,7 +59,8 @@ The MCP server exposes project-scoped tools.
 `suggest_update`
 : Creates a reviewable suggested update for a target file. Use it for PDFs,
   Office documents, Google Drive files, and any case where direct editing is not
-  appropriate.
+  appropriate. The reply lists earlier suggestions for the same file that were
+  dismissed, and why.
 
 `apply_suggested_update`
 : Applies a user-confirmed suggested update when the client has write scope.
@@ -64,5 +75,12 @@ The MCP server exposes project-scoped tools.
 
 `apply_text_patch`
 : Applies a unified diff to editable direct-upload text or Markdown files with an optimistic SHA check.
+
+## Reasons
+
+`apply_suggested_update`, `dismiss_suggested_update` and `apply_text_patch` accept
+an optional `reason`. Project members see it as the reason of the person who
+controls the agent. Agents are told to pass on only what that person said, and to
+leave it out otherwise.
 
 Prefer suggested updates for normal agent workflows. Use direct patch tools only when the user intentionally grants write access and the file is editable.

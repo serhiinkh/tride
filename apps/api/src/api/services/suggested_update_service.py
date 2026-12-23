@@ -17,7 +17,7 @@ from api.services.file_service import (
 )
 from api.text_patch import PatchApplyError, apply_unified_diff
 from engine.models import SuggestedUpdate
-from engine.repositories import FileRepository
+from engine.repositories import FileRepository, ProjectChangeRepository
 from engine.services import Actor, ChangeRecorder, FileChange
 
 SuggestedUpdateStatus = Literal["open", "resolved", "dismissed"]
@@ -43,6 +43,7 @@ class SuggestedUpdateService:
         self._files = FileRepository(session)
         self._suggested_updates = SuggestedUpdateRepository(session)
         self._changes = ChangeRecorder(session)
+        self._history = ProjectChangeRepository(session)
 
     def create(
         self,
@@ -119,6 +120,7 @@ class SuggestedUpdateService:
         project_id: UUID,
         suggested_update_id: UUID,
         actor: Actor,
+        reason: str | None = None,
     ) -> SuggestedUpdateDTO:
         suggested_update = self._suggested_updates.lock(project_id, suggested_update_id)
         if suggested_update is None:
@@ -148,6 +150,7 @@ class SuggestedUpdateService:
             expected_sha256=suggested_update.target_file_sha256,
             actor=actor,
             suggestion=suggested_update,
+            reason=reason,
         )
         self._suggested_updates.set_status(
             suggested_update,
@@ -164,12 +167,23 @@ class SuggestedUpdateService:
         project_id: UUID,
         *,
         status: SuggestedUpdateStatus | None = None,
+        target_file_id: UUID | None = None,
+        limit: int | None = None,
     ) -> list[SuggestedUpdateDTO]:
         if status is not None and status not in SUGGESTED_UPDATE_STATUSES:
             raise SuggestedUpdateInvalidError("invalid suggested update status")
-        return [
+        rows = [
             SuggestedUpdateDTO.model_validate(row)
-            for row in self._suggested_updates.list_by_project(project_id, status=status)
+            for row in self._suggested_updates.list_by_project(
+                project_id, status=status, target_file_id=target_file_id, limit=limit
+            )
+        ]
+        reasons = self._history.dismissal_reasons(
+            project_id, [row.id for row in rows if row.status == "dismissed"]
+        )
+        return [
+            row.model_copy(update={"dismissal_reason": reasons.get(row.id)}) if reasons else row
+            for row in rows
         ]
 
     def set_status(

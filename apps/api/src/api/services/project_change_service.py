@@ -10,6 +10,7 @@ from api.dto import (
     ProjectChangeContentDTO,
     ProjectChangeDTO,
     ProjectChangePageDTO,
+    ProjectChangesSinceDTO,
 )
 from api.services.file_service import EditableTextDecodeError, FileService
 from engine.models import ProjectChange
@@ -48,6 +49,44 @@ class ProjectChangeService:
         return ProjectChangePageDTO(
             changes=[ProjectChangeDTO.model_validate(row) for row in page],
             next_before_number=page[-1].number if len(rows) > limit else None,
+        )
+
+    def since(
+        self,
+        project_id: UUID,
+        *,
+        since_number: int | None,
+        limit: int,
+        file_id: UUID | None = None,
+    ) -> ProjectChangesSinceDTO:
+        """Changes after `since_number`, oldest first. Without it, the newest ones.
+
+        The returned number covers everything up to it, so a caller that passes it
+        back never misses a change, even when filtering by file."""
+        # Read first: a change committed after this belongs to the next call.
+        latest = self._changes.latest_number(project_id)
+        if since_number is None:
+            rows = self._changes.list_recent(
+                project_id, limit=limit, file_id=file_id, before_number=latest + 1
+            )[::-1]
+            has_more = False
+        else:
+            rows = self._changes.list_between(
+                project_id,
+                after_number=since_number,
+                up_to_number=latest,
+                limit=limit + 1,
+                file_id=file_id,
+            )
+            has_more = len(rows) > limit
+            rows = rows[:limit]
+        return ProjectChangesSinceDTO(
+            # A baseline saves content that was already there. Nothing changed.
+            changes=[
+                ProjectChangeDTO.model_validate(row) for row in rows if row.action != "baseline"
+            ],
+            next_since_number=rows[-1].number if has_more else latest,
+            has_more=has_more,
         )
 
     def content(self, project_id: UUID, number: int) -> ProjectChangeContentDTO:
