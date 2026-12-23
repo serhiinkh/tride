@@ -81,3 +81,35 @@
   overflow-wrap: break-word;
   word-break: normal;
 }
+
+/* A drawn diagram hides its source until the cursor is in it. The source keeps
+   its place in the page, so the arrow keys can still reach it. */
+.mermaid-block {
+  margin: 0.75rem 0;
+}
+.markdown-editor .milkdown .mermaid-block.has-diagram:not(.is-editing) pre {
+  height: 0;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+}
+.mermaid-diagram {
+  cursor: pointer;
+  overflow-x: auto;
+}
+.mermaid-diagram img {
+  display: block;
+  height: auto;
+  margin: 0 auto;
+}
+.mermaid-block.is-editing .mermaid-diagram {
+  padding-top: 0.75rem;
+}
+.markdown-editor .mermaid-message {
+  padding-top: 0.25rem;
+  color: hsl(var(--muted-foreground));
+  font-size: 0.8em;
+}
+.mermaid-message:empty {
+  display: none;
+}
