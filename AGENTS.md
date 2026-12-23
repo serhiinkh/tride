@@ -163,8 +163,8 @@ lazily. Keep these rules when changing it:
 - The raw text view is `TextEditor.tsx` (CodeMirror), also lazy and used for `.txt`.
 - `preserveSource` must stay on. Without it every save reformats the whole file,
   which clutters history and breaks open suggestions.
-- Front matter is split off before editing (`lib/frontMatter.ts`), because Milkdown
-  would turn it into a heading.
+- Front matter is split off and edited in its own field (`lib/frontMatter.ts`),
+  because Milkdown would turn it into a heading.
 - Never load images or other remote content from file text.
 
 ## Auth flow

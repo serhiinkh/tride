@@ -9,7 +9,7 @@ import { toolbar } from "@milkdown/crepe/feature/toolbar";
 import { imageSchema, remarkPreserveEmptyLinePlugin } from "@milkdown/kit/preset/commonmark";
 import { type Ref, useEffect, useImperativeHandle, useRef, useState } from "react";
 
-import { splitFrontMatter } from "@/lib/frontMatter";
+import { readSettings, splitFrontMatter, writeSettings } from "@/lib/frontMatter";
 
 import "./MarkdownEditor.css";
 
@@ -67,11 +67,20 @@ export default function MarkdownEditor({
 }: Props) {
   const root = useRef<HTMLDivElement>(null);
   const [[frontMatter, body]] = useState(() => splitFrontMatter(initialMarkdown));
-  const read = useRef(() => initialMarkdown);
+  const [settings, setSettings] = useState(() => readSettings(frontMatter));
+  const currentFrontMatter = useRef(frontMatter);
+  const readBody = useRef(() => body);
+  const read = () => currentFrontMatter.current + readBody.current();
   const callbacks = useRef({ onChange, onError });
   callbacks.current = { onChange, onError };
 
-  useImperativeHandle(ref, () => ({ read: () => read.current() }), []);
+  useImperativeHandle(ref, () => ({ read }), []);
+
+  const editSettings = (value: string) => {
+    setSettings(value);
+    currentFrontMatter.current = writeSettings(frontMatter, value);
+    onChange(read());
+  };
 
   useEffect(() => {
     let closed = false;
@@ -94,12 +103,12 @@ export default function MarkdownEditor({
     void editor.editor.remove(remarkPreserveEmptyLinePlugin);
     editor.on((listener) =>
       listener.markdownUpdated((_ctx, markdown) => {
-        if (!closed) callbacks.current.onChange(frontMatter + markdown);
+        if (!closed) callbacks.current.onChange(currentFrontMatter.current + markdown);
       }),
     );
     const created = editor.create().then(
       () => {
-        if (!closed) read.current = () => frontMatter + editor.getMarkdown();
+        if (!closed) readBody.current = () => editor.getMarkdown();
       },
       () => {
         if (!closed) callbacks.current.onError();
@@ -109,14 +118,23 @@ export default function MarkdownEditor({
       closed = true;
       void created.then(() => editor.destroy());
     };
-  }, [body, frontMatter, label]);
+  }, [body, label]);
 
   return (
     <div className="markdown-editor rounded-md border bg-card shadow-xs focus-within:border-muted-foreground/50">
       {frontMatter && (
-        <div className="border-b px-4 py-3 text-xs text-muted-foreground">
-          <pre className="overflow-x-auto font-mono">{frontMatter.trim()}</pre>
-          <p className="mt-2">Switch to Markdown to edit these settings.</p>
+        <div className="border-b px-4 py-3 font-mono text-xs leading-5 text-muted-foreground">
+          <div aria-hidden>---</div>
+          <textarea
+            value={settings}
+            onChange={(event) => editSettings(event.target.value)}
+            rows={settings.split("\n").length}
+            wrap="off"
+            spellCheck={false}
+            aria-label="File settings"
+            className="scrollbar-thin block w-full resize-none overflow-y-hidden bg-transparent text-foreground outline-hidden"
+          />
+          <div aria-hidden>---</div>
         </div>
       )}
       <div ref={root} />
