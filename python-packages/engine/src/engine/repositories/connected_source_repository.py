@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from engine.models import ConnectedSource, ConnectedSourceItem
 
-# A paused source is skipped by the scheduler (`list_due` only picks "active").
+# A paused source is skipped by the scheduler (see `list_due`).
 PAUSED_STATUS = "paused"
 OWNER_LEFT_REASON = (
     "Paused because the person who connected this source left the project. "
@@ -59,12 +59,13 @@ class ConnectedSourceRepository:
             )
         ).scalar_one()
 
-    def list_due(self, now: datetime) -> list[ConnectedSource]:
+    def list_due(self, now: datetime, *, include_failed: bool = False) -> list[ConnectedSource]:
+        statuses = ["active", "error"] if include_failed else ["active"]
         return list(
             self._s.execute(
                 select(ConnectedSource)
                 .where(
-                    ConnectedSource.status == "active",
+                    ConnectedSource.status.in_(statuses),
                     ConnectedSource.next_sync_at.is_not(None),
                     ConnectedSource.next_sync_at <= now,
                 )

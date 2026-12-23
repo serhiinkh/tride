@@ -76,9 +76,11 @@ def connected_source_sync_job(payload: dict[str, Any]) -> None:
 
 
 @register("connected_sources_due_job")
-def connected_sources_due_job(_: dict[str, Any]) -> None:
+def connected_sources_due_job(payload: dict[str, Any]) -> None:
     from engine.services import ConnectedSourceService  # lazy: see module docstring
 
     sessionmaker = get_sessionmaker()
     with sessionmaker() as session:
-        ConnectedSourceService(session).enqueue_due_sources()
+        ConnectedSourceService(session).enqueue_due_sources(
+            include_failed=payload.get("include_failed") is True
+        )
