@@ -1,7 +1,8 @@
-import { Children, cloneElement, isValidElement, type ReactNode } from "react";
-import ReactMarkdown from "react-markdown";
+import { Children, cloneElement, createContext, isValidElement, type ReactNode, useContext, useMemo } from "react";
+import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
+import { MarkdownPre } from "@/components/chat/MarkdownPre";
 import { type Citation } from "@/lib/api";
 import { splitCitationText, uniqueCitationRefs } from "@/lib/citations";
 import { cn } from "@/lib/utils";
@@ -18,6 +19,59 @@ type Props = {
   onCiteClick?: (index: number) => void;
 };
 
+type Cited = Pick<Props, "citations" | "onCiteClick">;
+
+const CitationContext = createContext<Cited>({ citations: [] });
+
+/** Text with its `[N]` markers turned into badges. Works on the React tree, not the
+ *  Markdown source, so badges survive inside lists, bold and so on. */
+function WithBadges({ children }: { children?: ReactNode }) {
+  return withBadges(children, useContext(CitationContext));
+}
+
+function withBadges(children: ReactNode, cited: Cited): ReactNode {
+  if (cited.citations.length === 0) return children;
+  return Children.map(children, (child) => {
+    if (typeof child === "string") {
+      return splitCitations(child, cited.citations, cited.onCiteClick);
+    }
+    if (isValidElement<{ children?: ReactNode }>(child)) {
+      // `[1]` in code is code, not a citation. Nested blocks such as a list
+      // in a list add their own badges.
+      if (child.type === "code" || typeof child.type === "function") return child;
+      if (child.props.children !== undefined) {
+        return cloneElement(child, undefined, withBadges(child.props.children, cited));
+      }
+    }
+    return child;
+  });
+}
+
+/** Defined once. Components created during render would be new ones on every
+ *  streamed word, and React would rebuild everything inside them.
+ *
+ *  `node` is react-markdown's own and must not reach the DOM. */
+const COMPONENTS: Components = {
+  pre: MarkdownPre,
+  p: ({ children, node: _node, ...props }) => <p {...props}><WithBadges>{children}</WithBadges></p>,
+  li: ({ children, node: _node, ...props }) => <li {...props}><WithBadges>{children}</WithBadges></li>,
+  h1: ({ children, node: _node, ...props }) => <h1 {...props}><WithBadges>{children}</WithBadges></h1>,
+  h2: ({ children, node: _node, ...props }) => <h2 {...props}><WithBadges>{children}</WithBadges></h2>,
+  h3: ({ children, node: _node, ...props }) => <h3 {...props}><WithBadges>{children}</WithBadges></h3>,
+  h4: ({ children, node: _node, ...props }) => <h4 {...props}><WithBadges>{children}</WithBadges></h4>,
+  // Never load images from model output. Answers are shaped by document text, so a
+  // prompt-injected document could otherwise smuggle data out in an image URL that
+  // loads on render.
+  img: ({ alt }) => (alt ? <span>[image: {alt}]</span> : null),
+  // Links only open on click. Keep them out of this tab and strip the referrer so
+  // the destination never learns the chat URL.
+  a: ({ children, node: _node, ...props }) => (
+    <a {...props} target="_blank" rel="noopener noreferrer nofollow" referrerPolicy="no-referrer">
+      {children}
+    </a>
+  ),
+};
+
 /**
  * Markdown body used for assistant messages, the streaming bubble, and
  * the agent's thought pills. Renders standard markdown via remark-gfm
@@ -30,72 +84,20 @@ type Props = {
  * MessageBubble would otherwise cycle).
  */
 export function AssistantMarkdown({ content, citations, onCiteClick, variant = "answer" }: Props) {
-  // Recursively walk react-markdown's children, finding string nodes and
-  // splicing in citation badges where `[N]` patterns appear. Doing this
-  // at the React-tree level (not the markdown source level) lets badges
-  // survive remark's parsing — including inside lists, bold, etc.
-  const transform = (children: ReactNode): ReactNode => {
-    if (citations.length === 0) return children;
-    return Children.map(children, (child) => {
-      if (typeof child === "string") {
-        return splitCitations(child, citations, onCiteClick);
-      }
-      if (isValidElement<{ children?: ReactNode }>(child)) {
-        const props = child.props;
-        if (props.children !== undefined) {
-          return cloneElement(child, undefined, transform(props.children));
-        }
-      }
-      return child;
-    });
-  };
+  const cited = useMemo(() => ({ citations, onCiteClick }), [citations, onCiteClick]);
 
   return (
     <div className={cn(
-      "prose max-w-none prose-li:my-0.5 prose-pre:my-2 prose-code:before:hidden prose-code:after:hidden first:[&>:first-child]:mt-0 last:[&>:last-child]:mb-0",
+      "prose max-w-none prose-li:my-0.5 prose-pre:my-2 prose-pre:bg-muted prose-pre:text-foreground prose-code:before:hidden prose-code:after:hidden first:[&>:first-child]:mt-0 last:[&>:last-child]:mb-0",
       variant === "activity"
         ? "prose-sm text-[13px] leading-5 text-muted-foreground prose-p:my-1.5 prose-ul:my-1.5 prose-ol:my-1.5 prose-headings:mb-1 prose-headings:mt-3 prose-headings:text-[13px] prose-headings:font-medium prose-headings:leading-5 prose-headings:text-muted-foreground prose-strong:font-medium prose-strong:text-muted-foreground prose-em:text-muted-foreground prose-code:text-muted-foreground prose-blockquote:text-muted-foreground"
-        : "prose-base px-1 py-1 text-foreground prose-p:my-2 prose-ul:my-2 prose-ol:my-2 prose-headings:my-2 prose-strong:text-foreground prose-headings:text-foreground prose-em:text-foreground prose-code:text-foreground prose-blockquote:text-foreground",
+        : "prose-base px-1 py-1 text-foreground prose-p:my-2 prose-ul:my-2 prose-ol:my-2 prose-headings:my-2 prose-a:text-foreground prose-strong:text-foreground prose-headings:text-foreground prose-em:text-foreground prose-code:text-foreground prose-blockquote:text-foreground",
     )}>
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
-        components={{
-          // Strip `node` from rest props — react-markdown passes its
-          // internal AST node through, and React would otherwise forward
-          // it to the DOM as `node="[object Object]"`.
-          p: ({ children, node: _node, ...props }) => (
-            <p {...props}>{transform(children)}</p>
-          ),
-          li: ({ children, node: _node, ...props }) => (
-            <li {...props}>{transform(children)}</li>
-          ),
-          h1: ({ children, node: _node, ...props }) => (
-            <h1 {...props}>{transform(children)}</h1>
-          ),
-          h2: ({ children, node: _node, ...props }) => (
-            <h2 {...props}>{transform(children)}</h2>
-          ),
-          h3: ({ children, node: _node, ...props }) => (
-            <h3 {...props}>{transform(children)}</h3>
-          ),
-          h4: ({ children, node: _node, ...props }) => (
-            <h4 {...props}>{transform(children)}</h4>
-          ),
-          // Never load images from model output. Answers are shaped by
-          // document text, so a prompt-injected document could otherwise
-          // smuggle data out in an image URL that loads on render.
-          img: ({ alt }) => (alt ? <span>[image: {alt}]</span> : null),
-          // Links only open on click. Keep them out of this tab and strip the
-          // referrer so the destination never learns the chat URL.
-          a: ({ children, node: _node, ...props }) => (
-            <a {...props} target="_blank" rel="noopener noreferrer nofollow" referrerPolicy="no-referrer">
-              {children}
-            </a>
-          ),
-        }}
-      >
-        {content}
-      </ReactMarkdown>
+      <CitationContext.Provider value={cited}>
+        <ReactMarkdown remarkPlugins={[remarkGfm]} components={COMPONENTS}>
+          {content}
+        </ReactMarkdown>
+      </CitationContext.Provider>
     </div>
   );
 }
