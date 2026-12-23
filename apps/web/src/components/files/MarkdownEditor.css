@@ -68,3 +68,16 @@
 .markdown-editor .milkdown-slash-menu .menu-groups li svg {
   display: none;
 }
+
+.markdown-editor .milkdown .ProseMirror pre {
+  margin: 0.5rem 0;
+}
+
+/* Size columns by their text, so a narrow column does not split words. */
+.markdown-editor .milkdown .ProseMirror table {
+  table-layout: auto;
+}
+.markdown-editor .milkdown .ProseMirror :is(th, td) {
+  overflow-wrap: break-word;
+  word-break: normal;
+}
