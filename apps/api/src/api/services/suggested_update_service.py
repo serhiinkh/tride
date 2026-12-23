@@ -58,6 +58,36 @@ class SuggestedUpdateService:
         source_client_id: str | None = None,
         source_user_id: UUID | None = None,
     ) -> SuggestedUpdateDTO:
+        suggested_update = self.stage(
+            project_id=project_id,
+            target_file_id=target_file_id,
+            title=title,
+            problem=problem,
+            patch=patch,
+            rationale=rationale,
+            citations=citations,
+            source_client_id=source_client_id,
+            source_user_id=source_user_id,
+        )
+        self._session.commit()
+        self._session.refresh(suggested_update)
+        return SuggestedUpdateDTO.model_validate(suggested_update)
+
+    def stage(
+        self,
+        *,
+        project_id: UUID,
+        target_file_id: UUID,
+        title: str,
+        problem: str,
+        patch: str,
+        rationale: str | None = None,
+        citations: list[dict[str, Any]] | None = None,
+        source_client_id: str | None = None,
+        source_user_id: UUID | None = None,
+    ) -> SuggestedUpdate:
+        """Check and add a suggestion without committing. Chat saves it together
+        with the answer, whose transaction also holds the chat's lock."""
         file_row = self._files.get(project_id, target_file_id)
         if file_row is None:
             raise SuggestedUpdateNotFoundError(str(target_file_id))
@@ -110,9 +140,7 @@ class SuggestedUpdateService:
             updated_at=now,
         )
         self._suggested_updates.add(suggested_update)
-        self._session.commit()
-        self._session.refresh(suggested_update)
-        return SuggestedUpdateDTO.model_validate(suggested_update)
+        return suggested_update
 
     def apply(
         self,
@@ -161,6 +189,12 @@ class SuggestedUpdateService:
         files.finish_editable_text(staged)
         self._session.refresh(suggested_update)
         return SuggestedUpdateDTO.model_validate(suggested_update)
+
+    def get(self, project_id: UUID, suggested_update_id: UUID) -> SuggestedUpdateDTO:
+        row = self._suggested_updates.get(project_id, suggested_update_id)
+        if row is None:
+            raise SuggestedUpdateNotFoundError(str(suggested_update_id))
+        return SuggestedUpdateDTO.model_validate(row)
 
     def list(
         self,

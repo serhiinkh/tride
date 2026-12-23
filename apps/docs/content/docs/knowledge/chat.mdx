@@ -31,6 +31,40 @@ Ask for a flow, a timeline or a chart, and the answer can include a
 [Mermaid](https://mermaid.js.org) diagram. Select **Show text** below it to see or
 copy its source. If a diagram cannot be drawn, its text is shown instead.
 
+## Change a File
+
+Ask for a change to a Markdown or text file, for example:
+
+```text
+Move the launch in the project plan to 8 May.
+```
+
+The answer shows a card with the exact change. Nothing is saved until you select
+**Apply**. Select **Dismiss** to drop it. History shows an applied change under your
+name.
+
+- The change also appears in [Suggested updates](/docs/workspace/suggested-updates),
+  where all project members can see and decide it. Your chat stays private.
+- If the file changes before you apply, ask again for a new version.
+- To adjust a change, dismiss it and say what should be different.
+- Only `.md` and `.txt` files uploaded or created in Tride can be changed, not PDFs
+  or synced files. Chat cannot create, rename or delete files.
+
+## Review Suggested Updates
+
+Ask about changes that already wait for a decision, for example:
+
+```text
+Do I have any suggested changes?
+```
+
+The answer lists them and shows a card for each open one, up to the 20 newest. Select
+**Show change** to see its diff, then **Apply** or **Dismiss**. You can also ask what a
+change does, why it was suggested or why an earlier one was dismissed.
+
+Chat never applies or dismisses a change itself. To revise one, say what should be
+different. Chat prepares a new version, and you can dismiss the old one.
+
 ## Follow Progress
 
 While Tride answers, a short status shows what it is doing. Expand it to see the
@@ -92,4 +126,4 @@ Use chat for:
 - Summarizing a focused source set.
 - Checking whether a topic is documented.
 
-Use suggested updates when the answer implies a file should change.
+- Preparing a small change to a file.

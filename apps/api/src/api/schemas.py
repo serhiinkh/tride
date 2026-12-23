@@ -244,9 +244,28 @@ class ToolResultItemOut(BaseModel):
     source_truncated: bool = False
 
 
+class SuggestedUpdateRefOut(BaseModel):
+    """A suggested update shown in an answer. Read its state from the suggested update."""
+
+    suggested_update_id: UUID
+    file_id: UUID
+    filename: str
+    title: str
+    lines_added: int
+    lines_removed: int
+
+
+class FileProposalOut(SuggestedUpdateRefOut):
+    """A file change prepared in this answer."""
+
+    patch: str
+
+
 class ToolResultOut(BaseModel):
     items: list[ToolResultItemOut] = Field(default_factory=list)
     total: int = Field(default=0, ge=0)
+    proposal: FileProposalOut | None = None
+    suggestions: list[SuggestedUpdateRefOut] = Field(default_factory=list)
 
 
 class ToolEventOut(BaseModel):

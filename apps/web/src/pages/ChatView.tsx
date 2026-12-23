@@ -145,6 +145,7 @@ export function ChatView() {
           />
         ) : (
           <MessageList
+            projectId={projectId}
             messages={chat.data?.messages ?? []}
             failure={stream.failure ?? (startFailure ? { ...startFailure, creating: true } : null)}
             onRetry={() => void onRetry()}

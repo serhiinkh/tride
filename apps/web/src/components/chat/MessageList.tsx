@@ -6,6 +6,7 @@ import { type StreamingToolEvent } from "@/hooks/useChats";
 import { type ChatMessage, type Citation } from "@/lib/api";
 
 type Props = {
+  projectId: string;
   messages: ChatMessage[];
   failure?: { content: string; requestId?: string; creating?: boolean } | null;
   onRetry?: () => void;
@@ -36,6 +37,7 @@ type Props = {
 };
 
 export function MessageList({
+  projectId,
   messages,
   failure,
   onRetry,
@@ -77,6 +79,7 @@ export function MessageList({
         {messages.map((m) => (
           <MessageBubble
             key={m.id}
+            projectId={projectId}
             message={m}
             onCiteClick={onCiteClick ? (i) => onCiteClick(m, i) : undefined}
             onSourceClick={onSourceClick}

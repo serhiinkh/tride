@@ -36,6 +36,7 @@ _TITLE_MAX = 255
 # Conversation context window: number of prior messages to include in the LLM
 # prompt. Keeps token usage bounded for long chats.
 _HISTORY_WINDOW = 10
+_HISTORY_PATCH_CHARS = 3_000
 # Number of recent messages fed to the query rewriter so it can resolve
 # follow-ups like "tell me more about that". Smaller than _HISTORY_WINDOW
 # because the rewriter's prompt should stay tight.
@@ -284,6 +285,7 @@ class ChatService:
             thinking=(mode == "thinking"),
             interrupted_answer=_interrupted_answer(prior),
             carried_citations=_carried_citations(prior),
+            user_id=requester_user_id,
         )
         prior_llm = _to_llm_messages(prior)
 
@@ -446,8 +448,26 @@ def _run_with_cancellation(agent, prior, content, cancellation):
 
 def _history_content(message: ChatMessage) -> str:
     content = message.content or ""
-    if message.role == "assistant" and getattr(message, "status", None) == "stopped":
-        return "[The user stopped this response. It is incomplete.]\n" + content
+    if message.role != "assistant":
+        return content
+    if getattr(message, "status", None) == "stopped":
+        content = "[The user stopped this response. It is incomplete.]\n" + content
+    # So "make it shorter" can refer to a change the last answer prepared.
+    for event in getattr(message, "tool_events", None) or []:
+        result = event.get("result") or {}
+        proposal = result.get("proposal")
+        if proposal:
+            patch = proposal["patch"][:_HISTORY_PATCH_CHARS]
+            content += (
+                f"\n\n[Prepared a change to {proposal['filename']}. The user decides "
+                f"whether to apply it, so read the file for its current text.]\n{patch}"
+            )
+        if shown := result.get("suggestions"):
+            titles = "\n".join(f"- {s['filename']}: {s['title']}" for s in shown)
+            content += (
+                "\n\n[Showed these open suggested updates. Look them up again for their "
+                f"current state.]\n{titles}"
+            )
     return content
 
 

@@ -35,6 +35,12 @@ from langgraph.types import StreamWriter
 from sqlalchemy.orm import Session
 
 from api.agents.chat_tools import TOOL_HANDLERS, ToolContext
+from api.agents.edit_tools import (
+    EDIT_TOOL_HANDLERS,
+    LIST_SUGGESTIONS_TOOL,
+    PROPOSE_EDIT_TOOL,
+    READ_FILE_TOOL,
+)
 from api.agents.graph.tool_results import build_tool_result, file_chunk_hits
 from api.folder_paths import display_path_for_folder_id
 from engine.providers.cancellation import check_cancelled
@@ -49,6 +55,7 @@ def make_context(
     project_id: UUID,
     session: Session,
     history_lines: list[str],
+    user_id: UUID | None = None,
 ) -> ToolContext:
     """Build a fresh ToolContext for one turn. Citations accumulate on
     the context as `search` is called — the runner reads them at the end
@@ -57,6 +64,7 @@ def make_context(
         project_id=project_id,
         session=session,
         history_lines=history_lines,
+        user_id=user_id,
     )
 
 
@@ -94,7 +102,7 @@ def run_tool_with_sources(
 
     check_cancelled()
     citation_start = len(ctx.citations)
-    handler = TOOL_HANDLERS.get(name)
+    handler = TOOL_HANDLERS.get(name) or EDIT_TOOL_HANDLERS.get(name)
     if handler is None:
         result: dict[str, Any] = {"error": f"unknown tool: {name}"}
     else:
@@ -104,7 +112,10 @@ def run_tool_with_sources(
             log.exception("graph: tool %s failed", name)
             result = {"error": str(e)}
 
-    check_cancelled()
+    # A prepared edit is already stored. Report it before stopping, or the stopped
+    # answer would save a suggestion it never shows.
+    if name != PROPOSE_EDIT_TOOL:
+        check_cancelled()
     live = build_citations(ctx.session, ctx.citations) if name == "search" and ctx.citations else []
     sources = live[citation_start:]
     if name == "get_file_chunks" and "error" not in result:
@@ -182,6 +193,12 @@ def _summarize(name: str, result: dict[str, Any]) -> str:
         return f"{n} folders, {root} root files"
     if name == "list_files":
         return f"{result.get('count', 0)} files"
+    if name == READ_FILE_TOOL:
+        return f"read {result['filename']}"
+    if name == PROPOSE_EDIT_TOOL:
+        return f"prepared a change to {result['filename']}"
+    if name == LIST_SUGGESTIONS_TOOL:
+        return f"{result['total']} suggested updates"
     if name == "get_file_chunks":
         return f"{len(result.get('chunks', []))} chunks"
     return "ok"

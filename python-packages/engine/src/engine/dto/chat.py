@@ -29,9 +29,28 @@ class ToolResultItemDTO(BaseModel):
     source_truncated: bool = False
 
 
+class SuggestedUpdateRefDTO(BaseModel):
+    """A suggested update shown in an answer. Read its state from the suggested update."""
+
+    suggested_update_id: UUID
+    file_id: UUID
+    filename: str
+    title: str
+    lines_added: int
+    lines_removed: int
+
+
+class FileProposalDTO(SuggestedUpdateRefDTO):
+    """A file change prepared in this answer."""
+
+    patch: str
+
+
 class ToolResultDTO(BaseModel):
     items: list[ToolResultItemDTO] = Field(default_factory=list)
     total: int = Field(default=0, ge=0)
+    proposal: FileProposalDTO | None = None
+    suggestions: list[SuggestedUpdateRefDTO] = Field(default_factory=list)
 
 
 class ToolEventDTO(BaseModel):

@@ -2,14 +2,17 @@ import { Pencil } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { AssistantMarkdown } from "@/components/chat/AssistantMarkdown";
+import { FileProposalCard } from "@/components/chat/FileProposalCard";
 import {
   ToolCallStrip,
   type ToolStripItem,
 } from "@/components/chat/ToolCallStrip";
 import { Button } from "@/components/ui/button";
 import { type ChatMessage, type Citation } from "@/lib/api";
+import { suggestedChanges } from "@/lib/suggestedChanges";
 
 type Props = {
+  projectId: string;
   message: ChatMessage;
   /** Called when the user clicks an inline numbered citation badge.
    *  Index is 0-based into `message.citations`. */
@@ -21,7 +24,7 @@ type Props = {
   onEdit?: (messageId: string, newContent: string) => void;
 };
 
-export function MessageBubble({ message, onCiteClick, onSourceClick, onEdit }: Props) {
+export function MessageBubble({ projectId, message, onCiteClick, onSourceClick, onEdit }: Props) {
   const isUser = message.role === "user";
   const citations = message.citations ?? [];
   const [editing, setEditing] = useState(false);
@@ -55,6 +58,7 @@ export function MessageBubble({ message, onCiteClick, onSourceClick, onEdit }: P
   }
 
   if (!isUser) {
+    const changes = suggestedChanges(message.tool_events ?? []);
     return (
       <div className="flex flex-col gap-2">
         {(toolEvents.length > 0 || message.status === "stopped") && <ToolCallStrip items={toolEvents} isStopped={message.status === "stopped"} files={citations} onSourceClick={onSourceClick} />}
@@ -63,6 +67,15 @@ export function MessageBubble({ message, onCiteClick, onSourceClick, onEdit }: P
           citations={citations}
           onCiteClick={onCiteClick}
         />
+        {/* Only on saved answers. The suggestion is stored together with the answer. */}
+        {changes.map((change) => (
+          <FileProposalCard
+            key={change.suggested_update_id}
+            projectId={projectId}
+            proposal={change}
+            collapsed={changes.length > 1}
+          />
+        ))}
       </div>
     );
   }

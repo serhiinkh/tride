@@ -39,7 +39,7 @@ from api.services import (
     SuggestedUpdateService,
     SearchService,
 )
-from api.text_patch import PatchApplyError, apply_unified_diff
+from api.text_patch import PatchApplyError, apply_unified_diff, patch_line_counts
 from engine.config import get_settings
 from engine.db import get_sessionmaker
 from engine.services import Actor
@@ -398,7 +398,7 @@ def create_mcp_app() -> Starlette:
         except SuggestedUpdateInvalidError as e:
             raise ToolError(str(e)) from e
         result = _normalise_suggested_update(dto)
-        added, removed = _patch_line_counts(dto.patch or "")
+        added, removed = patch_line_counts(dto.patch or "")
         result["preview"] = {
             "lines_added": added,
             "lines_removed": removed,
@@ -865,27 +865,6 @@ def _normalise_chunk(chunk: Any) -> JsonObject:
         "page_no": chunk.page_no,
         "content": chunk.content,
     }
-
-
-def _patch_line_counts(patch: str) -> tuple[int, int]:
-    """Count added/removed lines in a unified diff body.
-
-    Counts content lines starting with `+` or `-` and excludes the file
-    headers (`+++`, `---`). This is a quick preview heuristic — it doesn't
-    parse the diff, just classifies lines — so the result is approximate
-    but adequate for surfacing "did the agent submit what it meant to" in
-    the suggest_update response.
-    """
-    added = 0
-    removed = 0
-    for line in patch.splitlines():
-        if line.startswith("+++") or line.startswith("---"):
-            continue
-        if line.startswith("+"):
-            added += 1
-        elif line.startswith("-"):
-            removed += 1
-    return added, removed
 
 
 def _normalise_suggested_update(suggested_update: Any) -> JsonObject:

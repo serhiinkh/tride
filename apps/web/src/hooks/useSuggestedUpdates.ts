@@ -13,7 +13,7 @@ const suggestedUpdatesKey = (
   status?: SuggestedUpdateStatus,
 ) => ["projects", projectId, "suggested-updates", status ?? "all"] as const;
 
-const suggestedUpdatesAllKey = (projectId: string) =>
+export const suggestedUpdatesAllKey = (projectId: string) =>
   ["projects", projectId, "suggested-updates"] as const;
 
 const filesAllKey = (projectId: string) => ["projects", projectId, "files"] as const;
@@ -26,6 +26,15 @@ export function useSuggestedUpdates(
     queryKey: suggestedUpdatesKey(projectId ?? "", status),
     queryFn: () => api.suggestedUpdates.list(projectId!, { status }),
     enabled: !!projectId,
+  });
+}
+
+export function useSuggestedUpdate(projectId: string, suggestedUpdateId: string) {
+  return useQuery<SuggestedUpdate, ApiError>({
+    queryKey: [...suggestedUpdatesAllKey(projectId), "one", suggestedUpdateId],
+    queryFn: () => api.suggestedUpdates.get(projectId, suggestedUpdateId),
+    // Missing means its file was deleted.
+    retry: (count, error) => error.status !== 404 && count < 2,
   });
 }
 

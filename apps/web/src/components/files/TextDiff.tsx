@@ -6,18 +6,21 @@ import ReactDiffViewer, {
 
 import { cn } from "@/lib/utils";
 
-/** Side-by-side comparison of two versions of a text file. */
+/** Comparison of two versions of a text file. */
 export function TextDiff({
   before,
   after,
   beforeTitle,
   afterTitle,
+  split = true,
   className,
 }: {
   before: string;
   after: string;
   beforeTitle: string;
   afterTitle: string;
+  /** Side by side, or in one column where there is little room. */
+  split?: boolean;
   className?: string;
 }) {
   const isDarkTheme = useIsDarkTheme();
@@ -25,22 +28,25 @@ export function TextDiff({
   return (
     <div
       className={cn(
-        "min-w-0 overflow-y-auto overflow-x-hidden text-xs [&_.diff-container]:max-w-full [&_pre]:whitespace-pre-wrap [&_pre]:break-words [&_table]:w-full [&_table]:table-fixed [&_td]:max-w-0",
+        "min-w-0 overflow-y-auto overflow-x-hidden text-xs [&_.diff-container]:max-w-full [&_pre]:whitespace-pre-wrap [&_pre]:break-words [&_table]:w-full",
+        split ? "[&_table]:table-fixed [&_td]:max-w-0" : "[&_table]:table-auto!",
         className,
       )}
     >
       <ReactDiffViewer
         oldValue={before}
         newValue={after}
-        splitView
+        splitView={split}
+        hideLineNumbers={!split}
+        hideSummary={!split}
         compareMethod={DiffMethod.LINES}
         showDiffOnly
         extraLinesSurroundingDiff={4}
-        leftTitle={beforeTitle}
-        rightTitle={afterTitle}
+        leftTitle={split ? beforeTitle : undefined}
+        rightTitle={split ? afterTitle : undefined}
         disableWorker
         useDarkTheme={isDarkTheme}
-        styles={diffViewerStyles}
+        styles={split ? diffViewerStyles : oneColumnStyles}
       />
     </div>
   );
@@ -149,5 +155,10 @@ const diffViewerStyles: ReactDiffViewerStylesOverride = {
   titleBlock: {
     fontWeight: 600,
   },
+};
+
+const oneColumnStyles: ReactDiffViewerStylesOverride = {
+  ...diffViewerStyles,
+  content: { overflow: "hidden", width: "100%" },
 };
 

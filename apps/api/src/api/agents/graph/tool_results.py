@@ -2,8 +2,15 @@
 
 from uuid import UUID
 
+from api.agents.edit_tools import LIST_SUGGESTIONS_TOOL, PROPOSE_EDIT_TOOL, READ_FILE_TOOL
 from api.vectors.base import Hit
-from engine.dto import CitationDTO, ToolResultDTO, ToolResultItemDTO
+from engine.dto import (
+    CitationDTO,
+    FileProposalDTO,
+    SuggestedUpdateRefDTO,
+    ToolResultDTO,
+    ToolResultItemDTO,
+)
 
 MAX_RESULT_ITEMS = 20
 MAX_SOURCE_CHARS = 12_000
@@ -66,6 +73,34 @@ def build_tool_result(name: str, result: dict, sources: list[CitationDTO]) -> To
                 for row in rows[:MAX_RESULT_ITEMS]
             ],
             total=len(rows),
+        )
+    if name in {READ_FILE_TOOL, PROPOSE_EDIT_TOOL}:
+        return ToolResultDTO(
+            items=[
+                ToolResultItemDTO(
+                    kind="file",
+                    title=result["filename"],
+                    path=result.get("folder_path"),
+                    excerpt=result.get("title", ""),
+                )
+            ],
+            total=1,
+            proposal=(
+                FileProposalDTO.model_validate(result) if name == PROPOSE_EDIT_TOOL else None
+            ),
+        )
+    if name == LIST_SUGGESTIONS_TOOL:
+        rows = result["suggested_updates"]
+        return ToolResultDTO(
+            items=[
+                ToolResultItemDTO(kind="file", title=row["filename"], excerpt=row["title"])
+                for row in rows[:MAX_RESULT_ITEMS]
+            ],
+            total=result["total"],
+            # Only open ones can be decided, so only they get a card.
+            suggestions=[
+                SuggestedUpdateRefDTO.model_validate(row) for row in rows if row["status"] == "open"
+            ],
         )
     if name == "get_file_chunks":
         return ToolResultDTO()

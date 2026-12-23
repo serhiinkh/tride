@@ -31,7 +31,12 @@ export function chatProgressLabel(
     case "search":
       return "Searching files";
     case "get_file_chunks":
+    case "read_file":
       return "Reading sources";
+    case "propose_edit":
+      return "Preparing a change";
+    case "list_suggested_updates":
+      return "Checking suggested updates";
     case "list_files":
     case "list_folders":
       return "Finding files";
@@ -43,6 +48,9 @@ export function chatProgressLabel(
 const ACTION_LABELS: Record<string, { running: string; completed: string; failed: string }> = {
   search: { running: "Searching files", completed: "Searched files", failed: "Search failed" },
   get_file_chunks: { running: "Reading source", completed: "Read source", failed: "Source reading failed" },
+  read_file: { running: "Reading file", completed: "Read file", failed: "File reading failed" },
+  propose_edit: { running: "Preparing a change", completed: "Prepared a change", failed: "Change could not be prepared" },
+  list_suggested_updates: { running: "Checking suggested updates", completed: "Checked suggested updates", failed: "Suggested updates could not be checked" },
   list_files: { running: "Finding files", completed: "Found files", failed: "File lookup failed" },
   list_folders: { running: "Finding folders", completed: "Found folders", failed: "Folder lookup failed" },
   thought: { running: "Thinking", completed: "Thought through question", failed: "Thinking failed" },
