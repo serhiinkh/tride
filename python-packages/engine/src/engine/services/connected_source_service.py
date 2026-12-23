@@ -295,6 +295,8 @@ class ConnectedSourceService:
                 "connected_source_sync_job", {"connected_source_id": str(source.id)}
             )
             source.next_sync_at = now + self._sync_interval()
+            # Restarts the wait for an interrupted sync, so the next check skips it.
+            source.updated_at = now
         self._session.commit()
         return len(due)
 

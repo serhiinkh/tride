@@ -98,6 +98,9 @@ The local worker (`make worker`) looks for due folders when it starts and every 
 minutes while it runs. A failed sync is tried again after the interval. In cloud,
 Cloud Scheduler does the same check, and Pub/Sub retries a failed sync sooner.
 
+If a sync is interrupted, for example because the worker restarted, the folder keeps
+showing **Syncing**. The first check more than an hour later starts the sync again.
+
 Connector-backed files preserve source metadata such as provider, source URL,
 modified time, MIME type, owner where available, and sync status.
 
