@@ -17,10 +17,10 @@ from engine.ingestion import handlers  # noqa: F401  -- registers task handlers
 configure_logging()
 log = logging.getLogger(__name__)
 
-# How often to look for connected folders that are due. Each folder has its own due
+# How often to look for connected folders that are due, as in cloud. Each folder has its own due
 # time, so this must be much shorter than the sync interval. With the same length, a
 # check always comes just before the folder is due and the sync waits a whole round.
-_DUE_CHECK_SECONDS = 5 * 60
+_DUE_CHECK_SECONDS = 30 * 60
 
 
 def _start_connected_source_scheduler(queue: RedisQueue) -> None:

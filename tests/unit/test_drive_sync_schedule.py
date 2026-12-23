@@ -39,8 +39,8 @@ def _run_scheduler(monkeypatch, *, interval_minutes: int, enqueue) -> list[int]:
     return waits
 
 
-@pytest.mark.parametrize(("interval", "wait"), [(360, 300), (3, 180), (0, 60)])
-def test_worker_checks_far_more_often_than_folders_sync(monkeypatch, interval, wait) -> None:
+@pytest.mark.parametrize(("interval", "wait"), [(360, 1800), (3, 180), (0, 60)])
+def test_worker_checks_more_often_than_folders_sync(monkeypatch, interval, wait) -> None:
     jobs = []
 
     waits = _run_scheduler(

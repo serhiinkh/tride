@@ -94,10 +94,9 @@ after its last sync, or when you choose **Sync now**. Change the interval with
 `GOOGLE_DRIVE_SYNC_INTERVAL_MINUTES` and restart the API and worker. Tride only reads
 from Drive and never changes files there.
 
-The local worker (`make worker`) looks for due folders when it starts and every 5
+The local worker (`make worker`) looks for due folders when it starts and every 30
 minutes while it runs. A failed sync is tried again after the interval. In cloud,
-Cloud Scheduler looks for due folders every 30 minutes, and Pub/Sub retries a failed
-sync sooner.
+Cloud Scheduler does the same check, and Pub/Sub retries a failed sync sooner.
 
 Connector-backed files preserve source metadata such as provider, source URL,
 modified time, MIME type, owner where available, and sync status.
