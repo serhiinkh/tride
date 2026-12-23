@@ -8,7 +8,10 @@ from uuid import uuid4
 
 import pytest
 
-from engine.repositories.connected_source_repository import ConnectedSourceRepository
+from engine.repositories.connected_source_repository import (
+    INTERRUPTED_SYNC_AFTER,
+    ConnectedSourceRepository,
+)
 from engine.services.connected_source_service import ConnectedSourceService
 from worker import main as worker
 
@@ -89,3 +92,35 @@ def test_folder_syncs_once_per_interval() -> None:
     source.next_sync_at -= timedelta(minutes=service._sync_interval().total_seconds() / 60 + 1)
     assert service.enqueue_due_sources() == 1
     assert len(jobs) == 2
+
+
+@pytest.mark.parametrize("include_failed", [False, True])
+def test_interrupted_syncs_are_due_whatever_their_next_sync_time(include_failed) -> None:
+    queries = []
+    session = SimpleNamespace(
+        execute=lambda q: queries.append(q) or SimpleNamespace(scalars=lambda: [])
+    )
+    now = datetime.now(timezone.utc)
+
+    ConnectedSourceRepository(session).list_due(now, include_failed=include_failed)
+
+    interrupted = queries[0].whereclause.clauses[1].compile()
+    assert "next_sync_at" not in str(interrupted)
+    assert set(interrupted.params.values()) == {"syncing", now - INTERRUPTED_SYNC_AFTER}
+
+
+def test_interrupted_sync_is_queued_once_per_wait() -> None:
+    stale = datetime.now(timezone.utc) - INTERRUPTED_SYNC_AFTER
+    source = SimpleNamespace(id=uuid4(), next_sync_at=None, updated_at=stale)
+    jobs = []
+    service = ConnectedSourceService.__new__(ConnectedSourceService)
+    service._session = SimpleNamespace(commit=lambda: None)
+    service._queue = SimpleNamespace(enqueue=lambda *job: jobs.append(job))
+    service._sources = SimpleNamespace(
+        list_due=lambda now, include_failed: (
+            [source] if source.updated_at <= now - INTERRUPTED_SYNC_AFTER else []
+        )
+    )
+
+    assert [service.enqueue_due_sources() for _ in range(2)] == [1, 0]
+    assert jobs == [("connected_source_sync_job", {"connected_source_id": str(source.id)})]

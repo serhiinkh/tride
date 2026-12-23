@@ -1,7 +1,7 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import func, select, update
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from engine.models import ConnectedSource, ConnectedSourceItem
@@ -12,6 +12,10 @@ OWNER_LEFT_REASON = (
     "Paused because the person who connected this source left the project. "
     "Connect the folder again with your own Google account to keep syncing."
 )
+
+# A source still "syncing" this long after its last update was interrupted, for example
+# by a worker restart. Keep it well above the worker's 10 minute request limit in cloud.
+INTERRUPTED_SYNC_AFTER = timedelta(hours=1)
 
 
 class ConnectedSourceRepository:
@@ -60,14 +64,23 @@ class ConnectedSourceRepository:
         ).scalar_one()
 
     def list_due(self, now: datetime, *, include_failed: bool = False) -> list[ConnectedSource]:
+        """Sources whose sync time has come, and any whose sync was interrupted."""
         statuses = ["active", "error"] if include_failed else ["active"]
         return list(
             self._s.execute(
                 select(ConnectedSource)
                 .where(
-                    ConnectedSource.status.in_(statuses),
-                    ConnectedSource.next_sync_at.is_not(None),
-                    ConnectedSource.next_sync_at <= now,
+                    or_(
+                        and_(
+                            ConnectedSource.status.in_(statuses),
+                            ConnectedSource.next_sync_at.is_not(None),
+                            ConnectedSource.next_sync_at <= now,
+                        ),
+                        and_(
+                            ConnectedSource.status == "syncing",
+                            ConnectedSource.updated_at <= now - INTERRUPTED_SYNC_AFTER,
+                        ),
+                    )
                 )
                 .order_by(ConnectedSource.next_sync_at.asc())
             ).scalars()
