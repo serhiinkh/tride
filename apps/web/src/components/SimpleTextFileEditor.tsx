@@ -5,6 +5,7 @@ import { toast } from "sonner";
 
 import { FileHistoryDialog } from "@/components/files/FileHistoryDialog";
 import type { MarkdownEditorHandle } from "@/components/files/MarkdownEditor";
+import type { TextEditorProps } from "@/components/files/TextEditor";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -16,14 +17,19 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { useFileText, useUpdateFileText } from "@/hooks/useFiles";
 import { type ApiError, type ProjectFile } from "@/lib/api";
 
-// Large, so it loads only when a Markdown file is opened.
-const MarkdownEditor = lazy(() => import("@/components/files/MarkdownEditor"));
+// Both are large, so they load only when needed. If that fails, for example after
+// a new release, editing goes on in a simpler editor and no text is lost.
+const MarkdownEditor = lazy(() =>
+  import("@/components/files/MarkdownEditor").catch(() => ({ default: LoadFailed })),
+);
+const TextEditor = lazy(() =>
+  import("@/components/files/TextEditor").catch(() => ({ default: BasicTextEditor })),
+);
 
 // Longer files take seconds to format, so they open as plain text.
 const MAX_FORMATTED_CHARS = 100_000;
@@ -40,7 +46,6 @@ export function SimpleTextFileEditor({ projectId, file, onBack }: Props) {
   const [content, setContent] = useState("");
   const [savedContent, setSavedContent] = useState("");
   const [savedSha, setSavedSha] = useState<string | null>(null);
-  const [reason, setReason] = useState("");
   const [historyOpen, setHistoryOpen] = useState(false);
   const isMarkdown = file.filename.toLowerCase().endsWith(".md");
   const [view, setView] = useState<"formatted" | "markdown">("formatted");
@@ -96,12 +101,11 @@ export function SimpleTextFileEditor({ projectId, file, onBack }: Props) {
       return;
     }
     updateText.mutate(
-      { content, expected_sha256: savedSha, reason: reason.trim() || undefined },
+      { content, expected_sha256: savedSha },
       {
         onSuccess: (updatedFile) => {
           setSavedContent(content);
           setSavedSha(updatedFile.sha256);
-          setReason("");
           toast.success(`Saved "${file.filename}"`);
           afterSave?.();
         },
@@ -166,28 +170,18 @@ export function SimpleTextFileEditor({ projectId, file, onBack }: Props) {
           </div>
           <div className="flex flex-1 flex-wrap items-center justify-end gap-2">
             {isDirty && (
-              <>
-                <Input
-                  value={reason}
-                  onChange={(event) => setReason(event.target.value)}
-                  maxLength={2000}
-                  aria-label="Reason for this change (optional)"
-                  placeholder="Reason (optional)"
-                  className="h-8 min-w-32 max-w-72 flex-1"
-                />
-                <Button
-                  type="button"
-                  size="sm"
-                  className="h-8"
-                  disabled={updateText.isPending || !savedSha}
-                  onClick={() => save()}
-                >
-                  {updateText.isPending && (
-                    <Loader2 data-icon="inline-start" className="animate-spin" />
-                  )}
-                  Save
-                </Button>
-              </>
+              <Button
+                type="button"
+                size="sm"
+                className="h-8"
+                disabled={updateText.isPending || !savedSha}
+                onClick={() => save()}
+              >
+                {updateText.isPending && (
+                  <Loader2 data-icon="inline-start" className="animate-spin" />
+                )}
+                Save
+              </Button>
             )}
             {isMarkdown && (
               <Tabs value={view} onValueChange={switchView}>
@@ -234,16 +228,22 @@ export function SimpleTextFileEditor({ projectId, file, onBack }: Props) {
             </Suspense>
           )
         ) : (
-          <Textarea
-            value={content.replaceAll("\r\n", "\n")}
-            onChange={(event) => {
-              // A text box drops Windows line endings, which would change every line.
-              const value = event.target.value;
-              setContent(savedContent.includes("\r\n") ? value.replaceAll("\n", "\r\n") : value);
-            }}
-            spellCheck={false}
-            className="scrollbar-thin scrollbar-stable h-[70vh] min-h-[24rem] max-h-[42rem] max-w-prose resize-none font-mono text-sm leading-6"
-          />
+          loadCount > 0 && (
+            <Suspense fallback={<LoadingFile />}>
+              <TextEditor
+                key={loadCount}
+                initialText={content}
+                label={file.filename}
+                isMarkdown={isMarkdown}
+                onChange={(value) =>
+                  // The editor drops Windows line endings, which would change every line.
+                  setContent(
+                    savedContent.includes("\r\n") ? value.replaceAll("\n", "\r\n") : value,
+                  )
+                }
+              />
+            </Suspense>
+          )
         )}
       </section>
 
@@ -288,9 +288,7 @@ export function SimpleTextFileEditor({ projectId, file, onBack }: Props) {
             <Button
               type="button"
               onClick={() => save(() => blocker.proceed?.())}
-              disabled={
-                text.isLoading || updateText.isPending || !savedSha
-              }
+              disabled={text.isLoading || updateText.isPending || !savedSha}
               className="gap-1.5"
             >
               {updateText.isPending && (
@@ -302,6 +300,23 @@ export function SimpleTextFileEditor({ projectId, file, onBack }: Props) {
         </DialogContent>
       </Dialog>
     </>
+  );
+}
+
+function LoadFailed({ onError }: { onError: () => void }) {
+  useEffect(onError, []);
+  return <LoadingFile />;
+}
+
+function BasicTextEditor({ initialText, label, onChange }: TextEditorProps) {
+  return (
+    <Textarea
+      defaultValue={initialText}
+      aria-label={label}
+      onChange={(event) => onChange(event.target.value)}
+      spellCheck={false}
+      className="scrollbar-thin h-[70vh] resize-none font-mono text-sm leading-6"
+    />
   );
 }
 

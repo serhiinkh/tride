@@ -160,6 +160,7 @@ Key invariants:
 `apps/web/src/components/files/MarkdownEditor.tsx` wraps Milkdown and is loaded
 lazily. Keep these rules when changing it:
 
+- The raw text view is `TextEditor.tsx` (CodeMirror), also lazy and used for `.txt`.
 - `preserveSource` must stay on. Without it every save reformats the whole file,
   which clutters history and breaks open suggestions.
 - Front matter is split off before editing (`lib/frontMatter.ts`), because Milkdown
