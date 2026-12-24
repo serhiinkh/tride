@@ -110,6 +110,16 @@ class GoogleDriveProvider:
         data = self._json_or_error(response, "exchange Google Drive OAuth code")
         return self._with_expiry(data)
 
+    def account_id(self, credentials: dict[str, Any]) -> str | None:
+        """A stable ID of the Google account, the same for every grant it gives."""
+        response = self._client.get(
+            f"{_DRIVE_URL}/about",
+            headers=self._headers(self._fresh_credentials(credentials)),
+            params={"fields": "user(permissionId)"},
+        )
+        user = self._json_or_error(response, "identify the Google account").get("user") or {}
+        return user.get("permissionId")
+
     def revoke(self, credentials: dict[str, Any]) -> bool:
         """Revoke Tride's Drive access at Google. Revoking ends the whole grant
         for this user and OAuth client, so callers do this only when no other

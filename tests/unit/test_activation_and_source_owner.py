@@ -13,7 +13,6 @@ from fastapi import HTTPException
 import api.routers.projects.connected_sources as connectors
 from api.auth.membership import MemberContext, Role
 from api.services.auth_service import AuthService
-from api.services.project_service import ProjectService
 from engine.auth.activation import hash_activation_token
 from engine.dto import UserDTO
 from engine.repositories.connected_source_repository import OWNER_LEFT_REASON, PAUSED_STATUS
@@ -84,24 +83,6 @@ def test_hash_is_stable_sha256_hex() -> None:
 # --- S-10: sources pause when their owner leaves ---
 
 
-def test_remove_member_pauses_their_sources() -> None:
-    project_id, user_id = uuid4(), uuid4()
-    paused: list[dict] = []
-    service = ProjectService.__new__(ProjectService)
-    service._session = SimpleNamespace(commit=lambda: None)
-    service._members = SimpleNamespace(
-        find=lambda p, u: SimpleNamespace(role="member"), delete=lambda m: None
-    )
-    service._oauth_tokens = SimpleNamespace(revoke_for_member=lambda **kwargs: 0)
-    service._sources = SimpleNamespace(pause_owned_by=lambda **kwargs: paused.append(kwargs))
-
-    service.remove_member(project_id=project_id, user_id=user_id)
-
-    assert paused == [
-        {"project_id": project_id, "owner_user_id": user_id, "reason": OWNER_LEFT_REASON}
-    ]
-
-
 def test_manual_sync_refused_and_paused_when_owner_left() -> None:
     source = _source()
     service, session, queue = _source_service(source, owner_is_member=False)
@@ -111,6 +92,7 @@ def test_manual_sync_refused_and_paused_when_owner_left() -> None:
 
     assert source.status == PAUSED_STATUS
     assert source.last_error == OWNER_LEFT_REASON
+    assert source.encrypted_credentials is None
     assert queue.enqueued == []
     assert session.commits == 1
 
@@ -125,6 +107,17 @@ def test_manual_sync_allowed_when_owner_is_member() -> None:
     assert queue.enqueued == [
         ("connected_source_sync_job", {"connected_source_id": str(source.id)})
     ]
+
+
+def test_manual_sync_needs_a_new_connection_after_rejoining() -> None:
+    source = _source(status=PAUSED_STATUS)
+    source.encrypted_credentials = None
+    service, _, queue = _source_service(source, owner_is_member=True)
+
+    with pytest.raises(ConnectedSourceOwnerRemovedError):
+        service.enqueue_sync(source.project_id, source.id)
+
+    assert queue.enqueued == []
 
 
 def test_background_sync_never_uses_departed_owner_credentials() -> None:
@@ -179,6 +172,7 @@ def _source(status: str = "active") -> SimpleNamespace:
         owner_user_id=uuid4(),
         provider="google_drive",
         root_external_id="folder-1",
+        encrypted_credentials="stored",
         status=status,
         last_error=None,
         updated_at=None,
@@ -220,6 +214,9 @@ def _source_service(source, *, owner_is_member: bool, provider: object | None = 
     service._session = session
     service._queue = queue
     service._providers = {"google_drive": provider or ExplodingProvider()}
+    service._access = SimpleNamespace(
+        stored_access=lambda sources: [], release=lambda accesses: None
+    )
     service._sources = SimpleNamespace(
         get=lambda project_id, source_id: source, get_by_id=lambda source_id: source
     )

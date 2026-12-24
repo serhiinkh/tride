@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy import and_, exists, or_, select, update
 from sqlalchemy.orm import Session
 
 from engine.models import ConnectedSource, ConnectedSourceItem
@@ -53,13 +53,47 @@ class ConnectedSourceRepository:
             ).scalars()
         )
 
-    def count_owned(self, *, owner_user_id: UUID, provider: str) -> int:
-        """Sources this user connected with this provider, in any project and
-        any status (paused sources still hold the user's access)."""
+    def list_with_access(
+        self, project_id: UUID, *, owner_user_id: UUID | None = None
+    ) -> list[ConnectedSource]:
+        """The project's sources that still store credentials."""
+        query = select(ConnectedSource).where(
+            ConnectedSource.project_id == project_id,
+            ConnectedSource.encrypted_credentials.is_not(None),
+        )
+        if owner_user_id is not None:
+            query = query.where(ConnectedSource.owner_user_id == owner_user_id)
+        return list(self._s.execute(query).scalars())
+
+    def list_paused_with_access(self) -> list[ConnectedSource]:
+        return list(
+            self._s.execute(
+                select(ConnectedSource).where(
+                    ConnectedSource.status == PAUSED_STATUS,
+                    ConnectedSource.encrypted_credentials.is_not(None),
+                )
+            ).scalars()
+        )
+
+    def is_account_in_use(
+        self, *, provider: str, account_id: str | None, owner_user_id: UUID
+    ) -> bool:
+        """Whether any source, in any project and connected by anyone, still stores
+        credentials for this provider account. Where the account is unknown, every
+        source of the same person counts."""
+        source_account = ConnectedSource.provider_metadata["account_id"].as_string()
+        same_owner = ConnectedSource.owner_user_id == owner_user_id
         return self._s.execute(
-            select(func.count(ConnectedSource.id)).where(
-                ConnectedSource.owner_user_id == owner_user_id,
-                ConnectedSource.provider == provider,
+            select(
+                exists().where(
+                    ConnectedSource.provider == provider,
+                    ConnectedSource.encrypted_credentials.is_not(None),
+                    same_owner
+                    if account_id is None
+                    else or_(
+                        source_account == account_id, and_(source_account.is_(None), same_owner)
+                    ),
+                )
             )
         ).scalar_one()
 
@@ -87,16 +121,24 @@ class ConnectedSourceRepository:
         )
 
     def pause_owned_by(self, *, project_id: UUID, owner_user_id: UUID, reason: str) -> int:
-        """Pause every source in the project that this user connected. Returns
-        the number of sources paused. Already-synced files are left in place."""
+        """Pause every source in the project that this user connected, and forget its
+        credentials. Returns the number of sources changed. Synced files stay."""
         result = self._s.execute(
             update(ConnectedSource)
             .where(
                 ConnectedSource.project_id == project_id,
                 ConnectedSource.owner_user_id == owner_user_id,
-                ConnectedSource.status != PAUSED_STATUS,
+                or_(
+                    ConnectedSource.status != PAUSED_STATUS,
+                    ConnectedSource.encrypted_credentials.is_not(None),
+                ),
             )
-            .values(status=PAUSED_STATUS, last_error=reason)
+            .values(
+                status=PAUSED_STATUS,
+                last_error=reason,
+                encrypted_credentials=None,
+                credential_metadata={},
+            )
         )
         return result.rowcount or 0
 
