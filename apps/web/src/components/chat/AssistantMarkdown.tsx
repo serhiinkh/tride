@@ -4,7 +4,7 @@ import remarkGfm from "remark-gfm";
 
 import { MarkdownPre } from "@/components/chat/MarkdownPre";
 import { type Citation } from "@/lib/api";
-import { splitCitationText, uniqueCitationRefs } from "@/lib/citations";
+import { isCitationCode, splitCitationText, uniqueCitationRefs } from "@/lib/citations";
 import { cn } from "@/lib/utils";
 
 type Props = {
@@ -36,9 +36,15 @@ function withBadges(children: ReactNode, cited: Cited): ReactNode {
       return splitCitations(child, cited.citations, cited.onCiteClick);
     }
     if (isValidElement<{ children?: ReactNode }>(child)) {
-      // `[1]` in code is code, not a citation. Nested blocks such as a list
-      // in a list add their own badges.
-      if (child.type === "code" || typeof child.type === "function") return child;
+      // Nested blocks such as a list in a list add their own badges.
+      if (typeof child.type === "function") return child;
+      if (child.type === "code") {
+        // `items[1]` is code. A lone `[1]` is a citation in the wrong format.
+        const code = child.props.children;
+        return typeof code === "string" && isCitationCode(code, cited.citations.length)
+          ? splitCitations(code.trim(), cited.citations, cited.onCiteClick)
+          : child;
+      }
       if (child.props.children !== undefined) {
         return cloneElement(child, undefined, withBadges(child.props.children, cited));
       }
@@ -59,6 +65,8 @@ const COMPONENTS: Components = {
   h2: ({ children, node: _node, ...props }) => <h2 {...props}><WithBadges>{children}</WithBadges></h2>,
   h3: ({ children, node: _node, ...props }) => <h3 {...props}><WithBadges>{children}</WithBadges></h3>,
   h4: ({ children, node: _node, ...props }) => <h4 {...props}><WithBadges>{children}</WithBadges></h4>,
+  th: ({ children, node: _node, ...props }) => <th {...props}><WithBadges>{children}</WithBadges></th>,
+  td: ({ children, node: _node, ...props }) => <td {...props}><WithBadges>{children}</WithBadges></td>,
   // Never load images from model output. Answers are shaped by document text, so a
   // prompt-injected document could otherwise smuggle data out in an image URL that
   // loads on render.
