@@ -41,6 +41,7 @@ def _start_connected_source_scheduler(queue: RedisQueue) -> None:
 
 
 def main() -> None:
+    get_settings().require_secrets(sessions=False)
     queue = get_queue()
     if not isinstance(queue, RedisQueue):
         raise RuntimeError("local worker only supports the redis queue backend")

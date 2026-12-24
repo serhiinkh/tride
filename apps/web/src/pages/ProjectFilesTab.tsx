@@ -116,6 +116,9 @@ export function ProjectFilesTab() {
   // upstream by the API's membership dep.
   const canModify =
     project.data?.your_role !== null && project.data?.your_role !== undefined;
+  // Deleting cannot be undone, so only owners can. Selecting rows only serves
+  // deleting, so other members do not get it either.
+  const canDelete = project.data?.your_role === "owner";
 
   const currentFolder = !isConnectedView && folderId
     ? folders.data?.find((f) => f.id === folderId)
@@ -233,7 +236,7 @@ export function ProjectFilesTab() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const meta = e.metaKey || e.ctrlKey;
-      if (!meta || e.key !== "a") return;
+      if (!canDelete || !meta || e.key !== "a") return;
       // Ignore when the user is typing in an input/textarea/contenteditable.
       const target = e.target as HTMLElement | null;
       if (
@@ -249,7 +252,7 @@ export function ProjectFilesTab() {
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [orderedKeys, sel]);
+  }, [canDelete, orderedKeys, sel]);
 
   // Resolve selection keys to {kind, id, name} for the dialog + post-delete
   // toast. Only includes entries that are visible in the current folder.
@@ -523,12 +526,13 @@ export function ProjectFilesTab() {
                         folder={f}
                         childCount={fileCountByFolder[f.id] ?? 0}
                         canModify={canModify}
+                        canDelete={canDelete}
                         selected={sel.isSelected(key)}
-                        onRowClick={(e) =>
-                          sel.handleClick(key, e, () =>
-                            navigate(`/projects/${projectId}/files/f/${f.id}`),
-                          )
-                        }
+                        onRowClick={(e) => {
+                          const open = () => navigate(`/projects/${projectId}/files/f/${f.id}`);
+                          if (canDelete) sel.handleClick(key, e, open);
+                          else open();
+                        }}
                         onRowDoubleClick={() =>
                           navigate(`/projects/${projectId}/files/f/${f.id}`)
                         }
@@ -596,10 +600,11 @@ export function ProjectFilesTab() {
                       key={file.id}
                       projectId={projectId!}
                       file={file}
-                      canDelete={canModify && !isConnectedView}
+                      canModify={canModify && !isConnectedView}
+                      canDelete={canDelete}
                       selected={!isConnectedView && sel.isSelected(key)}
                       onRowClick={
-                        canModify && !isConnectedView
+                        canDelete && !isConnectedView
                           ? (e) => sel.handleClick(key, e)
                           : undefined
                       }

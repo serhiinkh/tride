@@ -23,7 +23,9 @@ import { formatBytes, formatRelative } from "@/lib/utils";
 type Props = {
   projectId: string;
   file: ProjectFile;
-  /** When true, the actions menu (Delete) is shown. */
+  /** When true, the actions menu is shown. */
+  canModify: boolean;
+  /** Adds Delete to the menu. */
   canDelete: boolean;
   /** Multi-select state from the page. Optional so chat-tab citation panels
    *  (or any other consumer) can render FileRow without selection support. */
@@ -41,6 +43,7 @@ type Props = {
 export function FileRow({
   projectId,
   file,
+  canModify,
   canDelete,
   selected = false,
   onRowClick,
@@ -59,7 +62,7 @@ export function FileRow({
   const interactive = Boolean(onRowClick);
   const directUpload = file.source_type === "direct_upload";
   const archived = Boolean(file.archived_at);
-  const showMenu = canDelete && directUpload;
+  const showMenu = canModify && directUpload;
   const connectorPath =
     !directUpload && file.folder_display_path && file.folder_display_path !== "/"
       ? file.folder_display_path
@@ -120,7 +123,7 @@ export function FileRow({
           </Badge>
         )}
 
-        <FileProcessingFeedback projectId={projectId} file={file} canRetry={canDelete}
+        <FileProcessingFeedback projectId={projectId} file={file} canRetry={canModify}
           className="pl-12 @xl/file-row:pl-0" />
 
         {showMenu && (
@@ -179,16 +182,18 @@ export function FileRow({
 
                 {archived ? "Restore" : "Archive"}
               </DropdownMenuItem>
-              <DropdownMenuItem
-                onSelect={(e) => {
-                  e.stopPropagation();
-                  setDeleteOpen(true);
-                }}
-                className="gap-2 text-destructive focus:text-destructive"
-              >
+              {canDelete && (
+                <DropdownMenuItem
+                  onSelect={(e) => {
+                    e.stopPropagation();
+                    setDeleteOpen(true);
+                  }}
+                  className="gap-2 text-destructive focus:text-destructive"
+                >
 
-                Delete
-              </DropdownMenuItem>
+                  Delete
+                </DropdownMenuItem>
+              )}
             </DropdownMenuContent>
           </DropdownMenu>
         )}

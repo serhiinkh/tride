@@ -16,6 +16,12 @@ These values can be used locally and in cloud.
 : Local origins for the API, web app, and docs app. The default ports follow the
   Tride local port map.
 
+`JWT_SECRET`
+: Signs browser sessions. Tride refuses to start without it when `WEB_URL` or
+  `API_URL` (`WEB_BASE_URL` and `API_BASE_URL` in cloud) is not `localhost` or
+  `127.0.0.1`. Locally it may be empty, but everyone is signed out when the API
+  restarts. Create one with `openssl rand -hex 32`. Terraform creates it in cloud.
+
 `DATABASE_URL`
 : Local PostgreSQL connection string. In cloud, Tride uses Cloud SQL IAM auth
   when `CLOUD_SQL_CONNECTION_NAME` is set.
@@ -49,7 +55,9 @@ These values can be used locally and in cloud.
 
 `CONNECTOR_TOKEN_SECRET`, `GOOGLE_DRIVE_*`
 : Google Drive connector configuration. These are only needed when Drive sync is
-  enabled.
+  enabled. `CONNECTOR_TOKEN_SECRET` encrypts the stored Drive access. When it is
+  empty, `JWT_SECRET` is used. Changing the value in use makes stored access
+  unreadable, so people have to connect their folders again.
 
 ## Cloud-Specific Values
 

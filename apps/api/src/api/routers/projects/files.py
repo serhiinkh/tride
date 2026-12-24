@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Upload
 from fastapi.responses import Response
 from urllib.parse import quote
 
-from api.auth.membership import MemberContext, require_project_member
+from api.auth.membership import MemberContext, Role, require_project_member
 from api.dependencies import get_file_service
 from api.schemas import (
     AttachmentOut,
@@ -279,7 +279,7 @@ def download_file(
 @router.delete("/{file_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_file(
     file_id: UUID,
-    member: MemberContext = Depends(require_project_member()),
+    member: MemberContext = Depends(require_project_member(Role.owner)),
     files: FileService = Depends(get_file_service),
 ):
     try:
