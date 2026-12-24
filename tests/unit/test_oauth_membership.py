@@ -83,7 +83,12 @@ def test_remove_member_revokes_their_project_tokens() -> None:
     service._oauth_tokens = SimpleNamespace(
         revoke_for_member=lambda *, user_id, project_id: calls.append((user_id, project_id))
     )
-    service._sources = SimpleNamespace(pause_owned_by=lambda **kwargs: 0)
+    service._sources = SimpleNamespace(
+        pause_owned_by=lambda **kwargs: 0, list_with_access=lambda *args, **kwargs: []
+    )
+    service._connector_access = SimpleNamespace(
+        stored_access=lambda sources: [], release=lambda accesses: None
+    )
 
     service.remove_member(project_id=project_id, user_id=user_id)
 

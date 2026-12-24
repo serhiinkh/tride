@@ -21,6 +21,7 @@ from engine.repositories import (
     StoreRepository,
     UserRepository,
 )
+from engine.services import ConnectorAccessService
 
 
 class ProjectNotFoundError(LookupError):
@@ -59,6 +60,7 @@ class ProjectService:
         self._members = ProjectMemberRepository(session)
         self._oauth_tokens = OAuthTokenRepository(session)
         self._sources = ConnectedSourceRepository(session)
+        self._connector_access = ConnectorAccessService(session)
         self._users = UserRepository(session)
         self._stores = StoreRepository(session)
 
@@ -148,8 +150,10 @@ class ProjectService:
         row = self._projects.get(project_id)
         if row is None:
             raise ProjectNotFoundError(str(project_id))
+        access = self._connector_access.stored_access(self._sources.list_with_access(project_id))
         self._projects.delete(row)
         self._session.commit()
+        self._connector_access.release(access)
 
     # --- members ---
 
@@ -245,8 +249,13 @@ class ProjectService:
         # Cut off MCP agents the removed member authorized for this project.
         self._oauth_tokens.revoke_for_member(user_id=user_id, project_id=project_id)
         # Sources sync with their owner's Google credentials. Stop pulling a
-        # departed member's Drive into the project; synced files stay.
+        # departed member's Drive into the project and forget their credentials.
+        # Synced files stay.
+        access = self._connector_access.stored_access(
+            self._sources.list_with_access(project_id, owner_user_id=user_id)
+        )
         self._sources.pause_owned_by(
             project_id=project_id, owner_user_id=user_id, reason=OWNER_LEFT_REASON
         )
         self._session.commit()
+        self._connector_access.release(access)

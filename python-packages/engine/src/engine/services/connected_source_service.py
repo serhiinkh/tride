@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import hashlib
-import logging
 import json
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -34,6 +33,7 @@ from engine.repositories import (
 )
 from engine.repositories.connected_source_repository import OWNER_LEFT_REASON, PAUSED_STATUS
 from engine.services.change_recorder import Actor, ChangeRecorder, FileChange
+from engine.services.connector_access import ConnectorAccessService
 from engine.storage import get_file_storage
 
 
@@ -59,9 +59,6 @@ ALLOWED_CONNECTOR_EXTENSIONS = frozenset(
         ".webp",
     }
 )
-
-
-log = logging.getLogger(__name__)
 
 
 class ConnectedSourceNotFoundError(LookupError):
@@ -137,6 +134,7 @@ class ConnectedSourceService:
         self._changes = ChangeRecorder(session)
         self._queue = get_queue()
         self._providers = providers or {GOOGLE_DRIVE_PROVIDER: GoogleDriveProvider()}
+        self._access = ConnectorAccessService(session, providers=self._providers)
 
     def list(self, project_id: UUID) -> list[ConnectedSourceDTO]:
         return [self._to_dto(row) for row in self._sources.list_by_project(project_id)]
@@ -149,6 +147,7 @@ class ConnectedSourceService:
         root_external_id: str,
         root_name: str | None,
         credentials: dict[str, Any],
+        account_id: str | None = None,
     ) -> ConnectedSourceDTO:
         root_name = single_line(root_name) if root_name else None
         source = ConnectedSource(
@@ -162,7 +161,7 @@ class ConnectedSourceService:
             scopes=list(GOOGLE_DRIVE_SCOPES),
             encrypted_credentials=encrypt_text(json.dumps(credentials)),
             credential_metadata=_credential_metadata(credentials),
-            provider_metadata={},
+            provider_metadata={"account_id": account_id} if account_id else {},
             next_sync_at=datetime.now(timezone.utc),
         )
         self._sources.add(source)
@@ -179,6 +178,7 @@ class ConnectedSourceService:
         folders: list[tuple[str, str | None]],
         credentials: dict[str, Any],
     ) -> list[ConnectedSourceDTO]:
+        account_id = self._access.account_id(GOOGLE_DRIVE_PROVIDER, credentials)
         rows: list[ConnectedSourceDTO] = []
         for root_external_id, root_name in folders:
             rows.append(
@@ -188,6 +188,7 @@ class ConnectedSourceService:
                     root_external_id=root_external_id,
                     root_name=root_name,
                     credentials=credentials,
+                    account_id=account_id,
                 )
             )
         return rows
@@ -196,7 +197,7 @@ class ConnectedSourceService:
         source = self._sources.get(project_id, source_id)
         if source is None:
             raise ConnectedSourceNotFoundError(str(source_id))
-        if not self._owner_is_member(source):
+        if not self._can_use_access(source):
             self._pause_for_owner_removal(source)
             raise ConnectedSourceOwnerRemovedError(OWNER_LEFT_REASON)
         source.status = "syncing"
@@ -222,35 +223,10 @@ class ConnectedSourceService:
             if item.file_id:
                 self._archive_file(item.file_id, now, changes)
         self._changes.record(project_id, actor, *changes)
-        owner_user_id, provider_name = source.owner_user_id, source.provider
-        encrypted = source.encrypted_credentials
+        access = self._access.stored_access([source])
         self._sources.delete(source)
         self._session.commit()
-        self._revoke_if_unused(owner_user_id, provider_name, encrypted)
-
-    def _revoke_if_unused(
-        self, owner_user_id: UUID, provider_name: str, encrypted: str | None
-    ) -> None:
-        """Revoke the owner's provider access once their last source with that
-        provider is gone. Revocation ends the whole grant, so it waits while
-        any other source (any project, any status) still relies on it.
-        Best effort: a failure is logged and never blocks the disconnect."""
-        if not encrypted:
-            return
-        if self._sources.count_owned(owner_user_id=owner_user_id, provider=provider_name):
-            return
-        provider = self._providers.get(provider_name)
-        if provider is None:
-            return
-        try:
-            revoked = provider.revoke(json.loads(decrypt_text(encrypted)))
-        except Exception:
-            log.warning("could not revoke %s access for user=%s", provider_name, owner_user_id)
-            return
-        if revoked:
-            log.info("revoked %s access for user=%s", provider_name, owner_user_id)
-        else:
-            log.warning("%s refused to revoke access for user=%s", provider_name, owner_user_id)
+        self._access.release(access)
 
     def ignore_item(
         self,
@@ -310,6 +286,9 @@ class ConnectedSourceService:
         """`include_failed` also retries sources whose last sync failed. Leave it off
         where the queue redelivers failed jobs, or retries pile up."""
         now = datetime.now(timezone.utc)
+        # Sources paused before Tride forgot credentials on removal.
+        for source in self._sources.list_paused_with_access():
+            self._pause_for_owner_removal(source)
         due = self._sources.list_due(now, include_failed=include_failed)
         for source in due:
             self._queue.enqueue(
@@ -324,11 +303,20 @@ class ConnectedSourceService:
     def _owner_is_member(self, source: ConnectedSource) -> bool:
         return self._members.find(source.project_id, source.owner_user_id) is not None
 
+    def _can_use_access(self, source: ConnectedSource) -> bool:
+        """False once the person who connected the source left. If they rejoin, they
+        connect the folder again, because Tride no longer has their credentials."""
+        return bool(source.encrypted_credentials) and self._owner_is_member(source)
+
     def _pause_for_owner_removal(self, source: ConnectedSource) -> None:
+        access = self._access.stored_access([source])
         source.status = PAUSED_STATUS
         source.last_error = OWNER_LEFT_REASON
+        source.encrypted_credentials = None
+        source.credential_metadata = {}
         source.updated_at = datetime.now(timezone.utc)
         self._session.commit()
+        self._access.release(access)
 
     def sync_source(self, connected_source_id: UUID) -> ConnectedSourceDTO:
         source = self._sources.get_by_id(connected_source_id)
@@ -341,7 +329,7 @@ class ConnectedSourceService:
             )
         if not source.root_external_id:
             raise ConnectedSourceConfigurationError("connected source has no root item")
-        if not self._owner_is_member(source):
+        if not self._can_use_access(source):
             # Covers owners removed before pausing on removal existed, and
             # jobs queued before the removal. Never sync with their credentials.
             self._pause_for_owner_removal(source)
@@ -362,16 +350,23 @@ class ConnectedSourceService:
                 credentials=credentials,
                 root_external_id=source.root_external_id,
             )
-            self._raise_if_source_deleted(source.id)
+            self._raise_if_source_removed(source)
             source.encrypted_credentials = encrypt_text(json.dumps(credentials))
             source.credential_metadata = _credential_metadata(credentials)
+            if not source.provider_metadata.get("account_id"):
+                account_id = self._access.account_id(source.provider, credentials)
+                if account_id:
+                    source.provider_metadata = {
+                        **source.provider_metadata,
+                        "account_id": account_id,
+                    }
             seen_external_ids: set[str] = set()
             ignored_file_external_ids, ignored_folder_external_ids = self._ignored_external_ids(
                 source
             )
 
             for connector_folder in connector_folders:
-                self._raise_if_source_deleted(source.id)
+                self._raise_if_source_removed(source)
                 seen_external_ids.add(connector_folder.external_id)
                 item = self._items.get_by_external_id(
                     source.id,
@@ -398,7 +393,7 @@ class ConnectedSourceService:
                 )
 
             for connector_file in connector_files:
-                self._raise_if_source_deleted(source.id)
+                self._raise_if_source_removed(source)
                 seen_external_ids.add(connector_file.external_id)
                 item = self._items.get_by_external_id(source.id, connector_file.external_id)
                 is_ignored = (
@@ -429,7 +424,7 @@ class ConnectedSourceService:
                 if latest != credentials:
                     credentials = latest
 
-            self._raise_if_source_deleted(source.id)
+            self._raise_if_source_removed(source)
             self._archive_missing_items(source, seen_external_ids, now, changes)
             source.credential_metadata = _credential_metadata(credentials)
             source.status = "active"
@@ -447,6 +442,10 @@ class ConnectedSourceService:
             if not self._sources.exists(connected_source_id):
                 raise ConnectedSourceNotFoundError(str(connected_source_id)) from exc
             source = self._sources.get_by_id(connected_source_id)
+            if source is not None and not self._can_use_access(source):
+                # The person left during the sync, which also ends their Google access.
+                self._pause_for_owner_removal(source)
+                return self._to_dto(source)
             if source is not None:
                 source.status = "error"
                 source.last_error = str(exc)[:1000]
@@ -459,9 +458,11 @@ class ConnectedSourceService:
             self._queue.enqueue("ingest_job", {"store_file_id": str(store_file_id)})
         return self._to_dto(source)
 
-    def _raise_if_source_deleted(self, source_id: UUID) -> None:
-        if not self._sources.exists(source_id):
-            raise ConnectedSourceNotFoundError(str(source_id))
+    def _raise_if_source_removed(self, source: ConnectedSource) -> None:
+        """Stop a running sync when the source was disconnected or the person who
+        connected it left, so it cannot store their credentials again."""
+        if not self._sources.exists(source.id) or not self._owner_is_member(source):
+            raise ConnectedSourceNotFoundError(str(source.id))
 
     def _sync_ignored_folder(
         self,
@@ -650,7 +651,7 @@ class ConnectedSourceService:
             credentials=credentials,
             file=connector_file,
         )
-        self._raise_if_source_deleted(source.id)
+        self._raise_if_source_removed(source)
         source.encrypted_credentials = encrypt_text(json.dumps(credentials))
 
         store = self._stores.get_default_for_project(source.project_id)

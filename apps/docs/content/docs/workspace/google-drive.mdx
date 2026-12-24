@@ -115,12 +115,12 @@ Use the source item menu to:
 ## When the Owner Leaves
 
 A source syncs with the Google account of the person who connected it. When
-that person is removed from the project, Tride pauses their sources and stops
-using their account. Files already synced stay in the project.
+that person is removed from the project, Tride pauses their sources there and
+deletes the access it stored for them. Files already synced stay in the project.
 
 A paused source shows **Paused** with the reason. **Sync now** is refused while
 it is paused. To keep syncing, connect the folder again with your own Google
-account. If the person rejoins the project, syncing their source works again.
+account. If the person rejoins the project, they also need to connect the folder again.
 
 ## Ignore Files or Folders
 
@@ -133,11 +133,15 @@ Only a project owner or the person who connected a source can disconnect it.
 Disconnecting removes the connected source relationship. Use the confirmation dialog before disconnecting, because it changes future sync behavior for that source.
 
 Tride's stored access covers your whole Drive in read-only mode, because Google
-has no folder-only permission. When you disconnect your last Google Drive
-source in any project, Tride also revokes that access at Google. While you
-still have other Drive sources, including paused ones, the access stays,
-because revoking it would stop all of them. You can also remove Tride's access
-yourself in your Google Account under third-party connections.
+has no folder-only permission. Tride revokes that access at Google when the last
+source that uses your Google account is gone. That can happen when a source is
+disconnected, a project is deleted, or you are removed from a project. While
+another source in any project still uses the same Google account, the access
+stays, because revoking it would stop that source too.
+
+If Google cannot be reached at that moment, Tride still deletes what it stored
+but does not try again. You can also remove Tride's access yourself in your
+Google Account under third-party connections.
 
 Everything in a connected folder, including files added to it later, is
 readable by every member of the project, whatever their Drive sharing allows.
