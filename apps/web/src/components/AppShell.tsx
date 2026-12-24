@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
-import { Outlet } from "react-router-dom";
+import { Outlet, useLocation } from "react-router-dom";
 
 import { AppSidebar } from "@/components/AppSidebar";
+import { SidebarDrawer } from "@/components/AppSidebar/SidebarDrawer";
+import { useMediaQuery } from "@/hooks/useMediaQuery";
 
 const SIDEBAR_KEY = "tride-sidebar-open";
 
@@ -19,9 +21,17 @@ function readStoredOpen(): boolean {
  * Logged-in app layout: persistent left sidebar + main content area. The
  * sidebar can collapse to an icon rail via its toggle; preference is
  * persisted in localStorage so it sticks across reloads.
+ *
+ * On small screens the rail always stays and the full sidebar opens over the
+ * page until the next navigation. That never touches the saved preference.
  */
 export function AppShell() {
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(readStoredOpen);
+
+  const isSmallScreen = useMediaQuery("(max-width: 767px)");
+  const location = useLocation();
+  // The page the drawer was opened on. Any navigation changes the key and closes it.
+  const [drawerPage, setDrawerPage] = useState<string | null>(null);
 
   useEffect(() => {
     try {
@@ -33,7 +43,16 @@ export function AppShell() {
 
   return (
     <div className="flex h-screen overflow-hidden bg-background text-foreground">
-      <AppSidebar open={sidebarOpen} onToggle={() => setSidebarOpen((o) => !o)} />
+      {isSmallScreen ? (
+        <>
+          <AppSidebar open={false} onToggle={() => setDrawerPage(location.key)} />
+          <SidebarDrawer open={drawerPage === location.key} onClose={() => setDrawerPage(null)}>
+            <AppSidebar open onToggle={() => setDrawerPage(null)} />
+          </SidebarDrawer>
+        </>
+      ) : (
+        <AppSidebar open={sidebarOpen} onToggle={() => setSidebarOpen((o) => !o)} />
+      )}
       <main className="min-w-0 flex-1 overflow-hidden">
         <Outlet />
       </main>
