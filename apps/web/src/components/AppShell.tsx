@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Outlet, useLocation } from "react-router-dom";
 
 import { AppSidebar } from "@/components/AppSidebar";
-import { SidebarDrawer } from "@/components/AppSidebar/SidebarDrawer";
+import { SideDrawer } from "@/components/SideDrawer";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 
 const SIDEBAR_KEY = "tride-sidebar-open";
@@ -46,9 +46,15 @@ export function AppShell() {
       {isSmallScreen ? (
         <>
           <AppSidebar open={false} onToggle={() => setDrawerPage(location.key)} />
-          <SidebarDrawer open={drawerPage === location.key} onClose={() => setDrawerPage(null)}>
+          <SideDrawer
+            open={drawerPage === location.key}
+            onClose={() => setDrawerPage(null)}
+            side="left"
+            title="Sidebar"
+            description="Switch projects, open pages and chats."
+          >
             <AppSidebar open onToggle={() => setDrawerPage(null)} />
-          </SidebarDrawer>
+          </SideDrawer>
         </>
       ) : (
         <AppSidebar open={sidebarOpen} onToggle={() => setSidebarOpen((o) => !o)} />
