@@ -32,6 +32,8 @@ from engine.ingestion import handlers  # noqa: F401  -- registers task handlers
 configure_logging()
 
 settings = get_settings()
+# The job receiver signs nobody in, so it has no session secret.
+settings.require_secrets(sessions=not settings.internal_jobs_only)
 
 
 def create_app() -> FastAPI:

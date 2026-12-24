@@ -6,7 +6,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
-from api.auth.membership import MemberContext, require_project_member
+from api.auth.membership import MemberContext, Role, require_project_member
 from api.dependencies import get_folder_service
 from api.schemas import FolderCreate, FolderOut, FolderRename
 from api.services import (
@@ -99,7 +99,7 @@ def restore_folder(
 @router.delete("/{folder_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_folder(
     folder_id: UUID,
-    ctx: MemberContext = Depends(require_project_member()),
+    ctx: MemberContext = Depends(require_project_member(Role.owner)),
     svc: FolderService = Depends(get_folder_service),
 ):
     try:

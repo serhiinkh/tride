@@ -19,6 +19,7 @@ type Props = {
   /** Number of files in this folder's subtree, shown in the row meta. */
   childCount?: number;
   canModify: boolean;
+  canDelete: boolean;
   selected: boolean;
   /** Drive-style click on the row body — receives the event for shift/meta
    *  inspection upstream. */
@@ -34,6 +35,7 @@ export function FolderRow({
   folder,
   childCount,
   canModify,
+  canDelete,
   selected,
   onRowClick,
   onRowDoubleClick,
@@ -130,12 +132,14 @@ export function FolderRow({
 
               {archived ? "Restore" : "Archive"}
             </DropdownMenuItem>
-            <DropdownMenuItem
-              onSelect={onDelete}
-              className="gap-2 text-destructive focus:text-destructive"
-            >
-               Delete
-            </DropdownMenuItem>
+            {canDelete && (
+              <DropdownMenuItem
+                onSelect={onDelete}
+                className="gap-2 text-destructive focus:text-destructive"
+              >
+                 Delete
+              </DropdownMenuItem>
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
       )}

@@ -6,6 +6,13 @@ from pydantic import AliasChoices, Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+_LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+
+
+class MissingSecretsError(RuntimeError):
+    """Raised at startup when Tride is reachable by others but has no secrets."""
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
@@ -181,6 +188,29 @@ class Settings(BaseSettings):
     # Remote Docling parse service. Required for ingestion. Local dev points to
     # Docker Compose; cloud points to the private parse Cloud Run service.
     parse_service_url: str = ""
+
+    def runs_locally(self) -> bool:
+        """True while people reach both the app and the API on this computer only."""
+        hosts = (urlsplit(url).hostname for url in (self.web_base_url, self.api_base_url))
+        return all(host in _LOOPBACK_HOSTS for host in hosts)
+
+    def require_secrets(self, *, sessions: bool) -> None:
+        """Refuse to start without secrets, except locally. Without them, stored
+        Google Drive access is encrypted with a key that is public in this code
+        (D-064). `sessions` is for processes that sign people in."""
+        if self.runs_locally():
+            return
+        missing = []
+        if sessions and not self.jwt_secret.strip():
+            missing.append("JWT_SECRET")
+        if not (self.connector_token_secret.strip() or self.jwt_secret.strip()):
+            missing.append("CONNECTOR_TOKEN_SECRET")
+        if missing:
+            raise MissingSecretsError(
+                f"Set {' and '.join(missing)} before starting Tride. They may only be empty "
+                "when WEB_URL and API_URL point to this computer. "
+                "Create a value with: openssl rand -hex 32"
+            )
 
 
 @lru_cache
