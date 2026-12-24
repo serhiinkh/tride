@@ -1,5 +1,5 @@
 import { ChevronRight, FileText, Folder as FolderIcon } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { SelectionCheckbox } from "@/components/files/SelectionCheckbox";
 import { Button } from "@/components/ui/button";
@@ -13,7 +13,11 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { useCreateGoogleDriveSources, useGoogleDriveFolders } from "@/hooks/useConnectedSources";
+import {
+  useCreateGoogleDriveSources,
+  useForgetGoogleDriveFolders,
+  useGoogleDriveFolders,
+} from "@/hooks/useConnectedSources";
 import { api, type GoogleDriveFolder, type GoogleDriveLocation } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import {
@@ -63,6 +67,27 @@ export function GoogleDriveFolderBrowser({
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<Map<string, string>>(new Map());
   const createSources = useCreateGoogleDriveSources(projectId);
+  const forgetFolders = useForgetGoogleDriveFolders(projectId);
+  // Drive access this window holds but has not used, and whether a Google window
+  // it opened may still grant some.
+  const unusedGrant = useRef(false);
+  const awaitingGrant = useRef(false);
+
+  // Closing without connecting ends the access at Google. If this fails, the
+  // access is still unusable in Tride after 20 minutes.
+  useEffect(() => {
+    if (!open) return;
+    const release = () => {
+      if (!unusedGrant.current) return;
+      unusedGrant.current = false;
+      api.connectedSources.cancelGoogleDriveGrant(projectId).catch(() => undefined);
+    };
+    window.addEventListener("pagehide", release);
+    return () => {
+      window.removeEventListener("pagehide", release);
+      release();
+    };
+  }, [open, projectId]);
 
   useEffect(() => {
     if (!open) return;
@@ -75,15 +100,33 @@ export function GoogleDriveFolderBrowser({
     setSearch("");
     setQuery("");
     setSelected(new Map());
+    awaitingGrant.current = !popupBlocked;
+  }, [open, popupBlocked]);
+
+  // Keeps listening after closing, because the Google window may still be open.
+  useEffect(() => {
     if (!projectUuid) return;
     return listenForGoogleDriveConsent(projectUuid, (result) => {
+      const awaited = awaitingGrant.current;
+      awaitingGrant.current = false;
+      if (!open) {
+        if (awaited && result.status === "connected") {
+          api.connectedSources.cancelGoogleDriveGrant(projectId).catch(() => undefined);
+        }
+        return;
+      }
+      if (result.status === "connected") {
+        unusedGrant.current = true;
+        // It may be another Google account than last time.
+        forgetFolders();
+      }
       setPhase(
         result.status === "connected"
           ? { kind: "browse" }
           : { kind: "consent", error: googleDriveConsentError(result.reason) },
       );
     });
-  }, [open, popupBlocked, projectUuid]);
+  }, [open, projectId, projectUuid, forgetFolders]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setQuery(search.trim()), 300);
@@ -106,6 +149,7 @@ export function GoogleDriveFolderBrowser({
 
   useEffect(() => {
     if (folders.error?.status === 401) {
+      unusedGrant.current = false;
       setPhase({ kind: "consent", error: "Google Drive access expired. Connect again." });
     }
   }, [folders.error]);
@@ -129,7 +173,9 @@ export function GoogleDriveFolderBrowser({
     ? [{ id: currentFolder.id, name: currentFolder.name }]
     : [...selected].map(([id, name]) => ({ id, name }));
 
-  const connect = () =>
+  const connect = () => {
+    // The access is in use from here, also if this page goes away meanwhile.
+    unusedGrant.current = false;
     createSources.mutate(
       { folders: toConnect },
       {
@@ -137,11 +183,16 @@ export function GoogleDriveFolderBrowser({
           onConnected(created.length);
           onOpenChange(false);
         },
+        onError: () => {
+          unusedGrant.current = true;
+        },
       },
     );
+  };
 
   const retryConsent = () => {
     const opened = startGoogleDriveConsent(projectId);
+    awaitingGrant.current = opened;
     setPhase({
       kind: "consent",
       error: opened ? null : "Your browser blocked the Google window. Allow popups and try again.",

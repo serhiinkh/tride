@@ -257,3 +257,47 @@ class FakeMembers:
 
     def find(self, project_id: UUID, user_id: UUID) -> object | None:
         return object() if self._member else None
+
+
+class _RecordingSources:
+    def __init__(self) -> None:
+        self.released: list[tuple[UUID, dict]] = []
+
+    def release_unused_google_drive_access(self, *, user_id: UUID, credentials: dict) -> None:
+        self.released.append((user_id, credentials))
+
+
+def test_cancelling_releases_only_a_grant_for_this_user_and_project() -> None:
+    member = _member(uuid4())
+    credentials = {"refresh_token": "r"}
+
+    def cancel(user_id: UUID, project_id: UUID) -> tuple[list, bool]:
+        grant = connectors._encode_credential_token(
+            {
+                "project_id": str(project_id),
+                "user_id": str(user_id),
+                "encrypted_credentials": connectors.encrypt_text(
+                    connectors._json_dumps(credentials)
+                ),
+            }
+        )
+        sources, response = _RecordingSources(), Response()
+        connectors.cancel_google_drive_grant(
+            response=response, member=member, sources=sources, grant=grant
+        )
+        return sources.released, connectors.DRIVE_GRANT_COOKIE in _cookies(response)
+
+    assert cancel(member.user.id, member.project_id) == ([(member.user.id, credentials)], True)
+    # Another project's folder browser may still need its grant.
+    assert cancel(member.user.id, uuid4()) == ([], False)
+    assert cancel(uuid4(), member.project_id) == ([], False)
+
+
+def test_cancelling_without_a_grant_does_nothing() -> None:
+    sources = _RecordingSources()
+
+    connectors.cancel_google_drive_grant(
+        response=Response(), member=_member(uuid4()), sources=sources, grant=None
+    )
+
+    assert sources.released == []

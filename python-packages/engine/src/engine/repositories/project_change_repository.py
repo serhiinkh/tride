@@ -1,3 +1,4 @@
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import func, select, update
@@ -26,6 +27,22 @@ class ProjectChangeRepository:
         self._s.execute(
             select(Project.id).where(Project.id == project_id).with_for_update(key_share=True)
         )
+
+    def count_agent_created_files(
+        self, project_id: UUID, user_id: UUID | None, *, since: datetime
+    ) -> int:
+        """Files that agents created with this person's access, also ones deleted since."""
+        return self._s.execute(
+            select(func.count())
+            .select_from(ProjectChange)
+            .where(
+                ProjectChange.project_id == project_id,
+                ProjectChange.actor_user_id == user_id,
+                ProjectChange.via == "agent",
+                ProjectChange.action == "created",
+                ProjectChange.created_at >= since,
+            )
+        ).scalar_one()
 
     def add_all(self, changes: list[ProjectChange]) -> None:
         self._s.add_all(changes)

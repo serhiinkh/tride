@@ -20,6 +20,7 @@ from starlette.routing import Route
 
 from api.auth.oauth_provider import MCP_READ_SCOPES, MCP_SCOPES, TrideOAuthProvider
 from api.services import (
+    AgentFileLimitError,
     ChunkNotFoundError,
     DocumentDiscoveryNotFoundError,
     DocumentDiscoveryService,
@@ -749,6 +750,10 @@ def create_mcp_app() -> Starlette:
             ) from e
         except FolderNotFoundError as e:
             raise ToolError(f"{e}; use a project folder path from list_tree") from e
+        except AgentFileLimitError as e:
+            raise ToolError(
+                f"{e}. Tell the user, and continue later or combine the content into fewer files"
+            ) from e
         except (FileNameInvalidError, FileTooLargeError) as e:
             raise ToolError(str(e)) from e
         result = _normalise_file(dto)

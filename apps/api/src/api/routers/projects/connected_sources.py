@@ -199,6 +199,23 @@ def create_google_drive_sources(
     return [_to_out(dto, member) for dto in rows]
 
 
+@router.delete("/google-drive/grant", status_code=status.HTTP_204_NO_CONTENT)
+def cancel_google_drive_grant(
+    response: Response,
+    member: MemberContext = Depends(require_project_member()),
+    sources: ConnectedSourceService = Depends(get_connected_source_service),
+    grant: str | None = Cookie(default=None, alias=DRIVE_GRANT_COOKIE),
+) -> None:
+    """The folder browser was closed without connecting, so end the Drive access
+    the user just granted. Does nothing without a grant for this project."""
+    try:
+        credentials = _grant_credentials(grant, member)
+    except HTTPException:
+        return
+    sources.release_unused_google_drive_access(user_id=member.user.id, credentials=credentials)
+    clear_drive_grant_cookie(response)
+
+
 @router.post("/{source_id}/sync", response_model=ConnectedSourceOut)
 def sync_connected_source(
     source_id: UUID,
