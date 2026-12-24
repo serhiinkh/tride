@@ -49,7 +49,12 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
 
   if (!res.ok) {
     const body = await res.json().catch(() => null);
-    throw new ApiError(res.status, body);
+    // The cloud load balancer limits sign-in attempts and answers without JSON.
+    throw new ApiError(
+      res.status,
+      body,
+      res.status === 429 ? "Too many attempts. Wait a minute and try again." : undefined,
+    );
   }
   if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;
