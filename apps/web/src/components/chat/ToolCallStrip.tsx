@@ -1,9 +1,10 @@
-import { ChevronRight, Loader2 } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 
 import { AssistantMarkdown } from "@/components/chat/AssistantMarkdown";
 import type { Citation, ToolResultItem } from "@/lib/api";
 import {
   chatActivityRows,
+  chatActivitySummary,
   chatProgressLabel,
   groupActionResults,
   type ChatActivityItem,
@@ -23,32 +24,38 @@ type Props = {
 
 /** A collapsed timeline of reported actions and their saved result snapshots. */
 export function ToolCallStrip({ items, isStreaming = false, isStopped = false, hasText = false, files, onSourceClick }: Props) {
-  const label = isStreaming ? chatProgressLabel(items, hasText) : isStopped ? "Stopped" : "Completed";
+  // Once the answer is being written, it shows the progress itself.
+  const isWorking = isStreaming && !hasText;
+  const { label, more } = isWorking
+    ? { label: chatProgressLabel(items), more: 0 }
+    : isStopped
+      ? { label: "Stopped", more: 0 }
+      : chatActivitySummary(items);
   const thoughts = items.filter((item) => item.name === "thought" && item.summary);
   const actions = chatActivityRows(items.filter((item) => item.name !== "thought"), isStreaming, files);
   const heading = (
-    <span className="inline-flex items-center gap-1.5">
-      {isStreaming && <Loader2 aria-hidden="true" className="size-3 animate-spin motion-reduce:animate-none" />}
-      {label}
-    </span>
+    <>
+      <span className={isWorking ? "text-shimmer" : undefined}>{label}</span>
+      {more > 0 && <span className="tabular-nums">+{more}</span>}
+    </>
   );
   if (!actions.length && !thoughts.length) {
-    return isStreaming || isStopped ? <div role="status" className="text-xs text-muted-foreground">{heading}</div> : null;
+    return isWorking || isStopped ? <div role="status" className="px-1 text-sm text-muted-foreground">{heading}</div> : null;
   }
 
   return (
-    <details key={isStreaming ? "running" : "completed"} className="group/activity text-xs text-muted-foreground">
+    <details key={isStreaming ? "running" : "completed"} className="group/activity px-1 text-[13px] leading-5 text-muted-foreground">
       <summary
-        aria-label={label}
+        aria-label={more > 0 ? `${label}, and ${more} more` : label}
         aria-live={isStreaming ? "polite" : undefined}
         aria-atomic={isStreaming ? true : undefined}
-        className="flex w-fit cursor-pointer list-none items-center gap-1.5 rounded-sm transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden"
+        className="flex w-fit cursor-pointer list-none items-center gap-1.5 rounded-sm text-left text-sm transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden"
       >
-        <ChevronRight aria-hidden="true" className="size-3 shrink-0 transition-transform group-open/activity:rotate-90" />
         {heading}
+        <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 transition-transform group-open/activity:rotate-90" />
       </summary>
       {thoughts.length > 0 && (
-        <section aria-label="Reasoning summary" className="mt-3 space-y-2 pl-4">
+        <section aria-label="Reasoning summary" className="mt-3 space-y-2">
           <p className="font-medium text-foreground">Reasoning summary</p>
           {thoughts.map((thought) => (
             <AssistantMarkdown key={thought.id} content={thought.summary!} citations={[]} variant="activity" />
@@ -56,20 +63,21 @@ export function ToolCallStrip({ items, isStreaming = false, isStopped = false, h
         </section>
       )}
       {thoughts.length > 0 && actions.length > 0 && (
-        <p className="ml-4 mt-4 border-t border-border pt-3 font-medium text-foreground">Actions</p>
+        <p className="mt-4 border-t border-border pt-3 font-medium text-foreground">Actions</p>
       )}
-      <ol aria-label="Chat activity" className="ml-1.5 mt-2 space-y-3 border-l border-border py-1 pl-4">
+      <ol aria-label="Chat activity" className="mt-2 space-y-3 border-l border-border py-1 pl-4">
         {actions.map((action) => (
           <li key={action.id}>
             <details className="group/action">
               <summary className="flex w-fit cursor-pointer list-none items-center gap-1.5 rounded-sm hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
+                <span
+                  className={
+                    action.status === "failed" ? "text-destructive" : action.status === "running" ? "text-shimmer" : undefined
+                  }
+                >{action.label}</span>
                 <ChevronRight aria-hidden="true" className="size-3 shrink-0 transition-transform group-open/action:rotate-90" />
-                {action.status === "running" && (
-                  <Loader2 aria-hidden="true" className="size-3 animate-spin motion-reduce:animate-none" />
-                )}
-                <span className={action.status === "failed" ? "text-destructive" : undefined}>{action.label}</span>
               </summary>
-              <div className="ml-1.5 mt-2 space-y-2 border-l border-border pl-4">
+              <div className="mt-2 space-y-2 border-l border-border pl-4">
                 {action.result ? (
                   <>
                     {action.result.items.length > 0 ? (
@@ -79,13 +87,13 @@ export function ToolCallStrip({ items, isStreaming = false, isStopped = false, h
                             {group.kind === "file" ? (
                               <details className="group/file">
                                 <summary className="flex w-fit cursor-pointer list-none items-start gap-1.5 rounded-sm hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
-                                  <ChevronRight aria-hidden="true" className="mt-0.5 size-3 shrink-0 transition-transform group-open/file:rotate-90" />
                                   <span className="min-w-0 break-words font-medium text-foreground">
                                     {group.filename}
                                     {group.path && group.path !== "/" && <span className="block font-normal text-muted-foreground">{group.path}</span>}
                                   </span>
+                                  <ChevronRight aria-hidden="true" className="mt-0.5 size-3 shrink-0 transition-transform group-open/file:rotate-90" />
                                 </summary>
-                                <ul aria-label={`Passages from ${group.filename}`} className="ml-4 mt-2 space-y-2">
+                                <ul aria-label={`Passages from ${group.filename}`} className="mt-2 space-y-2">
                                   {group.passages.map((passage, index) => (
                                     <li key={`${passage.source!.chunk_id}:${index}`}>
                                       <ResultPreview

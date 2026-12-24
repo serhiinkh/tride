@@ -88,7 +88,7 @@ export function AssistantMarkdown({ content, citations, onCiteClick, variant = "
 
   return (
     <div className={cn(
-      "prose max-w-none prose-li:my-0.5 prose-pre:my-2 prose-pre:bg-muted prose-pre:text-foreground prose-code:before:hidden prose-code:after:hidden first:[&>:first-child]:mt-0 last:[&>:last-child]:mb-0",
+      "prose max-w-none prose-li:my-0.5 prose-pre:my-2 prose-pre:bg-muted prose-pre:text-foreground prose-code:before:hidden prose-code:after:hidden [&>:first-child]:mt-0 last:[&>:last-child]:mb-0",
       variant === "activity"
         ? "prose-sm text-[13px] leading-5 text-muted-foreground prose-p:my-1.5 prose-ul:my-1.5 prose-ol:my-1.5 prose-headings:mb-1 prose-headings:mt-3 prose-headings:text-[13px] prose-headings:font-medium prose-headings:leading-5 prose-headings:text-muted-foreground prose-strong:font-medium prose-strong:text-muted-foreground prose-em:text-muted-foreground prose-code:text-muted-foreground prose-blockquote:text-muted-foreground"
         : "prose-base px-1 py-1 text-foreground prose-p:my-2 prose-ul:my-2 prose-ol:my-2 prose-headings:my-2 prose-a:text-foreground prose-strong:text-foreground prose-headings:text-foreground prose-em:text-foreground prose-code:text-foreground prose-blockquote:text-foreground",

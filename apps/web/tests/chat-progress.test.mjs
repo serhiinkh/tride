@@ -1,22 +1,44 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { chatActivityRows, chatProgressLabel, groupActionResults } from "../src/lib/chat-progress.ts";
+import { chatActivityRows, chatActivitySummary, chatProgressLabel, groupActionResults } from "../src/lib/chat-progress.ts";
 
 const item = (name, summary = null, id = name) => ({
   id, name, summary, arguments: { query: "A private question that must not be repeated", file_id: "internal-id" },
 });
 
-test("progress follows the current operation and answer stream", () => {
+test("status names the current step and keeps it until the next one starts", () => {
   const events = [];
-  assert.equal(chatProgressLabel(events, false), "Preparing answer");
+  assert.equal(chatProgressLabel(events), "Thinking");
   events.push(item("search"));
-  assert.equal(chatProgressLabel(events, false), "Searching files");
+  assert.equal(chatProgressLabel(events), "Searching files");
   events[0].summary = "7 results for a private question";
-  assert.equal(chatProgressLabel(events, false), "Preparing answer");
+  assert.equal(chatProgressLabel(events), "Searching files");
   events.push(item("get_file_chunks"));
-  assert.equal(chatProgressLabel(events, false), "Reading sources");
-  events[1].summary = "7 chunks";
-  assert.equal(chatProgressLabel(events, true), "Writing answer");
+  assert.equal(chatProgressLabel(events), "Reading sources");
+  events.push(item("search", "4 results", "search-2"));
+  assert.equal(chatProgressLabel(events), "Reading sources");
+});
+test("finished heading says what was done, counting each source once", () => {
+  const read = (id, file_id) => ({ ...item("get_file_chunks", "7 chunks", id), arguments: { file_id } });
+  assert.deepEqual(chatActivitySummary([item("search", "7 results")]), { label: "Searched files", more: 0 });
+  assert.deepEqual(
+    chatActivitySummary([item("search", "7 results"), read("a", "one"), read("b", "two"), read("c", "one")]),
+    { label: "Searched files, read 2 sources", more: 0 },
+  );
+});
+test("finished heading names up to five actions and counts the rest", () => {
+  const names = ["search", "list_files", "read_file", "list_suggested_updates", "propose_edit", "propose_file"];
+  const all = names.map((name) => item(name, "done"));
+  const five = "Searched files, looked through the file list, read 1 source, checked suggested updates, prepared a change";
+  assert.deepEqual(chatActivitySummary(all.slice(0, 5)), { label: five, more: 0 });
+  assert.deepEqual(chatActivitySummary(all), { label: five, more: 1 });
+});
+test("finished heading never names a failed or unfinished step", () => {
+  const label = (...items) => chatActivitySummary(items).label;
+  assert.equal(label(item("search", "error: private details"), item("get_file_chunks")), "Steps did not finish");
+  assert.equal(label(item("search", "2 results"), item("propose_edit", "error: x")), "Searched files");
+  assert.equal(label(item("internal_future_tool", "private output")), "Finished");
+  assert.equal(label(item("thought", "Reasoning text")), "Thought through the question");
 });
 test("each actual action retains its identity and execution order, including repeats", () => {
   const events = [item("search", "7 results", "search-1"), item("get_file_chunks", "30 chunks", "read-1"),
@@ -52,18 +74,17 @@ test("unknown tools use generic labels without exposing internal names, queries,
     const rows = chatActivityRows([item(name, "private output")], false);
     assert.equal(rows[0].label, "Finished action");
     assert.equal(JSON.stringify(rows).includes("private"), false);
-    assert.equal(chatProgressLabel([item(name)], false), "Preparing answer");
+    assert.equal(chatProgressLabel([item(name)]), "Thinking");
   }
 });
 test("file and folder discovery remain separate actual actions", () => {
   const rows = chatActivityRows([item("list_files", "3 files"), item("list_folders", "2 folders")], false);
   assert.deepEqual(rows.map((row) => row.label), ["Found files", "Found folders"]);
 });
-test("thinking status follows provider summaries until answer text starts", () => {
+test("thinking status follows provider summaries", () => {
   const thought = { ...item("thought", "Reasoning text"), thoughtComplete: false };
-  assert.equal(chatProgressLabel([item("search", "7 results"), thought], false), "Thinking");
-  assert.equal(chatProgressLabel([thought], true), "Writing answer");
-  assert.equal(chatProgressLabel([{...thought, thoughtComplete:true}], false), "Preparing answer");
+  assert.equal(chatProgressLabel([item("search", "7 results"), thought]), "Thinking");
+  assert.equal(chatProgressLabel([{...thought, thoughtComplete:true}]), "Thinking");
   assert.equal(chatActivityRows([thought], true)[0].status, "running");
   const finished = chatActivityRows([{...thought, thoughtComplete:true}], false)[0];
   assert.equal(finished.status, "completed");

@@ -69,6 +69,31 @@
 }
 
 @layer utilities {
+  /* Text of work in progress. A soft highlight moves across it. */
+  .text-shimmer {
+    background: linear-gradient(
+        90deg,
+        hsl(var(--muted-foreground)) 40%,
+        hsl(var(--foreground) / 0.35) 50%,
+        hsl(var(--muted-foreground)) 60%
+      )
+      100% 0 / 250% 100%;
+    background-clip: text;
+    color: transparent;
+    animation: text-shimmer 2s linear infinite;
+  }
+  @media (prefers-reduced-motion: reduce), (forced-colors: active) {
+    .text-shimmer {
+      background: none;
+      color: inherit;
+      animation: none;
+    }
+  }
+  @keyframes text-shimmer {
+    to {
+      background-position: 0 0;
+    }
+  }
   .scrollbar-thin {
     scrollbar-width: thin;
     scrollbar-color: hsl(var(--border)) transparent;
