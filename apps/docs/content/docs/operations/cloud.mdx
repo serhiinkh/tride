@@ -220,6 +220,18 @@ Open the app URL and register the first admin user. If
 `bootstrap_admin_email` is set, only that email can claim the first admin
 account. Only identities in the IAP allow-list can reach the app.
 
+## Sign-in Attempt Limit
+
+A Cloud Armor rule on the load balancer allows about 10 password sign-in,
+registration or activation attempts a minute from one IP address. Further attempts
+get a 429 response until the rate drops. People behind the same office address share
+the limit. To change it, edit `google_compute_security_policy.api` in
+`infra/terraform/environments/dev/main.tf`. Google bills Cloud Armor separately.
+
+The limit exists only in this cloud setup. If you make Tride reachable another way,
+add a similar limit in your own proxy for `POST` requests to `/v1/auth/login`,
+`/v1/auth/register` and `/v1/auth/activate`.
+
 ## What Gets Deployed
 
 | Resource | Default |
@@ -233,6 +245,7 @@ account. Only identities in the IAP allow-list can reach the app.
 | Artifact Registry repositories | Yes |
 | API, worker, parse, and web Cloud Run services | Yes |
 | External HTTPS load balancer, managed cert, and IAP | Yes |
+| Cloud Armor limit on sign-in attempts | Yes |
 | Service accounts and IAM bindings | Yes |
 
 ## Logs

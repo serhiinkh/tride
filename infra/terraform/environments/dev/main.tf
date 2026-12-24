@@ -10,6 +10,7 @@
 #   cloud_model_provider and wires api/worker to internal URLs via OIDC.
 #
 # Network protection layers (in order of how requests are blocked):
+#  0. Cloud Armor at the LB limits sign-in attempts per IP address.
 #  1. IAP at the LB — only Google identities in iap_allowed_members
 #     reach Cloud Run at all. Stops 99% of scanner cost.
 #  2. Internal ingress on worker / inference / embed — only callers
@@ -881,6 +882,54 @@ resource "google_compute_region_network_endpoint_group" "web_neg" {
   depends_on = [module.web]
 }
 
+# Limits password guessing. On this load balancer type Cloud Armor runs before
+# IAP, so refused requests reach neither IAP nor Cloud Run. The count is per IP
+# address, so people behind one office address share it.
+resource "google_compute_security_policy" "api" {
+  project     = var.project_id
+  name        = "tride-api"
+  description = "Limits sign-in attempts to the Tride API."
+
+  rule {
+    priority    = 1000
+    action      = "throttle"
+    description = "At most 10 sign-in, registration or activation attempts a minute per IP address"
+
+    match {
+      expr {
+        # Decoded and lowercased so an encoded path cannot skip the rule.
+        expression = "request.method == 'POST' && request.path.lower().urlDecode().matches('^/v1/auth/(login|register|activate)/?$')"
+      }
+    }
+
+    rate_limit_options {
+      conform_action = "allow"
+      exceed_action  = "deny(429)"
+      enforce_on_key = "IP"
+
+      rate_limit_threshold {
+        count        = 10
+        interval_sec = 60
+      }
+    }
+  }
+
+  rule {
+    priority    = 2147483647
+    action      = "allow"
+    description = "Everything else"
+
+    match {
+      versioned_expr = "SRC_IPS_V1"
+      config {
+        src_ip_ranges = ["*"]
+      }
+    }
+  }
+
+  depends_on = [google_project_service.apis]
+}
+
 # OAuth client for IAP is managed manually in the GCP console (the
 # IAP OAuth Admin API is deprecated since July 2025). Pass the
 # credentials in via vars; see variables.tf for the setup runbook.
@@ -889,6 +938,7 @@ resource "google_compute_backend_service" "api_backend" {
   name                  = "api-backend"
   protocol              = "HTTP"
   load_balancing_scheme = "EXTERNAL_MANAGED"
+  security_policy       = google_compute_security_policy.api.id
   backend {
     group = google_compute_region_network_endpoint_group.api_neg.id
   }
