@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "react-router-dom";
 
 import { api, ApiError, type User } from "@/lib/api";
@@ -38,6 +38,13 @@ export function useAuth() {
   };
 }
 
+/** Cached projects and chats belong to one person, so drop them when someone
+ *  signs in or out. */
+function startSession(qc: QueryClient, user: User) {
+  qc.clear();
+  qc.setQueryData(ME_KEY, user);
+}
+
 export function useLogin() {
   const qc = useQueryClient();
   const navigate = useNavigate();
@@ -45,7 +52,7 @@ export function useLogin() {
   return useMutation<User, ApiError, { email: string; password: string }>({
     mutationFn: api.auth.login,
     onSuccess: (user) => {
-      qc.setQueryData(ME_KEY, user);
+      startSession(qc, user);
       const from = (location.state as RedirectState | null)?.from;
       navigate(from?.pathname ? `${from.pathname}${from.search ?? ""}${from.hash ?? ""}` : "/projects", {
         replace: true,
@@ -66,7 +73,7 @@ export function useRegister() {
     onSuccess: (user) => {
       // The register endpoint sets the session cookie itself (bootstrap admin
       // path), so we just need to seed the cache and route.
-      qc.setQueryData(ME_KEY, user);
+      startSession(qc, user);
       navigate("/projects", { replace: true });
     },
   });
@@ -82,7 +89,7 @@ export function useActivate() {
   >({
     mutationFn: api.auth.activate,
     onSuccess: (user) => {
-      qc.setQueryData(ME_KEY, user);
+      startSession(qc, user);
       navigate("/projects", { replace: true });
     },
   });
@@ -94,8 +101,7 @@ export function useLogout() {
   return useMutation<void, ApiError, void>({
     mutationFn: api.auth.logout,
     onSuccess: () => {
-      qc.setQueryData(ME_KEY, null);
-      qc.removeQueries({ queryKey: ME_KEY });
+      qc.clear();
       navigate("/login", { replace: true });
     },
   });

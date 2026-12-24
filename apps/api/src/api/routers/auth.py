@@ -17,6 +17,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 
 from api.auth.cookie import (
+    clear_drive_grant_cookie,
     clear_session_cookie,
     current_user,
     set_session_cookie,
@@ -135,6 +136,7 @@ def login(
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
 def logout(response: Response) -> None:
     clear_session_cookie(response)
+    clear_drive_grant_cookie(response)
 
 
 @router.get("/me", response_model=UserOut)

@@ -863,17 +863,19 @@ function ConnectedSourceRootRow({
 
             Sync
           </DropdownMenuItem>
-          <DropdownMenuItem
-            disabled={isDisconnecting}
-            onSelect={(e) => {
-              e.stopPropagation();
-              onDisconnect();
-            }}
-            className="gap-2 text-destructive focus:text-destructive"
-          >
+          {source.can_disconnect && (
+            <DropdownMenuItem
+              disabled={isDisconnecting}
+              onSelect={(e) => {
+                e.stopPropagation();
+                onDisconnect();
+              }}
+              className="gap-2 text-destructive focus:text-destructive"
+            >
 
-            Disconnect
-          </DropdownMenuItem>
+              Disconnect
+            </DropdownMenuItem>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
     </div>

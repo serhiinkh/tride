@@ -10,11 +10,14 @@ from urllib.parse import parse_qs, urlparse
 from uuid import UUID, uuid4
 
 import pytest
-from fastapi import HTTPException
+from fastapi import HTTPException, Response
 
 import api.routers.projects.connected_sources as connectors
+from api.routers.auth import logout
+from api.schemas import GoogleDriveCreateSourcesRequest
 from api.auth.membership import MemberContext, Role
 from engine.dto import UserDTO
+from engine.services import ConnectedSourceDTO, ConnectedSourceDisconnectForbiddenError
 
 
 def test_connect_redirects_to_google_with_lax_nonce_cookie(
@@ -109,7 +112,84 @@ def test_folders_without_grant_ask_to_connect_again() -> None:
     assert exc.value.status_code == 401
 
 
+def test_connecting_ends_the_temporary_drive_access(monkeypatch: pytest.MonkeyPatch) -> None:
+    project_id, user_id = uuid4(), uuid4()
+    callback = _callback(monkeypatch, cookie="n-1", project_id=project_id, user_id=user_id)
+    response = Response()
+
+    [source] = connectors.create_google_drive_sources(
+        body=GoogleDriveCreateSourcesRequest(folders=[{"id": "f1", "name": "Plans"}]),
+        response=response,
+        member=_member(project_id, user_id=user_id),
+        sources=FakeSources(project_id, user_id),
+        grant=_cookies(callback)[connectors.DRIVE_GRANT_COOKIE].value,
+    )
+
+    assert source.can_disconnect
+    _assert_grant_cleared(response)
+
+
+def test_signing_out_ends_the_temporary_drive_access() -> None:
+    response = Response()
+
+    logout(response)
+
+    _assert_grant_cleared(response)
+
+
+def test_members_see_and_get_refused_what_they_cannot_disconnect() -> None:
+    project_id = uuid4()
+    member = _member(project_id)
+    sources = FakeSources(project_id, uuid4())
+
+    [source] = connectors.list_connected_sources(member=member, sources=sources)
+    assert not source.can_disconnect
+    with pytest.raises(HTTPException) as exc:
+        connectors.disconnect_connected_source(uuid4(), member=member, sources=sources)
+    assert exc.value.status_code == 403
+
+    owner = MemberContext(user=member.user, project_id=project_id, role=Role.owner)
+    [source] = connectors.list_connected_sources(member=owner, sources=sources)
+    assert source.can_disconnect
+
+
 # --- helpers ---
+
+
+def _assert_grant_cleared(response: Response) -> None:
+    cookie = _cookies(response)[connectors.DRIVE_GRANT_COOKIE]
+    assert (cookie.value, cookie["max-age"], cookie["path"]) == ("", "0", "/v1/projects")
+
+
+class FakeSources:
+    def __init__(self, project_id: UUID, owner_user_id: UUID) -> None:
+        now = datetime(2026, 12, 24, tzinfo=timezone.utc)
+        self.source = ConnectedSourceDTO(
+            id=uuid4(),
+            project_id=project_id,
+            owner_user_id=owner_user_id,
+            provider="google_drive",
+            display_name="Plans",
+            status="active",
+            root_external_id="f1",
+            root_name="Plans",
+            scopes=[],
+            last_sync_at=None,
+            next_sync_at=None,
+            last_error=None,
+            created_at=now,
+            updated_at=now,
+        )
+
+    def list(self, project_id: UUID) -> list[ConnectedSourceDTO]:
+        return [self.source]
+
+    def create_google_drive_sources(self, **_) -> list[ConnectedSourceDTO]:
+        return [self.source]
+
+    def disconnect(self, project_id, source_id, *, actor, is_project_owner) -> None:
+        if not is_project_owner and actor.user_id != self.source.owner_user_id:
+            raise ConnectedSourceDisconnectForbiddenError("no")
 
 
 def _callback(

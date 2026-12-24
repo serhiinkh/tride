@@ -16,6 +16,14 @@ from engine.auth.tokens import InvalidTokenError, verify_jwt
 from engine.config import get_settings
 from engine.dto import UserDTO
 
+# Holds the user's Drive credentials (encrypted, signed, bound to user and
+# project) between the consent popup and the folder browser. Strict, HttpOnly
+# and scoped to project API routes, so scripts never see it. The path covers all
+# projects because the browser may address one by ID or by slug.
+DRIVE_GRANT_COOKIE = "tride_drive_grant"
+_DRIVE_GRANT_PATH = "/v1/projects"
+_DRIVE_GRANT_MINUTES = 20
+
 
 def current_user(
     request: Request,
@@ -55,5 +63,27 @@ def clear_session_cookie(response: Response) -> None:
         path="/",
         httponly=True,
         secure=settings.jwt_cookie_secure,
+        samesite="strict",
+    )
+
+
+def set_drive_grant_cookie(response: Response, grant: str) -> None:
+    response.set_cookie(
+        key=DRIVE_GRANT_COOKIE,
+        value=grant,
+        max_age=_DRIVE_GRANT_MINUTES * 60,
+        httponly=True,
+        secure=get_settings().jwt_cookie_secure,
+        samesite="strict",
+        path=_DRIVE_GRANT_PATH,
+    )
+
+
+def clear_drive_grant_cookie(response: Response) -> None:
+    response.delete_cookie(
+        key=DRIVE_GRANT_COOKIE,
+        path=_DRIVE_GRANT_PATH,
+        httponly=True,
+        secure=get_settings().jwt_cookie_secure,
         samesite="strict",
     )

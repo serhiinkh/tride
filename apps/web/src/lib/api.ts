@@ -165,6 +165,7 @@ export type ConnectedSource = {
   last_sync_at: string | null;
   next_sync_at: string | null;
   last_error: string | null;
+  can_disconnect: boolean;
   created_at: string;
   updated_at: string;
 };

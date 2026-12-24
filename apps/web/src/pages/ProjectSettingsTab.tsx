@@ -427,20 +427,22 @@ function ConnectedSourcesCard({
                   {source.status === "syncing" || (syncSource.isPending && syncSource.variables === source.id)
                     ? "Syncing…" : "Sync now"}
                 </Button>
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button type="button" variant="ghost" size="icon"
-                      className="h-8 w-8" aria-label={`Actions for ${source.display_name}`}>
-                      <MoreVertical className="size-4" />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end">
-                    <DropdownMenuItem destructive disabled={disconnectSource.isPending}
-                      onSelect={() => setDisconnectTarget(source)}>
-                      Disconnect
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
+                {source.can_disconnect && (
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button type="button" variant="ghost" size="icon"
+                        className="h-8 w-8" aria-label={`Actions for ${source.display_name}`}>
+                        <MoreVertical className="size-4" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      <DropdownMenuItem destructive disabled={disconnectSource.isPending}
+                        onSelect={() => setDisconnectTarget(source)}>
+                        Disconnect
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                )}
               </div>
             </div>
           ))

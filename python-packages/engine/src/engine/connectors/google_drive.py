@@ -11,6 +11,7 @@ import httpx
 
 from engine.config import get_settings
 from engine.connectors.base import ConnectorFile, ConnectorFolder, DownloadedConnectorFile
+from engine.names import single_line
 
 
 GOOGLE_DRIVE_PROVIDER = "google_drive"
@@ -202,7 +203,7 @@ class GoogleDriveProvider:
     ) -> tuple[dict[str, Any], list[ConnectorFolder], list[ConnectorFile]]:
         credentials = self._fresh_credentials(credentials)
         root = self._get_metadata(credentials, root_external_id)
-        root_name = root.get("name") or "Google Drive folder"
+        root_name = single_line(root.get("name") or "Google Drive folder")
         pending_folders: list[tuple[str, str]] = [(root_external_id, "")]
         folders: list[ConnectorFolder] = []
         files: list[ConnectorFile] = []
@@ -229,7 +230,7 @@ class GoogleDriveProvider:
                 )
                 payload = self._json_or_error(response, "list Google Drive files")
                 for item in payload.get("files", []):
-                    item_name = str(item.get("name") or item["id"])
+                    item_name = single_line(str(item.get("name") or item["id"]))
                     item_mime = str(item.get("mimeType") or "application/octet-stream")
                     if item_mime == GOOGLE_FOLDER_MIME_TYPE:
                         child_path = _join_display_path(folder_path, item_name)
@@ -339,7 +340,7 @@ class GoogleDriveProvider:
     ) -> ConnectorFile | None:
         provider_mime_type = str(item.get("mimeType") or "application/octet-stream")
         content_mime_type = provider_mime_type
-        name = str(item.get("name") or item["id"])
+        name = single_line(str(item.get("name") or item["id"]))
         if provider_mime_type in _EXPORTS:
             content_mime_type, extension = _EXPORTS[provider_mime_type]
             name = _with_extension(name, extension)

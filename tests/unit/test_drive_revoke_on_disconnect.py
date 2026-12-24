@@ -9,10 +9,15 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import httpx
+import pytest
 
 from engine.connectors.crypto import encrypt_text
 from engine.connectors.google_drive import GoogleDriveProvider
-from engine.services import Actor, ConnectedSourceService
+from engine.services import (
+    Actor,
+    ConnectedSourceDisconnectForbiddenError,
+    ConnectedSourceService,
+)
 
 
 class FakeProvider:
@@ -54,7 +59,7 @@ def test_last_source_revokes_access() -> None:
         remaining=0, provider=provider, credentials={"refresh_token": "r"}
     )
 
-    service.disconnect(uuid4(), source.id, actor=Actor.web(uuid4()))
+    service.disconnect(uuid4(), source.id, actor=Actor.web(uuid4()), is_project_owner=True)
 
     assert deleted == [source]
     assert provider.revoked == [{"refresh_token": "r"}]
@@ -66,7 +71,7 @@ def test_other_sources_keep_access() -> None:
         remaining=1, provider=provider, credentials={"refresh_token": "r"}
     )
 
-    service.disconnect(uuid4(), source.id, actor=Actor.web(uuid4()))
+    service.disconnect(uuid4(), source.id, actor=Actor.web(uuid4()), is_project_owner=True)
 
     assert deleted == [source]
     assert provider.revoked == []
@@ -79,7 +84,7 @@ def test_revocation_failure_does_not_block_disconnect() -> None:
             remaining=0, provider=provider, credentials={"refresh_token": "r"}
         )
 
-        service.disconnect(uuid4(), source.id, actor=Actor.web(uuid4()))
+        service.disconnect(uuid4(), source.id, actor=Actor.web(uuid4()), is_project_owner=True)
 
         assert deleted == [source]
 
@@ -88,9 +93,25 @@ def test_source_without_credentials_is_not_revoked() -> None:
     provider = FakeProvider()
     service, source, _ = _service(remaining=0, provider=provider, credentials=None)
 
-    service.disconnect(uuid4(), source.id, actor=Actor.web(uuid4()))
+    service.disconnect(uuid4(), source.id, actor=Actor.web(uuid4()), is_project_owner=True)
 
     assert provider.revoked == []
+
+
+def test_only_owners_and_the_connecting_person_can_disconnect() -> None:
+    provider = FakeProvider()
+    service, source, deleted = _service(
+        remaining=0, provider=provider, credentials={"refresh_token": "r"}
+    )
+
+    with pytest.raises(ConnectedSourceDisconnectForbiddenError):
+        service.disconnect(uuid4(), source.id, actor=Actor.web(uuid4()), is_project_owner=False)
+    assert (deleted, provider.revoked) == ([], [])
+
+    service.disconnect(
+        uuid4(), source.id, actor=Actor.web(source.owner_user_id), is_project_owner=False
+    )
+    assert deleted == [source]
 
 
 def _drive(status: int, body: str = "") -> tuple[GoogleDriveProvider, list[httpx.Request]]:

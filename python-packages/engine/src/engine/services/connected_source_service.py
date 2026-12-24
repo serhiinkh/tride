@@ -22,6 +22,7 @@ from engine.connectors import (
 )
 from engine.connectors.crypto import decrypt_text, encrypt_text
 from engine.models import ConnectedSource, ConnectedSourceItem, File, StoreFile
+from engine.names import single_line
 from engine.queues import get_queue
 from engine.repositories import (
     ConnectedSourceItemRepository,
@@ -80,6 +81,10 @@ class ConnectedSourceOwnerRemovedError(RuntimeError):
     no longer a project member, so syncing is refused (security review S-10)."""
 
 
+class ConnectedSourceDisconnectForbiddenError(PermissionError):
+    pass
+
+
 class ConnectedSourceSyncError(RuntimeError):
     pass
 
@@ -92,6 +97,7 @@ class DefaultStoreMissingError(RuntimeError):
 class ConnectedSourceDTO:
     id: UUID
     project_id: UUID
+    owner_user_id: UUID
     provider: str
     display_name: str
     status: str
@@ -103,6 +109,14 @@ class ConnectedSourceDTO:
     last_error: str | None
     created_at: datetime
     updated_at: datetime
+
+
+def can_disconnect(
+    source: ConnectedSource | ConnectedSourceDTO, *, user_id: UUID | None, is_project_owner: bool
+) -> bool:
+    """Disconnecting archives the synced files and can end the connecting
+    person's Google access, so other members cannot do it (D-064)."""
+    return is_project_owner or source.owner_user_id == user_id
 
 
 class ConnectedSourceService:
@@ -136,6 +150,7 @@ class ConnectedSourceService:
         root_name: str | None,
         credentials: dict[str, Any],
     ) -> ConnectedSourceDTO:
+        root_name = single_line(root_name) if root_name else None
         source = ConnectedSource(
             project_id=project_id,
             owner_user_id=owner_user_id,
@@ -191,10 +206,16 @@ class ConnectedSourceService:
         self._session.commit()
         return self._to_dto(source)
 
-    def disconnect(self, project_id: UUID, source_id: UUID, *, actor: Actor) -> None:
+    def disconnect(
+        self, project_id: UUID, source_id: UUID, *, actor: Actor, is_project_owner: bool
+    ) -> None:
         source = self._sources.get(project_id, source_id)
         if source is None:
             raise ConnectedSourceNotFoundError(str(source_id))
+        if not can_disconnect(source, user_id=actor.user_id, is_project_owner=is_project_owner):
+            raise ConnectedSourceDisconnectForbiddenError(
+                "Only a project owner or the person who connected this source can disconnect it."
+            )
         now = datetime.now(timezone.utc)
         changes: list[FileChange] = []
         for item in self._items.list_by_source(source.id):
@@ -779,6 +800,7 @@ class ConnectedSourceService:
         return ConnectedSourceDTO(
             id=row.id,
             project_id=row.project_id,
+            owner_user_id=row.owner_user_id,
             provider=row.provider,
             display_name=row.display_name,
             status=row.status,

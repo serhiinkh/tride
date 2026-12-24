@@ -16,13 +16,15 @@ Read scopes are enough for `search`, `query`, `context`, `snapshot`,
 
 ## Write Access
 
-The `files:write` scope is required for tools that apply changes. Clients must request it explicitly during OAuth.
+The `files:write` scope is required for tools that apply changes. Clients must request it explicitly during OAuth. The approval page then says that the client can create and change files.
 
 Write scope does not make every file editable. Direct patching is limited to editable direct-upload text and Markdown files. PDF, DOCX, and connected-source documents remain suggestion-first.
 
 Write scope is required for `apply_suggested_update`,
 `dismiss_suggested_update`, `read_text_file`, `apply_text_patch`, and
 `create_text_file`.
+
+Files created with `create_text_file` can be up to 1 MB.
 
 ## User Confirmation
 

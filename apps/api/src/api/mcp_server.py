@@ -50,6 +50,7 @@ from engine.services import Actor
 JsonObject = dict[str, Any]
 
 MAX_REASON_CHARS = 2000
+MAX_NEW_FILE_BYTES = 1_000_000
 MAX_CHANGES = 200
 MAX_DIFF_CHARS = 20_000
 EARLIER_DISMISSALS = 5
@@ -728,6 +729,8 @@ def create_mcp_app() -> Starlette:
         project_id = _current_project_id()
         if not content.strip():
             raise ToolError("content cannot be empty")
+        if len(content.encode("utf-8")) > MAX_NEW_FILE_BYTES:
+            raise ToolError("content must be at most 1 MB. Split it into smaller files by topic")
         try:
             with get_sessionmaker()() as session:
                 files = FileService(session)
