@@ -29,6 +29,7 @@ def _to_out(dto: ProjectBriefDTO) -> ProjectBriefOut:
         file_count=dto.file_count,
         ready_file_count=dto.ready_file_count,
         labels=[BriefLabelOut(label=item.label, count=item.count) for item in dto.labels],
+        title=dto.title,
         overview=dto.overview,
         questions=dto.questions,
         generated_at=dto.generated_at,

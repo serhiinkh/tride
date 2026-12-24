@@ -1,4 +1,4 @@
-"""Project brief for the empty chat: a short overview plus suggested questions.
+"""Project brief for the empty chat: a title, a short overview and suggested questions.
 
 Built from the per-file summaries and labels the summarization stage already
 stores, so it costs one LLM call per change to the set of ready files. The
@@ -35,6 +35,7 @@ log = logging.getLogger(__name__)
 MAX_PROMPT_FILES = 60
 MAX_SUMMARY_CHARS = 400
 QUESTION_COUNT = 3
+MAX_TITLE_CHARS = 60
 MAX_OVERVIEW_CHARS = 600
 MAX_QUESTION_CHARS = 160
 MAX_LABELS = 6
@@ -44,7 +45,10 @@ BriefStatus = Literal["empty", "pending", "ready", "unavailable"]
 _SYSTEM_PROMPT = (
     "You orient a new teammate in a project knowledge base. You receive a list "
     "of documents, each with a filename, a category label and a short summary. "
-    "Return one JSON object with two keys.\n\n"
+    "Return one JSON object with three keys.\n\n"
+    "title: 3 to 6 words naming what these documents are about, like a heading. "
+    "Use concrete subjects from the summaries. Sentence case, no final period, and "
+    "no filler such as overview, documents or knowledge base.\n\n"
     "overview: 2 or 3 plain sentences saying what this project is about and "
     "what kinds of material it holds. Name concrete subjects from the "
     "summaries. Do not describe the list itself or count files.\n\n"
@@ -70,6 +74,7 @@ class ProjectBriefDTO:
     file_count: int
     ready_file_count: int
     labels: list[LabelCountDTO] = field(default_factory=list)
+    title: str | None = None
     overview: str | None = None
     questions: list[str] = field(default_factory=list)
     generated_at: datetime | None = None
@@ -110,6 +115,7 @@ class ProjectBriefService:
         if stored is not None and stored.fingerprint == fingerprint:
             return ProjectBriefDTO(
                 status="ready",
+                title=stored.title,
                 overview=stored.overview,
                 questions=list(stored.questions),
                 generated_at=stored.generated_at,
@@ -118,12 +124,13 @@ class ProjectBriefService:
 
         try:
             with usage_context(project_id, "project.brief"):
-                overview, questions = self._generate(ready)
+                title, overview, questions = self._generate(ready)
         except Exception:
             log.warning("project brief generation failed for %s", project_id, exc_info=True)
             if stored is not None:
                 return ProjectBriefDTO(
                     status="ready",
+                    title=stored.title,
                     overview=stored.overview,
                     questions=list(stored.questions),
                     generated_at=stored.generated_at,
@@ -133,19 +140,24 @@ class ProjectBriefService:
             return ProjectBriefDTO(status="unavailable", **base)
 
         self._briefs.upsert(
-            project_id, fingerprint=fingerprint, overview=overview, questions=questions
+            project_id,
+            fingerprint=fingerprint,
+            title=title,
+            overview=overview,
+            questions=questions,
         )
         self._session.commit()
         refreshed = self._briefs.get(project_id)
         return ProjectBriefDTO(
             status="ready",
+            title=title,
             overview=overview,
             questions=questions,
             generated_at=refreshed.generated_at if refreshed else None,
             **base,
         )
 
-    def _generate(self, ready: list[_ReadyFile]) -> tuple[str, list[str]]:
+    def _generate(self, ready: list[_ReadyFile]) -> tuple[str | None, str, list[str]]:
         llm = self._llm or get_llm_provider()
         raw = llm.generate(_SYSTEM_PROMPT, _build_prompt(ready))
         return _parse_response(raw)
@@ -198,7 +210,7 @@ def _build_prompt(ready: list[_ReadyFile]) -> str:
     return "\n".join(lines)
 
 
-def _parse_response(raw: str) -> tuple[str, list[str]]:
+def _parse_response(raw: str) -> tuple[str | None, str, list[str]]:
     if not raw or not raw.strip():
         raise ValueError("model returned empty response")
     match = re.search(r"\{.*\}", raw, re.DOTALL)
@@ -224,7 +236,16 @@ def _parse_response(raw: str) -> tuple[str, list[str]]:
         questions.append(text)
     if not questions:
         raise ValueError("no usable questions")
-    return overview, questions[:QUESTION_COUNT]
+    return _parse_title(data.get("title")), overview, questions[:QUESTION_COUNT]
+
+
+def _parse_title(value: Any) -> str | None:
+    """The title is optional: without a usable one the app shows the project name.
+    A title that is too long is dropped, because a cut-off heading reads badly."""
+    if not isinstance(value, str):
+        return None
+    title = _clean(value).strip("\"'").rstrip(".").strip()
+    return title if title and len(title) <= MAX_TITLE_CHARS else None
 
 
 def _clean(text: str) -> str:

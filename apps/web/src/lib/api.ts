@@ -275,6 +275,8 @@ export type ProjectBrief = {
   file_count: number;
   ready_file_count: number;
   labels: { label: string; count: number }[];
+  /** What the files are about, in a few words. Null means show the project name. */
+  title: string | null;
   overview: string | null;
   questions: string[];
   generated_at: string | null;

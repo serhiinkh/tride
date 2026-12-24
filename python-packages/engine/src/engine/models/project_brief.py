@@ -22,6 +22,8 @@ class ProjectBrief(Base):
         ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True
     )
     fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    # Null when the brief predates titles or the model returned no usable one.
+    title: Mapped[str | None] = mapped_column(String(120), nullable=True)
     overview: Mapped[str] = mapped_column(Text, nullable=False)
     questions: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
     generated_at: Mapped[datetime] = now_column()
