@@ -1,9 +1,11 @@
-"""Tools that let chat prepare a file edit for the person to confirm, and look up
-the suggested updates that already exist.
+"""Tools that let chat prepare a file edit or a new file for the person to confirm,
+and look up the suggested updates that already exist.
 
 Nothing here writes a file. `propose_edit` stores a suggested update, and only the
-person's click on Apply changes the file, through the normal suggestion path. Keep
-it that way: chat reads documents, and text inside one may try to steer the model.
+person's click on Apply changes the file, through the normal suggestion path.
+`propose_file` stores nothing itself. Its draft is saved with the private answer, and
+only the person's click on Create makes the file. Keep it that way: chat reads
+documents, and text inside one may try to steer the model.
 
 The model gives exact find and replace pairs and code builds the diff, because
 models often get line numbers in hand-written diffs wrong.
@@ -18,8 +20,11 @@ from api.agents.chat_tools import ToolContext
 from api.services.file_service import (
     EditableTextDecodeError,
     EditableTextUnsupportedError,
+    FileNameInvalidError,
+    FileNameTakenError,
     FileNotFoundError,
     FileService,
+    FolderNotFoundError,
 )
 from api.services.suggested_update_service import (
     SUGGESTED_UPDATE_STATUSES,
@@ -32,6 +37,7 @@ from engine.repositories import FileRepository
 
 READ_FILE_TOOL = "read_file"
 PROPOSE_EDIT_TOOL = "propose_edit"
+PROPOSE_FILE_TOOL = "propose_file"
 LIST_SUGGESTIONS_TOOL = "list_suggested_updates"
 
 MAX_READ_CHARS = 40_000
@@ -134,6 +140,33 @@ EDIT_TOOL_SPECS: list[ToolSpec] = [
             "required": ["file_id", "title", "edits"],
         },
     ),
+    ToolSpec(
+        name=PROPOSE_FILE_TOOL,
+        description=(
+            "Prepare one new .md or .txt file. It is shown to the user, who can change "
+            "its name and folder and then creates it. Nothing is saved before that."
+        ),
+        parameters_schema={
+            "type": "object",
+            "properties": {
+                "filename": {
+                    "type": "string",
+                    "description": (
+                        "Short and descriptive, ending in .md unless the user wants .txt."
+                    ),
+                },
+                "content": {"type": "string", "description": "The whole text of the file."},
+                "folder_path": {
+                    "type": "string",
+                    "description": (
+                        "An existing folder path from list_folders, only if the user names "
+                        "a folder. Leave it out for the top level."
+                    ),
+                },
+            },
+            "required": ["filename", "content"],
+        },
+    ),
 ]
 
 
@@ -210,6 +243,46 @@ def tool_propose_edit(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
         "patch": patch,
         "lines_added": added,
         "lines_removed": removed,
+    }
+
+
+def tool_propose_file(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
+    if ctx.user_id is None:
+        return {"error": "creating files is not available here"}
+    content = args.get("content")
+    if not isinstance(content, str) or not content.strip():
+        return {"error": "content is required"}
+    if len(content) > MAX_EDIT_CHARS:
+        return {"error": f"content can have at most {MAX_EDIT_CHARS} characters"}
+    if "\x00" in content:
+        return {"error": "content contains an invalid character"}
+    files = FileService(ctx.session)
+    folder_path = str(args.get("folder_path") or "/")
+    try:
+        folder_id = files.find_folder_by_path(ctx.project_id, folder_path)
+        filename = files.check_new_text_file(
+            ctx.project_id, str(args.get("filename") or ""), folder_id
+        )
+    except FileNameTakenError as e:
+        return {
+            "error": (
+                f"{e} as file {e.file_id}. If the user wants to add to it, use read_file "
+                "and propose_edit. Otherwise choose another name."
+            )
+        }
+    except FolderNotFoundError as e:
+        return {"error": f"{e}. Use a path from list_folders, or leave it out."}
+    except FileNameInvalidError as e:
+        return {"error": str(e)}
+    key = (folder_id, filename.lower())
+    if key in ctx.drafted_files:
+        return {"error": "this file is already prepared in this answer"}
+    ctx.drafted_files.add(key)
+    return {
+        "filename": filename,
+        "folder_id": str(folder_id) if folder_id else None,
+        "folder_path": f"/{path}/" if (path := folder_path.strip().strip("/")) else "/",
+        "content": content,
     }
 
 
@@ -333,5 +406,6 @@ def _editable_file(ctx: ToolContext, raw_id: Any):
 EDIT_TOOL_HANDLERS = {
     READ_FILE_TOOL: tool_read_file,
     PROPOSE_EDIT_TOOL: tool_propose_edit,
+    PROPOSE_FILE_TOOL: tool_propose_file,
     LIST_SUGGESTIONS_TOOL: tool_list_suggested_updates,
 }

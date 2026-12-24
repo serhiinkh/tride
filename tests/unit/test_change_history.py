@@ -20,6 +20,10 @@ import api.services.file_service as file_service
 import api.services.project_change_service as project_change_service
 from api import mcp_server
 from api.services import (
+    ChatDraftNotFoundError,
+    ChatNotFoundError,
+    ChatService,
+    FileNameTakenError,
     FileService,
     FolderService,
     ProjectChangeNotFoundError,
@@ -28,6 +32,8 @@ from api.services import (
 )
 from api.services.file_service import FileConflictError
 from engine.models import (
+    Chat,
+    ChatMessage,
     DocumentMetadata,
     File,
     Folder,
@@ -59,7 +65,7 @@ def env(monkeypatch, tmp_path):
     event.listen(engine, "connect", lambda conn, _: conn.execute("PRAGMA foreign_keys=ON"))
     for model in (
         User, Project, OAuthClient, Store, Folder, File, StoreFile,
-        DocumentMetadata, SuggestedUpdate, ProjectChange,
+        DocumentMetadata, SuggestedUpdate, ProjectChange, Chat, ChatMessage,
     ):  # fmt: skip
         model.__table__.create(engine)
     storage = LocalDiskStorage(str(tmp_path))
@@ -669,3 +675,73 @@ def test_creating_a_file_needs_write_scope(env, call_tool) -> None:
 
     with pytest.raises(ToolError, match="OAuth scope required: files:write"):
         call_tool("create_text_file", filename="a.md", content="x")
+
+
+@pytest.fixture
+def draft(env):
+    """An answer in Alex's chat that prepared `Buy cat.md`."""
+    chat = Chat(id=uuid4(), project_id=env.project, user_id=env.alex.user_id)
+    env.session.add(chat)
+    env.session.flush()
+    result = {
+        "items": [],
+        "total": 1,
+        "draft": {"filename": "Buy cat.md", "folder_path": "/", "content": "Buy cat\n"},
+    }
+    event = {"id": "e1", "name": "propose_file", "arguments": {}, "summary": "", "result": result}
+    message = ChatMessage(chat_id=chat.id, role="assistant", content="Ready", tool_events=[event])
+    env.session.add(message)
+    env.session.commit()
+
+    def create(**values):
+        request = {
+            "project_id": env.project,
+            "chat_id": chat.id,
+            "requester_user_id": env.alex.user_id,
+            "message_id": message.id,
+            "event_id": "e1",
+            "filename": "Buy cat.md",
+            "folder_id": None,
+        }
+        return ChatService(env.session).create_drafted_file(**{**request, **values})
+
+    return SimpleNamespace(create=create, message=message)
+
+
+def test_person_creates_a_file_the_chat_prepared_once(env, draft) -> None:
+    folder = FolderService(env.session).create(
+        project_id=env.project, parent_folder_id=None, name="Pets"
+    )
+
+    first = draft.create(filename="Cat.md", folder_id=folder.id)
+    env.session.expire_all()
+    again = draft.create(filename="Other.md")
+
+    shown = again.tool_events[0].result.draft
+    assert (shown.filename, shown.folder_path) == ("Cat.md", "/Pets/")
+    created = shown.created_file_id
+    assert created == first.tool_events[0].result.draft.created_file_id
+    [file] = env.session.query(File).all()
+    assert (file.id, file.filename, file.folder_id) == (created, "Cat.md", folder.id)
+    assert env.storage.get(file.storage_key) == b"Buy cat\n"
+    [change] = env.changes()
+    assert (change.action, change.via, change.actor_name) == ("created", "web", "Alex")
+
+
+def test_refused_name_leaves_the_draft_ready_to_try_again(env, draft) -> None:
+    _upload(env, name="buy CAT.md")
+
+    with pytest.raises(FileNameTakenError):
+        draft.create()
+    env.session.rollback()
+
+    assert draft.create(filename="Buy cat 2.md").tool_events[0].result.draft.created_file_id
+
+
+def test_only_the_chat_owner_can_create_its_prepared_file(env, draft) -> None:
+    with pytest.raises(ChatNotFoundError):
+        draft.create(requester_user_id=env.sam.user_id)
+    for wrong in ({"event_id": "e2"}, {"message_id": uuid4()}):
+        with pytest.raises(ChatDraftNotFoundError):
+            draft.create(**wrong)
+    assert env.session.query(File).count() == 0

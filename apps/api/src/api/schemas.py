@@ -261,10 +261,21 @@ class FileProposalOut(SuggestedUpdateRefOut):
     patch: str
 
 
+class FileDraftOut(BaseModel):
+    """A new file prepared in this answer. Nothing is saved until the person creates it."""
+
+    filename: str
+    folder_id: UUID | None = None
+    folder_path: str = "/"
+    content: str
+    created_file_id: UUID | None = None
+
+
 class ToolResultOut(BaseModel):
     items: list[ToolResultItemOut] = Field(default_factory=list)
     total: int = Field(default=0, ge=0)
     proposal: FileProposalOut | None = None
+    draft: FileDraftOut | None = None
     suggestions: list[SuggestedUpdateRefOut] = Field(default_factory=list)
 
 
@@ -307,6 +318,13 @@ class SendMessageRequest(BaseModel):
     replace_from_message_id: UUID | None = None
     # Stable user-turn identity. Retrying a completed request replays its answer.
     request_id: UUID | None = None
+
+
+class CreateDraftedFile(BaseModel):
+    """The name and folder the person chose. The text is the one shown in the answer."""
+
+    filename: str = Field(min_length=1, max_length=512)
+    folder_id: UUID | None = None
 
 
 class MessagePairOut(BaseModel):

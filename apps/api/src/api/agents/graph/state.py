@@ -20,7 +20,7 @@ from uuid import UUID
 from pydantic import BaseModel, Field
 
 from api.agents.types import InterruptedAnswer
-from engine.dto import CitationDTO, FileProposalDTO, ToolEventDTO
+from engine.dto import CitationDTO, FileDraftDTO, FileProposalDTO, ToolEventDTO
 
 
 class Evidence(BaseModel):
@@ -64,6 +64,8 @@ class AgentState(BaseModel):
     research_notes: str = ""
     # File changes prepared in this answer, waiting for the person to confirm.
     proposals: list[FileProposalDTO] = Field(default_factory=list)
+    # New files prepared in this answer, which the person can create.
+    drafts: list[FileDraftDTO] = Field(default_factory=list)
     # Results of looking up existing suggested updates, one per call.
     suggestion_lists: list[dict[str, Any]] = Field(default_factory=list)
 
