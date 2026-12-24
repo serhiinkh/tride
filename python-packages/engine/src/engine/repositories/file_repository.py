@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from engine.models import File
@@ -22,6 +22,23 @@ class FileRepository:
         if active_only:
             stmt = stmt.where(File.archived_at.is_(None))
         return self._s.execute(stmt).scalar_one_or_none()
+
+    def find_upload_by_name(
+        self, project_id: UUID, folder_id: UUID | None, filename: str
+    ) -> File | None:
+        """An active uploaded file with this name in this folder, ignoring case."""
+        return self._s.execute(
+            select(File)
+            .where(
+                File.project_id == project_id,
+                File.folder_id.is_(None) if folder_id is None else File.folder_id == folder_id,
+                func.lower(File.filename) == func.lower(filename),
+                File.source_type == "direct_upload",
+                File.archived_at.is_(None),
+            )
+            .order_by(File.created_at.desc())
+            .limit(1)
+        ).scalar_one_or_none()
 
     def lock(self, project_id: UUID, file_id: UUID) -> File | None:
         """Read the current row and hold it until commit, so concurrent edits

@@ -26,6 +26,8 @@ from api.services import (
     EditableTextDecodeError,
     EditableTextUnsupportedError,
     FileConflictError,
+    FileNameInvalidError,
+    FileNameTakenError,
     FileNotFoundError,
     FileService,
     FileTooLargeError,
@@ -39,6 +41,7 @@ from api.services import (
     SuggestedUpdateService,
     SearchService,
 )
+from api.services.file_service import FolderNotFoundError
 from api.text_patch import PatchApplyError, apply_unified_diff, patch_line_counts
 from engine.config import get_settings
 from engine.db import get_sessionmaker
@@ -692,6 +695,63 @@ def create_mcp_app() -> Starlette:
         result["summary"] = (
             f"Applied patch to file {dto.id}. New sha256 is {dto.sha256}; "
             "re-ingestion has been queued."
+        )
+        return _tool_result(result)
+
+    @mcp.tool(name="create_text_file")
+    async def create_text_file(
+        filename: str,
+        content: str,
+        folder_path: str = "/",
+        reason: str | None = None,
+    ) -> CallToolResult:
+        """Create a new Markdown or text file in the project. Requires
+        `files:write`. All project members can read it.
+
+        Use this only when the user has asked for a new file or agreed to one.
+        First look for a file that already covers the topic, with
+        `search_documents` or `search`. If there is one, change it with
+        `apply_text_patch` or `suggest_update` instead, because several files
+        about the same thing make answers worse.
+
+        `filename` must end in `.md` or `.txt` and must not be taken in that
+        folder. `folder_path` is an existing project folder as `list_tree` shows
+        it, for example `/Meetings/`. Leave it out for the top level. Files
+        cannot be created in Google Drive or other connected sources.
+
+        `reason` is shown to the project's members as the user's own reason for
+        this. Pass why, in one short sentence, only as the user told you. If they
+        gave no reason, leave it out. Never invent one.
+        """
+        token = _current_access_token()
+        _require_scope(token, "files:write")
+        project_id = _current_project_id()
+        if not content.strip():
+            raise ToolError("content cannot be empty")
+        try:
+            with get_sessionmaker()() as session:
+                dto = FileService(session).create_text_file(
+                    project_id=project_id,
+                    filename=filename,
+                    content=content,
+                    folder_path=folder_path,
+                    actor=_current_agent(token),
+                    reason=_parse_reason(reason),
+                )
+        except FileNameTakenError as e:
+            raise ToolError(
+                f"{e} as file {e.file_id}. Read it with read_text_file and change it "
+                "with apply_text_patch, or choose another name if the topic is different"
+            ) from e
+        except FolderNotFoundError as e:
+            raise ToolError(f"{e}; use a project folder path from list_tree") from e
+        except (FileNameInvalidError, FileTooLargeError) as e:
+            raise ToolError(str(e)) from e
+        result = _normalise_file(dto)
+        result["folder_path"] = dto.folder_display_path
+        result["summary"] = (
+            f"Created {dto.folder_display_path}{dto.filename} as file {dto.id} at sha256 "
+            f"{dto.sha256}. It can be searched once processing finishes."
         )
         return _tool_result(result)
 

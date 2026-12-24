@@ -68,7 +68,7 @@ The MCP server exposes project-scoped tools.
 `dismiss_suggested_update`
 : Dismisses a suggested update when the client has write scope.
 
-## Text Patch Tools
+## Text File Tools
 
 `read_text_file`
 : Reads editable direct-upload text or Markdown files and returns current content plus SHA.
@@ -76,10 +76,17 @@ The MCP server exposes project-scoped tools.
 `apply_text_patch`
 : Applies a unified diff to editable direct-upload text or Markdown files with an optimistic SHA check.
 
+`create_text_file`
+: Creates a new `.md` or `.txt` file at the top level or in an existing project
+  folder. It refuses a name that an uploaded file in that folder already has and
+  returns that file's ID, so the agent can edit it instead. Agents are told to look
+  for an existing file on the topic first. Files are created in Tride only, never in
+  Google Drive.
+
 ## Reasons
 
-`apply_suggested_update`, `dismiss_suggested_update` and `apply_text_patch` accept
-an optional `reason`. Project members see it as the reason of the person who
+`apply_suggested_update`, `dismiss_suggested_update`, `apply_text_patch` and
+`create_text_file` accept an optional `reason`. Project members see it as the reason of the person who
 controls the agent. Agents are told to pass on only what that person said, and to
 leave it out otherwise.
 
