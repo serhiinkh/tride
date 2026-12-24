@@ -21,12 +21,14 @@ class ProjectBriefRepository:
         project_id: UUID,
         *,
         fingerprint: str,
+        title: str | None,
         overview: str,
         questions: list[str],
     ) -> None:
         values = {
             "project_id": project_id,
             "fingerprint": fingerprint,
+            "title": title,
             "overview": overview,
             "questions": questions,
         }

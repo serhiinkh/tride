@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from datetime import datetime, timezone
 from types import SimpleNamespace
 from uuid import UUID, uuid4
@@ -16,7 +17,8 @@ from api.services.project_brief_service import (
 from engine.providers.usage_context import current_usage_context
 
 GOOD_RESPONSE = (
-    '{"overview": "Payments platform docs. Covers the ledger service and Q3 decisions.",'
+    '{"title": "Payments ledger and retry decisions",'
+    ' "overview": "Payments platform docs. Covers the ledger service and Q3 decisions.",'
     ' "questions": ["How does the ledger reconcile payouts?",'
     ' "What did the team decide about retries?",'
     ' "Which endpoints need idempotency keys?"]}'
@@ -61,6 +63,7 @@ def test_generates_and_stores_brief_then_reuses_it() -> None:
 
     assert first.status == "ready"
     assert first.overview.startswith("Payments platform docs.")
+    assert first.title == "Payments ledger and retry decisions"
     assert len(first.questions) == 3
     assert [(item.label, item.count) for item in first.labels] == [
         ("Meeting Notes", 2),
@@ -75,6 +78,7 @@ def test_generates_and_stores_brief_then_reuses_it() -> None:
     second = service.get(project_id)
 
     assert second.status == "ready"
+    assert second.title == first.title
     assert second.questions == first.questions
     assert llm.calls == 1
 
@@ -103,6 +107,7 @@ def test_failure_returns_previous_brief_marked_stale() -> None:
 
     assert brief.status == "ready"
     assert brief.stale is True
+    assert brief.title == "Payments ledger and retry decisions"
     assert brief.overview.startswith("Payments platform docs.")
 
 
@@ -137,8 +142,9 @@ def test_parse_applies_writing_rules_and_limits() -> None:
         "```"
     )
 
-    overview, questions = _parse_response(raw)
+    title, overview, questions = _parse_response(raw)
 
+    assert title is None
     assert overview == "Docs for the ledger, payouts, retries."
     assert questions == [
         "How do payouts work?",
@@ -159,6 +165,36 @@ def test_parse_applies_writing_rules_and_limits() -> None:
 def test_parse_rejects_unusable_output(raw: str) -> None:
     with pytest.raises(ValueError):
         _parse_response(raw)
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("Orion pilot launch and support rules", "Orion pilot launch and support rules"),
+        ("  'Orion pilot \u2014 launch rules.' ", "Orion pilot, launch rules"),
+        ("", None),
+        (None, None),
+        (["Orion"], None),
+        ("Orion " * 20, None),
+    ],
+)
+def test_title_is_cleaned_and_never_fails_the_brief(value: object, expected: str | None) -> None:
+    raw = json.dumps({"title": value, "overview": "X.", "questions": ["Q?"]})
+
+    assert _parse_response(raw) == (expected, "X.", ["Q?"])
+
+
+def test_brief_saved_without_title_is_reused_as_is() -> None:
+    project_id = uuid4()
+    service, llm, briefs, _ = _service([_file(project_id)])
+    service.get(project_id)
+    briefs.row.title = None
+
+    brief = service.get(project_id)
+
+    assert brief.status == "ready"
+    assert brief.title is None
+    assert llm.calls == 1
 
 
 def test_fingerprint_ignores_listing_order() -> None:

@@ -11,6 +11,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { useProjectBrief } from "@/hooks/useProjectBrief";
+import { useProject } from "@/hooks/useProjects";
 import type { ProjectBrief } from "@/lib/api";
 
 const DEFAULT_INTRO =
@@ -26,24 +27,25 @@ type Props = {
 /** Welcome content shared by the draft and an explicitly created empty chat. */
 export function ChatEmptyState({ projectId, onAsk, disabled = false }: Props) {
   const brief = useProjectBrief(projectId);
+  const project = useProject(projectId);
   const data = brief.data;
   const overview = data?.status === "ready" ? data.overview : null;
+
+  // Wait for the brief, so the project name does not flash before the title.
+  const title = brief.isLoading ? null : (data?.title ?? project.data?.name);
 
   return (
     <div className="@container flex min-h-0 flex-1 overflow-y-auto px-6 py-8">
       <section
-        aria-labelledby="chat-welcome-title"
+        aria-label="New chat"
         className="m-auto grid w-full max-w-4xl items-center gap-8 @2xl:grid-cols-[1.2fr_1fr] @2xl:gap-12"
       >
-        <div className="flex flex-col gap-5">
-          <p className="text-sm font-medium text-muted-foreground">A space to think with your sources</p>
-          <h1
-            id="chat-welcome-title"
-            className="text-balance text-3xl font-semibold leading-[1.1] tracking-tight @2xl:text-5xl"
-          >
-            Your knowledge.<br />
-            <span className="text-muted-foreground">A conversation away.</span>
-          </h1>
+        <div className="flex flex-col gap-4">
+          {title ? (
+            <h1 className="text-balance break-words text-2xl font-semibold leading-tight tracking-tight">{title}</h1>
+          ) : (
+            <div aria-hidden="true" className="h-[1.875rem] w-3/4 animate-pulse rounded-md bg-muted/40" />
+          )}
           <p className="max-w-md text-pretty text-sm leading-relaxed text-muted-foreground">
             {overview ?? DEFAULT_INTRO}
           </p>

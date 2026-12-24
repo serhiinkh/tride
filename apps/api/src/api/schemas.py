@@ -641,6 +641,8 @@ class ProjectBriefOut(BaseModel):
     file_count: int
     ready_file_count: int
     labels: list[BriefLabelOut] = []
+    # What the files are about, in a few words. Null means show the project name.
+    title: str | None = None
     overview: str | None = None
     questions: list[str] = []
     generated_at: datetime | None = None
