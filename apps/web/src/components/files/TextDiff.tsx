@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import ReactDiffViewer, {
   DiffMethod,
   type ReactDiffViewerStylesOverride,
@@ -6,27 +6,34 @@ import ReactDiffViewer, {
 
 import { cn } from "@/lib/utils";
 
+/** Two columns narrower than this break words in the middle. */
+const MIN_SPLIT_WIDTH = 560;
+
 /** Comparison of two versions of a text file. */
 export function TextDiff({
   before,
   after,
   beforeTitle,
   afterTitle,
-  split = true,
+  split: allowSplit = true,
   className,
 }: {
   before: string;
   after: string;
   beforeTitle: string;
   afterTitle: string;
-  /** Side by side, or in one column where there is little room. */
+  /** Side by side where there is room. Turn off to always use one column. */
   split?: boolean;
   className?: string;
 }) {
   const isDarkTheme = useIsDarkTheme();
+  const container = useRef<HTMLDivElement>(null);
+  const hasRoom = useHasWidth(container, MIN_SPLIT_WIDTH);
+  const split = allowSplit && hasRoom;
 
   return (
     <div
+      ref={container}
       className={cn(
         "min-w-0 overflow-y-auto overflow-x-hidden text-xs [&_.diff-container]:max-w-full [&_pre]:whitespace-pre-wrap [&_pre]:break-words [&_table]:w-full",
         split ? "[&_table]:table-fixed [&_td]:max-w-0" : "[&_table]:table-auto!",
@@ -50,6 +57,23 @@ export function TextDiff({
       />
     </div>
   );
+}
+
+function useHasWidth(ref: RefObject<HTMLElement | null>, width: number) {
+  const [hasWidth, setHasWidth] = useState(true);
+
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+
+    const measure = () => setHasWidth(element.offsetWidth >= width);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [ref, width]);
+
+  return hasWidth;
 }
 
 function useIsDarkTheme() {
@@ -145,6 +169,8 @@ const diffViewerStyles: ReactDiffViewerStylesOverride = {
   },
   contentText: {
     lineHeight: "1.5rem",
+    // The viewer breaks lines at any letter unless told otherwise.
+    lineBreak: "auto",
     overflowWrap: "anywhere",
     wordBreak: "break-word",
     whiteSpace: "pre-wrap",

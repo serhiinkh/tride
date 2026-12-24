@@ -17,6 +17,7 @@ import { useChats } from "@/hooks/useChats";
 import { useFiles } from "@/hooks/useFiles";
 import { useProject } from "@/hooks/useProjects";
 import { type ProjectFile } from "@/lib/api";
+import { cn } from "@/lib/utils";
 
 type ChartDatum = {
   label: string;
@@ -193,7 +194,9 @@ function VerticalBarChart({
 
   return (
     <div className="flex h-44 items-end gap-2">
-      {data.map((item) => {
+      {data.map((item, index) => {
+        // Counted from the newest, so the current week always has its date.
+        const hideOnPhone = (data.length - 1 - index) % 2 === 1;
         const height = Math.max(8, Math.round((item.value / max) * 132));
         return (
           <div key={item.label} className="flex min-w-0 flex-1 flex-col items-center gap-2">
@@ -204,7 +207,12 @@ function VerticalBarChart({
                 title={`${item.label}: ${item.value}`}
               />
             </div>
-            <span className="w-full truncate text-center text-[11px] text-muted-foreground">
+            <span
+              className={cn(
+                "flex w-full justify-center whitespace-nowrap text-[11px] text-muted-foreground",
+                hideOnPhone && "invisible sm:visible",
+              )}
+            >
               {item.label}
             </span>
           </div>

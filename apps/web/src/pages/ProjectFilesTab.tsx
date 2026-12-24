@@ -1033,7 +1033,8 @@ function ConnectedFileRow({
           Ignored
         </Badge>
       )}
-      <FileProcessingFeedback projectId={projectId} file={file} canRetry={canRetry} />
+      <FileProcessingFeedback projectId={projectId} file={file} canRetry={canRetry}
+        className="pl-12 @xl/file-row:pl-0" />
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button

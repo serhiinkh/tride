@@ -14,7 +14,6 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Tooltip,
@@ -145,7 +144,7 @@ export function SuggestedUpdatesPanel({ projectId, files }: Props) {
                 ) : (
                 <div
                   className={cn(
-                    "grid min-h-[30rem] min-w-0 border-t",
+                    "grid min-w-0 border-t",
                     fileTreeOpen
                       ? "lg:grid-cols-[19rem_minmax(0,1fr)]"
                       : "lg:grid-cols-[2.75rem_minmax(0,1fr)]",
@@ -264,7 +263,7 @@ function SuggestedUpdateList({
           <ChevronLeft className="size-4" />
         </Button>
       </div>
-      <ScrollArea className="max-h-72 lg:h-[30rem] lg:max-h-none">
+      <div className="scrollbar-thin max-h-72 overflow-y-auto lg:max-h-[32rem]">
         <ul
           role="tree"
           aria-label="File tree"
@@ -282,7 +281,7 @@ function SuggestedUpdateList({
             />
           ))}
         </ul>
-      </ScrollArea>
+      </div>
     </aside>
   );
 }

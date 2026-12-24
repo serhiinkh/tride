@@ -120,7 +120,8 @@ export function FileRow({
           </Badge>
         )}
 
-        <FileProcessingFeedback projectId={projectId} file={file} canRetry={canDelete} />
+        <FileProcessingFeedback projectId={projectId} file={file} canRetry={canDelete}
+          className="pl-12 @xl/file-row:pl-0" />
 
         {showMenu && (
           <DropdownMenu>
