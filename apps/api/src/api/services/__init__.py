@@ -24,6 +24,7 @@ from api.services.file_service import (
     FileNameTakenError,
     FileNotFoundError,
     FileService,
+    AgentFileLimitError,
     FileTooLargeError,
     UnsupportedFileTypeError,
 )
@@ -85,6 +86,7 @@ __all__ = [
     "FileNameTakenError",
     "FileNotFoundError",
     "FileService",
+    "AgentFileLimitError",
     "FileTooLargeError",
     "FolderNameInvalidError",
     "FolderNotFoundError",

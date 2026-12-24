@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -70,6 +70,8 @@ ALLOWED_EXTENSIONS = frozenset(
 EDITABLE_TEXT_MIME_TYPES = {".md": "text/markdown", ".txt": "text/plain"}
 EDITABLE_DIRECT_UPLOAD_EXTENSIONS = frozenset(EDITABLE_TEXT_MIME_TYPES)
 _FILENAME_MAX = 512
+# Enough for a first set of project notes, and stops an agent stuck in a loop.
+MAX_AGENT_FILES_PER_HOUR = 30
 _FORBIDDEN_FILENAME_CHARS = {"/", "\\"}
 
 # Human-readable summary used in error messages on both sides of the API.
@@ -77,6 +79,10 @@ SUPPORTED_TYPES_SUMMARY = (
     "PDF, Word, PowerPoint, Excel, CSV, Markdown, plain text, HTML, "
     "AsciiDoc, LaTeX, and common image formats"
 )
+
+
+class AgentFileLimitError(ValueError):
+    """Raised when agents created too many files with one person's access."""
 
 
 class FileTooLargeError(ValueError):
@@ -309,6 +315,8 @@ class FileService:
         # Held until `upload` commits, so two requests cannot both take the name.
         self._changes_repo.lock_project(project_id)
         filename = self.check_new_text_file(project_id, filename, folder_id)
+        if actor.via == "agent":
+            self._check_agent_file_limit(project_id, actor)
         return self.upload(
             project_id=project_id,
             filename=filename,
@@ -320,6 +328,18 @@ class FileService:
             reason=reason,
             file_id=file_id,
         )
+
+    def _check_agent_file_limit(self, project_id: UUID, actor: Actor) -> None:
+        """Counted per person, so connecting another agent gives no extra files."""
+        since = datetime.now(timezone.utc) - timedelta(hours=1)
+        created = self._changes_repo.count_agent_created_files(
+            project_id, actor.user_id, since=since
+        )
+        if created >= MAX_AGENT_FILES_PER_HOUR:
+            raise AgentFileLimitError(
+                f"agents can create at most {MAX_AGENT_FILES_PER_HOUR} files an hour in a "
+                "project with one person's access"
+            )
 
     def check_new_text_file(self, project_id: UUID, filename: str, folder_id: UUID | None) -> str:
         """Raise if `create_text_file` would refuse this name or folder now, else

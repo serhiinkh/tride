@@ -5,6 +5,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import { useCallback } from "react";
 
 import { filesAllKey } from "@/hooks/useFiles";
 import { fileRefreshInterval } from "@/lib/fileProcessing";
@@ -88,6 +89,15 @@ export function useGoogleDriveFolders(
     retry: false,
     staleTime: 60 * 1000,
   });
+}
+
+/** Drops folders listed with an earlier Google approval. */
+export function useForgetGoogleDriveFolders(projectId: string) {
+  const qc = useQueryClient();
+  return useCallback(
+    () => qc.removeQueries({ queryKey: [...connectedSourcesKey(projectId), DRIVE_FOLDERS_KEY] }),
+    [qc, projectId],
+  );
 }
 
 export function useCreateGoogleDriveSources(projectId: string) {

@@ -33,7 +33,7 @@ from engine.repositories import (
 )
 from engine.repositories.connected_source_repository import OWNER_LEFT_REASON, PAUSED_STATUS
 from engine.services.change_recorder import Actor, ChangeRecorder, FileChange
-from engine.services.connector_access import ConnectorAccessService
+from engine.services.connector_access import ConnectorAccessService, StoredAccess
 from engine.storage import get_file_storage
 
 
@@ -192,6 +192,22 @@ class ConnectedSourceService:
                 )
             )
         return rows
+
+    def release_unused_google_drive_access(
+        self, *, user_id: UUID, credentials: dict[str, Any]
+    ) -> None:
+        """End access that was granted but not used to connect a folder. It stays
+        while any source uses the same Google account."""
+        self._access.release(
+            [
+                StoredAccess(
+                    provider=GOOGLE_DRIVE_PROVIDER,
+                    owner_user_id=user_id,
+                    account_id=None,
+                    encrypted_credentials=encrypt_text(json.dumps(credentials)),
+                )
+            ]
+        )
 
     def enqueue_sync(self, project_id: UUID, source_id: UUID) -> ConnectedSourceDTO:
         source = self._sources.get(project_id, source_id)

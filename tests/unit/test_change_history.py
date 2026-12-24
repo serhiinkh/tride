@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import difflib
 import sqlite3
+from datetime import timedelta
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
@@ -671,6 +672,26 @@ def test_agent_cannot_create_other_files(env, call_tool, filename, content, erro
     with pytest.raises(ToolError, match=error):
         call_tool("create_text_file", filename=filename, content=content)
     assert env.session.query(File).count() == 0
+
+
+def test_agents_share_one_hourly_file_limit_per_person(env, call_tool, monkeypatch) -> None:
+    monkeypatch.setattr(file_service, "MAX_AGENT_FILES_PER_HOUR", 2)
+    first, _ = call_tool("create_text_file", filename="a.md", content="x")
+    env.files.delete(env.project, UUID(first["file_id"]), actor=env.alex)
+    _upload(env, name="own.md")
+    call_tool("create_text_file", filename="b.md", content="x")
+
+    with pytest.raises(ToolError, match="at most 2 files an hour"):
+        call_tool("create_text_file", filename="c.md", content="x")
+
+    # The person is not limited, and the agent can go on an hour later.
+    env.files.create_text_file(
+        project_id=env.project, filename="mine.md", content="x", actor=env.alex
+    )
+    for change in env.changes():
+        change.created_at -= timedelta(hours=2)
+    env.session.commit()
+    call_tool("create_text_file", filename="c.md", content="x")
 
 
 def test_uploaded_names_are_kept_on_one_line(env) -> None:

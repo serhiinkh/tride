@@ -359,3 +359,24 @@ def test_account_id_asks_google_for_the_account_only() -> None:
     assert provider.account_id({"access_token": "a"}) == "123"
     assert requests[0].url.path == "/drive/v3/about"
     assert requests[0].url.params["fields"] == "user(permissionId)"
+
+
+def test_cancelling_ends_access_that_no_source_uses(env) -> None:
+    release = env.sources.release_unused_google_drive_access
+    env.connect(env.two, env.alex, "work:1")
+
+    release(user_id=env.sam, credentials={"refresh_token": "work:2"})
+    assert env.google.revoked == []
+
+    release(user_id=env.sam, credentials={"refresh_token": "home:1"})
+    assert env.google.revoked == ["home:1"]
+
+
+def test_cancelling_survives_a_google_failure(env) -> None:
+    env.google.revoke_result = RuntimeError("google down")
+
+    env.sources.release_unused_google_drive_access(
+        user_id=env.sam, credentials={"refresh_token": "home:1"}
+    )
+
+    assert env.google.revoked == ["home:1"]

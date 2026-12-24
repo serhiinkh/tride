@@ -780,6 +780,13 @@ export const api = {
     /** Opened in a popup: starts Google consent for the folder browser. */
     googleDriveConnectUrl: (projectId: string): string =>
       `/v1/projects/${projectId}/connected-sources/google-drive/connect`,
+    /** Ends Drive access that was granted but not used. `keepalive` lets it
+     *  finish when the page is closing. */
+    cancelGoogleDriveGrant: (projectId: string): Promise<void> =>
+      apiFetch(`/v1/projects/${projectId}/connected-sources/google-drive/grant`, {
+        method: "DELETE",
+        keepalive: true,
+      }),
     createGoogleDriveSources: (
       projectId: string,
       input: GoogleDriveCreateSourcesInput,

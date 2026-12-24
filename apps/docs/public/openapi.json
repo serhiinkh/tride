@@ -5584,6 +5584,58 @@
         ]
       }
     },
+    "/v1/projects/{project_id}/connected-sources/google-drive/grant": {
+      "delete": {
+        "description": "The folder browser was closed without connecting, so end the Drive access\nthe user just granted. Does nothing without a grant for this project.",
+        "operationId": "cancel_google_drive_grant_v1_projects__project_id__connected_sources_google_drive_grant_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "tride_drive_grant",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tride Drive Grant"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Google Drive Grant",
+        "tags": [
+          "connected sources"
+        ]
+      }
+    },
     "/v1/projects/{project_id}/connected-sources/google-drive/sources": {
       "post": {
         "operationId": "create_google_drive_sources_v1_projects__project_id__connected_sources_google_drive_sources_post",
