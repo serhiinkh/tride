@@ -730,11 +730,12 @@ def create_mcp_app() -> Starlette:
             raise ToolError("content cannot be empty")
         try:
             with get_sessionmaker()() as session:
-                dto = FileService(session).create_text_file(
+                files = FileService(session)
+                dto = files.create_text_file(
                     project_id=project_id,
                     filename=filename,
                     content=content,
-                    folder_path=folder_path,
+                    folder_id=files.find_folder_by_path(project_id, folder_path),
                     actor=_current_agent(token),
                     reason=_parse_reason(reason),
                 )

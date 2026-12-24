@@ -19,6 +19,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useUpdateFileMetadata } from "@/hooks/useFiles";
+import { folderLabel } from "@/lib/folderLabel";
 import { ApiError, type Folder, type ProjectFile } from "@/lib/api";
 
 type Props = {
@@ -132,10 +133,4 @@ export function MoveFileDialog({
       </DialogContent>
     </Dialog>
   );
-}
-
-function folderLabel(folder: Folder): string {
-  return folder.display_path === "/"
-    ? folder.name
-    : folder.display_path.replace(/^\/|\/$/g, "");
 }

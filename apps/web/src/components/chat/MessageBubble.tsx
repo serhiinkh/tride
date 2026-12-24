@@ -2,6 +2,7 @@ import { Pencil } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { AssistantMarkdown } from "@/components/chat/AssistantMarkdown";
+import { FileDraftCard } from "@/components/chat/FileDraftCard";
 import { FileProposalCard } from "@/components/chat/FileProposalCard";
 import {
   ToolCallStrip,
@@ -67,6 +68,18 @@ export function MessageBubble({ projectId, message, onCiteClick, onSourceClick, 
           citations={citations}
           onCiteClick={onCiteClick}
         />
+        {(message.tool_events ?? []).map(({ id, result }) =>
+          result?.draft ? (
+            <FileDraftCard
+              key={id}
+              projectId={projectId}
+              chatId={message.chat_id}
+              messageId={message.id}
+              eventId={id}
+              draft={result.draft}
+            />
+          ) : null,
+        )}
         {/* Only on saved answers. The suggestion is stored together with the answer. */}
         {changes.map((change) => (
           <FileProposalCard

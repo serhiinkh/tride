@@ -208,6 +208,7 @@ class FileService:
         folder_id: UUID | None = None,
         action: str = "uploaded",
         reason: str | None = None,
+        file_id: UUID | None = None,
     ) -> FileDTO:
         """Persist a new file row, attach it to a store, and enqueue ingest.
 
@@ -241,7 +242,7 @@ class FileService:
             archived_at = folder.archived_at
 
         sha = hashlib.sha256(data).hexdigest()
-        file_id = uuid4()
+        file_id = file_id or uuid4()
         storage_key = f"{project_id}/{file_id}"
         self._storage.put(storage_key, data, mime_type)
         file_row = File(
@@ -297,33 +298,44 @@ class FileService:
         filename: str,
         content: str,
         actor: Actor,
-        folder_path: str = "/",
+        folder_id: UUID | None = None,
         reason: str | None = None,
+        file_id: UUID | None = None,
     ) -> FileDTO:
         """Create a Markdown or text file. Unlike an upload, it refuses a name that
-        is already taken in the folder. `folder_path` is the path people see."""
-        filename = _validate_filename(filename)
-        mime_type = EDITABLE_TEXT_MIME_TYPES.get(_extension(filename))
-        if mime_type is None:
-            raise FileNameInvalidError("filename must end in .md or .txt")
-        folder_id = self._active_folder_id(project_id, folder_path)
+        is already taken in the folder. Commits the caller's changes with it."""
         # Held until `upload` commits, so two requests cannot both take the name.
         self._changes_repo.lock_project(project_id)
-        existing = self._files.find_upload_by_name(project_id, folder_id, filename)
-        if existing is not None:
-            raise FileNameTakenError(existing)
+        filename = self.check_new_text_file(project_id, filename, folder_id)
         return self.upload(
             project_id=project_id,
             filename=filename,
-            mime_type=mime_type,
+            mime_type=EDITABLE_TEXT_MIME_TYPES[_extension(filename)],
             data=content.encode("utf-8"),
             actor=actor,
             folder_id=folder_id,
             action="created",
             reason=reason,
+            file_id=file_id,
         )
 
-    def _active_folder_id(self, project_id: UUID, display_path: str) -> UUID | None:
+    def check_new_text_file(self, project_id: UUID, filename: str, folder_id: UUID | None) -> str:
+        """Raise if `create_text_file` would refuse this name or folder now, else
+        return the name it would use."""
+        filename = _validate_filename(filename)
+        if _extension(filename) not in EDITABLE_TEXT_MIME_TYPES:
+            raise FileNameInvalidError("filename must end in .md or .txt")
+        if folder_id is not None:
+            folder = self._folders.find_by_id(folder_id)
+            if folder is None or folder.project_id != project_id or folder.archived_at is not None:
+                raise FolderNotFoundError("folder not found")
+        existing = self._files.find_upload_by_name(project_id, folder_id, filename)
+        if existing is not None:
+            raise FileNameTakenError(existing)
+        return filename
+
+    def find_folder_by_path(self, project_id: UUID, display_path: str) -> UUID | None:
+        """The active folder with this path, as people see it. None is the top level."""
         wanted = display_path.strip().strip("/")
         if not wanted:
             return None
@@ -461,8 +473,8 @@ class FileService:
                     self._files.set_archived_at(row, folder.archived_at)
             if target_folder_id != row.folder_id:
                 details = {
-                    "from": self._display_path_for_folder(project_id, row.folder_id),
-                    "to": self._display_path_for_folder(project_id, target_folder_id),
+                    "from": self.folder_display_path(project_id, row.folder_id),
+                    "to": self.folder_display_path(project_id, target_folder_id),
                 }
                 changes.append(FileChange(row.id, new_filename, "moved", details=details))
 
@@ -716,7 +728,7 @@ class FileService:
             ]
         )
         source_type = getattr(file_row, "source_type", "direct_upload")
-        folder_display_path = self._display_path_for_folder(
+        folder_display_path = self.folder_display_path(
             file_row.project_id,
             file_row.folder_id,
         )
@@ -742,7 +754,7 @@ class FileService:
             tags=tags,
         )
 
-    def _display_path_for_folder(self, project_id: UUID, folder_id: UUID | None) -> str:
+    def folder_display_path(self, project_id: UUID, folder_id: UUID | None) -> str:
         if folder_id is None:
             return "/"
         if project_id not in self._folder_display_cache:

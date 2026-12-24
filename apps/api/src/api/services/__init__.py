@@ -1,5 +1,6 @@
 from api.services.auth_service import AuthService
 from api.services.chat_service import (
+    ChatDraftNotFoundError,
     ChatNotFoundError,
     ChatService,
     ChatTitleTooLongError,
@@ -66,6 +67,7 @@ __all__ = [
     "AccountCreationNotAllowedError",
     "AuthService",
     "CannotRemoveLastOwnerError",
+    "ChatDraftNotFoundError",
     "ChatNotFoundError",
     "ChatService",
     "ChatTitleTooLongError",

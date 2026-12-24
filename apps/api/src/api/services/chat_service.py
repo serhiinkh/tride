@@ -11,12 +11,13 @@ and "not yours" so we don't leak existence.
 
 from __future__ import annotations
 
+import copy
 import logging
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy.orm import Session
 
@@ -26,8 +27,10 @@ from engine.providers.cancellation import cancellation_scope
 from api.agents.types import InterruptedAnswer
 from api.repositories.chat_stop_repository import ChatStopRepository
 from api.services.chat_cancellation import ChatCancellation
+from api.services.file_service import FileService
 from engine.providers.base import LlmMessage
 from engine.repositories import ChatMessageRepository, ChatRepository
+from engine.services import Actor
 
 log = logging.getLogger(__name__)
 
@@ -47,6 +50,10 @@ _TITLE_AUTOGEN_LEN = 50
 
 class ChatNotFoundError(LookupError):
     """Raised when a chat doesn't exist OR the requester doesn't own it."""
+
+
+class ChatDraftNotFoundError(LookupError):
+    """Raised when the message has no prepared file with this id."""
 
 
 class ChatTitleTooLongError(ValueError):
@@ -138,6 +145,55 @@ class ChatService:
         self._load_owned(project_id, chat_id, requester_user_id)
         ChatStopRepository(self._session).request(chat_id, request_id)
         self._session.commit()
+
+    def create_drafted_file(
+        self,
+        *,
+        project_id: UUID,
+        chat_id: UUID,
+        requester_user_id: UUID,
+        message_id: UUID,
+        event_id: str,
+        filename: str,
+        folder_id: UUID | None,
+    ) -> ChatMessageDTO:
+        """Create the file an answer prepared, once. The person confirmed this name
+        and folder. The text comes from the saved answer, as it was shown."""
+        self._load_owned(project_id, chat_id, requester_user_id)
+        message = self._messages.lock(chat_id, message_id)
+        # A copy, because changes inside a JSON column are not detected.
+        events = copy.deepcopy(message.tool_events or []) if message is not None else []
+        draft = next(
+            (
+                event["result"]["draft"]
+                for event in events
+                if event["id"] == event_id and (event.get("result") or {}).get("draft")
+            ),
+            None,
+        )
+        if draft is None:
+            raise ChatDraftNotFoundError(event_id)
+        if draft.get("created_file_id") is None:
+            file_id = uuid4()
+            files = FileService(self._session)
+            # The answer keeps showing the name and folder the person chose.
+            draft.update(
+                created_file_id=str(file_id),
+                filename=filename.strip(),
+                folder_id=str(folder_id) if folder_id else None,
+                folder_path=files.folder_display_path(project_id, folder_id),
+            )
+            message.tool_events = events
+            # Commits the file and the message together.
+            files.create_text_file(
+                project_id=project_id,
+                filename=filename,
+                content=draft["content"],
+                folder_id=folder_id,
+                actor=Actor.web(requester_user_id),
+                file_id=file_id,
+            )
+        return _message_to_dto(message)
 
     # --- send message (agent-backed retrieval) ---
 
@@ -461,6 +517,17 @@ def _history_content(message: ChatMessage) -> str:
             content += (
                 f"\n\n[Prepared a change to {proposal['filename']}. The user decides "
                 f"whether to apply it, so read the file for its current text.]\n{patch}"
+            )
+        if draft := result.get("draft"):
+            created = draft.get("created_file_id")
+            state = (
+                f"The user created it as file {created}. Read that file for its current text."
+                if created
+                else "The user has not created it."
+            )
+            content += (
+                f"\n\n[Prepared a new file {draft['filename']}. {state}]\n"
+                f"{draft['content'][:_HISTORY_PATCH_CHARS]}"
             )
         if shown := result.get("suggestions"):
             titles = "\n".join(f"- {s['filename']}: {s['title']}" for s in shown)

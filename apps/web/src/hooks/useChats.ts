@@ -22,7 +22,9 @@ import {
   type SendMessageInput,
   type ToolResult,
 } from "@/lib/api";
+import { filesAllKey } from "@/hooks/useFiles";
 import { suggestedUpdatesAllKey } from "@/hooks/useSuggestedUpdates";
+import { changesAllKey } from "@/lib/changesKey";
 
 const chatsKey = (projectId: string) => ["projects", projectId, "chats"] as const;
 const chatKey = (projectId: string, chatId: string) =>
@@ -109,6 +111,32 @@ export function useSendMessage(projectId: string, chatId: string) {
       appendMessage(qc, projectId, chatId, pair.assistant);
       // Sidebar reorders by updated_at.
       qc.invalidateQueries({ queryKey: chatsKey(projectId) });
+    },
+  });
+}
+
+/** Create a file an answer prepared. The saved message then links to it. */
+export function useCreateDraftedFile(projectId: string, chatId: string, messageId: string) {
+  const qc = useQueryClient();
+  return useMutation<
+    ChatMessage,
+    ApiError,
+    { eventId: string; filename: string; folderId: string | null }
+  >({
+    mutationFn: ({ eventId, filename, folderId }) =>
+      api.chats.createDraftedFile(projectId, chatId, messageId, eventId, {
+        filename,
+        folder_id: folderId,
+      }),
+    onSuccess: (updated) => {
+      qc.setQueryData<ChatWithMessages>(chatKey(projectId, chatId), (cached) =>
+        cached && {
+          ...cached,
+          messages: cached.messages.map((m) => (m.id === updated.id ? updated : m)),
+        },
+      );
+      qc.invalidateQueries({ queryKey: filesAllKey(projectId) });
+      qc.invalidateQueries({ queryKey: changesAllKey(projectId) });
     },
   });
 }

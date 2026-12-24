@@ -2,10 +2,16 @@
 
 from uuid import UUID
 
-from api.agents.edit_tools import LIST_SUGGESTIONS_TOOL, PROPOSE_EDIT_TOOL, READ_FILE_TOOL
+from api.agents.edit_tools import (
+    LIST_SUGGESTIONS_TOOL,
+    PROPOSE_EDIT_TOOL,
+    PROPOSE_FILE_TOOL,
+    READ_FILE_TOOL,
+)
 from api.vectors.base import Hit
 from engine.dto import (
     CitationDTO,
+    FileDraftDTO,
     FileProposalDTO,
     SuggestedUpdateRefDTO,
     ToolResultDTO,
@@ -74,7 +80,7 @@ def build_tool_result(name: str, result: dict, sources: list[CitationDTO]) -> To
             ],
             total=len(rows),
         )
-    if name in {READ_FILE_TOOL, PROPOSE_EDIT_TOOL}:
+    if name in {READ_FILE_TOOL, PROPOSE_EDIT_TOOL, PROPOSE_FILE_TOOL}:
         return ToolResultDTO(
             items=[
                 ToolResultItemDTO(
@@ -88,6 +94,7 @@ def build_tool_result(name: str, result: dict, sources: list[CitationDTO]) -> To
             proposal=(
                 FileProposalDTO.model_validate(result) if name == PROPOSE_EDIT_TOOL else None
             ),
+            draft=FileDraftDTO.model_validate(result) if name == PROPOSE_FILE_TOOL else None,
         )
     if name == LIST_SUGGESTIONS_TOOL:
         rows = result["suggested_updates"]

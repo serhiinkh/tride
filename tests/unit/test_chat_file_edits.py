@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from contextlib import nullcontext
 from datetime import datetime, timezone
 from types import SimpleNamespace
@@ -15,7 +16,12 @@ from api.agents.edit_tools import EditError, apply_edits
 from api.agents.graph import orchestrator, synthesizer, tools
 from api.agents.graph.state import AgentState
 from api.services.chat_service import _history_content
-from api.services.file_service import EditableTextUnsupportedError
+from api.services.file_service import (
+    EditableTextUnsupportedError,
+    FileNameInvalidError,
+    FileNameTakenError,
+    FolderNotFoundError,
+)
 from api.text_patch import apply_unified_diff
 from engine.dto import ToolEventDTO
 from engine.providers.base import ToolCall, TurnToolCall
@@ -334,3 +340,95 @@ def test_next_question_can_refer_to_listed_suggestions() -> None:
     )
 
     assert "- plan.md: Move the launch" in _history_content(message)
+
+
+# --- New files ---
+
+
+@pytest.fixture
+def folders(monkeypatch):
+    """A project with one folder and one uploaded file, `taken.md`."""
+    meetings = uuid4()
+
+    class Files:
+        def __init__(self, session):
+            pass
+
+        def find_folder_by_path(self, project_id, path):
+            if path.strip("/") not in ("", "Meetings"):
+                raise FolderNotFoundError(f"folder {path!r} not found")
+            return meetings if path.strip("/") else None
+
+        def check_new_text_file(self, project_id, filename, folder_id):
+            if filename == "taken.md":
+                raise FileNameTakenError(SimpleNamespace(id=FILE_ID, filename=filename))
+            if not filename.endswith((".md", ".txt")):
+                raise FileNameInvalidError("filename must end in .md or .txt")
+            return filename
+
+    monkeypatch.setattr(edit_tools, "FileService", Files)
+    return meetings
+
+
+def test_loop_prepares_a_new_file_and_the_answer_says_it_waits(folders, monkeypatch) -> None:
+    draft = {"filename": "Buy cat.md", "content": "Buy cat\n", "folder_path": "Meetings"}
+    rounds = [[("propose_file", draft)], [("answer", {})]]
+    state, requests, events, run = _run_loop(monkeypatch, rounds, uuid4())
+
+    update = run()
+
+    assert "does not exist yet" in requests[1][1][-1].content
+    saved = events[-1]["result"]["draft"]
+    assert (saved["folder_id"], saved["folder_path"]) == (str(folders), "/Meetings/")
+    assert (saved["content"], saved["created_file_id"]) == ("Buy cat\n", None)
+    prompt = synthesizer._build_user_prompt(state.model_copy(update=update))
+    assert "None exists yet" in prompt
+    assert "/Meetings/Buy cat.md:\nBuy cat" in prompt
+
+
+@pytest.mark.parametrize(
+    ("values", "message"),
+    [
+        ({"content": " "}, "content is required"),
+        ({"content": "\x00"}, "invalid character"),
+        ({"content": "x" * 40_001}, "at most 40000"),
+        ({"filename": "a.pdf"}, "must end in"),
+        ({"folder_path": "/Nope/"}, "list_folders"),
+        ({"filename": "taken.md"}, f"as file {FILE_ID}.*propose_edit"),
+    ],
+)
+def test_model_is_told_why_a_file_cannot_be_prepared(folders, values, message) -> None:
+    result = edit_tools.tool_propose_file(
+        _context(), {"filename": "a.md", "content": "x", **values}
+    )
+
+    assert re.search(message, result["error"])
+
+
+def test_same_new_file_is_prepared_once_and_needs_a_person(folders) -> None:
+    ctx = _context()
+    edit_tools.tool_propose_file(ctx, {"filename": "a.md", "content": "x"})
+    again = edit_tools.tool_propose_file(ctx, {"filename": "A.md", "content": "x"})
+    ctx.user_id = None
+
+    assert "already prepared" in again["error"]
+    refused = edit_tools.tool_propose_file(ctx, {"filename": "b.md", "content": "x"})
+    assert "not available" in refused["error"]
+
+
+@pytest.mark.parametrize(
+    ("created", "text"), [(None, "has not created it"), (str(FILE_ID), f"as file {FILE_ID}")]
+)
+def test_next_question_knows_whether_the_new_file_exists(created, text) -> None:
+    draft = {"filename": "a.md", "content": "Buy cat", "created_file_id": created}
+    message = SimpleNamespace(
+        role="assistant",
+        status="completed",
+        content="Ready.",
+        tool_events=[{"result": {"draft": draft}}],
+    )
+
+    content = _history_content(message)
+
+    assert text in content
+    assert content.endswith("Buy cat")

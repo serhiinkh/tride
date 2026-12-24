@@ -267,6 +267,11 @@ default engine is two nodes: `orchestrator` → `synthesizer`.
   (`result.proposal`), and `FileProposalCard` reads its live state from the
   suggested update. `list_suggested_updates` looks up existing ones, and open ones get
   the same card (`result.suggestions`). Chat has no tool to apply or dismiss.
+- **New files** — `propose_file` in the same module writes nothing. Its draft is saved
+  only on the tool event (`result.draft`), so it stays as private as the chat. The
+  person's click on Create in `FileDraftCard` calls `ChatService.create_drafted_file`,
+  which takes the text from the saved draft and sets `created_file_id` in the same
+  transaction as the file, so a repeated click cannot create a second one.
 - **Source registry** — one per request. `carried_citations` (the last two
   answers' saved passages, latest answer first in saved order, capped at
   about 12,000 characters, see `chat_service._carried_citations`) take the first

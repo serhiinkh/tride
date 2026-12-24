@@ -1042,6 +1042,34 @@
         "title": "ConnectedSourceOut",
         "type": "object"
       },
+      "CreateDraftedFile": {
+        "description": "The name and folder the person chose. The text is the one shown in the answer.",
+        "properties": {
+          "filename": {
+            "maxLength": 512,
+            "minLength": 1,
+            "title": "Filename",
+            "type": "string"
+          },
+          "folder_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder Id"
+          }
+        },
+        "required": [
+          "filename"
+        ],
+        "title": "CreateDraftedFile",
+        "type": "object"
+      },
       "EditableTextOut": {
         "properties": {
           "content": {
@@ -1104,6 +1132,54 @@
           "attributes"
         ],
         "title": "FileAttributesUpdate",
+        "type": "object"
+      },
+      "FileDraftOut": {
+        "description": "A new file prepared in this answer. Nothing is saved until the person creates it.",
+        "properties": {
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "created_file_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created File Id"
+          },
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "folder_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder Id"
+          },
+          "folder_path": {
+            "default": "/",
+            "title": "Folder Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "filename",
+          "content"
+        ],
+        "title": "FileDraftOut",
         "type": "object"
       },
       "FileMetadataUpdate": {
@@ -3156,6 +3232,16 @@
       },
       "ToolResultOut": {
         "properties": {
+          "draft": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileDraftOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/ToolResultItemOut"
@@ -5172,6 +5258,88 @@
           }
         },
         "summary": "Send Message Stream",
+        "tags": [
+          "chats"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/chats/{chat_id}/messages/{message_id}/drafts/{event_id}": {
+      "post": {
+        "description": "Create the new file an answer prepared. `event_id` is the tool event that holds\nthe draft. Repeating the request returns the message without a second file.",
+        "operationId": "create_drafted_file_v1_projects__project_id__chats__chat_id__messages__message_id__drafts__event_id__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "chat_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Chat Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "message_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Message Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "title": "Event Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateDraftedFile"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatMessageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Drafted File",
         "tags": [
           "chats"
         ]

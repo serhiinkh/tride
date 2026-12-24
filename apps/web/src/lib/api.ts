@@ -470,11 +470,20 @@ export type SuggestedUpdateRef = {
   lines_added: number;
   lines_removed: number;
 };
+/** A new file prepared in an answer. It exists only there until the person creates it. */
+export type FileDraft = {
+  filename: string;
+  folder_id: string | null;
+  folder_path: string;
+  content: string;
+  created_file_id: string | null;
+};
 export type ToolResult = {
   items: ToolResultItem[];
   total: number;
   /** Prepared in this answer. */
   proposal?: (SuggestedUpdateRef & { patch: string }) | null;
+  draft?: FileDraft | null;
   /** Open ones that already existed when the answer looked them up. */
   suggestions?: SuggestedUpdateRef[];
 };
@@ -824,6 +833,17 @@ export const api = {
         method: "POST",
         body: JSON.stringify(input),
       }),
+    createDraftedFile: (
+      projectId: string,
+      chatId: string,
+      messageId: string,
+      eventId: string,
+      input: { filename: string; folder_id: string | null },
+    ): Promise<ChatMessage> =>
+      apiFetch(
+        `/v1/projects/${projectId}/chats/${chatId}/messages/${messageId}/drafts/${eventId}`,
+        { method: "POST", body: JSON.stringify(input) },
+      ),
     stopGeneration: (projectId: string, chatId: string, requestId: string): Promise<void> =>
       apiFetch(`/v1/projects/${projectId}/chats/${chatId}/requests/${requestId}/stop`, {method: "POST"}),
     streamMessage: streamMessage,

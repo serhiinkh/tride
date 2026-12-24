@@ -22,6 +22,15 @@ class ChatMessageRepository:
     def find_by_id(self, message_id: UUID) -> ChatMessage | None:
         return self._s.get(ChatMessage, message_id)
 
+    def lock(self, chat_id: UUID, message_id: UUID) -> ChatMessage | None:
+        """Read the current row and hold it until commit."""
+        return self._s.execute(
+            select(ChatMessage)
+            .where(ChatMessage.id == message_id, ChatMessage.chat_id == chat_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        ).scalar_one_or_none()
+
     def count_in_chat(self, chat_id: UUID) -> int:
         return self._s.execute(
             select(func.count()).select_from(ChatMessage).where(ChatMessage.chat_id == chat_id)

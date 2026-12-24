@@ -28,13 +28,23 @@ from api.schemas import (
     ChatRename,
     ChatWithMessagesOut,
     CitationOut,
+    CreateDraftedFile,
     MessagePairOut,
     SendMessageRequest,
     ToolEventOut,
 )
-from api.services import ChatNotFoundError, ChatService, ChatTitleTooLongError
+from api.services import (
+    ChatDraftNotFoundError,
+    ChatNotFoundError,
+    ChatService,
+    ChatTitleTooLongError,
+    FileNameInvalidError,
+    FileNameTakenError,
+    FileTooLargeError,
+)
 from api.services.chat_service import StreamEvent
 from api.services.chat_cancellation import ChatCancellation
+from api.services.file_service import FolderNotFoundError
 from engine.dto import ChatDTO, ChatMessageDTO
 
 router = APIRouter(
@@ -210,6 +220,44 @@ def stop_generation(
         )
     except ChatNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "chat not found")
+
+
+@router.post(
+    "/{chat_id}/messages/{message_id}/drafts/{event_id}",
+    response_model=ChatMessageOut,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_drafted_file(
+    chat_id: UUID,
+    message_id: UUID,
+    event_id: str,
+    body: CreateDraftedFile,
+    ctx: MemberContext = Depends(require_project_member()),
+    svc: ChatService = Depends(get_chat_service),
+) -> ChatMessageOut:
+    """Create the new file an answer prepared. `event_id` is the tool event that holds
+    the draft. Repeating the request returns the message without a second file."""
+    try:
+        message = svc.create_drafted_file(
+            project_id=ctx.project_id,
+            chat_id=chat_id,
+            requester_user_id=ctx.user.id,
+            message_id=message_id,
+            event_id=event_id,
+            filename=body.filename,
+            folder_id=body.folder_id,
+        )
+    except (ChatNotFoundError, ChatDraftNotFoundError):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "prepared file not found")
+    except FolderNotFoundError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "folder not found")
+    except FileNameTakenError as e:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(e))
+    except FileNameInvalidError as e:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(e))
+    except FileTooLargeError as e:
+        raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, str(e))
+    return _message_to_out(message)
 
 
 @router.patch("/{chat_id}", response_model=ChatOut)

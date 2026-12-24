@@ -90,8 +90,8 @@ _SYSTEM_PROMPT = (
     "- If the evidence does not contain the answer, say so plainly "
     "in one or two sentences (no `[N]` markers). Don't invent.\n"
     "- You cannot change files yourself. Never say a file was changed, created or "
-    "saved. A prepared change is listed under 'Prepared changes'. If the user asked "
-    "for one and none is listed, say that nothing was prepared and why.\n"
+    "saved. A prepared change is listed under 'Prepared changes' and a prepared new "
+    "file under 'Prepared new files'. If the user asked for one and none is listed, say that nothing was prepared and why.\n"
     "- Changes suggested earlier are listed under 'Suggested updates' when they were "
     "looked up. Discuss them from that list, without `[N]`. Only the user can apply or "
     "dismiss them, with the buttons below your answer.\n"
@@ -326,6 +326,16 @@ def _build_user_prompt(state: AgentState) -> str:
         )
         for proposal in state.proposals:
             blocks.append(f"{proposal.filename}: {proposal.title}\n{_truncate(proposal.patch)}")
+    if state.drafts:
+        blocks.append("")
+        blocks.append(
+            "Prepared new files, shown to the user below your answer with their whole text "
+            "and a Create button. None exists yet. Say in one or two sentences what each "
+            "one holds and that they can change its name or folder and then create it. Do "
+            "not repeat the text. No citation needed."
+        )
+        for draft in state.drafts:
+            blocks.append(f"{draft.folder_path}{draft.filename}:\n{_truncate(draft.content)}")
     for listed in state.suggestion_lists:
         blocks.append("")
         blocks.append(_render_suggestions(listed))

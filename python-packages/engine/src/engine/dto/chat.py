@@ -46,10 +46,22 @@ class FileProposalDTO(SuggestedUpdateRefDTO):
     patch: str
 
 
+class FileDraftDTO(BaseModel):
+    """A new file prepared in this answer. It exists only here until the person
+    creates it, which sets `created_file_id`."""
+
+    filename: str
+    folder_id: UUID | None = None
+    folder_path: str = "/"
+    content: str
+    created_file_id: UUID | None = None
+
+
 class ToolResultDTO(BaseModel):
     items: list[ToolResultItemDTO] = Field(default_factory=list)
     total: int = Field(default=0, ge=0)
     proposal: FileProposalDTO | None = None
+    draft: FileDraftDTO | None = None
     suggestions: list[SuggestedUpdateRefDTO] = Field(default_factory=list)
 
 

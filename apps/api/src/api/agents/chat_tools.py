@@ -59,6 +59,8 @@ class ToolContext:
     user_id: UUID | None = None
     # Files with a change already prepared in this answer.
     proposed_file_ids: set[UUID] = field(default_factory=set)
+    # New files prepared in this answer, as folder and lowercase name.
+    drafted_files: set[tuple[UUID | None, str]] = field(default_factory=set)
 
 
 # --- Tool specs (sent to the model) ---

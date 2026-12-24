@@ -39,6 +39,7 @@ from api.agents.edit_tools import (
     EDIT_TOOL_HANDLERS,
     LIST_SUGGESTIONS_TOOL,
     PROPOSE_EDIT_TOOL,
+    PROPOSE_FILE_TOOL,
     READ_FILE_TOOL,
 )
 from api.agents.graph.tool_results import build_tool_result, file_chunk_hits
@@ -197,6 +198,8 @@ def _summarize(name: str, result: dict[str, Any]) -> str:
         return f"read {result['filename']}"
     if name == PROPOSE_EDIT_TOOL:
         return f"prepared a change to {result['filename']}"
+    if name == PROPOSE_FILE_TOOL:
+        return f"prepared a new file {result['filename']}"
     if name == LIST_SUGGESTIONS_TOOL:
         return f"{result['total']} suggested updates"
     if name == "get_file_chunks":
