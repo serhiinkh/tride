@@ -59,8 +59,10 @@ export function MemberRow({ projectId, member, currentUserId, canRemove, canRese
   const showResend = canResend && member.is_pending;
   const showMenu = canRemove && (!isYou || showResend);
 
+  const role = member.role === "owner" ? "Owner" : "Member";
+
   return (
-    <div className="flex items-center gap-3 border-b border-border px-4 py-3 last:border-b-0">
+    <div className="@container/member flex items-center gap-3 border-b border-border px-4 py-3 last:border-b-0">
       <Avatar url={member.avatar_url} name={member.name || member.email} className="size-9 rounded-full" />
       <div className="min-w-0 flex-1">
         <div className="flex min-w-0 items-center gap-2 text-sm font-medium">
@@ -73,16 +75,17 @@ export function MemberRow({ projectId, member, currentUserId, canRemove, canRese
         </div>
         <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
           {member.name && <span className="min-w-0 truncate">{member.email}</span>}
-          <span className="shrink-0">
+          <span>
             {member.is_pending ? "Invited" : "Joined"}{" "}
             {formatRelative(member.added_at)}
           </span>
           {member.is_pending && <Badge variant="secondary" className="text-xs font-normal">Pending invitation</Badge>}
+          <span className="w-full @lg/member:hidden">{role}</span>
         </div>
       </div>
 
-      <span className="shrink-0 text-xs text-muted-foreground">
-        {member.role === "owner" ? "Owner" : "Member"}
+      <span className="hidden shrink-0 text-xs text-muted-foreground @lg/member:block">
+        {role}
       </span>
 
       {inviteUrl && (

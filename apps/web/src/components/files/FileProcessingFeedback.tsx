@@ -11,17 +11,18 @@ export function FileProcessingFeedback({
   projectId,
   file,
   canRetry,
-}: { projectId: string; file: ProjectFile; canRetry: boolean }) {
+  className,
+}: { projectId: string; file: ProjectFile; canRetry: boolean; className?: string }) {
   const retry = useRetryFile(projectId);
   const attachment = processingAttachment(file.attachments);
   if (!attachment) return null;
 
   return (
     <div className={cn(
-      "flex flex-col gap-1",
-      attachment.status === "failed"
-        ? "order-last w-full items-start @xl/file-row:order-none @xl/file-row:w-auto @xl/file-row:max-w-xs @xl/file-row:items-end"
-        : "shrink-0 items-end",
+      // Below the name in a narrow row, beside it where there is room.
+      "order-last flex w-full flex-col items-start gap-1 @xl/file-row:order-none @xl/file-row:w-auto @xl/file-row:items-end",
+      attachment.status === "failed" ? "@xl/file-row:max-w-xs" : "shrink-0",
+      className,
     )} onClick={(event) => event.stopPropagation()}
       onKeyDown={(event) => event.stopPropagation()}>
       <div className="flex items-center gap-2">

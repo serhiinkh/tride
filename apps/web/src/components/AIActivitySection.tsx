@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { CircleHelp } from "lucide-react";
 import * as Popover from "@radix-ui/react-popover";
 
@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useAdminUsage, useUsageProjects } from "@/hooks/useAdminUsage";
-import type { UsageMetrics } from "@/lib/api";
+import type { UsageMetrics, UsageReport } from "@/lib/api";
 
 const number = new Intl.NumberFormat(undefined);
 const dollars = new Intl.NumberFormat(undefined, {
@@ -83,12 +83,33 @@ function TokenCell({ metrics, subject }: { metrics: UsageMetrics; subject: strin
   </div>;
 }
 
+type ModelUsage = UsageReport["models"][number];
+
+function modelKey(row: ModelUsage) {
+  return JSON.stringify([row.provider, row.model, row.route, row.kind]);
+}
+
+function modelDetails(row: ModelUsage) {
+  return `${row.provider} · ${row.route === "gateway" ? "Gateway" : "Direct"} · ${row.kind === "embedding" ? "Embedding" : "Generation"}`;
+}
+
+/** One table row as a list, for places too narrow for the table. */
+function MetricList({ items }: { items: [label: string, value: ReactNode][] }) {
+  return <dl className="mt-2 flex flex-col gap-1 text-xs">
+    {items.map(([label, value]) => <div key={label} className="flex min-h-7 items-center justify-between gap-3">
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd className="text-right tabular-nums">{value}</dd>
+    </div>)}
+  </dl>;
+}
+
 export function AIActivitySection() {
   const [days, setDays] = useState(30);
   const [project, setProject] = useState("all");
   const projects = useUsageProjects();
   const usage = useAdminUsage(project, days);
   const totals = usage.data?.totals;
+  const activityRows = (usage.data?.activities ?? []).filter((item) => item.request_count > 0);
 
   return (
     <section className="flex flex-col gap-5" aria-labelledby="activity-heading">
@@ -130,8 +151,22 @@ export function AIActivitySection() {
         </Card>
       ) : totals && usage.data ? (
         <>
-          <Card className="overflow-hidden">
-            <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="AI activity table">
+          <Card className="@container/activity overflow-hidden">
+            <ul className="divide-y @3xl/activity:hidden" aria-label={`AI activity for the last ${days} days`}>
+              {activityRows.map((item) => (
+                <li key={item.activity} className="px-4 py-3">
+                  <p className="text-sm font-medium">{activities[item.activity].title}</p>
+                  <MetricList items={[
+                    ["Requests", number.format(item.request_count)],
+                    ...(item.failed_count > 0 ? [["Failed", number.format(item.failed_count)] as [string, ReactNode]] : []),
+                    ...(item.cancelled_count > 0 ? [["Cancelled", number.format(item.cancelled_count)] as [string, ReactNode]] : []),
+                    ["Avg. request time", latency(item.avg_latency_ms)],
+                    ["Estimated cost (USD)", <CostCell metrics={item} subject={activities[item.activity].title} />],
+                  ]} />
+                </li>
+              ))}
+            </ul>
+            <div className="hidden overflow-x-auto @3xl/activity:block" tabIndex={0} role="region" aria-label="AI activity table">
               <table className="w-full min-w-[42rem] text-left text-sm">
                 <caption className="sr-only">AI activity for the last {days} days</caption>
                 <thead className="border-b text-xs text-muted-foreground">
@@ -143,7 +178,7 @@ export function AIActivitySection() {
                   </tr>
                 </thead>
                 <tbody className="divide-y">
-                  {(usage.data.activities ?? []).filter((item) => item.request_count > 0).map((item) => (
+                  {activityRows.map((item) => (
                     <tr key={item.activity}>
                       <th scope="row" className="min-w-52 px-4 py-4 font-normal align-top">
                         <div className="font-medium">{activities[item.activity].title}</div>
@@ -166,9 +201,23 @@ export function AIActivitySection() {
                 <p className="mb-1 text-xs font-medium text-muted-foreground">Recorded tokens</p>
                 <TokenCell metrics={totals} subject="all recorded requests" />
               </div>
-          <Card className="overflow-hidden">
+          <Card className="@container/activity overflow-hidden">
             <div className="border-b px-4 py-3"><h3 className="text-sm font-medium">By model</h3></div>
-            <div className="overflow-x-auto">
+            <ul className="divide-y @3xl/activity:hidden" aria-label={`Model requests for the last ${days} days`}>
+              {usage.data.models.map((row) => (
+                <li key={modelKey(row)} className="px-4 py-3">
+                  <p className="break-words text-sm font-medium">{row.model}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">{modelDetails(row)}</p>
+                  <MetricList items={[
+                    ["Requests", number.format(row.request_count)],
+                    ["Tokens", <TokenCell metrics={row} subject={row.model} />],
+                    ["Est. cost (USD)", <CostCell metrics={row} subject={row.model} />],
+                    ["Avg. request time", latency(row.avg_latency_ms)],
+                  ]} />
+                </li>
+              ))}
+            </ul>
+            <div className="hidden overflow-x-auto @3xl/activity:block">
               <table className="w-full min-w-[36rem] text-left text-xs">
                 <caption className="sr-only">Model requests for the last {days} days</caption>
                 <thead className="border-b text-muted-foreground">
@@ -182,10 +231,10 @@ export function AIActivitySection() {
                 </thead>
                 <tbody className="divide-y">
                   {usage.data.models.map((row) => (
-                    <tr key={JSON.stringify([row.provider, row.model, row.route, row.kind])}>
+                    <tr key={modelKey(row)}>
                       <th scope="row" className="min-w-40 max-w-64 px-4 py-3 font-normal">
                         <div className="break-words font-medium">{row.model}</div>
-                        <div className="mt-1 text-muted-foreground">{row.provider} · {row.route === "gateway" ? "Gateway" : "Direct"} · {row.kind === "embedding" ? "Embedding" : "Generation"}</div>
+                        <div className="mt-1 text-muted-foreground">{modelDetails(row)}</div>
                       </th>
                       <td className="px-4 py-3 text-right tabular-nums">{number.format(row.request_count)}</td>
                       <td className="min-w-44 px-4 py-3 text-right align-top"><TokenCell metrics={row} subject={row.model} /></td>

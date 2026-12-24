@@ -15,7 +15,7 @@ export function SuggestedUpdateDiff({
   projectId: string;
   item: SuggestedUpdate;
   filename: string | undefined;
-  /** Two columns. Turn off where there is little room. */
+  /** Two columns where there is room. Turn off to always use one. */
   split?: boolean;
 }) {
   const text = useFileText(projectId, item.target_file_id, Boolean(item.patch));
