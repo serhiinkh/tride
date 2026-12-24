@@ -40,3 +40,16 @@ export function splitCitationText(text: string): Array<string | CitationCluster>
   if (last < text.length) out.push(text.slice(last));
   return out;
 }
+
+/** Whether inline code holds nothing but markers of existing sources. Models sometimes
+ *  write `[1][3]` in backticks and still mean citations. */
+export function isCitationCode(text: string, sourceCount: number): boolean {
+  const parts = splitCitationText(text.trim());
+  const [cluster] = parts;
+  return (
+    parts.length === 1 &&
+    typeof cluster === "object" &&
+    cluster.refs.length > 0 &&
+    cluster.refs.every((n) => n <= sourceCount)
+  );
+}

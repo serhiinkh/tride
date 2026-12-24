@@ -20,14 +20,13 @@ export type ChatActivityRow = {
   result?: ToolResult | null;
 };
 
-export function chatProgressLabel(
-  items: readonly ChatActivityItem[],
-  hasText: boolean,
-): string {
-  if (hasText) return "Writing answer";
+/** What the assistant is doing now. Between two steps it keeps naming the last one,
+ *  so the status never jumps back to a general label. */
+export function chatProgressLabel(items: readonly ChatActivityItem[]): string {
   if (items.some((item) => item.name === "thought" && item.thoughtComplete === false)) return "Thinking";
-  const active = items.findLast((item) => item.name !== "thought" && item.summary === null);
-  switch (active?.name) {
+  const current =
+    items.findLast((item) => item.name !== "thought" && item.summary === null) ?? items.at(-1);
+  switch (current?.name) {
     case "search":
       return "Searching files";
     case "get_file_chunks":
@@ -43,8 +42,42 @@ export function chatProgressLabel(
     case "list_folders":
       return "Finding files";
     default:
-      return "Preparing answer";
+      return "Thinking";
   }
+}
+
+const MAX_SUMMARY_ACTIONS = 5;
+
+/** What was done, like "Searched files, read 2 sources". Repeats count as one action, and
+ *  `more` is how many actions did not fit. Only steps that worked are named. */
+export function chatActivitySummary(
+  items: readonly ChatActivityItem[],
+): { label: string; more: number } {
+  const steps = items.filter((item) => item.name !== "thought");
+  const done = steps.filter((item) => item.summary !== null && !item.summary.startsWith("error:"));
+  const named = (...names: string[]) => done.filter((item) => names.includes(item.name));
+  const sources = new Set(
+    named("get_file_chunks", "read_file").map((item) => item.arguments.file_id),
+  ).size;
+  const changes = named("propose_edit").length;
+  const files = named("propose_file").length;
+  const actions = [
+    named("search").length > 0 && "searched files",
+    named("list_files", "list_folders").length > 0 && "looked through the file list",
+    sources > 0 && `read ${sources} ${sources === 1 ? "source" : "sources"}`,
+    named("list_suggested_updates").length > 0 && "checked suggested updates",
+    changes > 0 && (changes === 1 ? "prepared a change" : `prepared ${changes} changes`),
+    files > 0 && (files === 1 ? "prepared a file" : `prepared ${files} files`),
+  ].filter((action) => action !== false);
+  if (actions.length > 0) {
+    const text = actions.slice(0, MAX_SUMMARY_ACTIONS).join(", ");
+    return {
+      label: text[0].toUpperCase() + text.slice(1),
+      more: Math.max(0, actions.length - MAX_SUMMARY_ACTIONS),
+    };
+  }
+  if (steps.length === 0) return { label: "Thought through the question", more: 0 };
+  return { label: done.length > 0 ? "Finished" : "Steps did not finish", more: 0 };
 }
 
 const ACTION_LABELS: Record<string, { running: string; completed: string; failed: string }> = {

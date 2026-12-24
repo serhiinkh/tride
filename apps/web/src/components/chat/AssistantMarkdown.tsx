@@ -4,7 +4,7 @@ import remarkGfm from "remark-gfm";
 
 import { MarkdownPre } from "@/components/chat/MarkdownPre";
 import { type Citation } from "@/lib/api";
-import { splitCitationText, uniqueCitationRefs } from "@/lib/citations";
+import { isCitationCode, splitCitationText, uniqueCitationRefs } from "@/lib/citations";
 import { cn } from "@/lib/utils";
 
 type Props = {
@@ -36,9 +36,15 @@ function withBadges(children: ReactNode, cited: Cited): ReactNode {
       return splitCitations(child, cited.citations, cited.onCiteClick);
     }
     if (isValidElement<{ children?: ReactNode }>(child)) {
-      // `[1]` in code is code, not a citation. Nested blocks such as a list
-      // in a list add their own badges.
-      if (child.type === "code" || typeof child.type === "function") return child;
+      // Nested blocks such as a list in a list add their own badges.
+      if (typeof child.type === "function") return child;
+      if (child.type === "code") {
+        // `items[1]` is code. A lone `[1]` is a citation in the wrong format.
+        const code = child.props.children;
+        return typeof code === "string" && isCitationCode(code, cited.citations.length)
+          ? splitCitations(code.trim(), cited.citations, cited.onCiteClick)
+          : child;
+      }
       if (child.props.children !== undefined) {
         return cloneElement(child, undefined, withBadges(child.props.children, cited));
       }
@@ -59,6 +65,8 @@ const COMPONENTS: Components = {
   h2: ({ children, node: _node, ...props }) => <h2 {...props}><WithBadges>{children}</WithBadges></h2>,
   h3: ({ children, node: _node, ...props }) => <h3 {...props}><WithBadges>{children}</WithBadges></h3>,
   h4: ({ children, node: _node, ...props }) => <h4 {...props}><WithBadges>{children}</WithBadges></h4>,
+  th: ({ children, node: _node, ...props }) => <th {...props}><WithBadges>{children}</WithBadges></th>,
+  td: ({ children, node: _node, ...props }) => <td {...props}><WithBadges>{children}</WithBadges></td>,
   // Never load images from model output. Answers are shaped by document text, so a
   // prompt-injected document could otherwise smuggle data out in an image URL that
   // loads on render.
@@ -88,7 +96,7 @@ export function AssistantMarkdown({ content, citations, onCiteClick, variant = "
 
   return (
     <div className={cn(
-      "prose max-w-none prose-li:my-0.5 prose-pre:my-2 prose-pre:bg-muted prose-pre:text-foreground prose-code:before:hidden prose-code:after:hidden first:[&>:first-child]:mt-0 last:[&>:last-child]:mb-0",
+      "prose max-w-none prose-li:my-0.5 prose-pre:my-2 prose-pre:bg-muted prose-pre:text-foreground prose-code:before:hidden prose-code:after:hidden [&>:first-child]:mt-0 last:[&>:last-child]:mb-0",
       variant === "activity"
         ? "prose-sm text-[13px] leading-5 text-muted-foreground prose-p:my-1.5 prose-ul:my-1.5 prose-ol:my-1.5 prose-headings:mb-1 prose-headings:mt-3 prose-headings:text-[13px] prose-headings:font-medium prose-headings:leading-5 prose-headings:text-muted-foreground prose-strong:font-medium prose-strong:text-muted-foreground prose-em:text-muted-foreground prose-code:text-muted-foreground prose-blockquote:text-muted-foreground"
         : "prose-base px-1 py-1 text-foreground prose-p:my-2 prose-ul:my-2 prose-ol:my-2 prose-headings:my-2 prose-a:text-foreground prose-strong:text-foreground prose-headings:text-foreground prose-em:text-foreground prose-code:text-foreground prose-blockquote:text-foreground",

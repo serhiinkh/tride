@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { splitCitationText, uniqueCitationRefs } from "../src/lib/citations.ts";
+import { isCitationCode, splitCitationText, uniqueCitationRefs } from "../src/lib/citations.ts";
 
 const citations = [
   { file_id: "orion", page_no: 1, chunk_id: "owner" },
@@ -33,4 +33,9 @@ test("citation clusters keep the text around them", () => {
     " b",
   ]);
   assert.deepEqual(splitCitationText("No markers [x] or []"), ["No markers [x] or []"]);
+});
+
+test("markers alone in inline code are citations, real code is not", () => {
+  for (const text of ["[1]", "[1][3]", "[1, 2]", " [4] "]) assert.equal(isCitationCode(text, 4), true, text);
+  for (const text of ["items[1]", "[1] + x", "[5]", "[0]", "[]", ""]) assert.equal(isCitationCode(text, 4), false, text);
 });
