@@ -20,6 +20,7 @@ from api.folder_paths import display_path_for_folder_id
 from engine.config import get_settings
 from engine.document_tags import normalize_tags
 from engine.models import File, StoreFile, SuggestedUpdate
+from engine.names import has_control_chars, single_line
 from engine.queues import get_queue
 from engine.repositories import (
     ChunkRepository,
@@ -69,7 +70,7 @@ ALLOWED_EXTENSIONS = frozenset(
 EDITABLE_TEXT_MIME_TYPES = {".md": "text/markdown", ".txt": "text/plain"}
 EDITABLE_DIRECT_UPLOAD_EXTENSIONS = frozenset(EDITABLE_TEXT_MIME_TYPES)
 _FILENAME_MAX = 512
-_FORBIDDEN_FILENAME_CHARS = {"/", "\\", "\x00"}
+_FORBIDDEN_FILENAME_CHARS = {"/", "\\"}
 
 # Human-readable summary used in error messages on both sides of the API.
 SUPPORTED_TYPES_SUMMARY = (
@@ -215,6 +216,7 @@ class FileService:
         ``folder_id``: if set, the file is placed inside that folder and its
         denormalized ``folder_path`` is set from the folder's path.
         """
+        filename = single_line(filename)
         ext = Path(filename).suffix.lower()
         if ext not in ALLOWED_EXTENSIONS:
             raise UnsupportedFileTypeError(ext)
@@ -779,8 +781,10 @@ def _validate_filename(filename: str) -> str:
         raise FileNameInvalidError("filename cannot be empty")
     if len(stripped) > _FILENAME_MAX:
         raise FileNameInvalidError(f"filename exceeds {_FILENAME_MAX} chars")
-    if any(ch in stripped for ch in _FORBIDDEN_FILENAME_CHARS):
-        raise FileNameInvalidError("filename cannot contain '/', '\\\\' or NUL characters")
+    if any(ch in stripped for ch in _FORBIDDEN_FILENAME_CHARS) or has_control_chars(stripped):
+        raise FileNameInvalidError(
+            "filename cannot contain '/', '\\\\', line breaks or control characters"
+        )
     if _extension(stripped) not in ALLOWED_EXTENSIONS:
         raise FileNameInvalidError(
             f"File type {_extension(stripped) or 'no extension'!r} isn't supported. "

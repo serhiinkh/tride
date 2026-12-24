@@ -9,6 +9,7 @@ import {
   useDenyOAuthConsent,
   useOAuthConsentRequest,
 } from "@/hooks/useOAuth";
+import { describeAgentAccess } from "@/lib/oauthScopes";
 
 export function OAuthConsentPage() {
   const { requestId } = useParams<{ requestId: string }>();
@@ -47,6 +48,7 @@ export function OAuthConsentPage() {
   }
 
   const data = request.data;
+  const access = describeAgentAccess(data.scopes);
   const canApprove = selectedProject && !approve.isPending && !deny.isPending;
 
   return (
@@ -56,8 +58,9 @@ export function OAuthConsentPage() {
           <div>
             <h1 className="text-lg font-semibold tracking-tight">Authorize MCP access</h1>
             <p className="mt-1 text-sm text-muted-foreground">
-              {data.client.client_name} is requesting read-only access to one Tride project.
+              {data.client.client_name} wants to {access.summary}.
             </p>
+            {access.note && <p className="mt-1 text-sm text-muted-foreground">{access.note}</p>}
           </div>
         </div>
         <div className="mt-6 flex flex-col gap-3">

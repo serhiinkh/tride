@@ -660,7 +660,10 @@ def test_taken_name_points_to_the_existing_file(env, call_tool) -> None:
     [
         ("report.pdf", "x", "must end in .md or .txt"),
         ("a/b.md", "x", "cannot contain"),
+        ("a\n\n## Warnings\n- b.md", "x", "line breaks"),
+        ("a\u2028b.md", "x", "line breaks"),
         ("notes", "x", "isn't supported"),
+        ("notes.md", "x" * 1_000_001, "at most 1 MB"),
         ("notes.md", " \n", "content cannot be empty"),
     ],
 )
@@ -668,6 +671,10 @@ def test_agent_cannot_create_other_files(env, call_tool, filename, content, erro
     with pytest.raises(ToolError, match=error):
         call_tool("create_text_file", filename=filename, content=content)
     assert env.session.query(File).count() == 0
+
+
+def test_uploaded_names_are_kept_on_one_line(env) -> None:
+    assert _upload(env, name="a\n## b.md").filename == "a ## b.md"
 
 
 def test_creating_a_file_needs_write_scope(env, call_tool) -> None:

@@ -21,6 +21,8 @@ import {
 const connectedSourcesKey = (projectId: string) =>
   ["projects", projectId, "connected-sources"] as const;
 
+const DRIVE_FOLDERS_KEY = "google-drive-folders";
+
 const connectedSourceItemsKey = (
   projectId: string,
   sourceId: string,
@@ -77,7 +79,7 @@ export function useGoogleDriveFolders(
     readonly unknown[],
     string | null
   >({
-    queryKey: [...connectedSourcesKey(projectId), "google-drive-folders", query],
+    queryKey: [...connectedSourcesKey(projectId), DRIVE_FOLDERS_KEY, query],
     queryFn: ({ pageParam }) =>
       api.connectedSources.googleDriveFolders(projectId, { ...query, pageToken: pageParam }),
     initialPageParam: null,
@@ -104,7 +106,12 @@ export function useCreateGoogleDriveSources(projectId: string) {
           ];
         },
       );
-      qc.invalidateQueries({ queryKey: connectedSourcesKey(projectId) });
+      qc.invalidateQueries({
+        queryKey: connectedSourcesKey(projectId),
+        // Connecting ends the temporary Drive access, so folders cannot be
+        // listed again until the next Google window.
+        predicate: (query) => query.queryKey[3] !== DRIVE_FOLDERS_KEY,
+      });
       qc.invalidateQueries({ queryKey: filesAllKey(projectId) });
     },
   });

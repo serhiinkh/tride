@@ -9,10 +9,15 @@ from urllib.parse import urlencode
 from uuid import UUID
 
 import jwt
-from fastapi import APIRouter, Cookie, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Cookie, Depends, HTTPException, Query, Response, status
 from fastapi.responses import RedirectResponse
 
-from api.auth.membership import MemberContext, require_project_member
+from api.auth.cookie import (
+    DRIVE_GRANT_COOKIE,
+    clear_drive_grant_cookie,
+    set_drive_grant_cookie,
+)
+from api.auth.membership import MemberContext, Role, require_project_member
 from api.dependencies import (
     get_connected_source_browser_service,
     get_connected_source_service,
@@ -40,11 +45,13 @@ from engine.connectors.crypto import decrypt_text, encrypt_text
 from engine.repositories import ProjectMemberRepository
 from engine.services import (
     Actor,
+    ConnectedSourceDisconnectForbiddenError,
     ConnectedSourceDTO,
     ConnectedSourceItemNotFoundError,
     ConnectedSourceNotFoundError,
     ConnectedSourceOwnerRemovedError,
     ConnectedSourceService,
+    can_disconnect,
 )
 
 router = APIRouter(
@@ -63,19 +70,13 @@ CONNECTOR_NONCE_COOKIE = "tride_connector_nonce"
 CONNECTOR_NONCE_PATH = "/v1/connectors"
 CONNECTOR_STATE_MINUTES = 20
 
-# Holds the user's Drive credentials (encrypted, signed, bound to user and
-# project) between the consent popup and the folder browser. Strict, HttpOnly
-# and scoped to project API routes, so scripts never see it.
-DRIVE_GRANT_COOKIE = "tride_drive_grant"
-DRIVE_GRANT_MINUTES = 20
-
 
 @router.get("", response_model=list[ConnectedSourceOut])
 def list_connected_sources(
     member: MemberContext = Depends(require_project_member()),
     sources: ConnectedSourceService = Depends(get_connected_source_service),
 ) -> list[ConnectedSourceOut]:
-    return [_to_out(dto) for dto in sources.list(member.project_id)]
+    return [_to_out(dto, member) for dto in sources.list(member.project_id)]
 
 
 @router.get("/{source_id}/items", response_model=ConnectedSourceBrowserOut)
@@ -94,7 +95,7 @@ def list_connected_source_items(
     except ConnectedSourceBrowserNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "connected source item not found")
     return ConnectedSourceBrowserOut(
-        source=_to_out(dto.source),
+        source=_to_out(dto.source, member),
         current_folder=_item_to_out(dto.current_folder) if dto.current_folder else None,
         breadcrumbs=[_item_to_out(item) for item in dto.breadcrumbs],
         folders=[_item_to_out(item) for item in dto.folders],
@@ -174,6 +175,7 @@ def list_google_drive_folders(
 @router.post("/google-drive/sources", response_model=list[ConnectedSourceOut])
 def create_google_drive_sources(
     body: GoogleDriveCreateSourcesRequest,
+    response: Response,
     member: MemberContext = Depends(require_project_member()),
     sources: ConnectedSourceService = Depends(get_connected_source_service),
     grant: str | None = Cookie(default=None, alias=DRIVE_GRANT_COOKIE),
@@ -193,7 +195,8 @@ def create_google_drive_sources(
             status.HTTP_500_INTERNAL_SERVER_ERROR,
             f"Could not create Google Drive source: {exc}",
         )
-    return [_to_out(dto) for dto in rows]
+    clear_drive_grant_cookie(response)
+    return [_to_out(dto, member) for dto in rows]
 
 
 @router.post("/{source_id}/sync", response_model=ConnectedSourceOut)
@@ -203,7 +206,7 @@ def sync_connected_source(
     sources: ConnectedSourceService = Depends(get_connected_source_service),
 ) -> ConnectedSourceOut:
     try:
-        return _to_out(sources.enqueue_sync(member.project_id, source_id))
+        return _to_out(sources.enqueue_sync(member.project_id, source_id), member)
     except ConnectedSourceNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "connected source not found")
     except ConnectedSourceOwnerRemovedError as e:
@@ -259,9 +262,16 @@ def disconnect_connected_source(
     sources: ConnectedSourceService = Depends(get_connected_source_service),
 ) -> None:
     try:
-        sources.disconnect(member.project_id, source_id, actor=Actor.web(member.user.id))
+        sources.disconnect(
+            member.project_id,
+            source_id,
+            actor=Actor.web(member.user.id),
+            is_project_owner=member.role == Role.owner,
+        )
     except ConnectedSourceNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "connected source not found")
+    except ConnectedSourceDisconnectForbiddenError as e:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, str(e))
 
 
 @callback_router.get("/google-drive/callback")
@@ -302,15 +312,7 @@ def google_drive_callback(
         }
     )
     response = RedirectResponse(_done_url(project_id, "connected"))
-    response.set_cookie(
-        key=DRIVE_GRANT_COOKIE,
-        value=grant,
-        max_age=DRIVE_GRANT_MINUTES * 60,
-        httponly=True,
-        secure=get_settings().jwt_cookie_secure,
-        samesite="strict",
-        path=_grant_cookie_path(project_id),
-    )
+    set_drive_grant_cookie(response, grant)
     return _clear_nonce(response)
 
 
@@ -322,12 +324,6 @@ def _done_url(project_id: UUID | None, outcome: str, reason: str | None = None) 
     if reason:
         params["reason"] = reason
     return f"/connectors/google-drive/done?{urlencode(params)}"
-
-
-def _grant_cookie_path(project_id: UUID) -> str:
-    """All project routes: the browser may address the project by ID or by
-    slug. The grant itself is bound to one project and user."""
-    return "/v1/projects"
 
 
 def _grant_credentials(grant: str | None, member: MemberContext) -> dict[str, Any]:
@@ -358,7 +354,7 @@ def _clear_nonce(response: RedirectResponse) -> RedirectResponse:
     return response
 
 
-def _to_out(dto: ConnectedSourceDTO) -> ConnectedSourceOut:
+def _to_out(dto: ConnectedSourceDTO, member: MemberContext) -> ConnectedSourceOut:
     return ConnectedSourceOut(
         id=dto.id,
         project_id=dto.project_id,
@@ -371,6 +367,9 @@ def _to_out(dto: ConnectedSourceDTO) -> ConnectedSourceOut:
         last_sync_at=dto.last_sync_at,
         next_sync_at=dto.next_sync_at,
         last_error=dto.last_error,
+        can_disconnect=can_disconnect(
+            dto, user_id=member.user.id, is_project_owner=member.role == Role.owner
+        ),
         created_at=dto.created_at,
         updated_at=dto.updated_at,
     )

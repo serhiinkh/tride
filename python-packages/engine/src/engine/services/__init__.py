@@ -4,8 +4,10 @@ from engine.services.connected_source_service import (
     ConnectedSourceDTO,
     ConnectedSourceItemNotFoundError,
     ConnectedSourceNotFoundError,
+    ConnectedSourceDisconnectForbiddenError,
     ConnectedSourceOwnerRemovedError,
     ConnectedSourceService,
+    can_disconnect,
     ConnectedSourceSyncError,
 )
 from engine.services.ingestion_service import EMBED_BATCH_SIZE, IngestionService
@@ -18,7 +20,9 @@ __all__ = [
     "ConnectedSourceDTO",
     "ConnectedSourceItemNotFoundError",
     "ConnectedSourceNotFoundError",
+    "ConnectedSourceDisconnectForbiddenError",
     "ConnectedSourceOwnerRemovedError",
+    "can_disconnect",
     "ConnectedSourceService",
     "ConnectedSourceSyncError",
     "EMBED_BATCH_SIZE",

@@ -932,6 +932,11 @@
       },
       "ConnectedSourceOut": {
         "properties": {
+          "can_disconnect": {
+            "description": "Whether the caller may disconnect this source.",
+            "title": "Can Disconnect",
+            "type": "boolean"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -1036,6 +1041,7 @@
           "display_name",
           "status",
           "scopes",
+          "can_disconnect",
           "created_at",
           "updated_at"
         ],

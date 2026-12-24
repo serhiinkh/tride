@@ -18,12 +18,13 @@ from sqlalchemy.orm import Session
 from api.folder_paths import display_path_for_folder, internal_folder_path
 from engine.dto import FolderDTO
 from engine.models import File, Folder
+from engine.names import has_control_chars
 from engine.repositories import FileRepository, FolderRepository
 from engine.services import Actor, ChangeRecorder, FileChange
 
 _NAME_MAX = 255
 # Forbid characters that would break the path-as-string convention.
-_FORBIDDEN_NAME_CHARS = {"/", "\\", "\x00"}
+_FORBIDDEN_NAME_CHARS = {"/", "\\"}
 
 
 class FolderNotFoundError(LookupError):
@@ -172,8 +173,10 @@ class FolderService:
             raise FolderNameInvalidError("name cannot be empty")
         if len(stripped) > _NAME_MAX:
             raise FolderNameInvalidError(f"name exceeds {_NAME_MAX} chars")
-        if any(ch in stripped for ch in _FORBIDDEN_NAME_CHARS):
-            raise FolderNameInvalidError("name cannot contain '/', '\\\\' or NUL characters")
+        if any(ch in stripped for ch in _FORBIDDEN_NAME_CHARS) or has_control_chars(stripped):
+            raise FolderNameInvalidError(
+                "name cannot contain '/', '\\\\', line breaks or control characters"
+            )
 
     def _to_dto(
         self,

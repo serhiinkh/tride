@@ -141,6 +141,7 @@ def _source_to_dto(row: ConnectedSource) -> ConnectedSourceDTO:
     return ConnectedSourceDTO(
         id=row.id,
         project_id=row.project_id,
+        owner_user_id=row.owner_user_id,
         provider=row.provider,
         display_name=row.display_name,
         status=row.status,
