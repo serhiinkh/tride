@@ -29,6 +29,8 @@ export function changeAction(change: ProjectChange, target = change.filename): s
   switch (change.action) {
     case "uploaded":
       return `uploaded ${target}`;
+    case "created":
+      return `created ${target}`;
     case "edited":
       return `edited ${target}`;
     case "version_restored":
@@ -66,6 +68,7 @@ function folderName(path: string): string {
 
 const SHORT_ACTIONS: Record<string, string> = {
   uploaded: "uploaded",
+  created: "created",
   edited: "edited",
   version_restored: "restored to an earlier version",
   renamed: "renamed",
@@ -90,6 +93,7 @@ export type ChangeGroup = { change: ProjectChange; filenames: string[] };
 
 const BULK_ACTIONS = new Set([
   "uploaded",
+  "created",
   "moved",
   "archived",
   "unarchived",

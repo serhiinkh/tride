@@ -592,3 +592,80 @@ def test_agent_is_told_why_a_write_failed(env, call_tool) -> None:
             expected_sha256=file.sha256,
             patch=_patch("one\n", "three\n"),
         )
+
+
+def test_agent_creates_a_text_file(env, call_tool) -> None:
+    created, text = call_tool(
+        "create_text_file", filename=" plan.md ", content="# Plan\n", reason="Kickoff"
+    )
+
+    row = env.session.get(File, UUID(created["file_id"]))
+    assert (row.filename, row.mime_type, row.source_type) == (
+        "plan.md", "text/markdown", "direct_upload",
+    )  # fmt: skip
+    assert env.storage.get(row.storage_key) == b"# Plan\n"
+    assert env.queued == ["ingest_job"]
+    assert "/plan.md" in text
+    [change] = env.changes()
+    assert (change.action, change.via, change.actor_name, change.reason) == (
+        "created", "agent", "Alex", "Kickoff",
+    )  # fmt: skip
+    call_tool(
+        "apply_text_patch",
+        file_id=created["file_id"],
+        expected_sha256=created["sha256"],
+        patch=_patch("# Plan\n", "# New plan\n"),
+    )
+    assert [c.action for c in env.changes()] == ["created", "edited"]
+
+
+def test_agent_creates_a_file_in_an_existing_folder(env, call_tool) -> None:
+    folders = FolderService(env.session)
+    meetings = folders.create(project_id=env.project, parent_folder_id=None, name="Meetings")
+    december = folders.create(project_id=env.project, name="December", parent_folder_id=meetings.id)
+    _upload(env, name="notes.md")
+
+    created, _ = call_tool(
+        "create_text_file", filename="notes.md", content="x", folder_path="/Meetings/December/"
+    )
+
+    assert created["folder_path"] == "/Meetings/December/"
+    assert env.session.get(File, UUID(created["file_id"])).folder_id == december.id
+    with pytest.raises(ToolError, match="not found; use a project folder path"):
+        call_tool("create_text_file", filename="a.md", content="x", folder_path="/December")
+    folders.create(project_id=env.project, parent_folder_id=None, name="Meetings")
+    with pytest.raises(ToolError, match="more than one folder"):
+        call_tool("create_text_file", filename="a.md", content="x", folder_path="Meetings")
+
+
+def test_taken_name_points_to_the_existing_file(env, call_tool) -> None:
+    file = _upload(env, name="Notes.md")
+
+    with pytest.raises(ToolError, match=f"already exists in this folder as file {file.id}"):
+        call_tool("create_text_file", filename="notes.md", content="x")
+
+    assert [c.action for c in env.changes()] == ["uploaded"]
+    env.files.archive(env.project, file.id, actor=env.alex)
+    call_tool("create_text_file", filename="notes.md", content="x")
+
+
+@pytest.mark.parametrize(
+    ("filename", "content", "error"),
+    [
+        ("report.pdf", "x", "must end in .md or .txt"),
+        ("a/b.md", "x", "cannot contain"),
+        ("notes", "x", "isn't supported"),
+        ("notes.md", " \n", "content cannot be empty"),
+    ],
+)
+def test_agent_cannot_create_other_files(env, call_tool, filename, content, error) -> None:
+    with pytest.raises(ToolError, match=error):
+        call_tool("create_text_file", filename=filename, content=content)
+    assert env.session.query(File).count() == 0
+
+
+def test_creating_a_file_needs_write_scope(env, call_tool) -> None:
+    mcp_server.get_access_token().scopes.remove("files:write")
+
+    with pytest.raises(ToolError, match="OAuth scope required: files:write"):
+        call_tool("create_text_file", filename="a.md", content="x")

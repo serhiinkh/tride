@@ -84,3 +84,9 @@ test("an applied suggestion has one reason, a dismissal keeps only its own", () 
   assert.equal(changeReason(dismissed), null);
   assert.equal(unappliedSuggestion(dismissed), "Update price");
 });
+
+test("a file an agent created reads as created, not uploaded", () => {
+  const created = change({ action: "created", via: "agent" });
+  assert.equal(changeAction(created), "created notes.md");
+  assert.equal(shortAction(created), "created");
+});

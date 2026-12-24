@@ -16,13 +16,16 @@ class ProjectChangeRepository:
         The lock makes numbers visible in order, so a reader that has seen
         number N never misses a lower one. `FOR NO KEY UPDATE` does not block
         inserts that reference the project."""
-        self._s.execute(
-            select(Project.id).where(Project.id == project_id).with_for_update(key_share=True)
-        )
+        self.lock_project(project_id)
         latest = self._s.execute(
             select(func.max(ProjectChange.number)).where(ProjectChange.project_id == project_id)
         ).scalar_one()
         return (latest or 0) + 1
+
+    def lock_project(self, project_id: UUID) -> None:
+        self._s.execute(
+            select(Project.id).where(Project.id == project_id).with_for_update(key_share=True)
+        )
 
     def add_all(self, changes: list[ProjectChange]) -> None:
         self._s.add_all(changes)

@@ -66,7 +66,8 @@ ALLOWED_EXTENSIONS = frozenset(
     }
 )
 
-EDITABLE_DIRECT_UPLOAD_EXTENSIONS = frozenset({".md", ".txt"})
+EDITABLE_TEXT_MIME_TYPES = {".md": "text/markdown", ".txt": "text/plain"}
+EDITABLE_DIRECT_UPLOAD_EXTENSIONS = frozenset(EDITABLE_TEXT_MIME_TYPES)
 _FILENAME_MAX = 512
 _FORBIDDEN_FILENAME_CHARS = {"/", "\\", "\x00"}
 
@@ -121,6 +122,14 @@ class FileRetryUnavailableError(RuntimeError):
 
 class FileNameInvalidError(ValueError):
     """Raised when a filename is empty, too long, or changes file type."""
+
+
+class FileNameTakenError(FileConflictError):
+    """Raised when a new text file would share its name with one in the same folder."""
+
+    def __init__(self, existing: File) -> None:
+        super().__init__(f"{existing.filename} already exists in this folder")
+        self.file_id = existing.id
 
 
 class FileMetadataUnsupportedError(ValueError):
@@ -197,6 +206,8 @@ class FileService:
         chunking_strategy: dict | None = None,
         store_id: UUID | None = None,
         folder_id: UUID | None = None,
+        action: str = "uploaded",
+        reason: str | None = None,
     ) -> FileDTO:
         """Persist a new file row, attach it to a store, and enqueue ingest.
 
@@ -264,8 +275,9 @@ class FileService:
             FileChange(
                 file_row.id,
                 filename,
-                "uploaded",
+                action,
                 after_sha256=sha,
+                reason=reason,
                 version_key=(
                     self._save_version(file_row, data)
                     if ext in EDITABLE_DIRECT_UPLOAD_EXTENSIONS
@@ -277,6 +289,56 @@ class FileService:
 
         self._queue.enqueue("ingest_job", {"store_file_id": str(store_file.id)})
         return self._to_dto(file_row, [store_file])
+
+    def create_text_file(
+        self,
+        *,
+        project_id: UUID,
+        filename: str,
+        content: str,
+        actor: Actor,
+        folder_path: str = "/",
+        reason: str | None = None,
+    ) -> FileDTO:
+        """Create a Markdown or text file. Unlike an upload, it refuses a name that
+        is already taken in the folder. `folder_path` is the path people see."""
+        filename = _validate_filename(filename)
+        mime_type = EDITABLE_TEXT_MIME_TYPES.get(_extension(filename))
+        if mime_type is None:
+            raise FileNameInvalidError("filename must end in .md or .txt")
+        folder_id = self._active_folder_id(project_id, folder_path)
+        # Held until `upload` commits, so two requests cannot both take the name.
+        self._changes_repo.lock_project(project_id)
+        existing = self._files.find_upload_by_name(project_id, folder_id, filename)
+        if existing is not None:
+            raise FileNameTakenError(existing)
+        return self.upload(
+            project_id=project_id,
+            filename=filename,
+            mime_type=mime_type,
+            data=content.encode("utf-8"),
+            actor=actor,
+            folder_id=folder_id,
+            action="created",
+            reason=reason,
+        )
+
+    def _active_folder_id(self, project_id: UUID, display_path: str) -> UUID | None:
+        wanted = display_path.strip().strip("/")
+        if not wanted:
+            return None
+        folders = self._folders.list_by_project(project_id, active_only=True)
+        by_id = {folder.id: folder for folder in folders}
+        matches = [
+            folder.id
+            for folder in folders
+            if display_path_for_folder_id(folder.id, by_id).strip("/") == wanted
+        ]
+        if not matches:
+            raise FolderNotFoundError(f"folder {display_path!r} not found")
+        if len(matches) > 1:
+            raise FolderNotFoundError(f"more than one folder has the path {display_path!r}")
+        return matches[0]
 
     def list(
         self,

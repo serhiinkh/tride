@@ -21,8 +21,13 @@ The `files:write` scope is required for tools that apply changes. Clients must r
 Write scope does not make every file editable. Direct patching is limited to editable direct-upload text and Markdown files. PDF, DOCX, and connected-source documents remain suggestion-first.
 
 Write scope is required for `apply_suggested_update`,
-`dismiss_suggested_update`, `read_text_file`, and `apply_text_patch`.
+`dismiss_suggested_update`, `read_text_file`, `apply_text_patch`, and
+`create_text_file`.
 
 ## User Confirmation
+
+Agents should create a file only when the user asked for one or agreed to it. The
+new file appears in **Recent activity** with the name of the person who controls the
+agent.
 
 Agents should not apply suggested updates unless the user has intentionally confirmed the action. The UI exists so humans can review diffs before writes happen.
