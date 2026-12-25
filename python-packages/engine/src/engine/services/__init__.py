@@ -11,6 +11,11 @@ from engine.services.connected_source_service import (
     ConnectedSourceSyncError,
 )
 from engine.services.connector_access import ConnectorAccessService
+from engine.services.embedding_state_service import (
+    EmbeddingMismatchError,
+    EmbeddingStateService,
+    check_embedding_setup,
+)
 from engine.services.ingestion_service import EMBED_BATCH_SIZE, IngestionService
 from engine.services.summarization_service import SummarizationService
 
@@ -24,10 +29,13 @@ __all__ = [
     "ConnectedSourceDisconnectForbiddenError",
     "ConnectedSourceOwnerRemovedError",
     "can_disconnect",
+    "check_embedding_setup",
     "ConnectedSourceService",
     "ConnectedSourceSyncError",
     "ConnectorAccessService",
     "EMBED_BATCH_SIZE",
+    "EmbeddingMismatchError",
+    "EmbeddingStateService",
     "FileChange",
     "IngestionService",
     "SummarizationService",

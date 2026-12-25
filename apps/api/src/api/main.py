@@ -28,6 +28,7 @@ from engine.logging import (
     parse_cloud_trace_context,
 )
 from engine.ingestion import handlers  # noqa: F401  -- registers task handlers
+from engine.services import check_embedding_setup
 
 configure_logging()
 
@@ -41,6 +42,7 @@ def create_app() -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        check_embedding_setup()
         if mcp_app is None:
             yield
             return

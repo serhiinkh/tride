@@ -13,6 +13,7 @@ from engine.logging import configure_logging
 from engine.queues import get_queue
 from engine.queues.redis_queue import RedisQueue
 from engine.ingestion import handlers  # noqa: F401  -- registers task handlers
+from engine.services import check_embedding_setup
 
 configure_logging()
 log = logging.getLogger(__name__)
@@ -42,6 +43,7 @@ def _start_connected_source_scheduler(queue: RedisQueue) -> None:
 
 def main() -> None:
     get_settings().require_secrets(sessions=False)
+    check_embedding_setup()
     queue = get_queue()
     if not isinstance(queue, RedisQueue):
         raise RuntimeError("local worker only supports the redis queue backend")

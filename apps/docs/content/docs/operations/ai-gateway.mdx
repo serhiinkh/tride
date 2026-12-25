@@ -18,7 +18,6 @@ LLM_GATEWAY=https://gateway.example.com/v1
 LLM_GATEWAY_API_KEY=your-gateway-key
 LLM_GATEWAY_CHAT_MODEL=chat-model
 LLM_GATEWAY_EMBEDDING_MODEL=embedding-model
-EMBEDDING_DIM=768
 ```
 
 `LLM_GATEWAY` is the complete API base URL. Include `/v1` if required by the
@@ -53,13 +52,15 @@ function tools where used, and the Embeddings API. Streaming requests ask for
 usage with `stream_options.include_usage`. Tride's streaming reader accepts
 usage-only chunks without treating them as answer text.
 
-Embedding requests include `dimensions=EMBEDDING_DIM` and `encoding_format=float`
+Embedding requests include `dimensions`, set to the size the database stores, and `encoding_format=float`
 to avoid the OpenAI SDK's implicit base64 encoding. Configure the gateway
 to support this parameter and return one vector per input at that width.
 Tride rejects mismatched counts or dimensions. Preserve the underlying embedding
 model, dimensionality, task behavior, and preprocessing when routing an existing
 index through a gateway. Matching dimensions alone does not make different
-embedding models compatible. Reindexing is a separate operator action.
+embedding models compatible. If the gateway uses another name for the same model,
+see [Changing the Embedding Model](./model-providers#changing-the-embedding-model).
+Reindexing is a separate operator action.
 
 Gateway mode has the current OpenAI-compatible adapter's capabilities. It does
 not translate Gemini's thinking budget to provider-specific reasoning controls.

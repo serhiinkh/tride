@@ -12,9 +12,9 @@ from __future__ import annotations
 import json
 import logging
 
+from engine.embedding_sizes import KNOWN_EMBEDDING_DIMS
 from engine.providers.base import LlmMessage, ToolCall, ToolSpec
 from engine.providers.openai_compat import (
-    KNOWN_EMBEDDING_DIMS,
     OpenAICompatEmbedding,
     OpenAICompatLLM,
     _accumulate_tool_call,
@@ -212,14 +212,14 @@ def test_accumulator_assigns_synthetic_id_when_missing() -> None:
 def test_warn_logs_error_on_known_mismatch(caplog) -> None:
     with caplog.at_level(logging.ERROR):
         _warn_if_dim_mismatch("text-embedding-3-small", 768)
-    assert any("does NOT match" in r.message for r in caplog.records)
+    assert any("returns vectors of size 1536" in r.message for r in caplog.records)
 
 
 def test_warn_logs_info_only_for_unknown_model(caplog) -> None:
     with caplog.at_level(logging.INFO):
         _warn_if_dim_mismatch("private-finetune-v3", 999)
     assert not any(r.levelname == "ERROR" for r in caplog.records)
-    assert any("not in our known-dim table" in r.message for r in caplog.records)
+    assert any("is not known, using 999" in r.message for r in caplog.records)
 
 
 def test_warn_silent_when_dim_matches(caplog) -> None:

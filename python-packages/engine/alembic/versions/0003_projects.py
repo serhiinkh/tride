@@ -38,7 +38,7 @@ def upgrade() -> None:
     op.drop_table("workspaces")
     postgresql.ENUM(name="vsf_status").drop(op.get_bind(), checkfirst=True)
 
-    dim = get_settings().embedding_dim
+    dim = get_settings().initial_embedding_dim()
 
     # --- new enums ---
     store_file_status = postgresql.ENUM(

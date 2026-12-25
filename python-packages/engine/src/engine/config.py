@@ -2,8 +2,10 @@ from functools import lru_cache
 from typing import Literal
 from urllib.parse import urlsplit
 
-from pydantic import AliasChoices, Field, model_validator
+from pydantic import AliasChoices, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from engine.embedding_sizes import GEMINI_EMBEDDING_DIM, known_embedding_dim
 
 
 _LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
@@ -24,7 +26,9 @@ class Settings(BaseSettings):
     database_pool_size: int = 5
     database_max_overflow: int = 10
     database_pool_recycle_seconds: int = 3300
-    embedding_dim: int = 768
+    # Vector size. Optional: a fresh database takes the model's size, and after
+    # that the database itself is the source (D-034).
+    embedding_dim: int | None = Field(default=None, gt=0)
     max_file_bytes: int = 50 * 1024 * 1024
     # Hard cap on the parsed text size of a single document. Bytes-on-disk
     # ≠ word count: a 1MB CSV can hold 100K+ rows, each a chunk-candidate,
@@ -56,6 +60,11 @@ class Settings(BaseSettings):
     llm_gateway_chat_model: str = ""
     llm_gateway_embedding_model: str = ""
     llm_gateway_adapter: Literal["openai_compat", "litellm"] = "openai_compat"
+
+    @field_validator("embedding_dim", mode="before")
+    @classmethod
+    def empty_embedding_dim_is_unset(cls, value: object) -> object:
+        return None if isinstance(value, str) and not value.strip() else value
 
     @model_validator(mode="after")
     def validate_gateway(self) -> "Settings":
@@ -188,6 +197,29 @@ class Settings(BaseSettings):
     # Remote Docling parse service. Required for ingestion. Local dev points to
     # Docker Compose; cloud points to the private parse Cloud Run service.
     parse_service_url: str = ""
+
+    @property
+    def embedding_model(self) -> str:
+        """Name of the embedding model in use, whichever way it is reached."""
+        if self.llm_gateway:
+            return self.llm_gateway_embedding_model
+        if self.embedding_provider == "gemini":
+            return self.gemini_embed_model
+        return self.openai_embed_model
+
+    def initial_embedding_dim(self) -> int:
+        """Vector size for a new database. Only the first migrations use this."""
+        if self.embedding_dim is not None:
+            return self.embedding_dim
+        known = known_embedding_dim(self.embedding_model)
+        if known is not None:
+            return known
+        if self.embedding_provider == "gemini" and not self.llm_gateway:
+            return GEMINI_EMBEDDING_DIM
+        raise ValueError(
+            f"The vector size of {self.embedding_model!r} is not known. "
+            "Set EMBEDDING_DIM to it before creating the database."
+        )
 
     def runs_locally(self) -> bool:
         """True while people reach both the app and the API on this computer only."""

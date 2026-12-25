@@ -50,6 +50,7 @@ from engine.providers.gateway import gateway_headers
 from engine.providers.usage import model_call
 from engine.providers.cancellation import cancellable_stream
 from engine.config import get_settings
+from engine.embedding_sizes import known_embedding_dim
 
 log = logging.getLogger(__name__)
 
@@ -62,54 +63,19 @@ _RETRY = dict(
 )
 
 
-# Known output dimensions for popular embedding models. The configured
-# `EMBEDDING_DIM` MUST match — the `chunks.embedding` pgvector column
-# type is fixed at first migration, so a mismatch fails every chunk
-# insert. Use this table to pick the right dim before `make migrate`.
-# See pgvector docs: https://github.com/pgvector/pgvector#vector-functions
-KNOWN_EMBEDDING_DIMS: dict[str, int] = {
-    # OpenAI Inc.
-    "text-embedding-3-small": 1536,
-    "text-embedding-3-large": 3072,
-    "text-embedding-ada-002": 1536,
-    # Ollama / OSS commonly served
-    "nomic-embed-text": 768,
-    "mxbai-embed-large": 1024,
-    "bge-base-en-v1.5": 768,
-    "bge-large-en-v1.5": 1024,
-    "bge-m3": 1024,
-    "all-minilm": 384,
-    "all-mpnet-base-v2": 768,
-    "multilingual-e5-large": 1024,
-}
-
-
 def _warn_if_dim_mismatch(model: str, configured_dim: int) -> None:
-    """Log loudly at provider construction if the user's `EMBEDDING_DIM`
-    doesn't match the configured model's known output dim. We can't fix
-    it (the schema is already migrated by the time anyone calls embed)
-    but we can save them an hour of confused INSERT errors."""
-    expected = KNOWN_EMBEDDING_DIMS.get(model)
+    """Log if the size in use is not the model's known one. Inserts would fail."""
+    expected = known_embedding_dim(model)
     if expected is None:
-        # Unknown model — could be a fine-tune, a private deployment, or
-        # just something we haven't catalogued. Trust the user.
         log.info(
-            "openai_compat: %r is not in our known-dim table; trusting "
-            "EMBEDDING_DIM=%d. Verify the model dimension before migrating.",
-            model,
-            configured_dim,
+            "openai_compat: the vector size of %r is not known, using %d.", model, configured_dim
         )
-        return
-    if expected != configured_dim:
+    elif expected != configured_dim:
         log.error(
-            "openai_compat: EMBEDDING_DIM=%d does NOT match %r's expected "
-            "output dim of %d. Vector inserts will fail. Either set "
-            "EMBEDDING_DIM=%d in .env or terraform.tfvars (and re-migrate "
-            "against an empty DB) or pick a different model.",
-            configured_dim,
+            "openai_compat: %r returns vectors of size %d, but Tride is set up for %d.",
             model,
             expected,
-            expected,
+            configured_dim,
         )
 
 

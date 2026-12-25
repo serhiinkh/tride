@@ -1,4 +1,4 @@
-.PHONY: help install install-gcp gcp up down migrate reset-db seed-admin set-password dev api worker web docs export-openapi build typecheck lint skills smoke unit eval push push-parse push-inference push-embed push-private-inference deploy deploy-all deploy-api deploy-web deploy-parse deploy-inference deploy-embed apply-infra pause resume
+.PHONY: help install install-gcp gcp up down migrate accept-embedding-model reset-db seed-admin set-password dev api worker web docs export-openapi build typecheck lint skills smoke unit eval push push-parse push-inference push-embed push-private-inference deploy deploy-all deploy-api deploy-web deploy-parse deploy-inference deploy-embed apply-infra pause resume
 
 # Local-only bootstrap admin used by `make seed-admin` and smoke/eval fixtures.
 # Override with TRIDE_ADMIN_EMAIL / TRIDE_ADMIN_PASSWORD in your shell or .env.
@@ -119,6 +119,10 @@ down:
 
 migrate:
 	cd python-packages/engine && uv run alembic upgrade head
+
+# Only when the configured embedding model has a new name but is the same model.
+accept-embedding-model:
+	uv run --package api python -m api.commands.accept_embedding_model
 
 # Wipes ALL data. Use when you need a fresh users/projects/etc. state during dev.
 reset-db:

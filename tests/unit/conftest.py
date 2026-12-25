@@ -1,10 +1,13 @@
 """Unit tests run isolated from the local application DB and the developer's
 `.env` sign-in configuration."""
 
+from types import SimpleNamespace
+
 import pytest
 
 from engine.config import get_settings
 from engine.providers import decisions, usage
+from engine.services import embedding_state_service
 
 _OIDC_SETTINGS = (
     "OIDC_GOOGLE_CLIENT_ID",
@@ -18,6 +21,17 @@ _OIDC_SETTINGS = (
 @pytest.fixture(autouse=True)
 def isolate_model_usage(monkeypatch):
     monkeypatch.setattr(usage, "persist_usage", lambda values: None)
+
+
+@pytest.fixture(autouse=True)
+def no_embedding_check_at_startup(monkeypatch):
+    """Starting the API compares its settings with the database, which is not there
+    in CI. The check has its own tests."""
+    monkeypatch.setattr(
+        embedding_state_service,
+        "EmbeddingStateService",
+        lambda session: SimpleNamespace(check=lambda: None),
+    )
 
 
 @pytest.fixture(autouse=True)

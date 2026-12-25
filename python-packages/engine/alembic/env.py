@@ -3,6 +3,7 @@ import os
 from logging.config import fileConfig
 
 from alembic import context
+from pgvector.sqlalchemy import Vector
 from sqlalchemy import text
 
 from engine.config import get_settings
@@ -20,6 +21,11 @@ if config.config_file_name is not None:
 target_metadata = Base.metadata
 
 
+def compare_type(ctx, inspected_column, metadata_column, inspected_type, metadata_type):
+    """The database owns the vector size, so the model has none to compare."""
+    return False if isinstance(metadata_type, Vector) else None
+
+
 def run_migrations_offline() -> None:
     context.configure(
         url=config.get_main_option("sqlalchemy.url"),
@@ -34,7 +40,9 @@ def run_migrations_offline() -> None:
 def run_migrations_online() -> None:
     connectable = get_engine()
     with connectable.connect() as connection:
-        context.configure(connection=connection, target_metadata=target_metadata)
+        context.configure(
+            connection=connection, target_metadata=target_metadata, compare_type=compare_type
+        )
         with context.begin_transaction():
             context.run_migrations()
             grant_to_additional_users(connection)
