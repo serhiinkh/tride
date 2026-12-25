@@ -28,7 +28,6 @@ OPENAI_BASE_URL=http://localhost:11434/v1
 OPENAI_API_KEY=ollama
 OPENAI_LLM_MODEL=qwen2.5:14b
 OPENAI_EMBED_MODEL=nomic-embed-text
-EMBEDDING_DIM=768
 ```
 
 Restart the API and worker after changing providers. You can mix providers by
@@ -159,8 +158,11 @@ struggle.
 
 ## Embedding Dimensions
 
-Pick the embedding dimension before the first migration. pgvector stores a fixed
-vector width, and changing models later requires re-embedding the corpus.
+Pick the embedding model before the first migration. A new database takes the
+model's size from the table below, and pgvector then keeps that width. Set
+`EMBEDDING_DIM` only for a model that is not in the table, or to choose another
+size for a model that supports it. Later the database decides, so you can remove
+the setting. The local `make migrate` and the cloud migrate job work the same way.
 
 | Model | Dimension |
 | --- | --- |
@@ -177,6 +179,27 @@ vector width, and changing models later requires re-embedding the corpus.
 | `text-embedding-3-large` | 3072 |
 | `all-minilm` | 384 |
 
-If the dimension is wrong, startup should fail loudly. To change dimensions on
-an existing project, drop the database or create a new environment and re-ingest
-the files.
+## Changing the Embedding Model
+
+Vectors of different models cannot be compared, even at the same size. Tride
+records which model prepared the stored files and compares it with the settings at
+every start. The API and the worker refuse to start when they do not match, or
+when the size does not fit. While no file has been prepared yet, you can still
+change to another model of the same size.
+
+There is no command yet that converts stored files to another model. To change it,
+create a new environment and add the files again.
+
+If only the name changed, for example because a gateway uses its own alias for the
+same model, record the new name:
+
+```bash
+make accept-embedding-model
+```
+
+This converts nothing. With a different model, search gets worse without an error.
+Tride compares names only, so it cannot notice when a gateway sends the same alias
+to another model.
+
+After upgrading from a version without this check, the first start records the
+model in the settings at that moment. Do not change the model during that upgrade.

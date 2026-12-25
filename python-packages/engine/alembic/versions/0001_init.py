@@ -24,7 +24,7 @@ depends_on: Union[str, Sequence[str], None] = None
 def upgrade() -> None:
     op.execute("CREATE EXTENSION IF NOT EXISTS vector")
 
-    dim = get_settings().embedding_dim
+    dim = get_settings().initial_embedding_dim()
 
     vsf_status = postgresql.ENUM(
         "in_progress", "completed", "failed", name="vsf_status", create_type=True

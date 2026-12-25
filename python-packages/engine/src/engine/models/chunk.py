@@ -7,7 +7,6 @@ from sqlalchemy import Computed, ForeignKey, Integer, Text
 from sqlalchemy.dialects.postgresql import TSVECTOR
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from engine.config import get_settings
 from engine.models.base import Base, now_column
 from engine.models.store_file import StoreFile
 
@@ -31,7 +30,8 @@ class Chunk(Base):
         TSVECTOR,
         Computed("to_tsvector('english', content)", persisted=True),
     )
-    embedding: Mapped[list[float] | None] = mapped_column(Vector(get_settings().embedding_dim))
+    # The migrations create it with a fixed size, which the database then owns.
+    embedding: Mapped[list[float] | None] = mapped_column(Vector())
     page_no: Mapped[int | None] = mapped_column(Integer)
     token_count: Mapped[int | None] = mapped_column(Integer)
     created_at: Mapped[datetime] = now_column()

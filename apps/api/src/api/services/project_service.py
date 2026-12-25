@@ -10,11 +10,11 @@ from sqlalchemy.orm import Session
 from api.repositories import OAuthTokenRepository
 from api.slug import is_valid_project_slug, slugify_project_name
 from api.services.auth_service import AuthService
-from engine.config import get_settings
 from engine.dto import ProjectDTO, ProjectMemberDTO
 from engine.models import Project, ProjectMember, Store
 from engine.repositories.connected_source_repository import OWNER_LEFT_REASON
 from engine.repositories import (
+    EmbeddingStateRepository,
     ConnectedSourceRepository,
     ProjectMemberRepository,
     ProjectRepository,
@@ -93,7 +93,7 @@ class ProjectService:
             default_store = Store(
                 project_id=project.id,
                 name="Default",
-                embedding_dim=get_settings().embedding_dim,
+                embedding_dim=EmbeddingStateRepository(self._session).vector_size(),
                 is_default=True,
             )
             self._stores.add(default_store)

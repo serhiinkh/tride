@@ -1,9 +1,11 @@
 from functools import lru_cache
 
 from engine.config import get_settings
+from engine.db import get_sessionmaker
 from engine.providers.base import EmbeddingProvider, LLMProvider
 from engine.providers.gemini import GeminiAuthMode, GeminiEmbedding, GeminiLLM
 from engine.providers.openai_compat import OpenAICompatEmbedding, OpenAICompatLLM
+from engine.repositories import EmbeddingStateRepository
 
 
 def resolve_gemini_auth() -> tuple[GeminiAuthMode, str]:
@@ -19,6 +21,19 @@ def resolve_gemini_auth() -> tuple[GeminiAuthMode, str]:
     return "vertex_ai", ""
 
 
+def _embedding_dim() -> int:
+    """The size the database stores, unless EMBEDDING_DIM says it. The startup
+    check makes sure that both agree."""
+    configured = get_settings().embedding_dim
+    if configured is not None:
+        return configured
+    with get_sessionmaker()() as session:
+        stored = EmbeddingStateRepository(session).vector_size()
+    if stored is None:
+        raise RuntimeError("The database has no tables yet. Run the database migrations.")
+    return stored
+
+
 @lru_cache
 def get_embedding_provider() -> EmbeddingProvider:
     s = get_settings()
@@ -27,7 +42,7 @@ def get_embedding_provider() -> EmbeddingProvider:
             api_key=s.llm_gateway_api_key,
             base_url=s.llm_gateway,
             model=s.llm_gateway_embedding_model,
-            dim=s.embedding_dim,
+            dim=_embedding_dim(),
             gateway=True,
         )
     if s.embedding_provider == "gemini":
@@ -35,7 +50,7 @@ def get_embedding_provider() -> EmbeddingProvider:
         return GeminiEmbedding(
             api_key=api_key,
             model=s.gemini_embed_model,
-            dim=s.embedding_dim,
+            dim=_embedding_dim(),
             auth_mode=auth_mode,
             project=s.vertex_ai_project or s.gcp_project_id,
             location=s.vertex_ai_location,
@@ -50,7 +65,7 @@ def get_embedding_provider() -> EmbeddingProvider:
             api_key=api_key,
             base_url=base_url,
             model=s.openai_embed_model,
-            dim=s.embedding_dim,
+            dim=_embedding_dim(),
             auth_mode=s.openai_embed_auth_mode,
         )
     raise RuntimeError(f"unknown embedding provider: {s.embedding_provider}")
