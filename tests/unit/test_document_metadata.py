@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
-from types import SimpleNamespace
-from uuid import uuid4
-
-from api.services import document_scope_service
-from api.services.document_scope_service import build_document_scope
-from engine.services.summarization_service import _infer_datetime_from_text, _parse_response
+from engine.document_kinds import DOCUMENT_KINDS, normalize_kind
+from engine.services.summarization_service import (
+    _SYSTEM_PROMPT,
+    _build_prompt,
+    _infer_datetime_from_text,
+    _parse_response,
+)
 
 
 def test_parse_response_accepts_generic_document_metadata() -> None:
@@ -55,46 +55,15 @@ def test_infer_datetime_from_filename_with_gmt_offset() -> None:
     assert parsed.isoformat() == "2026-06-03T12:12:00-03:00"
 
 
-def test_build_document_scope_uses_latest_meeting_metadata(monkeypatch) -> None:
-    project_id = uuid4()
-    newest = SimpleNamespace(
-        file_id=uuid4(),
-        filename="Standup June 3",
-        folder_path="/Meetings/2026-06",
-        document_kind="meeting_notes",
-        artifact_role="transcript",
-        event_at=datetime(2026, 6, 3, tzinfo=timezone.utc),
-        effective_at=None,
-        source_modified_at=None,
-        metadata_text="standup deployment",
-    )
-    older = SimpleNamespace(
-        file_id=uuid4(),
-        filename="Standup June 2",
-        folder_path="/Meetings/2026-06",
-        document_kind="meeting_notes",
-        artifact_role="transcript",
-        event_at=datetime(2026, 6, 2, tzinfo=timezone.utc),
-        effective_at=None,
-        source_modified_at=None,
-        metadata_text="standup charts",
-    )
+def test_kinds_outside_the_list_become_unknown() -> None:
+    assert normalize_kind("Meeting Notes") == "meeting_notes"
+    assert normalize_kind("incident-report") == "incident"
+    assert normalize_kind("decision_record") == "decision"
+    assert normalize_kind("something new") == "unknown"
+    assert normalize_kind("") is None and normalize_kind(None) is None
 
-    class Repo:
-        def __init__(self, session) -> None:
-            pass
 
-        def find_candidates(self, **kwargs):
-            assert kwargs["project_id"] == project_id
-            assert kwargs["document_kinds"] == ["meeting_notes", "transcript"]
-            assert kwargs["order_latest"] is True
-            return [newest, older]
-
-    monkeypatch.setattr(document_scope_service, "DocumentMetadataRepository", Repo)
-
-    scope = build_document_scope(object(), project_id=project_id, user_query="last meeting")
-
-    assert scope is not None
-    assert scope.answer_mode == "scoped_search"
-    assert scope.file_ids == [newest.file_id, older.file_id]
-    assert scope.evidence_query == "what was discussed"
+def test_labeling_prompt_offers_every_kind() -> None:
+    prompt = _build_prompt(filename="a.md", folder_path="/", chunks=["text"])
+    for kind in DOCUMENT_KINDS:
+        assert kind in _SYSTEM_PROMPT and kind in prompt, kind

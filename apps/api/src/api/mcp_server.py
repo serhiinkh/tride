@@ -45,6 +45,7 @@ from api.services import (
 )
 from api.services.file_service import FolderNotFoundError
 from api.text_patch import PatchApplyError, apply_unified_diff, patch_line_counts
+from engine.document_kinds import DocumentKind
 from engine.config import get_settings
 from engine.db import get_sessionmaker
 from engine.services import Actor
@@ -318,7 +319,7 @@ def create_mcp_app() -> Starlette:
     async def search_documents(
         query: str,
         limit: int = 20,
-        document_kind: str | None = None,
+        document_kind: DocumentKind | None = None,
         event_at_start: str | None = None,
         event_at_end: str | None = None,
         order_latest: bool = True,
@@ -327,11 +328,12 @@ def create_mcp_app() -> Starlette:
         and event dates — not chunk text.
 
         Use to narrow down which files to look at before chunk-level `search`.
-        Filters: `document_kind` (e.g. `meeting_notes`, `decision`, `incident` —
-        matches the canonical kinds set during ingestion). `event_at_start` and
+        Filters: `document_kind` is assigned automatically when a file is
+        processed and can be wrong, so retry without it when nothing matches.
+        Decisions are often in `meeting_notes` too. `event_at_start` and
         `event_at_end` are ISO 8601 timestamps (e.g. `2026-03-01T00:00:00Z`)
-        matched against each document's primary event date. `order_latest=True`
-        sorts by event date descending.
+        matched against each document's event date, or its effective date when it
+        has none. `order_latest=True` sorts by that date, newest first.
         """
         project_id = _current_project_id()
         try:

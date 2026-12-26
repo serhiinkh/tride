@@ -100,7 +100,7 @@ class DocumentMetadataRepository:
         event_at_start: datetime | None = None,
         event_at_end: datetime | None = None,
         order_latest: bool = False,
-        limit: int = 100,
+        limit: int | None = 100,
     ) -> list[DocumentCandidate]:
         stmt = (
             select(
@@ -122,10 +122,12 @@ class DocumentMetadataRepository:
         )
         if document_kinds:
             stmt = stmt.where(DocumentMetadata.document_kind.in_(document_kinds))
+        # Many documents have only one of the two dates.
+        document_date = func.coalesce(DocumentMetadata.event_at, DocumentMetadata.effective_at)
         if event_at_start is not None:
-            stmt = stmt.where(DocumentMetadata.event_at >= event_at_start)
+            stmt = stmt.where(document_date >= event_at_start)
         if event_at_end is not None:
-            stmt = stmt.where(DocumentMetadata.event_at < event_at_end)
+            stmt = stmt.where(document_date < event_at_end)
         if query_terms:
             clauses = []
             for term in query_terms:
@@ -142,8 +144,7 @@ class DocumentMetadataRepository:
             stmt = stmt.where(and_(*clauses))
         if order_latest:
             stmt = stmt.order_by(
-                DocumentMetadata.event_at.desc().nulls_last(),
-                DocumentMetadata.effective_at.desc().nulls_last(),
+                document_date.desc().nulls_last(),
                 DocumentMetadata.source_modified_at.desc().nulls_last(),
                 File.created_at.desc(),
             )

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
 from typing import Any
 from uuid import UUID
 
@@ -24,10 +25,11 @@ from sqlalchemy.orm import Session
 # agents.graph.runner → graph.orchestrator → chat_tools → api.services.
 from api.services.file_service import FileService
 from api.services.folder_service import FolderService
-from api.services.document_scope_service import build_document_scope
 from api.services.search_service import SearchService
 from api.vectors import Hit
+from engine.document_kinds import DOCUMENT_KINDS, normalize_kind
 from engine.providers.base import ToolSpec
+from engine.repositories import DocumentCandidate, DocumentMetadataRepository
 
 log = logging.getLogger(__name__)
 
@@ -38,6 +40,8 @@ log = logging.getLogger(__name__)
 MAX_FILES_PER_LIST = 50
 MAX_CHUNKS_PER_FILE = 30
 SEARCH_DEFAULT_TOP_K = 5
+# How many documents `latest` keeps.
+LATEST_DOCUMENTS = 5
 
 
 @dataclass
@@ -83,6 +87,29 @@ TOOL_SPECS: list[ToolSpec] = [
                 "top_k": {
                     "type": "integer",
                     "description": (f"How many results to return (1-{SEARCH_DEFAULT_TOP_K * 2})."),
+                },
+                "document_kinds": {
+                    "type": "array",
+                    "items": {"type": "string", "enum": list(DOCUMENT_KINDS)},
+                    "description": (
+                        "Search only documents of these kinds. Decisions are often in "
+                        "meeting_notes too."
+                    ),
+                },
+                "date_from": {
+                    "type": "string",
+                    "description": "Only documents dated on or after this day (YYYY-MM-DD).",
+                },
+                "date_to": {
+                    "type": "string",
+                    "description": "Only documents dated on or before this day (YYYY-MM-DD).",
+                },
+                "latest": {
+                    "type": "boolean",
+                    "description": (
+                        f"Search only the {LATEST_DOCUMENTS} newest documents that match the "
+                        "other filters. Needs document_kinds or a date."
+                    ),
                 },
             },
             "required": ["query"],
@@ -150,6 +177,39 @@ TOOL_SPECS: list[ToolSpec] = [
 # --- Tool handlers ---
 
 
+def _document_filter(args: dict[str, Any]) -> dict[str, Any] | None:
+    """The filters for `find_candidates`, or None when the model set none."""
+    raw_kinds = args.get("document_kinds") or []
+    if isinstance(raw_kinds, str):
+        raw_kinds = [raw_kinds]
+    kinds = [kind for raw in raw_kinds if (kind := normalize_kind(raw)) in DOCUMENT_KINDS]
+    start = _parse_day(args.get("date_from"), "date_from")
+    end = _parse_day(args.get("date_to"), "date_to")
+    if not kinds and start is None and end is None:
+        return None
+    return {
+        "document_kinds": kinds or None,
+        "event_at_start": start,
+        "event_at_end": end + timedelta(days=1) if end else None,
+        "limit": LATEST_DOCUMENTS if args.get("latest") is True else None,
+    }
+
+
+def _parse_day(raw: Any, name: str) -> datetime | None:
+    if raw in (None, ""):
+        return None
+    try:
+        return datetime.strptime(str(raw)[:10], "%Y-%m-%d").replace(tzinfo=timezone.utc)
+    except ValueError as e:
+        raise ValueError(f"{name} must be a date such as 2026-03-01") from e
+
+
+def _matching_documents(ctx: ToolContext, filters: dict[str, Any]) -> list[DocumentCandidate]:
+    return DocumentMetadataRepository(ctx.session).find_candidates(
+        project_id=ctx.project_id, query_terms=[], order_latest=True, **filters
+    )
+
+
 def tool_search(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     query = str(args.get("query", "")).strip()
     if not query:
@@ -157,38 +217,27 @@ def tool_search(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     top_k = int(args.get("top_k", SEARCH_DEFAULT_TOP_K))
     top_k = max(1, min(top_k, SEARCH_DEFAULT_TOP_K * 2))
 
-    document_scope = build_document_scope(
-        ctx.session,
-        project_id=ctx.project_id,
-        user_query=query,
-    )
-    if document_scope is not None and document_scope.answer_mode == "document_list":
-        return {
-            "query": query,
-            "retrieval_strategy": "document_metadata",
-            "results": [
-                {
-                    "id": index + 1,
-                    "filename": candidate.filename,
-                    "folder_path": candidate.folder_path,
-                    "label": candidate.document_kind,
-                    "page_no": None,
-                    "score": 1.0,
-                    "content": _document_candidate_content(candidate),
-                    "_file_id": str(candidate.file_id),
-                }
-                for index, candidate in enumerate(document_scope.candidates[:MAX_FILES_PER_LIST])
-            ],
-        }
+    try:
+        document_filter = _document_filter(args)
+    except ValueError as e:
+        return {"error": str(e)}
+    matching = _matching_documents(ctx, document_filter) if document_filter else []
 
-    hits = SearchService(ctx.session).smart_search(
-        project_id=ctx.project_id,
-        user_query=document_scope.evidence_query if document_scope else query,
-        history_lines=ctx.history_lines,
-        top_k=top_k,
-        file_ids=document_scope.file_ids if document_scope else None,
-        rewrite=ctx.rewrite_queries,
-    )
+    def run(file_ids: list[UUID] | None) -> list[Hit]:
+        return SearchService(ctx.session).smart_search(
+            project_id=ctx.project_id,
+            user_query=query,
+            history_lines=ctx.history_lines,
+            top_k=top_k,
+            file_ids=file_ids,
+            rewrite=ctx.rewrite_queries,
+        )
+
+    hits = run([d.file_id for d in matching]) if matching else []
+    filtered = bool(hits)
+    if not filtered:
+        # Kinds and dates are assigned by a model and can be missing or wrong.
+        hits = run(None)
 
     files = _files_by_id(ctx.session, ctx.project_id, [h.file_id for h in hits])
     results: list[dict[str, Any]] = []
@@ -209,17 +258,23 @@ def tool_search(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
             }
         )
     out: dict[str, Any] = {"query": query, "results": results}
-    if document_scope is not None:
-        out["retrieval_strategy"] = "metadata_scoped_hybrid"
-        out["candidate_files"] = [
+    if document_filter and not filtered:
+        out["note"] = "Nothing matched the filters, so all documents were searched."
+    elif filtered:
+        out["note"] = (
+            f"Only the {len(matching)} documents matching the filters were searched. Their "
+            "kinds and dates can be wrong, so search without filters if the answer is missing."
+        )
+        found = {h.file_id for h in hits}
+        out["filtered_files"] = [
             {
-                "file_id": str(candidate.file_id),
-                "filename": candidate.filename,
-                "folder_path": candidate.folder_path,
-                "document_kind": candidate.document_kind,
-                "event_at": candidate.event_at.isoformat() if candidate.event_at else None,
+                "filename": d.filename,
+                "document_kind": d.document_kind,
+                "date": document_date.date().isoformat() if document_date else None,
             }
-            for candidate in document_scope.candidates
+            for d in matching
+            if d.file_id in found
+            for document_date in [d.event_at or d.effective_at]
         ]
     return out
 
@@ -330,26 +385,6 @@ def _safe_uuid(raw: Any) -> UUID | None:
         return UUID(str(raw))
     except (ValueError, TypeError):
         return None
-
-
-def _document_candidate_content(candidate) -> str:
-    parts = [
-        f"Document: {candidate.filename}",
-        f"Folder: {candidate.folder_path}",
-    ]
-    if candidate.document_kind:
-        parts.append(f"Kind: {candidate.document_kind}")
-    if candidate.artifact_role:
-        parts.append(f"Role: {candidate.artifact_role}")
-    if candidate.event_at:
-        parts.append(f"Event at: {candidate.event_at.isoformat()}")
-    if candidate.effective_at:
-        parts.append(f"Effective at: {candidate.effective_at.isoformat()}")
-    if candidate.source_modified_at:
-        parts.append(f"Source modified at: {candidate.source_modified_at.isoformat()}")
-    if candidate.metadata_text:
-        parts.append(f"Metadata: {candidate.metadata_text}")
-    return "\n".join(parts)
 
 
 def _files_by_id(session: Session, project_id: UUID, file_ids: list[UUID]) -> dict[UUID, Any]:

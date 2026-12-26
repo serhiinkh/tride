@@ -23,6 +23,7 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
+from engine.document_kinds import DOCUMENT_KINDS, KIND_GUIDE, UNKNOWN_KIND, normalize_kind
 from engine.document_text import DOCUMENT_RULE, document_block, new_block_id
 from engine.document_tags import normalize_tags
 
@@ -82,9 +83,8 @@ _SYSTEM_PROMPT = (
     "'Security Requirements', 'API Reference' is more useful than calling "
     "them all 'System Architecture'. Prefer reusing labels from the "
     "suggested taxonomy when a doc clearly fits one.\n\n"
-    "document_kind: broad reusable document kind, such as meeting_notes, "
-    "transcript, specification, report, resume, contract, spreadsheet, "
-    "email_thread, ticket_export, reference, or unknown.\n\n"
+    f"document_kind: exactly one of these kinds, or {UNKNOWN_KIND} when none fits. "
+    f"{KIND_GUIDE}\n\n"
     "artifact_role: the document's role, such as decision_record, plan, "
     "requirements, implementation_note, review, transcript, reference, or "
     "unknown.\n\n"
@@ -277,7 +277,7 @@ def _build_prompt(
         '  - "summary": a 3-4 sentence string describing the subject and '
         "its key facts.\n"
         '  - "label": a short categorical label (under 4 words), in sentence case.\n'
-        '  - "document_kind": a generic kind string.\n'
+        f'  - "document_kind": one of {", ".join(DOCUMENT_KINDS)}, {UNKNOWN_KIND}.\n'
         '  - "artifact_role": a generic role string.\n'
         '  - "event_at": ISO 8601 timestamp string or null.\n'
         '  - "effective_at": ISO 8601 timestamp string or null.\n'
@@ -348,7 +348,7 @@ def _parse_response(raw: str, *, existing_tags: list[str] | None = None) -> Summ
     return SummaryResult(
         summary=summary,
         label=label,
-        document_kind=_optional_string(data.get("document_kind")),
+        document_kind=normalize_kind(data.get("document_kind")),
         artifact_role=_optional_string(data.get("artifact_role")),
         event_at=_parse_datetime(data.get("event_at")),
         effective_at=_parse_datetime(data.get("effective_at")),
