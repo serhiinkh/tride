@@ -70,7 +70,7 @@ export function ArchiveFolderDialog({
                 <span className="font-semibold text-foreground">
                   "{folder?.name}"
                 </span>{" "}
-                and every nested folder and file. They will stay in Data, but
+                and every nested folder and file. They will stay in Context, but
                 disappear from search, chat, and MCP answers.
               </>
             )}

@@ -371,7 +371,7 @@ export function GoogleDriveFolderBrowser({
   );
 }
 
-// Row and breadcrumb styles follow the Data page (ProjectFilesTab). Checkboxes
+// Row and breadcrumb styles follow the Context page (ProjectFilesTab). Checkboxes
 // stay visible because choosing folders is the point of this dialog.
 
 function BrowserFolderRow({

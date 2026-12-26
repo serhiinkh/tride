@@ -235,7 +235,7 @@ async function scanTree(entries: FileSystemEntry[]): Promise<ScanResult> {
 
 /**
  * Upload a flat list of files (no folder structure). Used by:
- *  - the file picker in the Data "New" menu,
+ *  - the file picker in the Context "New" menu,
  *  - the drop walker's fallback path when DataTransferItem.webkitGetAsEntry
  *    isn't available (older browsers).
  *

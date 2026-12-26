@@ -8,7 +8,7 @@ import { RailTooltip } from "@/components/AppSidebar/RailTooltip";
 import { cn } from "@/lib/utils";
 
 const NAV = [
-  { to: "files", label: "Data", Icon: FileText },
+  { to: "files", label: "Context", Icon: FileText },
   { to: "dashboard", label: "Dashboard", Icon: LayoutDashboard },
 ] as const;
 
