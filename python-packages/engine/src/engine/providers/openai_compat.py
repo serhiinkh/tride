@@ -6,7 +6,7 @@ Anyscale, Fireworks, LM Studio, etc. One adapter, many backends.
 
 Mirrors the [GeminiLLM][engine.providers.gemini.GeminiLLM] pattern so
 the two providers behave identically from the agent's perspective:
-- `@cached_property` lazy-init of the SDK client.
+- `@shared_client` lazy-init of the SDK client, safe across threads.
 - `@retry` on buffered methods (we can replay the request).
 - NO `@retry` on streaming methods (yielded chunks can't be replayed).
 - Translation helpers between our protocol types and OpenAI's wire format.
@@ -24,7 +24,6 @@ from __future__ import annotations
 import json
 import logging
 import uuid
-from functools import cached_property
 from typing import Any, Iterator, Literal
 from urllib.parse import urlparse
 
@@ -37,6 +36,7 @@ from tenacity import (
     wait_exponential,
 )
 
+from engine.providers._shared_client import shared_client
 from engine.providers.base import (
     LlmMessage,
     ToolCall,
@@ -153,7 +153,7 @@ class OpenAICompatEmbedding:
         self.gateway = gateway
         _warn_if_dim_mismatch(model, dim)
 
-    @cached_property
+    @shared_client
     def _client(self) -> OpenAI:
         return _build_openai_client(
             api_key=self.api_key, base_url=self.base_url, auth_mode=self.auth_mode
@@ -225,7 +225,7 @@ class OpenAICompatLLM:
             options["stream_options"] = {"include_usage": True}
         return options
 
-    @cached_property
+    @shared_client
     def _client(self) -> OpenAI:
         return _build_openai_client(
             api_key=self.api_key, base_url=self.base_url, auth_mode=self.auth_mode
