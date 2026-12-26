@@ -1,5 +1,4 @@
 import uuid
-from functools import cached_property
 from typing import Iterator, Literal
 
 from google import genai
@@ -11,6 +10,7 @@ from tenacity import (
     wait_exponential,
 )
 
+from engine.providers._shared_client import shared_client
 from engine.providers.usage import model_call
 from engine.providers.cancellation import cancellable_stream
 
@@ -62,7 +62,7 @@ class GeminiEmbedding:
         self.project = project
         self.location = location
 
-    @cached_property
+    @shared_client
     def _client(self) -> genai.Client:
         return _build_client(
             api_key=self.api_key,
@@ -105,7 +105,7 @@ class GeminiLLM:
         self.project = project
         self.location = location
 
-    @cached_property
+    @shared_client
     def _client(self) -> genai.Client:
         return _build_client(
             api_key=self.api_key,
