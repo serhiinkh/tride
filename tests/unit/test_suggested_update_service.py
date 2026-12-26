@@ -53,9 +53,8 @@ def test_create_suggested_update_persists_open_record_for_target_file(monkeypatc
         project_id=project_id,
         target_file_id=file_id,
         title="Conflict",
-        problem="Two sources disagree.",
         patch=_make_patch("Old date\n", "Use the newer date.\n"),
-        rationale="The newer source is canonical.",
+        reason="The newer source is canonical.",
         citations=[{"file_id": str(file_id)}],
         source_client_id=client_id,
         source_user_id=user_id,
@@ -108,31 +107,6 @@ def test_apply_suggested_update_updates_text_and_resolves(monkeypatch) -> None:
     assert suggested_updates.status_updates == ["resolved"]
 
 
-def test_apply_suggested_update_rejects_stale_file(monkeypatch) -> None:
-    project_id = uuid4()
-    file_id = uuid4()
-    suggested_update_id = uuid4()
-    suggested_update = _suggested_update(
-        project_id=project_id,
-        suggested_update_id=suggested_update_id,
-        file_id=file_id,
-        patch=_make_patch("Original content\n", "Updated content\n"),
-    )
-    monkeypatch.setattr(
-        suggested_update_service,
-        "FileService",
-        lambda session: FakeFileService(text=("Original content\n", "b" * 64)),
-    )
-    service = _service(
-        session=FakeSession(),
-        files=FakeFileRepository(existing_file_ids={file_id}),
-        suggested_updates=FakeSuggestedUpdateRepository(existing=[suggested_update]),
-    )
-
-    with pytest.raises(suggested_update_service.FileConflictError):
-        service.apply(project_id=project_id, suggested_update_id=suggested_update_id, actor=ACTOR)
-
-
 def test_create_suggested_update_requires_existing_target_file() -> None:
     service = _service(
         session=FakeSession(),
@@ -145,7 +119,6 @@ def test_create_suggested_update_requires_existing_target_file() -> None:
             project_id=uuid4(),
             target_file_id=uuid4(),
             title="Conflict",
-            problem="Missing file.",
             patch=_make_patch("Old\n", "New\n"),
         )
 
@@ -173,7 +146,6 @@ def test_create_suggested_update_rejects_malformed_patch(monkeypatch) -> None:
             project_id=uuid4(),
             target_file_id=file_id,
             title="Bad",
-            problem="Malformed",
             patch=malformed_patch,
         )
 
@@ -203,7 +175,6 @@ def test_create_suggested_update_rejects_stale_patch(monkeypatch) -> None:
             project_id=uuid4(),
             target_file_id=file_id,
             title="Stale",
-            problem="Stale",
             patch=stale_patch,
         )
 
@@ -233,7 +204,6 @@ def test_create_suggested_update_accepts_patch_against_non_editable_file(monkeyp
         project_id=uuid4(),
         target_file_id=file_id,
         title="Note",
-        problem="Heads up about a binary file",
         patch="--- a/x\n+++ b/x\n@@ -1 +1 @@\n-anything\n+anything else\n",
     )
     assert dto.status == "open"
@@ -252,7 +222,6 @@ def test_create_suggested_update_requires_patch() -> None:
             project_id=uuid4(),
             target_file_id=file_id,
             title="Conflict",
-            problem="No patch supplied.",
             patch="",
         )
 
@@ -448,9 +417,8 @@ def _suggested_update(
         target_file_sha256="a" * 64,
         status="open",
         title="Conflict",
-        problem="Problem",
         patch=patch,
-        rationale=None,
+        reason=None,
         citations=[],
         source_client_id=None,
         source_user_id=None,

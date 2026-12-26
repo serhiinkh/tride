@@ -493,9 +493,8 @@ SuggestedUpdateStatus = Literal["open", "resolved", "dismissed"]
 class SuggestedUpdateCreate(BaseModel):
     target_file_id: UUID
     title: str = Field(min_length=1, max_length=255)
-    problem: str = Field(min_length=1, max_length=10_000)
     patch: str = Field(min_length=1)
-    rationale: str | None = None
+    reason: str = Field(min_length=1, max_length=10_000)
     citations: list[dict[str, Any]] = Field(default_factory=list)
 
 
@@ -511,15 +510,20 @@ class SuggestedUpdateOut(BaseModel):
     target_file_sha256: str
     status: SuggestedUpdateStatus
     title: str
-    problem: str
     patch: str | None = None
-    rationale: str | None = None
+    reason: str | None = None
     citations: list[dict[str, Any]]
     source_client_id: str | None = None
     source_user_id: UUID | None = None
     created_at: datetime
     updated_at: datetime
     status_changed_at: datetime | None = None
+
+
+class SuggestedUpdatePreviewOut(BaseModel):
+    state: Literal["ready", "conflict", "invalid", "read_only"]
+    before: str | None = None
+    after: str | None = None
 
 
 # --- Change history ---

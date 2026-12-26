@@ -444,9 +444,8 @@ def create_mcp_app() -> Starlette:
     async def suggest_update(
         file_id: str,
         title: str,
-        problem: str,
         patch: str,
-        rationale: str | None = None,
+        reason: str,
         citations: list[dict[str, Any]] | None = None,
     ) -> CallToolResult:
         """Propose a reviewable change to a project file.
@@ -467,14 +466,13 @@ def create_mcp_app() -> Starlette:
         added / removed) so you can verify the patch is shaped the way you
         meant before the reviewer sees it.
 
-        `title` should be short and descriptive; `problem` explains what's
-        wrong with the current content; `rationale` explains why the proposed
-        fix is correct. Keep `rationale` to one or two short sentences: members
-        see it as the reason for the change once the update is applied.
+        `title` should be short and descriptive. `reason` is your own explanation
+        of why the file should change, in one or two short sentences. Members read
+        it before they decide, next to the diff, so do not repeat the diff.
 
-        If the content is outdated, quote the old statement in `problem`, and the
-        newer one with its file or the user's correction in `rationale`. Leave past
-        decisions, meeting notes and logs as they are.
+        If the content is outdated, name in `reason` the file that shows it and quote
+        its newer statement, or say that the user corrected it. Leave past decisions,
+        meeting notes and logs as they are.
 
         The reply lists earlier updates for this file that were dismissed, and
         why. If yours repeats one of them, tell the user.
@@ -491,9 +489,8 @@ def create_mcp_app() -> Starlette:
                     project_id=project_id,
                     target_file_id=target_file_id,
                     title=title,
-                    problem=problem,
                     patch=patch,
-                    rationale=rationale,
+                    reason=reason,
                     citations=citations,
                     source_client_id=token.client_id,
                     source_user_id=getattr(token, "user_id", None),
@@ -517,13 +514,13 @@ def create_mcp_app() -> Starlette:
         result["summary"] = (
             f"Recorded suggested update {dto.id} for file {dto.target_file_id} "
             f"(+{added} / -{removed} lines). A user can apply or dismiss it via the "
-            f"Suggested Updates panel."
+            f"Suggestions page."
         )
         result["earlier_dismissed"] = [
             {
                 "suggested_update_id": str(row.id),
                 "title": row.title,
-                "rationale": row.rationale,
+                "reason": row.reason,
                 "dismissal_reason": row.dismissal_reason,
             }
             for row in dismissed
@@ -622,10 +619,10 @@ def create_mcp_app() -> Starlette:
         Requires the `files:write` OAuth scope.
 
         Call only after the user has explicitly confirmed the change — this
-        tool writes to project files. The Suggested Update's `patch` is
-        applied as a unified diff against the file's content at the time of
-        proposal; if the file has changed since then, apply fails with a
-        conflict and the reviewer must refresh.
+        tool writes to project files. If the file changed since the proposal,
+        the change is moved onto the current version. It fails only when the
+        same lines changed. Then offer the user a new proposal for the current
+        text.
 
         `reason` is shown to the project's members as the user's own reason for
         this. Pass why, in one short sentence, only as the user told you. If they
@@ -1080,9 +1077,8 @@ def _normalise_suggested_update(suggested_update: Any) -> JsonObject:
         "target_file_sha256": suggested_update.target_file_sha256,
         "status": suggested_update.status,
         "title": suggested_update.title,
-        "problem": suggested_update.problem,
         "patch": suggested_update.patch,
-        "rationale": suggested_update.rationale,
+        "reason": suggested_update.reason,
         "dismissal_reason": suggested_update.dismissal_reason,
         "citations": suggested_update.citations,
         "source_client_id": suggested_update.source_client_id,

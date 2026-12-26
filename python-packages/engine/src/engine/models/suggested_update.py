@@ -45,3 +45,8 @@ class SuggestedUpdate(Base):
     status_changed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+
+    @property
+    def reason(self) -> str | None:
+        """Why the change is right. Older rows and chat may have only a problem."""
+        return self.rationale or self.problem or None

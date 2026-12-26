@@ -119,8 +119,7 @@ def test_propose_stores_a_suggestion_with_the_exact_change(stored) -> None:
     assert apply_unified_diff(TEXT, suggestion["patch"]) == TEXT.replace("1 May", "8 May")
     assert suggestion["source_user_id"] == ctx.user_id
     assert suggestion["source_client_id"] == "tride-chat"
-    assert suggestion["rationale"] == "Sam asked for it."
-    assert suggestion["problem"] == "Requested in chat."
+    assert suggestion["reason"] == "Sam asked for it."
     assert (result["lines_added"], result["lines_removed"]) == (1, 1)
 
 
@@ -251,8 +250,7 @@ def _suggestions(monkeypatch, *statuses) -> dict:
             target_file_sha256="a" * 64,
             status=status,
             title=f"Change {number}",
-            problem="The date is old.",
-            rationale=None,
+            reason="The date is old.",
             patch="--- a\n+++ b\n@@ -1 +1 @@\n-1 May\n+8 May\n",
             dismissal_reason="Not agreed" if status == "dismissed" else None,
             created_at=datetime(2026, 12, 1, tzinfo=timezone.utc),
@@ -267,6 +265,9 @@ def _suggestions(monkeypatch, *statuses) -> dict:
         def list(self, project_id, **filters):
             asked.update(filters, project_id=project_id)
             return rows
+
+        def preview(self, project_id, suggested_update_id):
+            return SimpleNamespace(state="conflict")
 
     class Files:
         def __init__(self, session):

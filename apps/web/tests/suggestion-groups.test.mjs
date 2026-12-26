@@ -1,0 +1,39 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { decision, decisionReason } from "../src/lib/changes.ts";
+import { groupByFile, neighbourId } from "../src/lib/suggestionGroups.ts";
+
+const item = (id, target_file_id, created_at) => ({ id, target_file_id, created_at });
+const files = [
+  { id: "a", filename: "plan.md", folder_display_path: "/" },
+  { id: "b", filename: "api.md", folder_display_path: "/Engineering/" },
+];
+
+test("suggestions are grouped by file, oldest first", () => {
+  const groups = groupByFile(
+    [item("3", "a", "2026-03"), item("2", "b", "2026-02"), item("1", "a", "2026-01")],
+    files,
+  );
+  assert.deepEqual(
+    groups.map((group) => [group.folder, group.filename, group.items.map(({ id }) => id)]),
+    [["", "plan.md", ["1", "3"]], ["Engineering", "api.md", ["2"]]],
+  );
+});
+
+test("after a decision the next suggestion is shown, else the one before", () => {
+  const ordered = [item("1"), item("2"), item("3")];
+  assert.equal(neighbourId(ordered, "1"), "2");
+  assert.equal(neighbourId(ordered, "3"), "2");
+  assert.equal(neighbourId([item("1")], "1"), null);
+  assert.equal(neighbourId(ordered, "missing"), null);
+});
+
+test("a decision never borrows the suggestion's reason for a dismissal", () => {
+  const change = { reason: null, proposal_title: "Fix", proposal_rationale: "New quote" };
+  const applied = { ...change, action: "suggestion_applied" };
+  const dismissed = { ...change, action: "suggestion_dismissed" };
+  assert.deepEqual([decision(applied), decisionReason(applied)], ["Applied", "New quote"]);
+  assert.deepEqual([decision(dismissed), decisionReason(dismissed)], ["Dismissed", null]);
+  assert.equal(decisionReason({ ...applied, reason: "Agreed" }), "Agreed");
+});

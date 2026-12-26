@@ -146,6 +146,12 @@ Key invariants:
 - Editable text (`.md`, `.txt`) also saves each version under
   `{project_id}/versions/{file_id}/`. The current content keeps its own storage
   key. Deleting a file deletes its versions and keeps the record.
+- Applying a suggestion merges it (`text_patch.merge_changes`): the saved version it was
+  written for, the current text and the suggested text. Only changes to the same lines
+  conflict. The web shows `/suggested-updates/{id}/preview`, so what a person sees is what
+  Apply writes. Never work out the result in the browser.
+- A suggestion has one `reason`, stored in `rationale`. The older `problem` column only
+  keeps old rows readable.
 - Folder create and rename, and file attribute edits, are not recorded.
 - MCP `list_changes` returns `next_since_number`, read before the rows, so an agent
   that passes it back never misses a change. Agent reasons appear as the person's

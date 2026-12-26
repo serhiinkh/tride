@@ -4,6 +4,7 @@ import {
   api,
   type ApiError,
   type SuggestedUpdate,
+  type SuggestedUpdatePreview,
   type SuggestedUpdateStatus,
 } from "@/lib/api";
 import { changesAllKey } from "@/lib/changesKey";
@@ -37,6 +38,15 @@ export function useSuggestedUpdate(projectId: string, suggestedUpdateId: string)
     queryFn: () => api.suggestedUpdates.get(projectId, suggestedUpdateId),
     // Missing means its file was deleted.
     retry: (count, error) => error.status !== 404 && count < 2,
+  });
+}
+
+/** Reloads after every decision, because applying one suggestion changes the file. */
+export function useSuggestedUpdatePreview(projectId: string, item: SuggestedUpdate | undefined) {
+  return useQuery<SuggestedUpdatePreview, ApiError>({
+    queryKey: [...suggestedUpdatesAllKey(projectId), "preview", item?.id],
+    queryFn: () => api.suggestedUpdates.preview(projectId, item!.id),
+    enabled: item?.status === "open",
   });
 }
 

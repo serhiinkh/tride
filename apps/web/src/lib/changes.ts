@@ -17,6 +17,25 @@ export function changeReason(change: ProjectChange): string | null {
   return change.reason ?? change.proposal_rationale ?? change.proposal_title;
 }
 
+const DECISIONS: Record<string, string> = {
+  suggestion_applied: "Applied",
+  suggestion_dismissed: "Dismissed",
+  suggestion_resolved: "Closed",
+  suggestion_reopened: "Reopened",
+};
+
+export function decision(change: Pick<ProjectChange, "action">): string {
+  return DECISIONS[change.action] ?? "Changed";
+}
+
+/** Like `changeReason`, for lists that already show the title. */
+export function decisionReason(
+  change: Pick<ProjectChange, "action" | "reason" | "proposal_rationale">,
+): string | null {
+  if (change.action !== "suggestion_applied") return change.reason;
+  return change.reason ?? change.proposal_rationale;
+}
+
 /** Title of a suggestion that was decided without changing the file. Nothing
  *  else says what it was about. */
 export function unappliedSuggestion(change: ProjectChange): string | null {

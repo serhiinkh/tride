@@ -158,6 +158,22 @@ class ProjectChangeRepository:
             .limit(1)
         ).scalar_one_or_none()
 
+    def version_with_hash(
+        self, project_id: UUID, file_id: UUID, sha256: str
+    ) -> ProjectChange | None:
+        """The newest saved version of a file that has exactly this content."""
+        return self._s.execute(
+            select(ProjectChange)
+            .where(
+                ProjectChange.project_id == project_id,
+                ProjectChange.file_id == file_id,
+                ProjectChange.after_sha256 == sha256,
+                ProjectChange.version_key.is_not(None),
+            )
+            .order_by(ProjectChange.number.desc())
+            .limit(1)
+        ).scalar_one_or_none()
+
     def version_keys(self, project_id: UUID, file_id: UUID) -> list[str]:
         return list(
             self._s.execute(
