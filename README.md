@@ -1,14 +1,13 @@
 # Tride
 
-Tride is a private AI knowledge hub for teams that need shared context to stay
-current across documents, connected sources, decisions, and daily work. It
-turns scattered knowledge into a searchable, cited workspace where people and
-AI agents can understand what is true, what changed, and what needs review.
+**Tride is a shared context layer for teams and their AI agents.** It brings
+documents, connected sources, and the history of what changed into one private
+workspace that people and agents can search, cite, and keep up to date.
 
-The core idea is simple: keep team knowledge persistent, source-grounded, and
-scoped to a clear workspace boundary so product, engineering, QA, operations,
-and AI agents can work from the same context instead of rediscovering it in
-separate tools.
+Answers cite their sources. Agents can suggest changes to existing documents,
+and the history shows who changed what and when. Your team and its agents work
+from the same knowledge instead of rediscovering it in separate tools.
+
 Tride can run locally or in your own cloud environment, including a fully
 private GCP deployment with Cloud Run, Cloud SQL, private storage, and optional
 self-hosted open-source inference.
