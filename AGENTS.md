@@ -410,6 +410,7 @@ For project MCP tools, prefer:
 - `snapshot` for a compact manifest of active project files and open suggested updates
 - `query` for natural-language questions
 - `search` for retrieving matching source chunks
+- `grep` for every line with an exact name, ID or setting, or to confirm that there is none
 - `context` to expand around a chunk returned by search
 - `suggest_update` when an agent should propose a reviewable file change
 - `list_suggested_updates` to inspect pending suggested updates

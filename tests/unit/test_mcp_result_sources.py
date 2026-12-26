@@ -161,3 +161,38 @@ def test_origins_never_include_files_of_another_project():
 
     assert set(origins) == {mine.id, drive.id}
     assert origins[drive.id].folder_path == "/Drive/"
+
+
+def test_grep_names_each_file_once_and_says_when_lines_are_left_out(call, monkeypatch):
+    file_id, chunk_id = uuid4(), uuid4()
+    piece = SimpleNamespace(chunk_id=chunk_id, page_no=None, lines=["CHAT_ENGINE=fixed"])
+    found = SimpleNamespace(
+        files=[SimpleNamespace(file_id=file_id, pieces=[piece])],
+        shown=1,
+        total_matches=7,
+        total_files=2,
+        files_without_text=1,
+    )
+    asked = []
+
+    class Grep:
+        def __init__(self, session):
+            pass
+
+        def grep(self, **kwargs):
+            asked.append(kwargs)
+            return found
+
+    monkeypatch.setattr(mcp_server, "GrepService", Grep)
+    call.origins[file_id] = UPLOAD
+    data, text = call.run("grep", pattern="CHAT_ENGINE")
+
+    assert asked[0]["project_id"] == PROJECT_ID
+    assert data["truncated"] is True
+    assert data["files"][0]["filename"] == "notes.md"
+    assert data["files"][0]["matches"] == [
+        {"chunk_id": str(chunk_id), "lines": ["CHAT_ENGINE=fixed"]}
+    ]
+    assert "7 matching lines in 2 files" in text and "first 1" in text and "1 files have no" in text
+    assert f"/Meetings/notes.md (direct_upload) file={file_id}" in text
+    assert f"chunk={chunk_id}" in text

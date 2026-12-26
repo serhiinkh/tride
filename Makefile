@@ -166,7 +166,7 @@ set-password:
 	uv run --package api python -m api.commands.set_password "$(EMAIL)"
 
 dev: up migrate
-	uv run --package api uvicorn api.main:app --reload --host 0.0.0.0 --port $(API_PORT)
+	uv run --package api uvicorn api.main:app --reload --timeout-graceful-shutdown 3 --host 0.0.0.0 --port $(API_PORT)
 
 api: dev
 
