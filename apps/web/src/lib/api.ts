@@ -353,7 +353,13 @@ export type ProjectChange = {
   after_sha256: string | null;
   /** True when the text of this version is saved and can be compared. */
   has_content: boolean;
-  details: { from?: string; to?: string; from_number?: number };
+  details: {
+    from?: string;
+    to?: string;
+    from_number?: number;
+    title?: string;
+    file_changed?: boolean;
+  };
   created_at: string;
 };
 
@@ -649,6 +655,19 @@ export const api = {
         method: "PUT",
         body: JSON.stringify(input),
       }),
+    replace: (
+      projectId: string,
+      fileId: string,
+      input: { file: File; reason?: string },
+    ): Promise<ProjectFile> => {
+      const fd = new FormData();
+      fd.append("file", input.file);
+      if (input.reason) fd.append("reason", input.reason);
+      return apiFetch(`/v1/projects/${projectId}/files/${fileId}/content`, {
+        method: "PUT",
+        body: fd,
+      });
+    },
     updateMetadata: (
       projectId: string,
       fileId: string,

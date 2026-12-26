@@ -37,7 +37,11 @@ from api.services import (
     FileTooLargeError,
     UnsupportedFileTypeError,
 )
-from api.services.file_service import FileRetryUnavailableError, FolderNotFoundError
+from api.services.file_service import (
+    FileReplaceUnsupportedError,
+    FileRetryUnavailableError,
+    FolderNotFoundError,
+)
 from engine.services import Actor
 
 router = APIRouter(
@@ -246,6 +250,46 @@ def update_file_text(
             status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
             "only direct-uploaded Markdown and text files are editable",
         )
+    except FileTooLargeError as e:
+        raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, str(e))
+    except FileConflictError as e:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(e))
+    except DefaultStoreMissingError:
+        raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, "project default store missing")
+
+
+@router.put("/{file_id}/content", response_model=FileOut)
+async def replace_file(
+    file_id: UUID,
+    member: MemberContext = Depends(require_project_member()),
+    file: UploadFile = File(...),
+    reason: str | None = Form(default=None, max_length=2000),
+    files: FileService = Depends(get_file_service),
+) -> FileOut:
+    """Put a new version in place of an uploaded file that Tride cannot edit, such as a
+    PDF. Notes on the file are removed."""
+    data = await file.read()
+    try:
+        return _file_dto_to_out(
+            files.replace(
+                project_id=member.project_id,
+                file_id=file_id,
+                filename=file.filename or "",
+                mime_type=file.content_type or "application/octet-stream",
+                data=data,
+                actor=Actor.web(member.user.id),
+                reason=reason,
+            )
+        )
+    except FileNotFoundError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "file not found")
+    except FileReplaceUnsupportedError:
+        raise HTTPException(
+            status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            "only uploaded files that Tride cannot edit can be replaced",
+        )
+    except FileNameInvalidError as e:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(e))
     except FileTooLargeError as e:
         raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, str(e))
     except FileConflictError as e:

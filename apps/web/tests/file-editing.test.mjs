@@ -22,8 +22,8 @@ test("a Google Drive file is read-only, also when it is Markdown", () => {
   assert.match(readOnlyMessage(drive), /as a note, or change it in Google Drive/);
 });
 
-test("an uploaded PDF takes a note or a corrected version", () => {
-  assert.match(readOnlyMessage(file("report.pdf")), /as a note, or upload a corrected version/);
+test("an uploaded PDF takes a note or a new version", () => {
+  assert.match(readOnlyMessage(file("report.pdf")), /as a note, or replace the file/);
 });
 
 test("nothing is claimed about a file that is not loaded", () => {

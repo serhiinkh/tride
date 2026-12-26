@@ -8,6 +8,7 @@ import { FileHistoryDialog } from "@/components/files/FileHistoryDialog";
 import { FileNotes } from "@/components/files/FileNotes";
 import { FileProcessingFeedback } from "@/components/files/FileProcessingFeedback";
 import { FileSuggestionsLink } from "@/components/files/FileSuggestionsLink";
+import { ReplaceFileButton } from "@/components/files/ReplaceFileButton";
 import { FileTags } from "@/components/files/FileTags";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -131,6 +132,9 @@ function FileDetails({
           <Button asChild variant="outline" size="sm" className="h-8">
             <a href={`/v1/projects/${projectId}/files/${file.id}/download`}>Download</a>
           </Button>
+          {file.source_type === "direct_upload" && !file.archived_at && (
+            <ReplaceFileButton projectId={projectId} file={file} />
+          )}
           <Button
             variant="outline"
             size="sm"

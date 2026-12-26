@@ -25,13 +25,20 @@ from engine.queues import get_queue
 from engine.repositories import (
     ChunkRepository,
     DocumentMetadataRepository,
+    FileNoteRepository,
     FileRepository,
     FolderRepository,
     ProjectChangeRepository,
     StoreRepository,
     StoreFileRepository,
 )
-from engine.services import UNKNOWN_ACTOR, Actor, ChangeRecorder, FileChange
+from engine.services import (
+    UNKNOWN_ACTOR,
+    Actor,
+    ChangeRecorder,
+    FileChange,
+    remove_outdated_notes,
+)
 from engine.storage import get_file_storage
 
 
@@ -141,6 +148,10 @@ class FileNameTakenError(FileConflictError):
 
 class FileMetadataUnsupportedError(ValueError):
     """Raised when metadata changes are attempted on connector-backed files."""
+
+
+class FileReplaceUnsupportedError(ValueError):
+    """Raised for files that are edited in Tride or come from a connected source."""
 
 
 class FolderNotFoundError(LookupError):
@@ -620,30 +631,10 @@ class FileService:
                 )
             return StagedText(file=row, store_file=None)
 
-        attachments = self._store_files.list_by_file(project_id, file_id)
-        default_store = self._stores.get_default_for_project(project_id)
-        if default_store is None:
-            raise DefaultStoreMissingError(str(project_id))
-        previous = next(
-            (a for a in attachments if a.store_id == default_store.id),
-            attachments[0] if attachments else None,
-        )
-        attributes = dict(previous.attributes or {}) if previous is not None else {}
-        chunking_strategy = dict(previous.chunking_strategy or {}) if previous is not None else {}
-
         self._keep_unrecorded_content(row)
         version_key = self._save_version(row, data)
         self._files.update_content_metadata(row, sha256=sha, byte_size=len(data))
-        self._store_files.delete_all_for_file(project_id, file_id)
-        store_file = StoreFile(
-            project_id=project_id,
-            store_id=default_store.id,
-            file_id=row.id,
-            attributes=attributes,
-            chunking_strategy=chunking_strategy,
-            status="in_progress",
-        )
-        self._store_files.add(store_file)
+        store_file = self._renew_attachment(row)
         self._changes.record(
             project_id,
             actor,
@@ -669,6 +660,77 @@ class FileService:
             return self.get(staged.file.project_id, staged.file.id)
         self._queue.enqueue("ingest_job", {"store_file_id": str(staged.store_file.id)})
         return self._to_dto(staged.file, [staged.store_file])
+
+    def replace(
+        self,
+        *,
+        project_id: UUID,
+        file_id: UUID,
+        filename: str,
+        mime_type: str,
+        data: bytes,
+        actor: Actor,
+        reason: str | None = None,
+    ) -> FileDTO:
+        """Put a new version in place of an uploaded file that Tride cannot edit. It keeps
+        its name, folder and history. The old content is gone."""
+        row = self._files.lock(project_id, file_id)
+        if row is None:
+            raise FileNotFoundError(str(file_id))
+        extension = _extension(row.filename)
+        if row.source_type != "direct_upload" or extension in EDITABLE_DIRECT_UPLOAD_EXTENSIONS:
+            raise FileReplaceUnsupportedError("only uploaded files that Tride cannot edit")
+        if _extension(filename) != extension:
+            raise FileNameInvalidError(f"Choose a {extension} file.")
+        max_bytes = get_settings().max_file_bytes
+        if len(data) > max_bytes:
+            raise FileTooLargeError(f"file exceeds max size of {max_bytes} bytes")
+        before_sha, sha = row.sha256, hashlib.sha256(data).hexdigest()
+        if sha == before_sha:
+            raise FileConflictError("This is the same version of the file.")
+
+        self._files.update_content_metadata(row, sha256=sha, byte_size=len(data))
+        store_file = self._renew_attachment(row)
+        self._changes.record(
+            project_id,
+            actor,
+            FileChange(
+                row.id,
+                row.filename,
+                "replaced",
+                before_sha256=before_sha,
+                after_sha256=sha,
+                reason=reason,
+            ),
+            *remove_outdated_notes(FileNoteRepository(self._session), row),
+        )
+        # Last, so a database error leaves the current content untouched.
+        self._storage.put(row.storage_key, data, mime_type)
+        self._session.commit()
+        self._queue.enqueue("ingest_job", {"store_file_id": str(store_file.id)})
+        return self._to_dto(row, [store_file])
+
+    def _renew_attachment(self, row: File) -> StoreFile:
+        """Start over with the text of a file, keeping its settings."""
+        attachments = self._store_files.list_by_file(row.project_id, row.id)
+        default_store = self._stores.get_default_for_project(row.project_id)
+        if default_store is None:
+            raise DefaultStoreMissingError(str(row.project_id))
+        previous = next(
+            (a for a in attachments if a.store_id == default_store.id),
+            attachments[0] if attachments else None,
+        )
+        store_file = StoreFile(
+            project_id=row.project_id,
+            store_id=default_store.id,
+            file_id=row.id,
+            attributes=dict(previous.attributes or {}) if previous is not None else {},
+            chunking_strategy=dict(previous.chunking_strategy or {}) if previous else {},
+            status="in_progress",
+        )
+        self._store_files.delete_all_for_file(row.project_id, row.id)
+        self._store_files.add(store_file)
+        return store_file
 
     def _save_version(self, row: File, data: bytes) -> str:
         """Store an immutable copy. The current content keeps its own key, so an

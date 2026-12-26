@@ -1319,6 +1319,9 @@ def _format_change_line(change: JsonObject) -> str:
         line += f" by {author}"
     if change["suggestion_title"]:
         line += f" ({change['suggestion_title']})"
+    if change["action"] == "note_removed":
+        line += f" ({details['title']})"
+        line += ". The file changed" if details.get("file_changed") else ""
     # A suggestion's reasoning explains applying it, never dismissing it.
     applied = change["action"] in ("suggestion_applied", "suggestion_noted")
     reason = change["reason"] or (change["suggestion_rationale"] if applied else None)
