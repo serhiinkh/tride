@@ -293,6 +293,8 @@ default engine is two nodes: `orchestrator` → `synthesizer`.
   labeling prompt, chat search filters and the `search_documents` MCP tool. The model
   chooses filters. Never narrow a search by matching words in the query. Kinds and dates
   can be wrong, so a filtered chat search says so and searches everything when it finds nothing.
+  Document dates keep a precision (`year`, `month` or `day`, see `engine/document_dates.py`).
+  Show them with `format_date`, never as a day the document did not give.
 - **Document text in prompts** goes through `document_block`, with one `new_block_id` per prompt, and the prompt states
   `DOCUMENT_RULE` (`engine/document_text.py`). Use both for any new prompt that contains
   text from files. This only lowers the risk of prompt injection, so keep limits on

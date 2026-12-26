@@ -333,7 +333,7 @@ def create_mcp_app() -> Starlette:
         Decisions are often in `meeting_notes` too. `event_at_start` and
         `event_at_end` are ISO 8601 timestamps (e.g. `2026-03-01T00:00:00Z`)
         matched against each document's event date, or its effective date when it
-        has none. `order_latest=True` sorts by that date, newest first.
+        has none. Dates are shown only as exactly as known, such as `2026-03`. `order_latest=True` sorts by that date, newest first.
         """
         project_id = _current_project_id()
         try:

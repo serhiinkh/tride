@@ -270,11 +270,10 @@ def tool_search(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
             {
                 "filename": d.filename,
                 "document_kind": d.document_kind,
-                "date": document_date.date().isoformat() if document_date else None,
+                "date": d.date,
             }
             for d in matching
             if d.file_id in found
-            for document_date in [d.event_at or d.effective_at]
         ]
     return out
 

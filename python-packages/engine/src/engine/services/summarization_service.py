@@ -23,6 +23,7 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
+from engine.document_dates import DatePrecision, format_date, parse_date
 from engine.document_kinds import DOCUMENT_KINDS, KIND_GUIDE, UNKNOWN_KIND, normalize_kind
 from engine.document_text import DOCUMENT_RULE, document_block, new_block_id
 from engine.document_tags import normalize_tags
@@ -88,9 +89,11 @@ _SYSTEM_PROMPT = (
     "artifact_role: the document's role, such as decision_record, plan, "
     "requirements, implementation_note, review, transcript, reference, or "
     "unknown.\n\n"
-    "event_at: ISO 8601 timestamp for the event the document describes, "
-    "or null when not applicable/unknown. effective_at: ISO 8601 timestamp "
-    "for when the document became valid/relevant, or null.\n\n"
+    "event_at: when the event the document describes happened, or null when "
+    "unknown. effective_at: when the document became valid or relevant, or null. "
+    "Write both dates only as exactly as the document or its filename gives them: "
+    "2026, 2026-03 or 2026-03-15, with a time only if one is given. Never invent "
+    "a month or a day.\n\n"
     "entities: array of important people, organizations, products, systems, "
     "vendors, or teams. topics: 2-5 concise, relevant topic tags, with fewer "
     "when there is little content. Prefer existing project tag names when "
@@ -116,6 +119,8 @@ class SummaryResult:
     topics: list[str]
     status_signals: list[str]
     confidence: float | None
+    event_precision: DatePrecision | None = None
+    effective_precision: DatePrecision | None = None
 
 
 class SummarizationService:
@@ -223,6 +228,10 @@ class SummarizationService:
                 artifact_role=result.artifact_role,
                 event_at=result.event_at or deterministic_event_at,
                 effective_at=result.effective_at,
+                # A date from the filename is always a full day.
+                event_precision=result.event_precision
+                or ("day" if deterministic_event_at else None),
+                effective_precision=result.effective_precision,
                 source_created_at=file_row.created_at,
                 source_modified_at=source_item.external_modified_at if source_item else None,
                 entities=result.entities,
@@ -279,8 +288,8 @@ def _build_prompt(
         '  - "label": a short categorical label (under 4 words), in sentence case.\n'
         f'  - "document_kind": one of {", ".join(DOCUMENT_KINDS)}, {UNKNOWN_KIND}.\n'
         '  - "artifact_role": a generic role string.\n'
-        '  - "event_at": ISO 8601 timestamp string or null.\n'
-        '  - "effective_at": ISO 8601 timestamp string or null.\n'
+        '  - "event_at": date string such as 2026, 2026-03 or 2026-03-15, or null.\n'
+        '  - "effective_at": date string in the same form, or null.\n'
         '  - "entities": array of strings.\n'
         '  - "topics": 2-5 relevant, short topic tags. Reuse existing project names when they fit.\n'
         "    Use sentence case for tags and preserve acronyms such as API and SQL.\n"
@@ -300,7 +309,7 @@ def _build_prompt(
         '"document_kind": "report", '
         '"artifact_role": "review", '
         '"event_at": null, '
-        '"effective_at": "2026-10-01T00:00:00Z", '
+        '"effective_at": "2026-10", '
         '"entities": ["engineering", "sales", "marketing"], '
         '"topics": ["Budget", "Cloud infrastructure"], '
         '"status_signals": ["proposed"], '
@@ -345,17 +354,21 @@ def _parse_response(raw: str, *, existing_tags: list[str] | None = None) -> Summ
     label = str(data.get("label", "")).strip()[:64]  # column is VARCHAR(64)
     if not summary or not label:
         raise ValueError(f"empty summary or label: {data!r}")
+    event_at, event_precision = parse_date(data.get("event_at"))
+    effective_at, effective_precision = parse_date(data.get("effective_at"))
     return SummaryResult(
         summary=summary,
         label=label,
         document_kind=normalize_kind(data.get("document_kind")),
         artifact_role=_optional_string(data.get("artifact_role")),
-        event_at=_parse_datetime(data.get("event_at")),
-        effective_at=_parse_datetime(data.get("effective_at")),
+        event_at=event_at,
+        effective_at=effective_at,
         entities=_string_list(data.get("entities")),
         topics=normalize_tags(_string_list(data.get("topics")), vocabulary=existing_tags or []),
         status_signals=_string_list(data.get("status_signals")),
         confidence=_parse_confidence(data.get("confidence")),
+        event_precision=event_precision,
+        effective_precision=effective_precision,
     )
 
 
@@ -379,21 +392,6 @@ def _string_list(value: Any) -> list[str]:
         seen.add(key)
         out.append(text[:128])
     return out[:30]
-
-
-def _parse_datetime(value: Any) -> datetime | None:
-    if value in (None, "", "null"):
-        return None
-    text = str(value).strip()
-    if text.endswith("Z"):
-        text = f"{text[:-1]}+00:00"
-    try:
-        parsed = datetime.fromisoformat(text)
-    except ValueError:
-        return None
-    if parsed.tzinfo is None:
-        return parsed.replace(tzinfo=timezone.utc)
-    return parsed
 
 
 def _parse_confidence(value: Any) -> float | None:
@@ -452,8 +450,8 @@ def _metadata_text(
         " ".join(result.topics),
         " ".join(result.status_signals),
     ]
-    if result.event_at:
-        pieces.append(result.event_at.isoformat())
-    if result.effective_at:
-        pieces.append(result.effective_at.isoformat())
+    if event_date := format_date(result.event_at, result.event_precision):
+        pieces.append(event_date)
+    if effective_date := format_date(result.effective_at, result.effective_precision):
+        pieces.append(effective_date)
     return " ".join(piece for piece in pieces if piece).strip()

@@ -19,8 +19,7 @@ def world(monkeypatch):
         file_id=uuid4(),
         filename="leadership.md",
         document_kind="meeting_notes",
-        event_at=None,
-        effective_at=datetime(2026, 3, 5, tzinfo=timezone.utc),
+        date="2026-03",
     )
     state = SimpleNamespace(meeting=meeting, found=[meeting], filters=[], searches=[], empty=False)
 
@@ -81,7 +80,7 @@ def test_kind_and_dates_limit_the_search(world):
     # No hidden cap, or matching documents would silently be left out.
     assert filters["limit"] is None
     assert result["filtered_files"] == [
-        {"filename": "leadership.md", "document_kind": "meeting_notes", "date": "2026-03-05"}
+        {"filename": "leadership.md", "document_kind": "meeting_notes", "date": "2026-03"}
     ]
     assert "search without filters" in result["note"]
 
