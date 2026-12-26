@@ -623,7 +623,7 @@ wheels = [
 
 [[package]]
 name = "cloud-sql-python-connector"
-version = "1.24.3"
+version = "1.24.4"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "aiohttp" },
@@ -632,10 +632,11 @@ dependencies = [
     { name = "google-auth" },
     { name = "google-cloud-sql" },
     { name = "requests" },
+    { name = "urllib3" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/15/9c/55e90b43a395a5a25ade495f91622a4944159a0529e1c348eb815e8d990a/cloud_sql_python_connector-1.24.3.tar.gz", hash = "sha256:dc9e2d72962dcbb5d8832a2da7d111bd68e942704c20b804ff86d939b14b3b6c", size = 81072, upload-time = "2026-12-14T22:52:25.501Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/a0/1f/1edf61b49f6e0a64b1f8aa1d36745b8a8f87b9d497151f1e118da27ac64b/cloud_sql_python_connector-1.24.4.tar.gz", hash = "sha256:676454cb8eeba6bef67620bbb0e72b7b7ed12bf735fdbb22c0d8f4d94746a265", size = 81569, upload-time = "2026-12-22T18:36:21.442Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/d1/d6/e47757f9a55c55f51742ad4b5f8803ee3a1763446c7a41394030e28d0024/cloud_sql_python_connector-1.24.3-py3-none-any.whl", hash = "sha256:4fabf2e4437d11f84d991aba1077a419d7402fce6aef329c4e193fbf78f2c600", size = 80329, upload-time = "2026-12-14T22:52:24.121Z" },
+    { url = "https://files.pythonhosted.org/packages/be/f1/8bedc1dbc8927d6dedfa905925c631dd95cdc2b8ae630b1d380acd01a794/cloud_sql_python_connector-1.24.4-py3-none-any.whl", hash = "sha256:ff4cce47c5ccad413ddfa614e162989a0018f89737e842d066a740fd748b7992", size = 80728, upload-time = "2026-12-22T18:36:20.292Z" },
 ]
 
 [package.optional-dependencies]
@@ -1062,7 +1063,7 @@ dependencies = [
 requires-dist = [
     { name = "alembic", specifier = ">=1.20.1" },
     { name = "bcrypt", specifier = ">=5.1.0" },
-    { name = "cloud-sql-python-connector", extras = ["pg8000"], specifier = ">=1.24.3" },
+    { name = "cloud-sql-python-connector", extras = ["pg8000"], specifier = ">=1.24.4" },
     { name = "cryptography", specifier = ">=51.0.1" },
     { name = "email-validator", specifier = ">=2.4.0" },
     { name = "google-auth", specifier = ">=2.63.7" },
