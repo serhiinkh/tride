@@ -285,6 +285,8 @@ default engine is two nodes: `orchestrator` → `synthesizer`.
   about 12,000 characters, see `chat_service._carried_citations`) take the first
   numbers so follow-ups can reuse them without searching. Each passage a tool
   returns gets the next number, and a repeated chunk keeps its first number.
+  Its text is sent to the model once. Later results only point to it. Messages are only added,
+  never changed, so Gemini can cache the start of each round.
   Live `citations` events, the synthesizer prompt and persistence all use this
   order. File and folder lists become navigation context, never citations.
 - **`synthesizer.py`** — streams the final answer from the numbered passages

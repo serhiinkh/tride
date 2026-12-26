@@ -367,3 +367,60 @@ def test_smart_search_rewrites_only_when_asked(rewrite, expected_queries):
 
     assert searched == expected_queries
     assert rewrites == (["q"] if rewrite else [])
+
+
+def _tool_payloads(llm: ScriptedLLM) -> list[dict]:
+    return [json.loads(m.content) for m in llm.requests[-1]["messages"] if m.role == "tool"]
+
+
+def test_passage_found_again_points_to_the_earlier_text(monkeypatch):
+    a, b, c = _citation("a"), _citation("b"), _citation("c")
+    llm = ScriptedLLM(
+        [
+            [("search", {"query": "one"})],
+            [("search", {"query": "two"})],
+            [("search", {"query": "one"})],
+            [("answer", {})],
+        ]
+    )
+
+    update, _, _ = _run(monkeypatch, llm, FakeTools({"one": [a, b], "two": [b, c]}))
+
+    first, second, third = _tool_payloads(llm)
+    assert [p["content"] for p in first["passages"]] == ["a passage", "b passage"]
+    assert second["passages"][0] == {"source": 2, "filename": "b.pdf", "already_shown": True}
+    assert second["passages"][1]["content"] == "c passage"
+    assert third["note"].startswith("Nothing new")
+    # The answer step still gets every source, once and in full.
+    assert [s.content for s in _sources(update)] == ["a passage", "b passage", "c passage"]
+
+
+def test_saved_source_preview_does_not_count_as_shown(monkeypatch):
+    saved = _citation("saved")
+    llm = ScriptedLLM([[("search", {"query": "q"})], [("answer", {})]])
+
+    _run(monkeypatch, llm, FakeTools({"q": [saved]}), carried_citations=[saved])
+
+    assert _tool_payloads(llm)[0]["passages"][0]["content"] == "saved passage"
+
+
+def test_passage_cut_off_by_the_size_limit_is_sent_again(monkeypatch):
+    a, b = _citation("a"), _citation("b")
+    monkeypatch.setattr(orchestrator, "MAX_TOOL_RESULT_CHARS", 250)
+    shown: set[int] = set()
+
+    orchestrator._render_for_model("search", {"query": "q"}, [a, b], [1, 2], shown)
+
+    assert shown == {1}
+
+
+def test_rounds_only_add_messages_so_the_model_cache_keeps_working(monkeypatch):
+    a, b = _citation("a"), _citation("b")
+    llm = ScriptedLLM(
+        [[("search", {"query": "one"})], [("search", {"query": "two"})], [("answer", {})]]
+    )
+
+    _run(monkeypatch, llm, FakeTools({"one": [a], "two": [a, b]}))
+
+    for earlier, later in zip(llm.requests, llm.requests[1:], strict=False):
+        assert later["messages"][: len(earlier["messages"])] == earlier["messages"]
