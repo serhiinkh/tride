@@ -120,7 +120,6 @@ def test_mcp_authenticated_tool_result_keeps_wire_format(monkeypatch) -> None:
         body = response.json()
     result = body["result"]
     assert result.get("isError", False) is False
-    assert result["structuredContent"]["hits"] == []
-    assert result["structuredContent"]["query"] == "upgrade check"
+    assert "structuredContent" not in result
     assert result["content"][0]["type"] == "text"
-    assert result["content"][0]["text"]
+    assert result["content"][0]["text"] == 'No hits found for "upgrade check".'

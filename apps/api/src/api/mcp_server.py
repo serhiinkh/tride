@@ -54,6 +54,7 @@ from api.text_patch import PatchApplyError, apply_unified_diff, patch_line_count
 from engine.document_kinds import DocumentKind
 from engine.config import get_settings
 from engine.db import get_sessionmaker
+from engine.document_text import document_block, new_block_id
 from engine.services import Actor
 
 JsonObject = dict[str, Any]
@@ -99,7 +100,7 @@ def create_mcp_app() -> Starlette:
         """Retrieve ranked source chunks from the authorized project using hybrid lexical + vector search.
 
         Returns the raw chunks, best first, with the filename, folder and source each
-        one comes from. A file fills at most two places while other files match too, so
+        one comes from. The text of a chunk is between `<document id=X>` marks. A file fills at most two places while other files match too, so
         use `context` or `read_file` when a file looks right but the answer is
         missing. Use when
         you need the underlying evidence to reason over. For a natural-language
@@ -117,14 +118,8 @@ def create_mcp_app() -> Starlette:
                 query=query,
                 top_k=top_k,
             )
-            structured_hits = _normalise_hits(session, project_id, hits)
-        result = {
-            "query": query,
-            "top_k": top_k,
-            "hits": structured_hits,
-        }
-        result["summary"] = _format_search_summary(query, result["hits"])
-        return _tool_result(result)
+            found = _normalise_hits(session, project_id, hits)
+        return _text_result(_format_hits(query, found))
 
     @mcp.tool(name="grep")
     async def grep(
@@ -142,12 +137,12 @@ def create_mcp_app() -> Starlette:
 
         `literal=True` treats the pattern as plain text. Matching ignores case unless
         `case_sensitive=True`. `file_id` limits it to one file. `limit` is the number of
-        lines returned, at most 200. `total_matches` always counts all of them.
+        lines returned, at most 200. The first line of the reply always counts all of them.
         Lines are grouped by file and chunk. Pass a (file_id, chunk_id) to `context` to
         read around a match. Long lines are shortened around the match, marked with `…`.
         A phrase that wraps onto the next line is not found, so prefer short patterns.
-        `files_without_text` counts files that could not be searched, for example because
-        they are still being processed.
+        The reply also counts files that could not be searched, for example because they
+        are still being processed.
         """
         project_id = _current_project_id()
         requested_file_id = _parse_uuid(file_id, "file_id") if file_id else None
@@ -166,7 +161,7 @@ def create_mcp_app() -> Starlette:
                 )
         except GrepPatternError as e:
             raise ToolError(str(e)) from e
-        return _tool_result(_grep_result(pattern, found, origins))
+        return _text_result(_format_grep(pattern, found, origins))
 
     @mcp.tool(name="query")
     async def query(question: str, top_k: int = 5) -> CallToolResult:
@@ -258,10 +253,7 @@ def create_mcp_app() -> Starlette:
             raise ToolError("file not found for authorized project") from e
         except FileTextUnavailableError as e:
             raise ToolError(str(e)) from e
-        # Only as text. Some clients pass on both text and structured content, so a second
-        # copy costs the agent twice the tokens and can exceed the client's limit.
-        text = _format_file_part(_normalise_origin(origin), part)
-        return CallToolResult(content=[TextContent(type="text", text=text)])
+        return _text_result(_format_file_part(_normalise_origin(origin), part))
 
     @mcp.tool(name="snapshot")
     async def snapshot() -> CallToolResult:
@@ -1007,6 +999,13 @@ def _tool_result(result: JsonObject) -> CallToolResult:
     )
 
 
+def _text_result(text: str) -> CallToolResult:
+    """For results that are mostly document text. Some clients pass on both text and
+    structured content, so a second copy costs the agent twice the tokens and can exceed
+    the client's limit."""
+    return CallToolResult(content=[TextContent(type="text", text=text)])
+
+
 def _normalise_hits(session: Any, project_id: UUID, hits: list[Any]) -> list[JsonObject]:
     if not hits:
         return []
@@ -1146,22 +1145,8 @@ def _add_supported_scope_metadata_route(app: Starlette, api_base: str) -> None:
     )
 
 
-def _grep_result(pattern: str, found: GrepResult, origins: dict[UUID, FileOrigin]) -> JsonObject:
-    files = [
-        {
-            "file_id": str(file.file_id),
-            **_normalise_origin(origins.get(file.file_id)),
-            "matches": [
-                {
-                    "chunk_id": str(piece.chunk_id),
-                    **_normalise_page(piece.page_no),
-                    "lines": piece.lines,
-                }
-                for piece in file.pieces
-            ],
-        }
-        for file in found.files
-    ]
+def _format_grep(pattern: str, found: GrepResult, origins: dict[UUID, FileOrigin]) -> str:
+    """Matched lines are indented, so a document cannot imitate the line of a file."""
     summary = [
         f'{found.total_matches} matching lines in {found.total_files} files for "{pattern}".'
         if found.total_matches
@@ -1172,28 +1157,33 @@ def _grep_result(pattern: str, found: GrepResult, origins: dict[UUID, FileOrigin
     if found.files_without_text:
         summary.append(f"{found.files_without_text} files have no searchable text.")
     lines = [" ".join(summary)]
-    for file in files:
-        lines.append(f"{_format_origin(file)} file={file['file_id']}".strip())
-        for match in file["matches"]:
-            lines.append(f"  chunk={match['chunk_id']}")
-            lines.extend(f"    {line}" for line in match["lines"])
-    return {
-        "pattern": pattern,
-        "total_matches": found.total_matches,
-        "total_files": found.total_files,
-        "truncated": found.shown < found.total_matches,
-        "files_without_text": found.files_without_text,
-        "files": files,
-        "summary": "\n".join(lines),
-    }
+    for file in found.files:
+        place = _format_origin(_normalise_origin(origins.get(file.file_id)))
+        lines.append(f"{place} file={file.file_id}".strip())
+        for piece in file.pieces:
+            lines.append(f"  chunk={piece.chunk_id}{_format_page(piece.page_no)}")
+            lines.extend(f"    {line}" for line in piece.lines)
+    return "\n".join(lines)
 
 
-def _format_search_summary(query: str, hits: list[JsonObject]) -> str:
+def _format_hits(query: str, hits: list[JsonObject]) -> str:
+    """The marks stop a document from imitating the header of another result."""
     if not hits:
         return f'No hits found for "{query}".'
+    block_id = new_block_id()
     lines = [f'Found {len(hits)} hits for "{query}".']
-    lines.extend(_format_hit_line(hit) for hit in hits)
+    for hit in hits:
+        place = _format_origin(hit)
+        lines.append(
+            f"\n[{hit['rank']}] {place + ' ' if place else ''}chunk={hit['chunk_id']} "
+            f"file={hit['file_id']}{_format_page(hit.get('page_no'))}"
+        )
+        lines.append(document_block(hit["content"], block_id))
     return "\n".join(lines)
+
+
+def _format_page(page_no: int | None) -> str:
+    return "" if page_no is None else f" page={page_no}"
 
 
 def _format_query_summary(answer: str, hits: list[JsonObject]) -> str:
@@ -1395,15 +1385,6 @@ def _format_document_line(file: JsonObject) -> str:
     status = f" status={file['status']}" if file.get("status") else ""
     path = f" path={file['folder_path']}" if file.get("folder_path") else ""
     return f"- file={file['file_id']} {file['filename']}{status}{label}{path}"
-
-
-def _format_hit_line(hit: JsonObject) -> str:
-    page = f" page={hit['page_no']}" if hit.get("page_no") is not None else ""
-    place = _format_origin(hit)
-    return (
-        f"[{hit['rank']}] {place + ' ' if place else ''}chunk={hit['chunk_id']} "
-        f"file={hit['file_id']}{page}\n{_snippet(hit['content'])}"
-    )
 
 
 def _snippet(content: str, limit: int = 280) -> str:
