@@ -24,6 +24,7 @@ from api.dto import FileDTO
 from api.repositories import ProjectBriefRepository
 from api.services.file_service import FileService
 from api.services.project_snapshot_service import _best_attachment
+from engine.document_text import DOCUMENT_RULE, document_block
 from engine.providers import get_llm_provider
 from engine.providers.base import LLMProvider
 from engine.providers.usage_context import usage_context
@@ -58,7 +59,7 @@ _SYSTEM_PROMPT = (
     "documents or topics. Never ask about something the summaries do not "
     "mention.\n\n"
     "Write short, direct sentences. Do not use semicolons or long dashes. "
-    "Return only the JSON object."
+    f"Return only the JSON object.\n\n{DOCUMENT_RULE}"
 )
 
 
@@ -203,11 +204,12 @@ def _fingerprint(ready: list[_ReadyFile]) -> str:
 
 def _build_prompt(ready: list[_ReadyFile]) -> str:
     recent = sorted(ready, key=lambda item: item.created_at, reverse=True)[:MAX_PROMPT_FILES]
-    lines = [f"Documents ({len(recent)} of {len(ready)}):", ""]
+    lines: list[str] = []
     for item in recent:
         lines.append(f"- {item.filename} [{item.label or 'Unlabeled'}]")
         lines.append(f"  {_compact(item.summary, MAX_SUMMARY_CHARS)}")
-    return "\n".join(lines)
+    heading = f"Documents ({len(recent)} of {len(ready)}):"
+    return f"{heading}\n\n" + document_block("\n".join(lines))
 
 
 def _parse_response(raw: str) -> tuple[str | None, str, list[str]]:
