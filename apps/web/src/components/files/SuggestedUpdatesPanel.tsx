@@ -360,9 +360,10 @@ function SuggestedUpdateReview({
               </a>
             </Button>
           )}
-          {readOnly && (
+          {(readOnly || conflict) && (
             <Button
               type="button"
+              variant={conflict ? "outline" : "default"}
               size="sm"
               className="h-8"
               disabled={isBusy}

@@ -46,9 +46,7 @@ export function FileProposalCard({
   const state = isGone
     ? "File deleted"
     : item?.status === "resolved"
-      ? readOnly
-        ? "Done"
-        : "Applied"
+      ? "Done"
       : item?.status === "dismissed"
         ? "Dismissed"
         : null;
@@ -128,7 +126,7 @@ export function FileProposalCard({
             <Button size="sm" variant="outline" disabled={!item || isBusy} onClick={() => setDismissing(true)}>
               Dismiss
             </Button>
-            {readOnly ? (
+            {readOnly || preview.data?.state === "conflict" ? (
               <Button size="sm" disabled={isBusy} onClick={onDone}>
                 Mark as done
               </Button>

@@ -61,8 +61,8 @@ export function SuggestedUpdateDiff({
       <div className="flex min-w-0 flex-col gap-3 p-4 text-sm" aria-label={filename}>
         {state === "conflict" ? (
           <p>
-            Someone changed the same lines after this was suggested. Resolve it in chat, edit the
-            file yourself, or dismiss the suggestion.
+            Someone changed the same lines after this was suggested. Resolve it in chat, or edit
+            the file yourself and mark this as done. If the file is already right, dismiss it.
           </p>
         ) : (
           <PlainText label="Text to replace" text={changedText(item.patch, "old")} />
