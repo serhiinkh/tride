@@ -35,7 +35,7 @@ class ParsedChunk:
     token_count: int | None
 
 
-_PLAIN_TEXT_EXTENSIONS = frozenset({".md", ".markdown", ".txt"})
+PLAIN_TEXT_EXTENSIONS = frozenset({".md", ".markdown", ".txt"})
 _DEFAULT_TEXT_CHUNK_TOKENS = 450
 # The line under a Markdown table header, such as `| --- | :-: |`.
 _TABLE_SEPARATOR = re.compile(r"^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$")
@@ -54,7 +54,8 @@ def _chunker(max_tokens: int | None, merge_peers: bool):
 
     from engine.ingestion.table_serializer import RowTableSerializerProvider
 
-    kwargs: dict[str, Any] = {"merge_peers": merge_peers}
+    # Docling drops a heading with no text below it, such as a title-only slide.
+    kwargs: dict[str, Any] = {"merge_peers": merge_peers, "always_emit_headings": True}
     if max_tokens is not None:
         kwargs["max_tokens"] = max_tokens
     chunker = HybridChunker(**kwargs)
@@ -74,7 +75,7 @@ def parse_and_chunk(
     merge_peers = bool(strat.get("merge_peers", True)) if strat.get("type") == "hybrid" else True
 
     suffix = Path(filename).suffix or ".bin"
-    if suffix.lower() in _PLAIN_TEXT_EXTENSIONS:
+    if suffix.lower() in PLAIN_TEXT_EXTENSIONS:
         return _parse_plain_text(
             filename=filename,
             data=data,
@@ -88,6 +89,11 @@ def parse_and_chunk(
     try:
         result = _converter().convert(tmp_path)
         doc = result.document
+
+        # lazy: docling-core is heavy, and only the parse service needs this.
+        from engine.ingestion.hidden_text import add_hidden_text
+
+        add_hidden_text(doc, speaker_notes=suffix.lower() == ".pptx")
 
         # Word-count guard — runs BEFORE chunking. The HybridChunker
         # tokenizes every chunk against an HF tokenizer and silently spends
@@ -103,7 +109,7 @@ def parse_and_chunk(
 
         out: list[ParsedChunk] = []
         for i, chunk in enumerate(chunker.chunk(doc)):
-            text = chunker.contextualize(chunk=chunk)
+            text = chunker.contextualize(chunk=chunk).strip()
             page_no = _chunk_page_no(chunk)
             out.append(
                 ParsedChunk(

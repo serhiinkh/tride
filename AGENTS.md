@@ -228,7 +228,7 @@ grep -rn "from engine.models\|from engine.repositories\|from sqlalchemy" apps/ap
 `FileService.upload()` creates a `File` row + a `StoreFile` row + enqueues an `ingest_job` — all in one transaction (one HTTP request). Locally and in cloud, `PARSE_SERVICE_URL` makes the worker delegate Docling parse+chunk work to a parse service. The local service runs in Docker Compose on `localhost:18081`; cloud uses the private `parse` Cloud Run service. `PARSE_SERVICE_URL` is required for ingestion. The worker pipeline is two-staged for Cloud Run + Pub/Sub timing limits:
 
 1. **`ingest_job`** (`IngestionService.parse_and_chunk_store_file` in `engine/services/ingestion_service.py`) — locks the StoreFile, parses + chunks via the parse service, persists `chunks` rows with `embedding=NULL`, sets `pending_chunk_count = N`, enqueues `ceil(N/100)` `embed_batch_job`s.
-   Tables are split between rows and every chunk repeats the column names. Very wide tables become one `row, column = value` fact per line (`engine/ingestion/table_serializer.py`).
+   Tables are split between rows and every chunk repeats the column names. Very wide tables become one `row, column = value` fact per line (`engine/ingestion/table_serializer.py`). Text in pictures and PowerPoint speaker notes is added before chunking (`hidden_text.py`). Except for Markdown and text, a file with no readable text is marked `failed`.
 2. **`embed_batch_job`** — embeds up to 100 chunks per invocation. Each invocation atomically decrements `pending_chunk_count`; the one that drives it to 0 flips StoreFile status to `completed`.
 
 Both stages are idempotent (row lock + `pending_chunk_count IS NULL` guard for stage 1; `embedding IS NOT NULL` skip for stage 2). Pub/Sub at-least-once redelivery cannot double-write.
