@@ -34,7 +34,7 @@ export function FileNotes({ projectId, fileId }: { projectId: string; fileId: st
 
   return (
     <Card className="p-0 text-sm">
-      <div className="border-b px-4 py-3">
+      <div className="px-4 pt-4">
         <h2 className="font-semibold">Notes</h2>
         <p className="mt-1 text-xs text-muted-foreground">
           Agents and chat read these notes together with the file. They are removed when the file
@@ -43,7 +43,7 @@ export function FileNotes({ projectId, fileId }: { projectId: string; fileId: st
       </div>
       <ul className="divide-y">
         {notes.data.map((note) => (
-          <li key={note.id} className="flex flex-col items-start gap-3 px-4 py-3">
+          <li key={note.id} className="flex flex-col items-start gap-3 px-4 py-3 last:pb-4">
             <div className="w-full min-w-0">
               <h3 className="break-words font-medium">{note.title}</h3>
               <p className="mt-1 whitespace-pre-wrap break-words">

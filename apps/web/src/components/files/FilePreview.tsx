@@ -93,8 +93,8 @@ function ExtractedText({ file, version }: { file: ProjectFile; version: string }
   const isMarkdown = fileExtension(file.filename) === ".md";
   return (
     <Card className="min-w-0 p-0">
-      <h2 className="border-b px-4 py-3 text-sm font-semibold sm:px-6">Preview</h2>
-      <div className="p-4 sm:p-6">
+      <h2 className="px-4 pt-4 text-sm font-semibold sm:px-6">Preview</h2>
+      <div className="p-4 sm:px-6 sm:pb-6">
         <DocumentText filename={file.filename} content={isMarkdown ? content : separateBlocks(content)} />
         {text.hasNextPage && (
           <Button

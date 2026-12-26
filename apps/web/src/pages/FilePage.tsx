@@ -8,6 +8,7 @@ import { FileColumns } from "@/components/files/FileColumns";
 import { FileHistoryDialog } from "@/components/files/FileHistoryDialog";
 import { FileMoreMenu } from "@/components/files/FileMoreMenu";
 import { FilePreview } from "@/components/files/FilePreview";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
@@ -121,6 +122,9 @@ function FileDetails({
             <ArrowLeft className="size-4" />
           </Button>
           <h1 className="truncate text-lg font-semibold tracking-tight">{file.filename}</h1>
+          <Badge variant="secondary" className="shrink-0">
+            Read only
+          </Badge>
         </div>
         <div className="flex items-center gap-2">
           {driveUrl && (

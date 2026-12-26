@@ -11,10 +11,10 @@ export function FileSuggestions({ projectId, fileId }: { projectId: string; file
   if (waiting.length === 0) return null;
   return (
     <Card className="p-0 text-sm">
-      <h2 className="border-b px-4 py-3 font-semibold">Suggestions</h2>
+      <h2 className="px-4 pt-4 font-semibold">Suggestions</h2>
       <ul className="divide-y">
         {waiting.map((item) => (
-          <li key={item.id} className="px-4 py-3">
+          <li key={item.id} className="px-4 py-3 last:pb-4">
             <Link
               to={`/projects/${projectId}/suggestions/${item.id}`}
               className="break-words font-medium underline-offset-4 hover:underline"
