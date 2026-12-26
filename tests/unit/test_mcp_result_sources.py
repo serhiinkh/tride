@@ -8,7 +8,7 @@ import anyio
 import pytest
 
 from api import mcp_server
-from api.services import FileOrigin, FileService
+from api.services import FileOrigin, FileService, FileTextPart
 
 PROJECT_ID = uuid4()
 UPLOAD = FileOrigin("notes.md", "/Meetings/", "direct_upload", None)
@@ -220,10 +220,8 @@ def test_read_file_names_the_file_and_says_how_to_read_on(call, monkeypatch):
     file_id = uuid4()
     call.origins[file_id] = DRIVE
     parts = {
-        0: SimpleNamespace(
-            content="First. ", offset=0, next_offset=7, total_chars=12, extracted=True
-        ),
-        7: SimpleNamespace(
+        0: FileTextPart(content="First. ", offset=0, next_offset=7, total_chars=12, extracted=True),
+        7: FileTextPart(
             content="Last.", offset=7, next_offset=None, total_chars=12, extracted=True
         ),
     }
@@ -239,10 +237,11 @@ def test_read_file_names_the_file_and_says_how_to_read_on(call, monkeypatch):
     monkeypatch.setattr(mcp_server, "FileTextService", Text)
 
     data, text = call.run("read_file", file_id=str(file_id))
-    assert (data["filename"], data["source"]) == ("Plan.docx", "google_drive")
-    assert (data["text_from"], data["next_offset"]) == ("extracted", 7)
-    assert "offset=7" in text and "First." in text
+    assert data is None, "a second copy makes some clients cut the text"
+    assert text == (
+        "/Team Drive/Plan.docx (google_drive) extracted text, characters 0 to 7 of 12. "
+        "Read on with offset=7.\n\nFirst. "
+    )
 
-    data, text = call.run("read_file", file_id=str(file_id), offset=7)
-    assert data["content"] == "Last." and "next_offset" not in data
-    assert "This is the end." in text
+    _, text = call.run("read_file", file_id=str(file_id), offset=7)
+    assert text.endswith("characters 7 to 12 of 12. This is the end.\n\nLast.")
