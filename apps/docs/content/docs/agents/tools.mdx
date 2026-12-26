@@ -21,8 +21,13 @@ The MCP server exposes project-scoped tools.
 : Retrieves matching source chunks. Each one names its file, folder, and source, so
   the agent can tell where it comes from.
 
+`grep`
+: Finds every line that contains an exact text or matches a pattern, across all files,
+  and says how many there are. Use it for names, IDs, and settings, or to check that
+  something is not mentioned. It needs no model request.
+
 `context`
-: Expands around a chunk returned by search.
+: Expands around a chunk returned by `search` or `grep`.
 
 `list_tree`
 : Browses the project tree without reading chunk text. It can list the project

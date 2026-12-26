@@ -33,6 +33,9 @@ from api.services import (
     FileOrigin,
     FileService,
     FileTooLargeError,
+    GrepPatternError,
+    GrepResult,
+    GrepService,
     KnowledgeReviewProjectNotFoundError,
     KnowledgeReviewService,
     ProjectChangeNotFoundError,
@@ -98,7 +101,9 @@ def create_mcp_app() -> Starlette:
         question that should return a synthesized answer instead of raw chunks,
         use `query`. For browsing what files exist without reading their text,
         use `snapshot` or `list_tree`. To expand the neighbors around a chunk
-        returned here, pass its (file_id, chunk_id) to `context`.
+        returned here, pass its (file_id, chunk_id) to `context`. This returns the
+        best matches, not all of them. To find every place that mentions an exact
+        name, ID or phrase, or to check that nothing does, use `grep`.
         """
         project_id = _current_project_id()
         with get_sessionmaker()() as session:
@@ -115,6 +120,48 @@ def create_mcp_app() -> Starlette:
         }
         result["summary"] = _format_search_summary(query, result["hits"])
         return _tool_result(result)
+
+    @mcp.tool(name="grep")
+    async def grep(
+        pattern: str,
+        literal: bool = False,
+        case_sensitive: bool = False,
+        file_id: str | None = None,
+        limit: int = 50,
+    ) -> CallToolResult:
+        """Find every line that matches a regular expression in the text of the project's files.
+
+        Works like grep, also for PDF and Office files. Use it for exact names, IDs,
+        settings, error codes and phrases, or to check whether something is mentioned
+        at all. For questions, or when the wording may differ, use `search`.
+
+        `literal=True` treats the pattern as plain text. Matching ignores case unless
+        `case_sensitive=True`. `file_id` limits it to one file. `limit` is the number of
+        lines returned, at most 200. `total_matches` always counts all of them.
+        Lines are grouped by file and chunk. Pass a (file_id, chunk_id) to `context` to
+        read around a match. Long lines are shortened around the match, marked with `…`.
+        A phrase that wraps onto the next line is not found, so prefer short patterns.
+        `files_without_text` counts files that could not be searched, for example because
+        they are still being processed.
+        """
+        project_id = _current_project_id()
+        requested_file_id = _parse_uuid(file_id, "file_id") if file_id else None
+        try:
+            with get_sessionmaker()() as session:
+                found = GrepService(session).grep(
+                    project_id=project_id,
+                    pattern=pattern,
+                    literal=literal,
+                    case_sensitive=case_sensitive,
+                    file_id=requested_file_id,
+                    limit=limit,
+                )
+                origins = FileService(session).list_file_origins(
+                    project_id, [file.file_id for file in found.files]
+                )
+        except GrepPatternError as e:
+            raise ToolError(str(e)) from e
+        return _tool_result(_grep_result(pattern, found, origins))
 
     @mcp.tool(name="query")
     async def query(question: str, top_k: int = 5) -> CallToolResult:
@@ -1069,6 +1116,48 @@ def _add_supported_scope_metadata_route(app: Starlette, api_base: str) -> None:
             include_in_schema=False,
         ),
     )
+
+
+def _grep_result(pattern: str, found: GrepResult, origins: dict[UUID, FileOrigin]) -> JsonObject:
+    files = [
+        {
+            "file_id": str(file.file_id),
+            **_normalise_origin(origins.get(file.file_id)),
+            "matches": [
+                {
+                    "chunk_id": str(piece.chunk_id),
+                    **({"page_no": piece.page_no} if piece.page_no is not None else {}),
+                    "lines": piece.lines,
+                }
+                for piece in file.pieces
+            ],
+        }
+        for file in found.files
+    ]
+    summary = [
+        f'{found.total_matches} matching lines in {found.total_files} files for "{pattern}".'
+        if found.total_matches
+        else f'No line matches "{pattern}".'
+    ]
+    if found.shown < found.total_matches:
+        summary.append(f"Showing the first {found.shown}.")
+    if found.files_without_text:
+        summary.append(f"{found.files_without_text} files have no searchable text.")
+    lines = [" ".join(summary)]
+    for file in files:
+        lines.append(f"{_format_origin(file)} file={file['file_id']}".strip())
+        for match in file["matches"]:
+            lines.append(f"  chunk={match['chunk_id']}")
+            lines.extend(f"    {line}" for line in match["lines"])
+    return {
+        "pattern": pattern,
+        "total_matches": found.total_matches,
+        "total_files": found.total_files,
+        "truncated": found.shown < found.total_matches,
+        "files_without_text": found.files_without_text,
+        "files": files,
+        "summary": "\n".join(lines),
+    }
 
 
 def _format_search_summary(query: str, hits: list[JsonObject]) -> str:
