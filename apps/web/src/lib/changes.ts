@@ -20,7 +20,7 @@ export function changeReason(change: ProjectChange): string | null {
 const DECISIONS: Record<string, string> = {
   suggestion_applied: "Applied",
   suggestion_dismissed: "Dismissed",
-  suggestion_resolved: "Closed",
+  suggestion_resolved: "Done",
   suggestion_reopened: "Reopened",
 };
 

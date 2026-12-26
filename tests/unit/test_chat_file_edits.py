@@ -266,8 +266,8 @@ def _suggestions(monkeypatch, *statuses) -> dict:
             asked.update(filters, project_id=project_id)
             return rows
 
-        def preview(self, project_id, suggested_update_id):
-            return SimpleNamespace(state="conflict")
+        def conflicting_ids(self, project_id, listed):
+            return {row.id for row in listed if row.status == "open"}
 
     class Files:
         def __init__(self, session):
@@ -433,3 +433,21 @@ def test_next_question_knows_whether_the_new_file_exists(created, text) -> None:
 
     assert text in content
     assert content.endswith("Buy cat")
+
+
+def test_a_suggestion_is_found_by_its_title(monkeypatch) -> None:
+    _suggestions(monkeypatch, "open", "open")
+
+    result = edit_tools.tool_list_suggested_updates(_context(), {"title": " change  1 "})
+
+    assert [row["title"] for row in result["suggested_updates"]] == ["Change 1"]
+    assert "same lines changed" in result["suggested_updates"][0]["outdated"]
+
+
+def test_a_new_version_names_the_suggestion_it_replaces(stored) -> None:
+    old = uuid4()
+    edit_tools.tool_propose_edit(_context(), _edit(replaces_suggested_update_id=str(old)))
+    assert stored.staged[0]["replaces_id"] == old
+
+    result = edit_tools.tool_propose_edit(_context(), _edit(replaces_suggested_update_id="x"))
+    assert "must be a UUID" in result["error"]

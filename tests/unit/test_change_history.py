@@ -29,6 +29,7 @@ from api.services import (
     FolderService,
     ProjectChangeNotFoundError,
     ProjectChangeService,
+    SuggestedUpdateInvalidError,
     SuggestedUpdateService,
 )
 from api.services.file_service import FileConflictError
@@ -776,9 +777,12 @@ def test_only_the_chat_owner_can_create_its_prepared_file(env, draft) -> None:
 PLAN = "# Plan\n\nLaunch in March.\n\n## Price\n\n12 USD\n\n## Goals\n\n- teams\n- support\n"
 
 
-def _apply(env, suggestion):
+def _apply(env, suggestion, overwrite_sha256=None):
     return SuggestedUpdateService(env.session).apply(
-        project_id=env.project, suggested_update_id=suggestion.id, actor=env.alex
+        project_id=env.project,
+        suggested_update_id=suggestion.id,
+        actor=env.alex,
+        overwrite_sha256=overwrite_sha256,
     )
 
 
@@ -835,7 +839,37 @@ def test_a_suggestion_is_refused_when_its_version_was_not_saved(env) -> None:
     env.session.query(ProjectChange).delete()
     env.session.commit()
 
-    assert _preview(env, suggestion).state == "conflict"
+    preview = _preview(env, suggestion)
+    assert (preview.state, preview.after) == ("conflict", None)
+
+
+def test_a_person_can_choose_the_suggested_text_in_a_conflict(env) -> None:
+    file = _upload(env, PLAN)
+    june = _suggest(env, file, PLAN, PLAN.replace("March", "June"))
+    now = PLAN.replace("March", "May").replace("12 USD", "15 USD")
+    _edit(env, file, now, env.alex)
+    seen = _preview(env, june)
+
+    assert (seen.state, seen.before) == ("conflict", now)
+    _apply(env, june, seen.sha256)
+
+    # Only the lines in question are replaced.
+    assert _text(env, file) == seen.after == now.replace("May", "June")
+    assert env.session.get(SuggestedUpdate, june.id).status == "resolved"
+    assert env.changes()[-1].action == "suggestion_applied"
+
+
+def test_choosing_the_suggested_text_never_replaces_text_nobody_saw(env) -> None:
+    file = _upload(env, PLAN)
+    june = _suggest(env, file, PLAN, PLAN.replace("March", "June"))
+    file = _edit(env, file, PLAN.replace("March", "May"), env.alex)
+    seen = _preview(env, june)
+    _edit(env, file, PLAN.replace("March", "August"), env.alex)
+
+    with pytest.raises(FileConflictError, match="check it again"):
+        _apply(env, june, seen.sha256)
+    env.session.rollback()
+    assert "August" in _text(env, file)
 
 
 def test_an_edit_that_already_made_the_change_is_not_a_conflict(env) -> None:
@@ -846,3 +880,59 @@ def test_an_edit_that_already_made_the_change_is_not_a_conflict(env) -> None:
     preview = _preview(env, suggestion)
     assert preview.state == "ready"
     assert preview.before == preview.after
+
+
+def test_applying_a_new_version_closes_the_one_it_replaces(env, call_tool) -> None:
+    file = _upload(env, PLAN)
+    old = _suggest(env, file, PLAN, PLAN.replace("March", "June"))
+    now = PLAN.replace("March", "May")
+    _edit(env, file, now, env.alex)
+
+    listed, text = call_tool("list_suggested_updates")
+    assert [u["conflict"] for u in listed["suggested_updates"]] == [True]
+    assert "Fix the date (conflict)" in text
+    new, _ = call_tool(
+        "suggest_update",
+        file_id=str(file.id),
+        title="Launch in June",
+        patch=_patch(now, PLAN.replace("March", "June")),
+        reason="The user chose June.",
+        replaces_suggested_update_id=str(old.id),
+    )
+    # Nothing closes before the person applies it.
+    assert env.session.get(SuggestedUpdate, old.id, populate_existing=True).status == "open"
+    call_tool("apply_suggested_update", suggested_update_id=new["suggested_update_id"])
+
+    env.session.expire_all()
+    assert env.session.get(SuggestedUpdate, old.id).status == "dismissed"
+    assert "June" in _text(env, file)
+    applied, closed = env.changes()[-2:]
+    assert (applied.action, applied.reason) == ("suggestion_applied", None)
+    assert (closed.action, closed.proposal_title, closed.reason) == (
+        "suggestion_dismissed",
+        "Fix the date",
+        "Replaced by a newer version: Launch in June",
+    )
+
+
+def test_only_an_open_suggestion_for_the_same_file_can_be_replaced(env) -> None:
+    file = _upload(env)
+    other = _upload(env, "x\n", name="other.md")
+    elsewhere = _suggest(env, other, "x\n", "y\n")
+    decided = _suggest(env, file, "one\n", "two\n")
+    service = SuggestedUpdateService(env.session)
+    service.set_status(
+        project_id=env.project,
+        suggested_update_id=decided.id,
+        status="dismissed",
+        actor=env.alex,
+    )
+    for replaces_id in (elsewhere.id, decided.id, uuid4()):
+        with pytest.raises(SuggestedUpdateInvalidError, match="open one for the same file"):
+            service.create(
+                project_id=env.project,
+                target_file_id=file.id,
+                title="A",
+                patch=_patch("one\n", "three\n"),
+                replaces_id=replaces_id,
+            )

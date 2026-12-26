@@ -17,7 +17,6 @@ from api.services.file_service import (
 )
 from api.services.project_change_service import ProjectChangeService
 from api.text_patch import (
-    MergeConflictError,
     PatchApplyError,
     apply_unified_diff,
     merge_changes,
@@ -33,6 +32,10 @@ _DECISIONS: dict[str, str] = {
     "resolved": "suggestion_resolved",
     "dismissed": "suggestion_dismissed",
 }
+
+
+# In `citations`: this suggestion is a new version of another one.
+_REPLACES = "replaces"
 
 
 class SuggestedUpdateNotFoundError(LookupError):
@@ -62,6 +65,7 @@ class SuggestedUpdateService:
         citations: list[dict[str, Any]] | None = None,
         source_client_id: str | None = None,
         source_user_id: UUID | None = None,
+        replaces_id: UUID | None = None,
     ) -> SuggestedUpdateDTO:
         suggested_update = self.stage(
             project_id=project_id,
@@ -72,6 +76,7 @@ class SuggestedUpdateService:
             citations=citations,
             source_client_id=source_client_id,
             source_user_id=source_user_id,
+            replaces_id=replaces_id,
         )
         self._session.commit()
         self._session.refresh(suggested_update)
@@ -88,9 +93,13 @@ class SuggestedUpdateService:
         citations: list[dict[str, Any]] | None = None,
         source_client_id: str | None = None,
         source_user_id: UUID | None = None,
+        replaces_id: UUID | None = None,
     ) -> SuggestedUpdate:
         """Check and add a suggestion without committing. Chat saves it together
-        with the answer, whose transaction also holds the chat's lock."""
+        with the answer, whose transaction also holds the chat's lock.
+
+        `replaces_id` is an open suggestion for the same file that this one is a new
+        version of. Applying this one closes it."""
         file_row = self._files.get(project_id, target_file_id)
         if file_row is None:
             raise SuggestedUpdateNotFoundError(str(target_file_id))
@@ -127,6 +136,19 @@ class SuggestedUpdateService:
                     f"patch did not apply cleanly to the current file: {e}"
                 ) from e
 
+        citations = list(citations or [])
+        if replaces_id is not None:
+            replaced = self._suggested_updates.get(project_id, replaces_id)
+            if (
+                replaced is None
+                or replaced.status != "open"
+                or replaced.target_file_id != target_file_id
+            ):
+                raise SuggestedUpdateInvalidError(
+                    "the replaced suggestion must be an open one for the same file"
+                )
+            citations.append({"kind": _REPLACES, "suggested_update_id": str(replaces_id)})
+
         now = _now()
         suggested_update = SuggestedUpdate(
             project_id=project_id,
@@ -138,7 +160,7 @@ class SuggestedUpdateService:
             problem=reason or "",
             patch=patch,
             rationale=reason,
-            citations=citations or [],
+            citations=citations,
             source_client_id=source_client_id,
             source_user_id=source_user_id,
             updated_at=now,
@@ -153,7 +175,10 @@ class SuggestedUpdateService:
         suggested_update_id: UUID,
         actor: Actor,
         reason: str | None = None,
+        overwrite_sha256: str | None = None,
     ) -> SuggestedUpdateDTO:
+        """`overwrite_sha256` settles a conflict in favour of the suggestion. It is the
+        hash of the file the person looked at, so newer text is never replaced unseen."""
         suggested_update = self._suggested_updates.lock(project_id, suggested_update_id)
         if suggested_update is None:
             raise SuggestedUpdateNotFoundError(str(suggested_update_id))
@@ -165,7 +190,13 @@ class SuggestedUpdateService:
             project_id,
             suggested_update.target_file_id,
         )
-        next_content = self._updated_text(suggested_update, content, current_sha256)
+        if overwrite_sha256 is not None and overwrite_sha256 != current_sha256:
+            raise FileConflictError("the file changed since you looked at it, so check it again")
+        next_content, conflict = self._updated_text(suggested_update, content, current_sha256)
+        if conflict and overwrite_sha256 is None:
+            raise FileConflictError(
+                "the same lines changed after this was suggested, so it needs a new version"
+            )
 
         staged = files.stage_editable_text(
             project_id=project_id,
@@ -181,10 +212,50 @@ class SuggestedUpdateService:
             status="resolved",
             changed_at=_now(),
         )
+        self._close_replaced(suggested_update, actor)
         self._session.commit()
         files.finish_editable_text(staged)
         self._session.refresh(suggested_update)
         return SuggestedUpdateDTO.model_validate(suggested_update)
+
+    def _close_replaced(self, applied: SuggestedUpdate, actor: Actor) -> None:
+        """Close the older version of an applied suggestion. The person chose the new
+        one, so the reason states that fact and is not a guess about their motives."""
+        for citation in applied.citations:
+            if citation.get("kind") != _REPLACES:
+                continue
+            replaced = self._suggested_updates.lock(
+                applied.project_id, UUID(citation["suggested_update_id"])
+            )
+            if replaced is None or replaced.status != "open":
+                continue
+            file = self._files.get(applied.project_id, replaced.target_file_id)
+            if file is None:
+                continue
+            self._suggested_updates.set_status(replaced, status="dismissed", changed_at=_now())
+            self._changes.record(
+                applied.project_id,
+                actor,
+                FileChange(
+                    file.id,
+                    file.filename,
+                    _DECISIONS["dismissed"],
+                    suggestion=replaced,
+                    reason=f"Replaced by a newer version: {applied.title}",
+                ),
+            )
+
+    def conflicting_ids(self, project_id: UUID, rows: list[SuggestedUpdateDTO]) -> set[UUID]:
+        """Open suggestions whose lines changed since. Files that did not change are skipped."""
+        waiting = [row for row in rows if row.status == "open"]
+        files = self._files.find_many_by_ids(list({row.target_file_id for row in waiting}))
+        hashes = {file.id: file.sha256 for file in files}
+        return {
+            row.id
+            for row in waiting
+            if hashes.get(row.target_file_id, row.target_file_sha256) != row.target_file_sha256
+            and self.preview(project_id, row.id).state == "conflict"
+        }
 
     def preview(self, project_id: UUID, suggested_update_id: UUID) -> SuggestedUpdatePreviewDTO:
         """What applying would do to the file as it is now."""
@@ -200,16 +271,21 @@ class SuggestedUpdateService:
         except (EditableTextUnsupportedError, EditableTextDecodeError):
             return SuggestedUpdatePreviewDTO(state="read_only")
         try:
-            after = self._updated_text(row, content, sha256)
+            after, conflict = self._updated_text(row, content, sha256)
         except FileConflictError:
             return SuggestedUpdatePreviewDTO(state="conflict")
         except SuggestedUpdateInvalidError:
             return SuggestedUpdatePreviewDTO(state="invalid")
-        return SuggestedUpdatePreviewDTO(state="ready", before=content, after=after)
+        return SuggestedUpdatePreviewDTO(
+            state="conflict" if conflict else "ready",
+            before=content,
+            after=after,
+            sha256=sha256,
+        )
 
-    def _updated_text(self, row: SuggestedUpdate, content: str, sha256: str) -> str:
-        """The current text with the suggested change. When the file changed since, the
-        change is moved onto the current version, unless the same lines changed."""
+    def _updated_text(self, row: SuggestedUpdate, content: str, sha256: str) -> tuple[str, bool]:
+        """The current text with the suggested change, and whether the same lines changed
+        since. If they did, the text has the suggested version of those lines."""
         if not row.patch:
             raise SuggestedUpdateInvalidError("patch is required")
         base: str | None = content
@@ -225,10 +301,6 @@ class SuggestedUpdateService:
             return merge_changes(base, content, apply_unified_diff(base, row.patch))
         except PatchApplyError as e:
             raise SuggestedUpdateInvalidError(f"patch did not apply cleanly: {e}") from e
-        except MergeConflictError as e:
-            raise FileConflictError(
-                "the same lines changed after this was suggested, so it needs a new version"
-            ) from e
 
     def get(self, project_id: UUID, suggested_update_id: UUID) -> SuggestedUpdateDTO:
         row = self._suggested_updates.get(project_id, suggested_update_id)

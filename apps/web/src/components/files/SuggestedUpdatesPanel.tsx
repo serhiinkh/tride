@@ -1,4 +1,4 @@
-import { Check, ChevronLeft, ChevronRight, Loader2, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useAskInNewChat } from "@/hooks/useAskInNewChat";
 import { useChanges } from "@/hooks/useChanges";
 import {
   useApplySuggestedUpdate,
@@ -20,8 +21,8 @@ import {
   useSuggestedUpdates,
 } from "@/hooks/useSuggestedUpdates";
 import type { ProjectFile, SuggestedUpdate } from "@/lib/api";
-import { readOnlyMessage } from "@/lib/fileEditing";
-import { groupByFile, neighbourId, type SuggestionGroup } from "@/lib/suggestionGroups";
+import { googleDriveUrl, readOnlyLabel, readOnlyMessage } from "@/lib/fileEditing";
+import { chatQuestion, groupByFile, neighbourId, type SuggestionGroup } from "@/lib/suggestionGroups";
 import { cn, formatRelative } from "@/lib/utils";
 
 type Props = {
@@ -44,6 +45,15 @@ export function SuggestedUpdatesPanel({ projectId, files, selectedId, onSelect }
   const groups = useMemo(() => groupByFile(openUpdates ?? [], files), [openUpdates, files]);
   const ordered = groups.flatMap((group) => group.items);
   const conflicts = useConflictingIds(projectId, ordered, files);
+  const filesById = new Map(files.map((file) => [file.id, file]));
+  const labels = new Map(
+    ordered.flatMap((item): [string, string][] => {
+      const label = conflicts.has(item.id)
+        ? CONFLICT
+        : readOnlyLabel(filesById.get(item.target_file_id));
+      return label ? [[item.id, label]] : [];
+    }),
+  );
   const selectedUpdate = ordered.find((item) => item.id === selectedId) ?? ordered[0] ?? null;
   const linkedIsClosed = 
     Boolean(selectedId) && selectedUpdate?.id !== selectedId && !suggestedUpdates.isFetching;
@@ -62,8 +72,8 @@ export function SuggestedUpdatesPanel({ projectId, files, selectedId, onSelect }
     );
   }
 
-  const applyUpdate = (item: SuggestedUpdate) => {
-    apply.mutate(item.id, {
+  const applyUpdate = (item: SuggestedUpdate, overwriteSha256?: string) => {
+    apply.mutate({ suggestedUpdateId: item.id, overwriteSha256 }, {
       onSuccess: () => {
         onSelect(neighbourId(ordered, item.id));
         toast.success("Suggested update applied");
@@ -73,6 +83,20 @@ export function SuggestedUpdatesPanel({ projectId, files, selectedId, onSelect }
           description: err.detail(),
         }),
     });
+  };
+
+  const markDone = (item: SuggestedUpdate) => {
+    setStatus.mutate(
+      { suggestedUpdateId: item.id, status: "resolved" },
+      {
+        onSuccess: () => {
+          onSelect(neighbourId(ordered, item.id));
+          toast.success("Marked as done");
+        },
+        onError: (err) =>
+          toast.error("Could not update suggested update", { description: err.detail() }),
+      },
+    );
   };
 
   const dismissUpdate = (item: SuggestedUpdate, reason?: string) => {
@@ -125,7 +149,7 @@ export function SuggestedUpdatesPanel({ projectId, files, selectedId, onSelect }
             <SuggestedUpdateList
               groups={groups}
               count={ordered.length}
-              conflicts={conflicts}
+              labels={labels}
               open={listOpen}
               onOpenChange={setListOpen}
               selectedId={selectedUpdate.id}
@@ -136,9 +160,11 @@ export function SuggestedUpdatesPanel({ projectId, files, selectedId, onSelect }
               item={selectedUpdate}
               file={files.find((file) => file.id === selectedUpdate.target_file_id)}
               isBusy={isBusy}
-              isApplying={apply.isPending && apply.variables === selectedUpdate.id}
+              isApplying={apply.isPending && apply.variables.suggestedUpdateId === selectedUpdate.id}
               onApply={applyUpdate}
+              onDone={markDone}
               onDismiss={setDismissing}
+              onKeepCurrent={(item) => dismissUpdate(item)}
             />
           </Card>
         )}
@@ -165,7 +191,7 @@ export function SuggestedUpdatesPanel({ projectId, files, selectedId, onSelect }
 function SuggestedUpdateList({
   groups,
   count,
-  conflicts,
+  labels,
   open,
   onOpenChange,
   selectedId,
@@ -173,7 +199,8 @@ function SuggestedUpdateList({
 }: {
   groups: SuggestionGroup[];
   count: number;
-  conflicts: Set<string>;
+  /** Why a suggestion cannot simply be applied, by its id. */
+  labels: Map<string, string>;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   selectedId: string;
@@ -239,7 +266,7 @@ function SuggestedUpdateList({
                     )}
                   >
                     <span className="line-clamp-2 break-words">{item.title}</span>
-                    {conflicts.has(item.id) && <ConflictBadge className="mt-1" />}
+                    <StateBadge label={labels.get(item.id)} className="mt-1" />
                   </button>
                 </li>
               ))}
@@ -251,10 +278,13 @@ function SuggestedUpdateList({
   );
 }
 
-function ConflictBadge({ className }: { className?: string }) {
+const CONFLICT = "Conflict";
+
+function StateBadge({ label, className }: { label: string | null | undefined; className?: string }) {
+  if (!label) return null;
   return (
-    <Badge variant="warning" className={className}>
-      Conflict
+    <Badge variant={label === CONFLICT ? "warning" : "secondary"} className={className}>
+      {label}
     </Badge>
   );
 }
@@ -266,27 +296,43 @@ function SuggestedUpdateReview({
   isBusy,
   isApplying,
   onApply,
+  onDone,
   onDismiss,
+  onKeepCurrent,
 }: {
   projectId: string;
   item: SuggestedUpdate;
   file: ProjectFile | undefined;
   isBusy: boolean;
   isApplying: boolean;
-  onApply: (item: SuggestedUpdate) => void;
+  onApply: (item: SuggestedUpdate, overwriteSha256?: string) => void;
+  onDone: (item: SuggestedUpdate) => void;
   onDismiss: (item: SuggestedUpdate) => void;
+  /** Settles a conflict for the file as it is. */
+  onKeepCurrent: (item: SuggestedUpdate) => void;
 }) {
   const readOnly = readOnlyMessage(file);
   const preview = useSuggestedUpdatePreview(projectId, item);
+  const conflict = preview.data?.state === "conflict";
+  const overwriteSha256 = conflict && preview.data?.after != null ? preview.data.sha256 : null;
+  const driveUrl =
+    file?.source_provider === "google_drive" ? googleDriveUrl(file.external_id) : null;
+  const chat = useAskInNewChat(projectId);
   const canApply = !readOnly && preview.data?.state === "ready";
 
   return (
     <section className="flex min-w-0 flex-col">
-      <div className="flex flex-col gap-3 border-b px-4 py-3 xl:flex-row xl:items-start xl:justify-between">
+      <div
+        className={cn(
+          "flex flex-col gap-3 border-b px-4 py-3",
+          // More buttons would squeeze the text beside them.
+          !driveUrl && !conflict && "xl:flex-row xl:items-start xl:justify-between",
+        )}
+      >
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="break-words text-sm font-semibold">{item.title}</h2>
-            {preview.data?.state === "conflict" && <ConflictBadge />}
+            <StateBadge label={conflict ? CONFLICT : readOnlyLabel(file)} />
           </div>
           <p className="mt-1 text-xs text-muted-foreground">
             <Link
@@ -304,29 +350,82 @@ function SuggestedUpdateReview({
         <div className="flex shrink-0 flex-wrap items-center gap-2">
           <Button
             type="button"
-            size="sm"
-            className="h-8"
-            disabled={!canApply || isBusy}
-            onClick={() => onApply(item)}
-          >
-            {isApplying ? (
-              <Loader2 data-icon="inline-start" className="animate-spin" />
-            ) : (
-              <Check data-icon="inline-start" />
-            )}
-            Apply
-          </Button>
-          <Button
-            type="button"
             variant="outline"
             size="sm"
             className="h-8"
-            disabled={isBusy}
-            onClick={() => onDismiss(item)}
+            disabled={chat.isPending || !file || preview.isLoading}
+            onClick={() => file && chat.ask(chatQuestion(item, file.filename, preview.data))}
           >
-            <X data-icon="inline-start" />
-            Dismiss
+            {conflict ? "Resolve in chat" : "Discuss in chat"}
           </Button>
+          {driveUrl && (
+            <Button asChild variant="outline" size="sm" className="h-8">
+              <a href={driveUrl} target="_blank" rel="noreferrer">
+                Open in Drive
+              </a>
+            </Button>
+          )}
+          {readOnly && (
+            <Button
+              type="button"
+              size="sm"
+              className="h-8"
+              disabled={isBusy}
+              onClick={() => onDone(item)}
+            >
+              Mark as done
+            </Button>
+          )}
+          {!readOnly && !conflict && (
+            <Button
+              type="button"
+              size="sm"
+              className="h-8"
+              disabled={!canApply || isBusy}
+              onClick={() => onApply(item)}
+            >
+              {isApplying && <Loader2 data-icon="inline-start" className="animate-spin" />}
+              Apply
+            </Button>
+          )}
+          {conflict ? (
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-8"
+                disabled={isBusy}
+                onClick={() => onKeepCurrent(item)}
+              >
+                Keep current text
+              </Button>
+              {overwriteSha256 && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-8"
+                  disabled={isBusy || preview.isFetching}
+                  onClick={() => onApply(item, overwriteSha256)}
+                >
+                  {isApplying && <Loader2 data-icon="inline-start" className="animate-spin" />}
+                  Use suggested text
+                </Button>
+              )}
+            </>
+          ) : (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-8"
+              disabled={isBusy}
+              onClick={() => onDismiss(item)}
+            >
+              Dismiss
+            </Button>
+          )}
         </div>
       </div>
       <SuggestedUpdateDiff projectId={projectId} item={item} filename={file?.filename} />

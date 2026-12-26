@@ -312,7 +312,9 @@ export type SuggestedUpdate = {
 export type SuggestedUpdatePreview = {
   state: "ready" | "conflict" | "invalid" | "read_only";
   before: string | null;
+  /** In a conflict, the file with the suggested version of the lines in question. */
   after: string | null;
+  sha256: string | null;
 };
 
 export type SuggestedUpdateStatusUpdate = {
@@ -756,10 +758,15 @@ export const api = {
         `/v1/projects/${projectId}/suggested-updates/${suggestedUpdateId}`,
         { method: "PATCH", body: JSON.stringify(input) },
       ),
-    apply: (projectId: string, suggestedUpdateId: string): Promise<SuggestedUpdate> =>
+    /** `overwriteSha256` settles a conflict for the suggestion, if the file is still the same. */
+    apply: (
+      projectId: string,
+      suggestedUpdateId: string,
+      overwriteSha256?: string,
+    ): Promise<SuggestedUpdate> =>
       apiFetch(
         `/v1/projects/${projectId}/suggested-updates/${suggestedUpdateId}/apply`,
-        { method: "POST" },
+        { method: "POST", body: JSON.stringify({ overwrite_sha256: overwriteSha256 }) },
       ),
   },
   connectedSources: {

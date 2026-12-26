@@ -149,7 +149,11 @@ Key invariants:
 - Applying a suggestion merges it (`text_patch.merge_changes`): the saved version it was
   written for, the current text and the suggested text. Only changes to the same lines
   conflict. The web shows `/suggested-updates/{id}/preview`, so what a person sees is what
-  Apply writes. Never work out the result in the browser.
+  Apply writes. Never work out the result in the browser. A person settles a conflict for
+  the suggestion with `overwrite_sha256`, the hash of the file they looked at, so newer
+  text is never replaced unseen.
+- A new version of an open suggestion names it (`replaces_id`, kept in `citations`).
+  Applying the new one closes the old one in the same transaction, never before.
 - A suggestion has one `reason`, stored in `rationale`. The older `problem` column only
   keeps old rows readable.
 - Folder create and rename, and file attribute edits, are not recorded.

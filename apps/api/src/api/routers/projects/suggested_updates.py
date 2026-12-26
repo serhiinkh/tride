@@ -8,6 +8,7 @@ from api.auth.membership import MemberContext, require_project_member
 from api.dependencies import get_suggested_update_service
 from api.schemas import (
     SuggestedUpdateStatus,
+    SuggestedUpdateApply,
     SuggestedUpdateCreate,
     SuggestedUpdateOut,
     SuggestedUpdatePreviewOut,
@@ -91,7 +92,10 @@ def preview_suggested_update(
     except SuggestedUpdateNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "suggested update not found")
     return SuggestedUpdatePreviewOut(
-        state=preview.state, before=preview.before, after=preview.after
+        state=preview.state,
+        before=preview.before,
+        after=preview.after,
+        sha256=preview.sha256,
     )
 
 
@@ -120,6 +124,7 @@ def update_suggested_update_status(
 @router.post("/{suggested_update_id}/apply", response_model=SuggestedUpdateOut)
 def apply_suggested_update(
     suggested_update_id: UUID,
+    body: SuggestedUpdateApply | None = None,
     member: MemberContext = Depends(require_project_member()),
     suggested_updates: SuggestedUpdateService = Depends(get_suggested_update_service),
 ) -> SuggestedUpdateOut:
@@ -128,6 +133,7 @@ def apply_suggested_update(
             project_id=member.project_id,
             suggested_update_id=suggested_update_id,
             actor=Actor.web(member.user.id),
+            overwrite_sha256=body.overwrite_sha256 if body else None,
         )
     except SuggestedUpdateNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "suggested update not found")

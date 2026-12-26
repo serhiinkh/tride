@@ -36,34 +36,46 @@ export function FileProposalCard({
   const [showDiff, setShowDiff] = useState(!collapsed);
 
   const item = update.data;
-  const file = useFile(projectId, item?.status === "open" ? proposal.file_id : undefined);
-  const readOnly = item?.status === "open" ? readOnlyMessage(file.data) : null;
+  const file = useFile(projectId, item ? proposal.file_id : undefined);
+  const readOnly = readOnlyMessage(file.data);
   const preview = useSuggestedUpdatePreview(projectId, showDiff ? item : undefined);
-  const cannotApply =
-    Boolean(readOnly) || preview.data?.state === "conflict" || preview.data?.state === "invalid";
+  const conflict = preview.data?.state === "conflict";
+  const overwriteSha256 = conflict && preview.data?.after != null ? preview.data.sha256 : null;
   const isBusy = apply.isPending || setStatus.isPending;
   const isGone = update.error?.status === 404;
   const state = isGone
     ? "File deleted"
     : item?.status === "resolved"
-      ? "Applied"
+      ? "Done"
       : item?.status === "dismissed"
         ? "Dismissed"
         : null;
 
   const onApply = () =>
-    apply.mutate(proposal.suggested_update_id, {
+    apply.mutate({
+      suggestedUpdateId: proposal.suggested_update_id,
+      overwriteSha256: overwriteSha256 ?? undefined,
+    }, {
       onSuccess: () => toast.success("Change applied"),
       onError: (error) => {
         void update.refetch();
         toast.error("Could not apply the change", {
           description:
             error.status === 409
-              ? "The same lines changed after this was prepared. Ask again to get a new version."
+              ? "The file changed since. Check the change again."
               : error.detail(),
         });
       },
     });
+
+  const onDone = () =>
+    setStatus.mutate(
+      { suggestedUpdateId: proposal.suggested_update_id, status: "resolved" },
+      {
+        onError: (error) =>
+          toast.error("Could not close the change", { description: error.detail() }),
+      },
+    );
 
   const onDismiss = (reason?: string) =>
     setStatus.mutate(
@@ -93,7 +105,7 @@ export function FileProposalCard({
             )}
             {` · ${proposal.lines_added} added, ${proposal.lines_removed} removed`}
           </p>
-          {readOnly && <p className="mt-1 text-xs text-muted-foreground">{readOnly}</p>}
+          {readOnly && !state && <p className="mt-1 text-xs text-muted-foreground">{readOnly}</p>}
         </div>
         {state ? (
           <span className="text-sm text-muted-foreground">{state}</span>
@@ -114,13 +126,24 @@ export function FileProposalCard({
                 {showDiff ? "Hide change" : "Show change"}
               </Button>
             )}
-            <Button size="sm" variant="outline" disabled={!item || isBusy} onClick={() => setDismissing(true)}>
-              Dismiss
+            <Button size="sm" variant="outline" disabled={!item || isBusy} onClick={() => (conflict ? onDismiss() : setDismissing(true))}>
+              {conflict ? "Keep current text" : "Dismiss"}
             </Button>
-            <Button size="sm" disabled={!item || isBusy || cannotApply} onClick={onApply}>
-              {apply.isPending && <Loader2 data-icon="inline-start" className="animate-spin" />}
-              Apply
-            </Button>
+            {readOnly ? (
+              <Button size="sm" disabled={isBusy} onClick={onDone}>
+                Mark as done
+              </Button>
+            ) : conflict && !overwriteSha256 ? null : (
+              <Button
+                size="sm"
+                variant={conflict ? "outline" : "default"}
+                disabled={!item || isBusy || preview.isFetching || preview.data?.state === "invalid"}
+                onClick={onApply}
+              >
+                {apply.isPending && <Loader2 data-icon="inline-start" className="animate-spin" />}
+                {conflict ? "Use suggested text" : "Apply"}
+              </Button>
+            )}
           </div>
         )}
       </div>

@@ -20,6 +20,7 @@ import { NewFolderDialog } from "@/components/files/NewFolderDialog";
 import { RenameFileDialog } from "@/components/files/RenameFileDialog";
 import { RenameFolderDialog } from "@/components/files/RenameFolderDialog";
 import { FileSuggestionsLink } from "@/components/files/FileSuggestionsLink";
+import { googleDriveUrl } from "@/lib/fileEditing";
 import { FileNameLink } from "@/components/files/FileNameLink";
 import { FileTags } from "@/components/files/FileTags";
 import { FileRow } from "@/components/FileRow";
@@ -1252,14 +1253,9 @@ function connectedFileUrl(
 ): string | null {
   const link = item.provider_metadata.webViewLink;
   if (typeof link === "string" && link) return link;
-  return googleDriveItemUrl(file.external_id ?? item.external_id);
+  return googleDriveUrl(file.external_id ?? item.external_id);
 }
 
 function googleDriveFolderUrl(folderId: string): string {
   return `https://drive.google.com/drive/folders/${encodeURIComponent(folderId)}`;
-}
-
-function googleDriveItemUrl(externalId: string | null): string | null {
-  if (!externalId) return null;
-  return `https://drive.google.com/open?id=${encodeURIComponent(externalId)}`;
 }

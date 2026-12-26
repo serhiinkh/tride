@@ -68,6 +68,10 @@ EDIT_TOOL_SPECS: list[ToolSpec] = [
                     "description": "Default open.",
                 },
                 "file_id": {"type": "string", "description": "Only changes to this file."},
+                "title": {
+                    "type": "string",
+                    "description": "Only changes with exactly this title, when the user names one.",
+                },
             },
         },
     ),
@@ -134,6 +138,13 @@ EDIT_TOOL_SPECS: list[ToolSpec] = [
                     "description": (
                         "Why, in one short sentence, only if the user or a document says "
                         "so. Leave it out otherwise. All project members see it."
+                    ),
+                },
+                "replaces_suggested_update_id": {
+                    "type": "string",
+                    "description": (
+                        "The open suggested update that this is a new version of. It closes "
+                        "when the user applies this one."
                     ),
                 },
             },
@@ -212,9 +223,10 @@ def tool_propose_edit(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
         file, content = _editable_file(ctx, args.get("file_id"))
         if file.id in ctx.proposed_file_ids:
             raise EditError("a change to this file is already prepared in this answer")
-        title = " ".join(str(args.get("title") or "").split())
+        title = _one_line(args.get("title"))
         if not title:
             raise EditError("title is required")
+        replaces_id = _optional_id(args, "replaces_suggested_update_id")
         updated = apply_edits(content, args.get("edits"))
         patch = make_unified_diff(content, updated, file.filename)
         # A savepoint, so a rejected row does not break the answer's transaction.
@@ -228,6 +240,7 @@ def tool_propose_edit(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
                 reason=str(args.get("reason") or "").strip() or None,
                 source_client_id=CHAT_CLIENT_ID,
                 source_user_id=ctx.user_id,
+                replaces_id=replaces_id,
             )
     except (EditError, SuggestedUpdateInvalidError) as e:
         return {"error": str(e)}
@@ -298,7 +311,10 @@ def tool_list_suggested_updates(ctx: ToolContext, args: dict[str, Any]) -> dict[
             return {"error": "file_id must be a UUID from search or list_files"}
     service = SuggestedUpdateService(ctx.session)
     rows = service.list(ctx.project_id, status=stored_status, target_file_id=file_id)
+    if title := _one_line(args.get("title")).lower():
+        rows = [row for row in rows if _one_line(row.title).lower() == title]
     shown = rows[:MAX_SUGGESTIONS]
+    conflicts = service.conflicting_ids(ctx.project_id, shown)
     files = {
         file.id: file
         for file in FileRepository(ctx.session).find_many_by_ids(
@@ -328,15 +344,23 @@ def tool_list_suggested_updates(ctx: ToolContext, args: dict[str, Any]) -> dict[
             item["reason"] = _clip(row.reason, MAX_LISTED_TEXT_CHARS)
         if row.dismissal_reason:
             item["dismissal_reason"] = _clip(row.dismissal_reason, MAX_LISTED_TEXT_CHARS)
-        # A change elsewhere in the file does not matter. Only then is a check needed.
-        if (
-            row.status == "open"
-            and row.target_file_sha256 != file.sha256
-            and service.preview(ctx.project_id, row.id).state == "conflict"
-        ):
+        if row.id in conflicts:
             item["outdated"] = "The same lines changed since. This can no longer be applied."
         suggestions.append(item)
     return {"status": status, "total": len(rows), "suggested_updates": suggestions}
+
+
+def _one_line(value: Any) -> str:
+    return " ".join(str(value or "").split())
+
+
+def _optional_id(args: dict[str, Any], name: str) -> UUID | None:
+    if not args.get(name):
+        return None
+    try:
+        return UUID(str(args[name]))
+    except ValueError as e:
+        raise EditError(f"{name} must be a UUID from list_suggested_updates") from e
 
 
 def apply_edits(content: str, edits: Any) -> str:

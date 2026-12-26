@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Navigate, useNavigate, useParams } from "react-router-dom";
+import { Navigate, useLocation, useNavigate, useParams } from "react-router-dom";
 
 import { ChatHeader } from "@/components/chat/ChatHeader";
 import { ChatEmptyState } from "@/components/chat/ChatEmptyState";
@@ -12,6 +12,7 @@ import {
   useCreateChat,
   useStreamMessage,
 } from "@/hooks/useChats";
+import type { AskState } from "@/hooks/useAskInNewChat";
 import { type ChatMode, type Citation } from "@/lib/api";
 import { checkFor } from "@/lib/citations";
 
@@ -71,6 +72,21 @@ export function ChatView() {
       creatingRef.current = false;
     }
   };
+
+  // Another page opened this chat with a question. Taking it out of the history entry
+  // first keeps a reload or the Back button from sending it again. The timer matters:
+  // React may mount the page twice in development, and leaving a mount stops its answer.
+  const location = useLocation();
+  const question = (location.state as AskState)?.ask;
+  const isEmpty = chat.data?.messages.length === 0;
+  useEffect(() => {
+    if (!question || !chatId || !isEmpty) return;
+    const timer = setTimeout(() => {
+      void navigate(location.pathname, { replace: true, state: null });
+      void onSend(question, "standard");
+    });
+    return () => clearTimeout(timer);
+  }, [question, chatId, isEmpty]);
 
   const onRetry = async () => {
     const question = startFailure?.content ?? stream.failure?.content;

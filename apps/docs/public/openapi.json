@@ -2945,6 +2945,24 @@
         "title": "SignInProviderOut",
         "type": "object"
       },
+      "SuggestedUpdateApply": {
+        "properties": {
+          "overwrite_sha256": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overwrite Sha256"
+          }
+        },
+        "title": "SuggestedUpdateApply",
+        "type": "object"
+      },
       "SuggestedUpdateCreate": {
         "properties": {
           "citations": {
@@ -3134,6 +3152,17 @@
               }
             ],
             "title": "Before"
+          },
+          "sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sha256"
           },
           "state": {
             "enum": [
@@ -7793,6 +7822,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/SuggestedUpdateApply"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {

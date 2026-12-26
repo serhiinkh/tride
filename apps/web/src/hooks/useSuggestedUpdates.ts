@@ -79,13 +79,24 @@ function previewQuery(projectId: string, suggestedUpdateId: string) {
 
 export function useApplySuggestedUpdate(projectId: string) {
   const qc = useQueryClient();
-  return useMutation<SuggestedUpdate, ApiError, string>({
-    mutationFn: (suggestedUpdateId) =>
-      api.suggestedUpdates.apply(projectId, suggestedUpdateId),
+  return useMutation<
+    SuggestedUpdate,
+    ApiError,
+    { suggestedUpdateId: string; overwriteSha256?: string }
+  >({
+    mutationFn: ({ suggestedUpdateId, overwriteSha256 }) =>
+      api.suggestedUpdates.apply(projectId, suggestedUpdateId, overwriteSha256),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: suggestedUpdatesAllKey(projectId) });
       qc.invalidateQueries({ queryKey: filesAllKey(projectId) });
       qc.invalidateQueries({ queryKey: changesAllKey(projectId) });
+    },
+    onError: (error) => {
+      // The file changed since, so show what it says now.
+      if (error.status === 409) {
+        qc.invalidateQueries({ queryKey: suggestedUpdatesAllKey(projectId) });
+        qc.invalidateQueries({ queryKey: filesAllKey(projectId) });
+      }
     },
   });
 }
