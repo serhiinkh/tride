@@ -6,6 +6,7 @@ import { PageContainer } from "@/components/PageContainer";
 import { SimpleTextFileEditor } from "@/components/SimpleTextFileEditor";
 import { FileHistoryDialog } from "@/components/files/FileHistoryDialog";
 import { FileProcessingFeedback } from "@/components/files/FileProcessingFeedback";
+import { FileSuggestionsLink } from "@/components/files/FileSuggestionsLink";
 import { FileTags } from "@/components/files/FileTags";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -125,6 +126,7 @@ function FileDetails({
           <h1 className="truncate text-lg font-semibold tracking-tight">{file.filename}</h1>
         </div>
         <div className="flex items-center gap-2">
+          <FileSuggestionsLink projectId={projectId} fileId={file.id} className="mr-2" />
           <Button asChild variant="outline" size="sm" className="h-8">
             <a href={`/v1/projects/${projectId}/files/${file.id}/download`}>Download</a>
           </Button>

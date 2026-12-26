@@ -99,6 +99,16 @@ class ProjectChangeService:
             before_missing=previous is None and change.before_sha256 is not None,
         )
 
+    def text_with_hash(self, project_id: UUID, file_id: UUID, sha256: str) -> str | None:
+        """An earlier text of a file, if history saved it."""
+        change = self._changes.version_with_hash(project_id, file_id, sha256)
+        if change is None:
+            return None
+        try:
+            return self._read(change)
+        except ProjectChangeNotFoundError:
+            return None
+
     def restore(
         self,
         *,

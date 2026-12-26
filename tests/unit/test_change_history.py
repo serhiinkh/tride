@@ -143,9 +143,8 @@ def _suggest(env, file, old: str, new: str) -> SuggestedUpdate:
         project_id=env.project,
         target_file_id=file.id,
         title="Fix the date",
-        problem="Old date",
         patch=patch,
-        rationale="The contract says so.",
+        reason="The contract says so.",
         source_client_id="client-1",
         source_user_id=env.agent.user_id,
     )
@@ -536,9 +535,8 @@ def test_agent_passes_on_the_users_reason(env, call_tool) -> None:
         "suggest_update",
         file_id=str(file.id),
         title="A",
-        problem="p",
         patch=_patch("two\n", "three\n"),
-        rationale="The contract says so",
+        reason="The contract says so",
     )
     call_tool("apply_suggested_update", suggested_update_id=applied["suggested_update_id"])
 
@@ -568,8 +566,8 @@ def test_agent_sees_what_was_turned_down_before(env, call_tool) -> None:
         "suggest_update",
         file_id=str(file.id),
         title="Try again",
-        problem="p",
         patch=_patch("one\n", "two\n"),
+        reason="p",
     )
     (earlier,) = again["earlier_dismissed"]
     assert (earlier["title"], earlier["dismissal_reason"]) == ("Fix the date", "Already approved")
@@ -580,8 +578,8 @@ def test_agent_sees_what_was_turned_down_before(env, call_tool) -> None:
         "suggest_update",
         file_id=str(other.id),
         title="B",
-        problem="p",
         patch=_patch("x\n", "y\n"),
+        reason="p",
     )
     assert clean["earlier_dismissed"] == []
     listed, text = call_tool("list_suggested_updates", status="dismissed")
@@ -773,3 +771,78 @@ def test_only_the_chat_owner_can_create_its_prepared_file(env, draft) -> None:
         with pytest.raises(ChatDraftNotFoundError):
             draft.create(**wrong)
     assert env.session.query(File).count() == 0
+
+
+PLAN = "# Plan\n\nLaunch in March.\n\n## Price\n\n12 USD\n\n## Goals\n\n- teams\n- support\n"
+
+
+def _apply(env, suggestion):
+    return SuggestedUpdateService(env.session).apply(
+        project_id=env.project, suggested_update_id=suggestion.id, actor=env.alex
+    )
+
+
+def _preview(env, suggestion):
+    return SuggestedUpdateService(env.session).preview(env.project, suggestion.id)
+
+
+def _text(env, file) -> str:
+    return env.files.read_editable_text(env.project, file.id)[0]
+
+
+def test_suggestions_for_one_file_can_be_applied_one_after_another(env) -> None:
+    file = _upload(env, PLAN)
+    month = _suggest(env, file, PLAN, PLAN.replace("March", "May"))
+    price = _suggest(env, file, PLAN, PLAN.replace("12 USD", "15 USD\nper month"))
+    goals = _suggest(env, file, PLAN, PLAN.replace("- support\n", "- support\n- docs\n"))
+
+    # Longest first, so the later ones also have to move to other lines.
+    _apply(env, price)
+    preview = _preview(env, month)
+    _apply(env, month)
+    _apply(env, goals)
+
+    assert (preview.state, preview.after) == (
+        "ready",
+        PLAN.replace("12 USD", "15 USD\nper month").replace("March", "May"),
+    )
+    assert _text(env, file) == (
+        PLAN.replace("March", "May")
+        .replace("12 USD", "15 USD\nper month")
+        .replace("- support\n", "- support\n- docs\n")
+    )
+    assert [c.action for c in env.changes()[1:]] == ["suggestion_applied"] * 3
+
+
+def test_a_suggestion_is_refused_when_the_same_lines_changed(env) -> None:
+    file = _upload(env, PLAN)
+    may = _suggest(env, file, PLAN, PLAN.replace("March", "May"))
+    june = _suggest(env, file, PLAN, PLAN.replace("March", "June"))
+    _apply(env, may)
+
+    assert _preview(env, june).state == "conflict"
+    with pytest.raises(FileConflictError, match="same lines changed"):
+        _apply(env, june)
+    env.session.rollback()
+    assert _text(env, file) == PLAN.replace("March", "May")
+    assert env.session.get(SuggestedUpdate, june.id).status == "open"
+
+
+def test_a_suggestion_is_refused_when_its_version_was_not_saved(env) -> None:
+    file = _upload(env, PLAN)
+    suggestion = _suggest(env, file, PLAN, PLAN.replace("March", "May"))
+    _edit(env, file, PLAN.replace("12 USD", "15 USD"), env.alex)
+    env.session.query(ProjectChange).delete()
+    env.session.commit()
+
+    assert _preview(env, suggestion).state == "conflict"
+
+
+def test_an_edit_that_already_made_the_change_is_not_a_conflict(env) -> None:
+    file = _upload(env, PLAN)
+    suggestion = _suggest(env, file, PLAN, PLAN.replace("March", "May"))
+    _edit(env, file, PLAN.replace("March", "May"), env.alex)
+
+    preview = _preview(env, suggestion)
+    assert preview.state == "ready"
+    assert preview.before == preview.after

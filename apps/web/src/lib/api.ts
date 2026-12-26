@@ -298,15 +298,21 @@ export type SuggestedUpdate = {
   target_file_sha256: string;
   status: SuggestedUpdateStatus;
   title: string;
-  problem: string;
   patch: string | null;
-  rationale: string | null;
+  reason: string | null;
   citations: Array<Record<string, unknown>>;
   source_client_id: string | null;
   source_user_id: string | null;
   created_at: string;
   updated_at: string;
   status_changed_at: string | null;
+};
+
+/** What applying would do to the file as it is now. `conflict` means the same lines changed. */
+export type SuggestedUpdatePreview = {
+  state: "ready" | "conflict" | "invalid" | "read_only";
+  before: string | null;
+  after: string | null;
 };
 
 export type SuggestedUpdateStatusUpdate = {
@@ -739,6 +745,8 @@ export const api = {
     },
     get: (projectId: string, suggestedUpdateId: string): Promise<SuggestedUpdate> =>
       apiFetch(`/v1/projects/${projectId}/suggested-updates/${suggestedUpdateId}`),
+    preview: (projectId: string, suggestedUpdateId: string): Promise<SuggestedUpdatePreview> =>
+      apiFetch(`/v1/projects/${projectId}/suggested-updates/${suggestedUpdateId}/preview`),
     updateStatus: (
       projectId: string,
       suggestedUpdateId: string,

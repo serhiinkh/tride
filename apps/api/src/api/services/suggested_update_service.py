@@ -6,7 +6,7 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from api.dto import SuggestedUpdateDTO
+from api.dto import SuggestedUpdateDTO, SuggestedUpdatePreviewDTO
 from api.repositories import SuggestedUpdateRepository
 from api.services.file_service import (
     EditableTextDecodeError,
@@ -15,7 +15,13 @@ from api.services.file_service import (
     FileNotFoundError,
     FileService,
 )
-from api.text_patch import PatchApplyError, apply_unified_diff
+from api.services.project_change_service import ProjectChangeService
+from api.text_patch import (
+    MergeConflictError,
+    PatchApplyError,
+    apply_unified_diff,
+    merge_changes,
+)
 from engine.models import SuggestedUpdate
 from engine.repositories import FileRepository, ProjectChangeRepository
 from engine.services import Actor, ChangeRecorder, FileChange
@@ -51,9 +57,8 @@ class SuggestedUpdateService:
         project_id: UUID,
         target_file_id: UUID,
         title: str,
-        problem: str,
         patch: str,
-        rationale: str | None = None,
+        reason: str | None = None,
         citations: list[dict[str, Any]] | None = None,
         source_client_id: str | None = None,
         source_user_id: UUID | None = None,
@@ -62,9 +67,8 @@ class SuggestedUpdateService:
             project_id=project_id,
             target_file_id=target_file_id,
             title=title,
-            problem=problem,
             patch=patch,
-            rationale=rationale,
+            reason=reason,
             citations=citations,
             source_client_id=source_client_id,
             source_user_id=source_user_id,
@@ -79,9 +83,8 @@ class SuggestedUpdateService:
         project_id: UUID,
         target_file_id: UUID,
         title: str,
-        problem: str,
         patch: str,
-        rationale: str | None = None,
+        reason: str | None = None,
         citations: list[dict[str, Any]] | None = None,
         source_client_id: str | None = None,
         source_user_id: UUID | None = None,
@@ -131,9 +134,10 @@ class SuggestedUpdateService:
             target_file_sha256=file_row.sha256,
             status="open",
             title=title,
-            problem=problem,
+            # Suggestions once had a problem and a rationale. The column stays required.
+            problem=reason or "",
             patch=patch,
-            rationale=rationale,
+            rationale=reason,
             citations=citations or [],
             source_client_id=source_client_id,
             source_user_id=source_user_id,
@@ -161,21 +165,13 @@ class SuggestedUpdateService:
             project_id,
             suggested_update.target_file_id,
         )
-        if current_sha256 != suggested_update.target_file_sha256:
-            raise FileConflictError("file changed since suggested update was created")
-
-        if not suggested_update.patch:
-            raise SuggestedUpdateInvalidError("patch is required")
-        try:
-            next_content = apply_unified_diff(content, suggested_update.patch)
-        except PatchApplyError as e:
-            raise SuggestedUpdateInvalidError(f"patch did not apply cleanly: {e}") from e
+        next_content = self._updated_text(suggested_update, content, current_sha256)
 
         staged = files.stage_editable_text(
             project_id=project_id,
             file_id=suggested_update.target_file_id,
             content=next_content,
-            expected_sha256=suggested_update.target_file_sha256,
+            expected_sha256=current_sha256,
             actor=actor,
             suggestion=suggested_update,
             reason=reason,
@@ -189,6 +185,50 @@ class SuggestedUpdateService:
         files.finish_editable_text(staged)
         self._session.refresh(suggested_update)
         return SuggestedUpdateDTO.model_validate(suggested_update)
+
+    def preview(self, project_id: UUID, suggested_update_id: UUID) -> SuggestedUpdatePreviewDTO:
+        """What applying would do to the file as it is now."""
+        row = self._suggested_updates.get(project_id, suggested_update_id)
+        if row is None:
+            raise SuggestedUpdateNotFoundError(str(suggested_update_id))
+        try:
+            content, sha256 = FileService(self._session).read_editable_text(
+                project_id, row.target_file_id
+            )
+        except FileNotFoundError as e:
+            raise SuggestedUpdateNotFoundError(str(suggested_update_id)) from e
+        except (EditableTextUnsupportedError, EditableTextDecodeError):
+            return SuggestedUpdatePreviewDTO(state="read_only")
+        try:
+            after = self._updated_text(row, content, sha256)
+        except FileConflictError:
+            return SuggestedUpdatePreviewDTO(state="conflict")
+        except SuggestedUpdateInvalidError:
+            return SuggestedUpdatePreviewDTO(state="invalid")
+        return SuggestedUpdatePreviewDTO(state="ready", before=content, after=after)
+
+    def _updated_text(self, row: SuggestedUpdate, content: str, sha256: str) -> str:
+        """The current text with the suggested change. When the file changed since, the
+        change is moved onto the current version, unless the same lines changed."""
+        if not row.patch:
+            raise SuggestedUpdateInvalidError("patch is required")
+        base: str | None = content
+        if sha256 != row.target_file_sha256:
+            base = ProjectChangeService(self._session).text_with_hash(
+                row.project_id, row.target_file_id, row.target_file_sha256
+            )
+            if base is None:
+                raise FileConflictError(
+                    "the file changed since, and the version this was suggested for is not saved"
+                )
+        try:
+            return merge_changes(base, content, apply_unified_diff(base, row.patch))
+        except PatchApplyError as e:
+            raise SuggestedUpdateInvalidError(f"patch did not apply cleanly: {e}") from e
+        except MergeConflictError as e:
+            raise FileConflictError(
+                "the same lines changed after this was suggested, so it needs a new version"
+            ) from e
 
     def get(self, project_id: UUID, suggested_update_id: UUID) -> SuggestedUpdateDTO:
         row = self._suggested_updates.get(project_id, suggested_update_id)

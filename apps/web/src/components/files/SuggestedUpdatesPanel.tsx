@@ -1,75 +1,53 @@
-import { Check, ChevronDown, ChevronLeft, ChevronRight, FileText, Folder, Info, Loader2, X } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { Check, ChevronLeft, ChevronRight, Loader2, X } from "lucide-react";
+import { useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { toast } from "sonner";
 
 import { DecidedSuggestions } from "@/components/files/DecidedSuggestions";
 import { ReasonDialog } from "@/components/files/ReasonDialog";
 import { SuggestedUpdateDiff } from "@/components/files/SuggestedUpdateDiff";
-import {
-  Accordion,
-  AccordionContent,
-  AccordionItem,
-  AccordionTrigger,
-} from "@/components/ui/accordion";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
 import { useChanges } from "@/hooks/useChanges";
 import {
   useApplySuggestedUpdate,
+  useConflictingIds,
   useSetSuggestedUpdateStatus,
+  useSuggestedUpdatePreview,
   useSuggestedUpdates,
 } from "@/hooks/useSuggestedUpdates";
 import type { ProjectFile, SuggestedUpdate } from "@/lib/api";
 import { readOnlyMessage } from "@/lib/fileEditing";
+import { groupByFile, neighbourId, type SuggestionGroup } from "@/lib/suggestionGroups";
 import { cn, formatRelative } from "@/lib/utils";
 
 type Props = {
   projectId: string;
   files: ProjectFile[];
+  /** From the address. Without one, the first open suggestion is shown. */
+  selectedId: string | null;
+  onSelect: (id: string | null) => void;
 };
 
-export function SuggestedUpdatesPanel({ projectId, files }: Props) {
+export function SuggestedUpdatesPanel({ projectId, files, selectedId, onSelect }: Props) {
   const suggestedUpdates = useSuggestedUpdates(projectId, "open");
   const decided = useChanges(projectId, { decisionsOnly: true });
   const apply = useApplySuggestedUpdate(projectId);
   const setStatus = useSetSuggestedUpdateStatus(projectId);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [fileTreeOpen, setFileTreeOpen] = useState(true);
+  const [listOpen, setListOpen] = useState(true);
   const [dismissing, setDismissing] = useState<SuggestedUpdate | null>(null);
 
-  const filesById = useMemo(
-    () => new Map(files.map((file) => [file.id, file])),
-    [files],
-  );
-  const openUpdates = suggestedUpdates.data ?? [];
-  const updateTree = useMemo(
-    () => buildSuggestedUpdateTree(openUpdates, filesById),
-    [openUpdates, filesById],
-  );
-  const selectedUpdate =
-    openUpdates.find((item) => item.id === selectedId) ?? openUpdates[0] ?? null;
-  const selectedFile = selectedUpdate
-    ? filesById.get(selectedUpdate.target_file_id)
-    : undefined;
+  const openUpdates = suggestedUpdates.data;
+  const groups = useMemo(() => groupByFile(openUpdates ?? [], files), [openUpdates, files]);
+  const ordered = groups.flatMap((group) => group.items);
+  const conflicts = useConflictingIds(projectId, ordered, files);
+  const selectedUpdate = ordered.find((item) => item.id === selectedId) ?? ordered[0] ?? null;
+  const linkedIsClosed = 
+    Boolean(selectedId) && selectedUpdate?.id !== selectedId && !suggestedUpdates.isFetching;
   const isBusy = apply.isPending || setStatus.isPending;
-
-  useEffect(() => {
-    if (openUpdates.length === 0) {
-      setSelectedId(null);
-      return;
-    }
-    if (!selectedId || !openUpdates.some((item) => item.id === selectedId)) {
-      setSelectedId(openUpdates[0].id);
-    }
-  }, [openUpdates, selectedId]);
 
   if (suggestedUpdates.isLoading || decided.isLoading) {
     return <Card className="h-20 animate-pulse bg-muted/20" />;
@@ -83,13 +61,13 @@ export function SuggestedUpdatesPanel({ projectId, files }: Props) {
       </Card>
     );
   }
-  if (openUpdates.length === 0 && decided.changes.length === 0 && !decided.isError) {
-    return null;
-  }
 
   const applyUpdate = (item: SuggestedUpdate) => {
     apply.mutate(item.id, {
-      onSuccess: () => toast.success("Suggested update applied"),
+      onSuccess: () => {
+        onSelect(neighbourId(ordered, item.id));
+        toast.success("Suggested update applied");
+      },
       onError: (err) =>
         toast.error("Could not apply suggested update", {
           description: err.detail(),
@@ -103,6 +81,7 @@ export function SuggestedUpdatesPanel({ projectId, files }: Props) {
       {
         onSuccess: () => {
           setDismissing(null);
+          onSelect(neighbourId(ordered, item.id));
           toast.success("Dismissed");
         },
         onError: (err) =>
@@ -114,73 +93,61 @@ export function SuggestedUpdatesPanel({ projectId, files }: Props) {
   };
 
   return (
-    <Card className="overflow-hidden p-0">
-      <Accordion type="single" collapsible defaultValue={openUpdates.length > 0 ? "suggested-updates" : undefined}>
-        <AccordionItem value="suggested-updates" className="border-b-0">
-          <AccordionTrigger className="px-4 py-3 hover:no-underline">
-            <div className="flex min-w-0 items-center gap-3 text-left">
-              <div className="min-w-0">
-                <h2 className="text-sm font-semibold text-foreground">
-                  Suggested Updates
-                </h2>
-                <p className="text-xs text-muted-foreground">
-                  {openUpdates.length} open {openUpdates.length === 1 ? "change" : "changes"}
-                </p>
-              </div>
-            </div>
-          </AccordionTrigger>
-          <AccordionContent className="p-0">
-            <Tabs defaultValue={openUpdates.length > 0 ? "open" : "decided"}>
-              <div className="border-t px-4 py-2">
-                <TabsList>
-                  <TabsTrigger value="open">Open</TabsTrigger>
-                  <TabsTrigger value="decided">Decided</TabsTrigger>
-                </TabsList>
-              </div>
-              <TabsContent value="open" className="mt-0">
-                {openUpdates.length === 0 ? (
-                  <p className="border-t px-4 py-10 text-center text-sm text-muted-foreground">
-                    No open suggestions
-                  </p>
-                ) : (
-                <div
-                  className={cn(
-                    "grid min-w-0 border-t",
-                    fileTreeOpen
-                      ? "lg:grid-cols-[19rem_minmax(0,1fr)]"
-                      : "lg:grid-cols-[2.75rem_minmax(0,1fr)]",
-                  )}
-                >
-                  <SuggestedUpdateList
-                    tree={updateTree}
-                    open={fileTreeOpen}
-                    onOpenChange={setFileTreeOpen}
-                    selectedId={selectedUpdate?.id ?? null}
-                    onSelect={setSelectedId}
-                  />
-                  {selectedUpdate && (
-                    <SuggestedUpdateReview
-                      projectId={projectId}
-                      item={selectedUpdate}
-                      file={selectedFile}
-                      isBusy={isBusy}
-                      isApplying={
-                        apply.isPending && apply.variables === selectedUpdate.id
-                      }
-                      onApply={applyUpdate}
-                      onDismiss={setDismissing}
-                    />
-                  )}
-                </div>
-                )}
-              </TabsContent>
-              <TabsContent value="decided" className="mt-0 border-t">
-                <DecidedSuggestions projectId={projectId} decided={decided} />
-              </TabsContent>
-            </Tabs>
-          </AccordionContent>
-        </AccordionItem>
-      </Accordion>
+    <Tabs defaultValue="open" className="flex flex-col gap-3">
+      <TabsList className="self-start">
+        <TabsTrigger value="open">Open</TabsTrigger>
+        <TabsTrigger value="decided">Decided</TabsTrigger>
+      </TabsList>
+      <TabsContent value="open" className="mt-0 flex flex-col gap-3">
+        {linkedIsClosed && (
+          <p role="status" className="text-sm text-muted-foreground">
+            This suggestion is no longer open. It was applied or dismissed, or its file was deleted.
+          </p>
+        )}
+        {!selectedUpdate ? (
+          <Empty className="border py-12">
+            <EmptyHeader>
+              <EmptyTitle>No open suggestions</EmptyTitle>
+              <EmptyDescription>
+                When an agent or a chat proposes a change to a file, you review it here.
+              </EmptyDescription>
+            </EmptyHeader>
+          </Empty>
+        ) : (
+          <Card
+            className={cn(
+              "grid min-w-0 overflow-hidden p-0",
+              listOpen
+                ? "lg:grid-cols-[19rem_minmax(0,1fr)]"
+                : "lg:grid-cols-[2.75rem_minmax(0,1fr)]",
+            )}
+          >
+            <SuggestedUpdateList
+              groups={groups}
+              count={ordered.length}
+              conflicts={conflicts}
+              open={listOpen}
+              onOpenChange={setListOpen}
+              selectedId={selectedUpdate.id}
+              onSelect={onSelect}
+            />
+            <SuggestedUpdateReview
+              projectId={projectId}
+              item={selectedUpdate}
+              file={files.find((file) => file.id === selectedUpdate.target_file_id)}
+              isBusy={isBusy}
+              isApplying={apply.isPending && apply.variables === selectedUpdate.id}
+              onApply={applyUpdate}
+              onDismiss={setDismissing}
+            />
+          </Card>
+        )}
+      </TabsContent>
+      <TabsContent value="decided" className="mt-0">
+        <Card className="overflow-hidden p-0">
+          <DecidedSuggestions projectId={projectId} decided={decided} />
+        </Card>
+      </TabsContent>
       {dismissing && (
         <ReasonDialog
           title="Dismiss this suggestion?"
@@ -191,39 +158,27 @@ export function SuggestedUpdatesPanel({ projectId, files }: Props) {
           onClose={() => setDismissing(null)}
         />
       )}
-    </Card>
+    </Tabs>
   );
 }
 
 function SuggestedUpdateList({
-  tree,
+  groups,
+  count,
+  conflicts,
   open,
   onOpenChange,
   selectedId,
   onSelect,
 }: {
-  tree: SuggestedUpdateTreeFolder;
+  groups: SuggestionGroup[];
+  count: number;
+  conflicts: Set<string>;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  selectedId: string | null;
+  selectedId: string;
   onSelect: (id: string) => void;
 }) {
-  const [collapsedFolders, setCollapsedFolders] = useState<Set<string>>(
-    () => new Set(),
-  );
-
-  const toggleFolder = (folderPath: string) => {
-    setCollapsedFolders((current) => {
-      const next = new Set(current);
-      if (next.has(folderPath)) {
-        next.delete(folderPath);
-      } else {
-        next.add(folderPath);
-      }
-      return next;
-    });
-  };
-
   if (!open) {
     return (
       <aside className="flex min-w-0 items-center justify-between gap-2 border-b bg-muted/20 px-2 py-2 lg:flex-col lg:justify-start lg:border-b-0 lg:border-r">
@@ -232,13 +187,13 @@ function SuggestedUpdateList({
           variant="ghost"
           size="icon"
           className="size-8"
-          aria-label="Show files changed"
+          aria-label="Show suggestions"
           onClick={() => onOpenChange(true)}
         >
           <ChevronRight className="size-4" />
         </Button>
         <span className="text-xs font-medium text-muted-foreground lg:[writing-mode:vertical-rl]">
-          Files changed
+          {count} open
         </span>
       </aside>
     );
@@ -246,132 +201,61 @@ function SuggestedUpdateList({
 
   return (
     <aside className="min-w-0 border-b bg-muted/20 lg:border-b-0 lg:border-r">
-      <div className="flex items-center justify-between gap-2 border-b px-3 py-2">
-        <div className="min-w-0">
-          <p className="text-xs font-medium text-foreground">Files changed</p>
-          <p className="text-xs text-muted-foreground">
-            {tree.count} suggested {tree.count === 1 ? "update" : "updates"}
-          </p>
-        </div>
+      <div className="flex items-center justify-between gap-2 border-b px-4 py-2">
+        <p className="text-xs text-muted-foreground">
+          {count} open in {groups.length} {groups.length === 1 ? "file" : "files"}
+        </p>
         <Button
           type="button"
           variant="ghost"
           size="icon"
           className="size-8"
-          aria-label="Hide files changed"
+          aria-label="Hide suggestions"
           onClick={() => onOpenChange(false)}
         >
           <ChevronLeft className="size-4" />
         </Button>
       </div>
-      <div className="scrollbar-thin max-h-72 overflow-y-auto lg:max-h-[32rem]">
-        <ul
-          role="tree"
-          aria-label="File tree"
-          className="flex min-w-0 list-none flex-col py-2"
-        >
-          {tree.children.map((node) => (
-            <SuggestedUpdateTreeNode
-              key={node.id}
-              node={node}
-              level={1}
-              selectedId={selectedId}
-              collapsedFolders={collapsedFolders}
-              onToggleFolder={toggleFolder}
-              onSelect={onSelect}
-            />
-          ))}
-        </ul>
+      <div className="scrollbar-thin flex max-h-72 flex-col gap-3 overflow-y-auto py-3 lg:max-h-[calc(100dvh-15rem)]">
+        {groups.map((group) => (
+          <section key={group.fileId} aria-label={group.filename}>
+            <h3 className="break-words px-4 pb-1 text-xs text-muted-foreground">
+              {group.folder && `${group.folder}/`}
+              {group.filename}
+            </h3>
+            <ul>
+              {group.items.map((item) => (
+                <li key={item.id}>
+                  <button
+                    type="button"
+                    aria-current={item.id === selectedId ? "true" : undefined}
+                    title={item.title}
+                    onClick={() => onSelect(item.id)}
+                    className={cn(
+                      "w-full border-l-2 py-1.5 pl-3.5 pr-4 text-left text-sm transition-colors",
+                      item.id === selectedId
+                        ? "border-primary bg-background font-medium"
+                        : "border-transparent hover:bg-background/70",
+                    )}
+                  >
+                    <span className="line-clamp-2 break-words">{item.title}</span>
+                    {conflicts.has(item.id) && <ConflictBadge className="mt-1" />}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
       </div>
     </aside>
   );
 }
 
-function SuggestedUpdateTreeNode({
-  node,
-  level,
-  selectedId,
-  collapsedFolders,
-  onToggleFolder,
-  onSelect,
-}: {
-  node: SuggestedUpdateTreeNode;
-  level: number;
-  selectedId: string | null;
-  collapsedFolders: Set<string>;
-  onToggleFolder: (path: string) => void;
-  onSelect: (id: string) => void;
-}) {
-  const paddingLeft = `${Math.max(0.5, level * 0.75)}rem`;
-
-  if (node.type === "folder") {
-    const collapsed = collapsedFolders.has(node.path);
-
-    return (
-      <li role="none" className="min-w-0">
-        <button
-          type="button"
-          role="treeitem"
-          aria-expanded={!collapsed}
-          aria-level={level}
-          className="flex h-8 w-full min-w-0 items-center gap-1.5 text-left text-sm text-muted-foreground hover:bg-background/70 hover:text-foreground"
-          style={{ paddingLeft }}
-          onClick={() => onToggleFolder(node.path)}
-        >
-          {collapsed ? (
-            <ChevronRight className="size-3.5 shrink-0" />
-          ) : (
-            <ChevronDown className="size-3.5 shrink-0" />
-          )}
-          <Folder className="size-3.5 shrink-0" />
-          <span className="truncate">{node.name}</span>
-        </button>
-        {!collapsed && (
-          <ul
-            role="group"
-            aria-label={node.name}
-            className="m-0 flex min-w-0 list-none flex-col p-0"
-          >
-            {node.children.map((child) => (
-              <SuggestedUpdateTreeNode
-                key={child.id}
-                node={child}
-                level={level + 1}
-                selectedId={selectedId}
-                collapsedFolders={collapsedFolders}
-                onToggleFolder={onToggleFolder}
-                onSelect={onSelect}
-              />
-            ))}
-          </ul>
-        )}
-      </li>
-    );
-  }
-
-  const selected = node.item.id === selectedId;
-
+function ConflictBadge({ className }: { className?: string }) {
   return (
-    <li role="none" className="min-w-0">
-      <button
-        type="button"
-        role="treeitem"
-        aria-level={level}
-        aria-selected={selected}
-        title={node.fullPath}
-        onClick={() => onSelect(node.item.id)}
-        className={cn(
-          "flex h-8 w-full min-w-0 items-center gap-1.5 border-l-2 pr-3 text-left text-sm transition-colors",
-          selected
-            ? "border-primary bg-background text-foreground"
-            : "border-transparent text-muted-foreground hover:bg-background/70 hover:text-foreground",
-        )}
-        style={{ paddingLeft }}
-      >
-        <FileText className="size-3.5 shrink-0" />
-        <span className="truncate">{node.name}</span>
-      </button>
-    </li>
+    <Badge variant="warning" className={className}>
+      Conflict
+    </Badge>
   );
 }
 
@@ -393,28 +277,28 @@ function SuggestedUpdateReview({
   onDismiss: (item: SuggestedUpdate) => void;
 }) {
   const readOnly = readOnlyMessage(file);
-  const canApply = Boolean(item.patch) && !readOnly;
+  const preview = useSuggestedUpdatePreview(projectId, item);
+  const canApply = !readOnly && preview.data?.state === "ready";
 
   return (
     <section className="flex min-w-0 flex-col">
       <div className="flex flex-col gap-3 border-b px-4 py-3 xl:flex-row xl:items-start xl:justify-between">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <h3 className="text-sm font-semibold">{item.title}</h3>
-            <Badge variant="outline">Open</Badge>
+            <h2 className="break-words text-sm font-semibold">{item.title}</h2>
+            {preview.data?.state === "conflict" && <ConflictBadge />}
           </div>
-          <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-            <span className="inline-flex min-w-0 items-center gap-1">
-              <FileText className="size-3.5 shrink-0" />
-              <span className="truncate">
-                {file?.filename ?? item.target_file_id}
-              </span>
-            </span>
-            <span aria-hidden="true">·</span>
-            <span>{formatRelative(item.created_at)}</span>
-            <span aria-hidden="true">·</span>
-            <ReasonForUpdate item={item} />
-          </div>
+          <p className="mt-1 text-xs text-muted-foreground">
+            <Link
+              to={`/projects/${projectId}/files/${item.target_file_id}`}
+              className="break-all font-medium text-foreground underline underline-offset-4"
+            >
+              {file?.filename ?? "Open file"}
+            </Link>
+            {" · "}
+            {formatRelative(item.created_at)}
+          </p>
+          {item.reason && <p className="mt-2 max-w-prose break-words text-sm">{item.reason}</p>}
           {readOnly && <p className="mt-2 text-xs text-muted-foreground">{readOnly}</p>}
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
@@ -448,141 +332,4 @@ function SuggestedUpdateReview({
       <SuggestedUpdateDiff projectId={projectId} item={item} filename={file?.filename} />
     </section>
   );
-}
-
-function ReasonForUpdate({ item }: { item: SuggestedUpdate }) {
-  return (
-    <TooltipProvider delayDuration={150}>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <button
-            type="button"
-            className="inline-flex items-center gap-1 text-xs font-medium text-foreground underline-offset-4 hover:underline"
-          >
-            <Info className="size-3.5" />
-            Reason for update
-          </button>
-        </TooltipTrigger>
-        <TooltipContent
-          side="bottom"
-          align="start"
-          className="max-w-[min(28rem,calc(100vw-2rem))] p-3"
-        >
-          <div className="flex flex-col gap-2">
-            <div>
-              <p className="font-medium text-popover-foreground">Problem</p>
-              <p className="mt-1 leading-relaxed text-muted-foreground">
-                {item.problem}
-              </p>
-            </div>
-            {item.rationale && (
-              <div>
-                <p className="font-medium text-popover-foreground">Rationale</p>
-                <p className="mt-1 leading-relaxed text-muted-foreground">
-                  {item.rationale}
-                </p>
-              </div>
-            )}
-          </div>
-        </TooltipContent>
-      </Tooltip>
-    </TooltipProvider>
-  );
-}
-
-type SuggestedUpdateTreeFile = {
-  type: "file";
-  id: string;
-  name: string;
-  fullPath: string;
-  item: SuggestedUpdate;
-  file: ProjectFile | undefined;
-};
-
-type SuggestedUpdateTreeFolder = {
-  type: "folder";
-  id: string;
-  name: string;
-  path: string;
-  count: number;
-  children: SuggestedUpdateTreeNode[];
-};
-
-type SuggestedUpdateTreeNode = SuggestedUpdateTreeFolder | SuggestedUpdateTreeFile;
-
-function buildSuggestedUpdateTree(
-  updates: SuggestedUpdate[],
-  filesById: Map<string, ProjectFile>,
-) {
-  const root: SuggestedUpdateTreeFolder = {
-    type: "folder",
-    id: "root",
-    name: "root",
-    path: "",
-    count: updates.length,
-    children: [],
-  };
-
-  for (const item of updates) {
-    const file = filesById.get(item.target_file_id);
-    const folderPath = file?.folder_display_path || file?.folder_path || "/";
-    const folderSegments = folderPath
-      .split("/")
-      .map((segment) => segment.trim())
-      .filter(Boolean);
-    const filename = file?.filename ?? item.target_file_id;
-    const fullPath =
-      folderSegments.length > 0
-        ? `${folderSegments.join("/")}/${filename}`
-        : filename;
-
-    let current = root;
-    for (const segment of folderSegments) {
-      const path = current.path ? `${current.path}/${segment}` : segment;
-      let folder = current.children.find(
-        (child): child is SuggestedUpdateTreeFolder =>
-          child.type === "folder" && child.path === path,
-      );
-      if (!folder) {
-        folder = {
-          type: "folder",
-          id: `folder:${path}`,
-          name: segment,
-          path,
-          count: 0,
-          children: [],
-        };
-        current.children.push(folder);
-      }
-      folder.count += 1;
-      current = folder;
-    }
-
-    current.children.push({
-      type: "file",
-      id: `file:${item.id}`,
-      name: filename,
-      fullPath,
-      item,
-      file,
-    });
-  }
-
-  sortSuggestedUpdateTree(root);
-  return root;
-}
-
-function sortSuggestedUpdateTree(folder: SuggestedUpdateTreeFolder) {
-  folder.children.sort((left, right) => {
-    if (left.type !== right.type) {
-      return left.type === "folder" ? -1 : 1;
-    }
-    return left.name.localeCompare(right.name);
-  });
-
-  for (const child of folder.children) {
-    if (child.type === "folder") {
-      sortSuggestedUpdateTree(child);
-    }
-  }
 }

@@ -78,8 +78,7 @@ def test_knowledge_review_creates_suggested_update_for_stale_google_drive_doc() 
     # removed half of the diff.
     assert "Google Drive commonly contains project specs and roadmaps." not in removed_lines
     assert "Knowledge Review Note" not in added_lines
-    assert created["problem"] == "PLAN.md may have stale knowledge."
-    assert created["rationale"].startswith(
+    assert created["reason"].startswith(
         "Knowledge review found that Google Drive connector was already implemented."
     )
     assert created["citations"][0]["matched_terms"] == ["connector", "drive", "google"]
@@ -158,9 +157,8 @@ class FakeSuggestedUpdateService:
             target_file_sha256="a" * 64,
             status="open",
             title=kwargs["title"],
-            problem=kwargs["problem"],
             patch=kwargs.get("patch"),
-            rationale=kwargs["rationale"],
+            reason=kwargs["reason"],
             citations=kwargs["citations"],
             source_client_id=kwargs["source_client_id"],
             source_user_id=kwargs["source_user_id"],

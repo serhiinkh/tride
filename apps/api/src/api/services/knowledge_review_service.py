@@ -147,9 +147,8 @@ class KnowledgeReviewService:
                     project_id=project_id,
                     target_file_id=file.id,
                     title=f"Review stale knowledge in {file.filename}",
-                    problem=review.problem,
                     patch=patch,
-                    rationale=review.rationale,
+                    reason=review.reason,
                     citations=[
                         {
                             "kind": "knowledge_review",
@@ -221,16 +220,14 @@ class KnowledgeReviewService:
         if rewritten_content == content:
             return None
 
-        problem = f"{file.filename} may have stale knowledge."
-        rationale = _review_rationale(
+        reason = _review_rationale(
             change_summary=change_summary,
             changed_markers=changed_markers,
         )
         return _FileReview(
-            problem=problem,
             original_content=content,
             suggested_content=rewritten_content,
-            rationale=rationale,
+            reason=reason,
             matched_terms=matched_terms,
             stale_markers=changed_markers or stale_markers,
         )
@@ -238,10 +235,9 @@ class KnowledgeReviewService:
 
 @dataclass(frozen=True)
 class _FileReview:
-    problem: str
     original_content: str
     suggested_content: str
-    rationale: str
+    reason: str
     matched_terms: set[str]
     stale_markers: set[str]
 

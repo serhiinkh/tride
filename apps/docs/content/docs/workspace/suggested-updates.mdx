@@ -19,14 +19,26 @@ suggest updating files that still list Google Drive as future connector work.
 
 ## Review a Suggested Update
 
-Open the suggested updates panel in the project. The UI shows:
+Open **Suggestions** in the project menu. The number beside it shows how many are
+waiting. A file with open suggestions also links to them from **Context** and from its
+own page. The Suggestions page shows:
 
-- A file tree of affected files.
-- A diff preview for the selected file.
-- The reason for the update.
+- The open suggestions, grouped by file.
+- The reason for the selected one, and a link to its file.
+- A comparison with the file as it is now.
 - Actions to apply or dismiss.
 
 For text and Markdown files, applying the update writes a new file version and queues re-ingestion. For non-editable formats, use the suggestion as review material and update the original source manually.
+
+## Several Suggestions for One File
+
+You can apply them one after another, in any order. When the file has changed since a
+suggestion was made, Tride moves the suggested change onto the current version. The
+comparison always shows the result before you apply it.
+
+If the same lines changed, Tride cannot tell which text is right. The suggestion is
+marked **Conflict** and cannot be applied. Ask the agent or chat for a new version, edit the file yourself, or dismiss
+the suggestion.
 
 ## Apply or Dismiss
 

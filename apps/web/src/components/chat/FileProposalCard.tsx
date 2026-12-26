@@ -12,12 +12,13 @@ import {
   useApplySuggestedUpdate,
   useSetSuggestedUpdateStatus,
   useSuggestedUpdate,
+  useSuggestedUpdatePreview,
 } from "@/hooks/useSuggestedUpdates";
 import type { SuggestedUpdateRef } from "@/lib/api";
 import { readOnlyMessage } from "@/lib/fileEditing";
 
 /** A file change the chat prepared or looked up. The file changes only when the person applies it
- *  here or in Suggested Updates, and both show the same state. */
+ *  here or on the Suggestions page, and both show the same state. */
 export function FileProposalCard({
   projectId,
   proposal,
@@ -37,6 +38,9 @@ export function FileProposalCard({
   const item = update.data;
   const file = useFile(projectId, item?.status === "open" ? proposal.file_id : undefined);
   const readOnly = item?.status === "open" ? readOnlyMessage(file.data) : null;
+  const preview = useSuggestedUpdatePreview(projectId, showDiff ? item : undefined);
+  const cannotApply =
+    Boolean(readOnly) || preview.data?.state === "conflict" || preview.data?.state === "invalid";
   const isBusy = apply.isPending || setStatus.isPending;
   const isGone = update.error?.status === 404;
   const state = isGone
@@ -55,7 +59,7 @@ export function FileProposalCard({
         toast.error("Could not apply the change", {
           description:
             error.status === 409
-              ? "The file changed after this was prepared. Ask again to get a new version."
+              ? "The same lines changed after this was prepared. Ask again to get a new version."
               : error.detail(),
         });
       },
@@ -113,7 +117,7 @@ export function FileProposalCard({
             <Button size="sm" variant="outline" disabled={!item || isBusy} onClick={() => setDismissing(true)}>
               Dismiss
             </Button>
-            <Button size="sm" disabled={!item || isBusy || Boolean(readOnly)} onClick={onApply}>
+            <Button size="sm" disabled={!item || isBusy || cannotApply} onClick={onApply}>
               {apply.isPending && <Loader2 data-icon="inline-start" className="animate-spin" />}
               Apply
             </Button>

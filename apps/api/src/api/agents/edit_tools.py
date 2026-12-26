@@ -223,10 +223,9 @@ def tool_propose_edit(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
                 project_id=ctx.project_id,
                 target_file_id=file.id,
                 title=title[:MAX_TITLE_CHARS],
-                # Chats are private and suggestions are not. Never copy the question.
-                problem="Requested in chat.",
                 patch=patch,
-                rationale=str(args.get("reason") or "").strip() or None,
+                # Chats are private and suggestions are not. Never copy the question.
+                reason=str(args.get("reason") or "").strip() or None,
                 source_client_id=CHAT_CLIENT_ID,
                 source_user_id=ctx.user_id,
             )
@@ -297,9 +296,8 @@ def tool_list_suggested_updates(ctx: ToolContext, args: dict[str, Any]) -> dict[
             file_id = UUID(str(args["file_id"]))
         except ValueError:
             return {"error": "file_id must be a UUID from search or list_files"}
-    rows = SuggestedUpdateService(ctx.session).list(
-        ctx.project_id, status=stored_status, target_file_id=file_id
-    )
+    service = SuggestedUpdateService(ctx.session)
+    rows = service.list(ctx.project_id, status=stored_status, target_file_id=file_id)
     shown = rows[:MAX_SUGGESTIONS]
     files = {
         file.id: file
@@ -326,12 +324,17 @@ def tool_list_suggested_updates(ctx: ToolContext, args: dict[str, Any]) -> dict[
             "lines_removed": removed,
             "patch": _clip(patch, patch_chars),
         }
-        if reason := row.rationale or row.problem:
-            item["reason"] = _clip(reason, MAX_LISTED_TEXT_CHARS)
+        if row.reason:
+            item["reason"] = _clip(row.reason, MAX_LISTED_TEXT_CHARS)
         if row.dismissal_reason:
             item["dismissal_reason"] = _clip(row.dismissal_reason, MAX_LISTED_TEXT_CHARS)
-        if row.status == "open" and row.target_file_sha256 != file.sha256:
-            item["outdated"] = "The file changed since. This can no longer be applied."
+        # A change elsewhere in the file does not matter. Only then is a check needed.
+        if (
+            row.status == "open"
+            and row.target_file_sha256 != file.sha256
+            and service.preview(ctx.project_id, row.id).state == "conflict"
+        ):
+            item["outdated"] = "The same lines changed since. This can no longer be applied."
         suggestions.append(item)
     return {"status": status, "total": len(rows), "suggested_updates": suggestions}
 

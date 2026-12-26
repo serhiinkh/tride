@@ -6,7 +6,7 @@ from api.dto.project_change import (
     ProjectChangePageDTO,
     ProjectChangesSinceDTO,
 )
-from api.dto.suggested_update import SuggestedUpdateDTO
+from api.dto.suggested_update import SuggestedUpdateDTO, SuggestedUpdatePreviewDTO
 from api.dto.store_file import StoreFileDTO
 
 __all__ = [
@@ -18,5 +18,6 @@ __all__ = [
     "ProjectChangePageDTO",
     "ProjectChangesSinceDTO",
     "SuggestedUpdateDTO",
+    "SuggestedUpdatePreviewDTO",
     "StoreFileDTO",
 ]

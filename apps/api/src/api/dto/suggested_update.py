@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
@@ -14,9 +14,8 @@ class SuggestedUpdateDTO(BaseModel):
     target_file_sha256: str
     status: str
     title: str
-    problem: str
     patch: str | None = None
-    rationale: str | None = None
+    reason: str | None = None
     citations: list[dict[str, Any]]
     source_client_id: str | None = None
     source_user_id: UUID | None = None
@@ -25,3 +24,12 @@ class SuggestedUpdateDTO(BaseModel):
     status_changed_at: datetime | None = None
     # Why it was dismissed, if a reason was given. Set only when listing.
     dismissal_reason: str | None = None
+
+
+class SuggestedUpdatePreviewDTO(BaseModel):
+    """`conflict` means the same lines changed since. `invalid` means the patch is broken."""
+
+    state: Literal["ready", "conflict", "invalid", "read_only"]
+    # Set only when ready.
+    before: str | None = None
+    after: str | None = None

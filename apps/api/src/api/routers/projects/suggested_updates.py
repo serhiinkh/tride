@@ -10,6 +10,7 @@ from api.schemas import (
     SuggestedUpdateStatus,
     SuggestedUpdateCreate,
     SuggestedUpdateOut,
+    SuggestedUpdatePreviewOut,
     SuggestedUpdateStatusUpdate,
 )
 from api.services import (
@@ -41,9 +42,8 @@ def create_suggested_update(
             project_id=member.project_id,
             target_file_id=body.target_file_id,
             title=body.title,
-            problem=body.problem,
             patch=body.patch,
-            rationale=body.rationale,
+            reason=body.reason,
             citations=body.citations,
             source_user_id=member.user.id,
         )
@@ -78,6 +78,21 @@ def get_suggested_update(
     except SuggestedUpdateNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "suggested update not found")
     return _to_out(dto)
+
+
+@router.get("/{suggested_update_id}/preview", response_model=SuggestedUpdatePreviewOut)
+def preview_suggested_update(
+    suggested_update_id: UUID,
+    member: MemberContext = Depends(require_project_member()),
+    suggested_updates: SuggestedUpdateService = Depends(get_suggested_update_service),
+) -> SuggestedUpdatePreviewOut:
+    try:
+        preview = suggested_updates.preview(member.project_id, suggested_update_id)
+    except SuggestedUpdateNotFoundError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "suggested update not found")
+    return SuggestedUpdatePreviewOut(
+        state=preview.state, before=preview.before, after=preview.after
+    )
 
 
 @router.patch("/{suggested_update_id}", response_model=SuggestedUpdateOut)
@@ -142,9 +157,8 @@ def _to_out(dto) -> SuggestedUpdateOut:
         target_file_sha256=dto.target_file_sha256,
         status=dto.status,
         title=dto.title,
-        problem=dto.problem,
         patch=dto.patch,
-        rationale=dto.rationale,
+        reason=dto.reason,
         citations=dto.citations,
         source_client_id=dto.source_client_id,
         source_user_id=dto.source_user_id,
