@@ -35,6 +35,24 @@ export function groupByFile(
   );
 }
 
+/** The new text of a change, without diff marks. Parts from different places are
+ *  separated by an empty line. */
+export function suggestedText(patch: string | null): string {
+  const parts: string[][] = [];
+  let part: string[] | null = null;
+  let inHunk = false;
+  for (const line of (patch ?? "").split("\n")) {
+    if (line.startsWith("@@")) inHunk = true;
+    if (inHunk && line.startsWith("+")) {
+      if (!part) parts.push((part = []));
+      part.push(line.slice(1));
+    } else if (!line.startsWith("-") && !line.startsWith("\\")) {
+      part = null;
+    }
+  }
+  return parts.map((lines) => lines.join("\n")).join("\n\n");
+}
+
 /** What to show after this one was decided: the next in the list, else the one before. */
 export function neighbourId(ordered: SuggestedUpdate[], decidedId: string): string | null {
   const index = ordered.findIndex((item) => item.id === decidedId);

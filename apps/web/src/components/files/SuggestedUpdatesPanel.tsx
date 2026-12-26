@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { DecidedSuggestions } from "@/components/files/DecidedSuggestions";
 import { ReasonDialog } from "@/components/files/ReasonDialog";
 import { SuggestedUpdateDiff } from "@/components/files/SuggestedUpdateDiff";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
@@ -13,6 +14,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useChanges } from "@/hooks/useChanges";
 import {
   useApplySuggestedUpdate,
+  useConflictingIds,
   useSetSuggestedUpdateStatus,
   useSuggestedUpdatePreview,
   useSuggestedUpdates,
@@ -41,6 +43,7 @@ export function SuggestedUpdatesPanel({ projectId, files, selectedId, onSelect }
   const openUpdates = suggestedUpdates.data;
   const groups = useMemo(() => groupByFile(openUpdates ?? [], files), [openUpdates, files]);
   const ordered = groups.flatMap((group) => group.items);
+  const conflicts = useConflictingIds(projectId, ordered, files);
   const selectedUpdate = ordered.find((item) => item.id === selectedId) ?? ordered[0] ?? null;
   const linkedIsClosed = 
     Boolean(selectedId) && selectedUpdate?.id !== selectedId && !suggestedUpdates.isFetching;
@@ -122,6 +125,7 @@ export function SuggestedUpdatesPanel({ projectId, files, selectedId, onSelect }
             <SuggestedUpdateList
               groups={groups}
               count={ordered.length}
+              conflicts={conflicts}
               open={listOpen}
               onOpenChange={setListOpen}
               selectedId={selectedUpdate.id}
@@ -161,6 +165,7 @@ export function SuggestedUpdatesPanel({ projectId, files, selectedId, onSelect }
 function SuggestedUpdateList({
   groups,
   count,
+  conflicts,
   open,
   onOpenChange,
   selectedId,
@@ -168,6 +173,7 @@ function SuggestedUpdateList({
 }: {
   groups: SuggestionGroup[];
   count: number;
+  conflicts: Set<string>;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   selectedId: string;
@@ -233,6 +239,7 @@ function SuggestedUpdateList({
                     )}
                   >
                     <span className="line-clamp-2 break-words">{item.title}</span>
+                    {conflicts.has(item.id) && <ConflictBadge className="mt-1" />}
                   </button>
                 </li>
               ))}
@@ -241,6 +248,14 @@ function SuggestedUpdateList({
         ))}
       </div>
     </aside>
+  );
+}
+
+function ConflictBadge({ className }: { className?: string }) {
+  return (
+    <Badge variant="warning" className={className}>
+      Conflict
+    </Badge>
   );
 }
 
@@ -269,7 +284,10 @@ function SuggestedUpdateReview({
     <section className="flex min-w-0 flex-col">
       <div className="flex flex-col gap-3 border-b px-4 py-3 xl:flex-row xl:items-start xl:justify-between">
         <div className="min-w-0">
-          <h2 className="break-words text-sm font-semibold">{item.title}</h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="break-words text-sm font-semibold">{item.title}</h2>
+            {preview.data?.state === "conflict" && <ConflictBadge />}
+          </div>
           <p className="mt-1 text-xs text-muted-foreground">
             <Link
               to={`/projects/${projectId}/files/${item.target_file_id}`}

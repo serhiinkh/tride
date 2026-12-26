@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { decision, decisionReason } from "../src/lib/changes.ts";
-import { groupByFile, neighbourId } from "../src/lib/suggestionGroups.ts";
+import { groupByFile, neighbourId, suggestedText } from "../src/lib/suggestionGroups.ts";
 
 const item = (id, target_file_id, created_at) => ({ id, target_file_id, created_at });
 const files = [
@@ -36,4 +36,12 @@ test("a decision never borrows the suggestion's reason for a dismissal", () => {
   assert.deepEqual([decision(applied), decisionReason(applied)], ["Applied", "New quote"]);
   assert.deepEqual([decision(dismissed), decisionReason(dismissed)], ["Dismissed", null]);
   assert.equal(decisionReason({ ...applied, reason: "Agreed" }), "Agreed");
+});
+
+test("the suggested text has no diff marks or removed lines", () => {
+  const patch =
+    "--- a/x\n+++ b/x\n@@ -1,3 +1,4 @@\n # Plan\n-March\n+May\n+2027\n end\n@@ -9 +10 @@\n-a\n+b\n\\ No newline at end of file\n";
+  assert.equal(suggestedText(patch), "May\n2027\n\nb");
+  assert.equal(suggestedText("@@ -1 +0,0 @@\n-gone\n"), "");
+  assert.equal(suggestedText(null), "");
 });

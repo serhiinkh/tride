@@ -3,11 +3,10 @@ import { Loader2 } from "lucide-react";
 import { TextDiff } from "@/components/files/TextDiff";
 import { useSuggestedUpdatePreview } from "@/hooks/useSuggestedUpdates";
 import type { SuggestedUpdate, SuggestedUpdatePreview } from "@/lib/api";
+import { suggestedText } from "@/lib/suggestionGroups";
 import { cn } from "@/lib/utils";
 
-const NOTES: Record<Exclude<SuggestedUpdatePreview["state"], "ready">, string> = {
-  conflict:
-    "The same lines changed after this was suggested, so it cannot be applied. Ask for a new version, or dismiss it. This is what was suggested.",
+const NOTES: Record<Exclude<SuggestedUpdatePreview["state"], "ready" | "conflict">, string> = {
   invalid: "This change could not be read. This is what was sent.",
   read_only: "This is what was suggested.",
 };
@@ -62,6 +61,25 @@ export function SuggestedUpdateDiff({
   }
 
   const state = preview.data?.state;
+  if (state === "conflict") {
+    const text = suggestedText(item.patch);
+    return (
+      <div className="flex min-w-0 flex-col gap-3 p-4 text-sm" aria-label={filename}>
+        <p>
+          Someone changed the same lines after this was suggested. Ask your agent or chat for a
+          new version, edit the file yourself, or dismiss the suggestion.
+        </p>
+        {text && (
+          <div>
+            <p className="mb-1 text-xs text-muted-foreground">Suggested text</p>
+            <pre className="scrollbar-thin max-h-72 overflow-y-auto whitespace-pre-wrap break-words rounded-md border bg-muted/20 p-3 text-xs leading-relaxed">
+              {text}
+            </pre>
+          </div>
+        )}
+      </div>
+    );
+  }
   return (
     <div className="min-w-0 flex-1 overflow-hidden" aria-label={filename}>
       <p className="border-b bg-muted/30 px-4 py-2 text-xs text-muted-foreground">

@@ -1,8 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
   api,
   type ApiError,
+  type ProjectFile,
   type SuggestedUpdate,
   type SuggestedUpdatePreview,
   type SuggestedUpdateStatus,
@@ -44,10 +45,36 @@ export function useSuggestedUpdate(projectId: string, suggestedUpdateId: string)
 /** Reloads after every decision, because applying one suggestion changes the file. */
 export function useSuggestedUpdatePreview(projectId: string, item: SuggestedUpdate | undefined) {
   return useQuery<SuggestedUpdatePreview, ApiError>({
-    queryKey: [...suggestedUpdatesAllKey(projectId), "preview", item?.id],
-    queryFn: () => api.suggestedUpdates.preview(projectId, item!.id),
+    ...previewQuery(projectId, item?.id ?? ""),
     enabled: item?.status === "open",
   });
+}
+
+/** Which open suggestions can no longer be applied. Only those whose file changed since
+ *  are checked, because the others cannot be in conflict. */
+export function useConflictingIds(
+  projectId: string,
+  items: SuggestedUpdate[],
+  files: Pick<ProjectFile, "id" | "sha256">[],
+): Set<string> {
+  const hashes = new Map(files.map((file) => [file.id, file.sha256]));
+  const changed = items.filter((item) => {
+    const hash = hashes.get(item.target_file_id);
+    return hash !== undefined && hash !== item.target_file_sha256;
+  });
+  const previews = useQueries({
+    queries: changed.map((item) => previewQuery(projectId, item.id)),
+  });
+  return new Set(
+    changed.filter((_, index) => previews[index]?.data?.state === "conflict").map(({ id }) => id),
+  );
+}
+
+function previewQuery(projectId: string, suggestedUpdateId: string) {
+  return {
+    queryKey: [...suggestedUpdatesAllKey(projectId), "preview", suggestedUpdateId],
+    queryFn: () => api.suggestedUpdates.preview(projectId, suggestedUpdateId),
+  };
 }
 
 export function useApplySuggestedUpdate(projectId: string) {
