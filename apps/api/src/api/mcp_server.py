@@ -32,6 +32,7 @@ from api.services import (
     FileNotFoundError,
     FileOrigin,
     FileService,
+    FileTextPart,
     FileTextService,
     FileTextUnavailableError,
     FileTooLargeError,
@@ -238,10 +239,10 @@ def create_mcp_app() -> Starlette:
 
         Use it when you need a whole document, for example to list or compare everything
         in it. For a single fact, `search`, `grep` and `context` return less text. A long
-        file comes in parts: while the reply has `next_offset`, more text follows. Pass it
-        as `offset` to read on. `text_from` is `original` for Markdown and text files.
-        `extracted` means Tride took the text out of the file, so layout and pictures are
-        missing. Drive files are as of their last sync.
+        file comes in parts. The first line of the reply says which part it is and the
+        `offset` to read on with. Markdown and text files are returned as they are. For
+        other files it is the text Tride extracted, so layout and pictures are missing.
+        Drive files are as of their last sync.
         """
         project_id = _current_project_id()
         requested_file_id = _parse_uuid(file_id, "file_id")
@@ -257,17 +258,10 @@ def create_mcp_app() -> Starlette:
             raise ToolError("file not found for authorized project") from e
         except FileTextUnavailableError as e:
             raise ToolError(str(e)) from e
-        result = {
-            "file_id": file_id,
-            **_normalise_origin(origin),
-            "text_from": "extracted" if part.extracted else "original",
-            "content": part.content,
-            "offset": part.offset,
-            "total_chars": part.total_chars,
-            **({} if part.next_offset is None else {"next_offset": part.next_offset}),
-        }
-        result["summary"] = _format_file_part(result)
-        return _tool_result(result)
+        # Only as text. Some clients pass on both text and structured content, so a second
+        # copy costs the agent twice the tokens and can exceed the client's limit.
+        text = _format_file_part(_normalise_origin(origin), part)
+        return CallToolResult(content=[TextContent(type="text", text=text)])
 
     @mcp.tool(name="snapshot")
     async def snapshot() -> CallToolResult:
@@ -1214,12 +1208,13 @@ def _format_origin(item: JsonObject) -> str:
     return f"{folder}/{item['filename']} ({item.get('source')})"
 
 
-def _format_file_part(part: JsonObject) -> str:
-    end = part["offset"] + len(part["content"])
-    more = f" Read on with offset={end}." if "next_offset" in part else " This is the end."
+def _format_file_part(origin: JsonObject, part: FileTextPart) -> str:
+    end = part.offset + len(part.content)
+    kind = "extracted text" if part.extracted else "original text"
+    more = "This is the end." if part.next_offset is None else f"Read on with offset={end}."
     return (
-        f"{_format_origin(part)} characters {part['offset']} to {end} of "
-        f"{part['total_chars']}.{more}\n\n{part['content']}"
+        f"{_format_origin(origin)} {kind}, characters {part.offset} to {end} of "
+        f"{part.total_chars}. {more}\n\n{part.content}"
     )
 
 
