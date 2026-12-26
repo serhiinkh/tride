@@ -50,6 +50,9 @@ class Settings(BaseSettings):
     # Needs the Gemini Developer API with an API key and no gateway. Other
     # setups, and "off", research every message.
     chat_decision_model: str = "gemini-decision-2"
+    # How much Gemini thinks before it writes a normal chat answer. Thinking is billed as
+    # output. Empty uses the model's default. Thinking mode ignores this.
+    chat_thinking_level: Literal["", "low", "medium", "high"] = ""
     vertex_ai_project: str = ""
     vertex_ai_location: str = "us-central1"
 
