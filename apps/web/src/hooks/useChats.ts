@@ -246,6 +246,7 @@ export function useStreamMessage(projectId: string, chatId: string) {
     abortRef.current = controller;
     let wasStopped = false;
     let accepted = false;
+    let answer: ChatMessage | undefined;
 
     try {
       for await (const ev of api.chats.streamMessage(
@@ -342,6 +343,7 @@ export function useStreamMessage(projectId: string, chatId: string) {
           // we still reset on it in case a future code path needs it.
           setStreamingChunks([]);
         } else if (ev.event === "assistant") {
+          answer = ev.data;
           wasStopped = ev.data.status === "stopped";
           appendMessage(qc, projectId, targetChatId, ev.data);
           if (ev.data.tool_events?.some((event) => event.result?.proposal)) {
@@ -352,6 +354,14 @@ export function useStreamMessage(projectId: string, chatId: string) {
         }
       }
       qc.invalidateQueries({ queryKey: chatKey(projectId, targetChatId) });
+      if (answer?.citations?.length && !wasStopped) {
+        // Not awaited: the next question can be sent right away. Without a result the
+        // answer simply stays as it is.
+        void api.chats
+          .checkCitations(projectId, targetChatId, answer.id)
+          .then(() => qc.invalidateQueries({ queryKey: chatKey(projectId, targetChatId) }))
+          .catch(() => undefined);
+      }
       return !wasStopped;
     } catch {
       if (abortRef.current !== controller || controller.signal.aborted) return false;

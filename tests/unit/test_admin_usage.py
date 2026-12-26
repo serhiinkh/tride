@@ -365,3 +365,4 @@ def test_loop_research_counts_as_answer_planning():
 
     assert _activity("chat.orchestrate") == "answer_planning"
     assert _activity("chat.plan") == "answer_planning"
+    assert _activity("chat.check_citations") == "citation_checks"

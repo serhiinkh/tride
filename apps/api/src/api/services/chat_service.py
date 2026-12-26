@@ -24,11 +24,13 @@ from sqlalchemy.orm import Session
 from engine.dto import ChatDTO, ChatMessageDTO, CitationDTO, ToolEventDTO
 from engine.models import Chat, ChatMessage
 from engine.providers.cancellation import cancellation_scope
+from api.agents.citation_check import check_citations
 from api.agents.types import InterruptedAnswer
 from api.repositories.chat_stop_repository import ChatStopRepository
 from api.services.chat_cancellation import ChatCancellation
 from api.services.file_service import FileService
 from engine.providers.base import LlmMessage
+from engine.providers.decisions import get_decision_provider
 from engine.repositories import ChatMessageRepository, ChatRepository
 from engine.services import Actor
 
@@ -145,6 +147,44 @@ class ChatService:
         self._load_owned(project_id, chat_id, requester_user_id)
         ChatStopRepository(self._session).request(chat_id, request_id)
         self._session.commit()
+
+    def check_citations(
+        self, *, project_id: UUID, chat_id: UUID, requester_user_id: UUID, message_id: UUID
+    ) -> ChatMessageDTO:
+        """Check a saved answer's citations once and store the result with them. Returns
+        the answer unchanged when it has nothing to check or no decision model is set up."""
+        self._load_owned(project_id, chat_id, requester_user_id)
+        history = self._messages.list_by_chat(chat_id)
+        index = next((i for i, m in enumerate(history) if m.id == message_id), None)
+        if index is None:
+            raise ChatNotFoundError(str(message_id))
+        message = _message_to_dto(history[index])
+        question = history[index - 1].content if index else ""
+        decider = get_decision_provider()
+        if (
+            decider is None
+            or message.role != "assistant"
+            or message.status != "completed"
+            or not message.citations
+            or all(citation.checks is not None for citation in message.citations)
+        ):
+            return message
+
+        # Give the database connection back while the model works.
+        self._session.rollback()
+        checked = check_citations(
+            decider,
+            project_id=project_id,
+            question=question,
+            answer=message.content,
+            citations=message.citations,
+        )
+        row = self._messages.lock(chat_id, message_id)
+        if row is None:  # replaced by an edited question meanwhile
+            raise ChatNotFoundError(str(message_id))
+        row.citations = [citation.model_dump(mode="json") for citation in checked]
+        self._session.commit()
+        return _message_to_dto(row)
 
     def create_drafted_file(
         self,
@@ -583,7 +623,8 @@ def _carried_citations(prior: list[ChatMessage]) -> list[CitationDTO]:
     total = 0
     for index, answer in enumerate(answers):
         for raw in answer.citations:
-            citation = CitationDTO.model_validate(raw)
+            # The checks belong to the earlier answer's claims.
+            citation = CitationDTO.model_validate(raw).model_copy(update={"checks": None})
             if index > 0 and citation.chunk_id in seen:
                 continue
             total += len(citation.content)

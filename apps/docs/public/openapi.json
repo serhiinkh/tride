@@ -38,6 +38,7 @@
             "enum": [
               "answer_generation",
               "answer_planning",
+              "citation_checks",
               "search_embeddings",
               "search_rewrite",
               "document_embeddings",
@@ -613,8 +614,51 @@
         "title": "ChunkOut",
         "type": "object"
       },
+      "CitationCheckOut": {
+        "properties": {
+          "marker": {
+            "title": "Marker",
+            "type": "integer"
+          },
+          "quote": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote"
+          },
+          "supported": {
+            "title": "Supported",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "marker",
+          "supported"
+        ],
+        "title": "CitationCheckOut",
+        "type": "object"
+      },
       "CitationOut": {
         "properties": {
+          "checks": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/CitationCheckOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checks"
+          },
           "chunk_id": {
             "format": "uuid",
             "title": "Chunk Id",
@@ -5275,6 +5319,69 @@
           }
         },
         "summary": "Send Message Stream",
+        "tags": [
+          "chats"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/chats/{chat_id}/messages/{message_id}/citation-checks": {
+      "post": {
+        "description": "Check whether the cited passages support the answer. The web app asks for this\nafter an answer is shown. Repeating the request returns the saved result.",
+        "operationId": "check_citations_v1_projects__project_id__chats__chat_id__messages__message_id__citation_checks_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "chat_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Chat Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "message_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Message Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatMessageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Check Citations",
         "tags": [
           "chats"
         ]

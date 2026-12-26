@@ -24,7 +24,7 @@ type Props = {
   streamingCitations?: Citation[];
   /** Receives the message + 0-based citation index when the user clicks a
    *  citation pill or sources-row inside an assistant message. */
-  onCiteClick?: (message: ChatMessage, citationIndex: number) => void;
+  onCiteClick?: (message: ChatMessage, citationIndex: number, marker?: number) => void;
   /** Receives the citation index when the user clicks a badge in the
    *  in-flight streaming bubble. The "message" is synthetic since the
    *  assistant turn isn't persisted yet. */
@@ -81,7 +81,7 @@ export function MessageList({
             key={m.id}
             projectId={projectId}
             message={m}
-            onCiteClick={onCiteClick ? (i) => onCiteClick(m, i) : undefined}
+            onCiteClick={onCiteClick ? (i, marker) => onCiteClick(m, i, marker) : undefined}
             onSourceClick={onSourceClick}
             // Only user-role messages get the edit affordance; the
             // MessageBubble itself short-circuits if the message is

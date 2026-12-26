@@ -85,8 +85,20 @@ different. Chat prepares a new version, and you can dismiss the old one.
 
 ## Check a Source
 
-Select a citation number to read the cited passage. It opens beside the chat, or over it
+Select a citation number to read the cited text. It opens beside the chat, or over it
 on phones and small tablets. Close it with its close button, Escape or a tap outside.
+
+Shortly after an answer appears, Tride checks each cited claim against its sources:
+
+- When it finds support, opening the citation highlights the sentence behind the claim.
+- When it finds none, the citation gets a dashed outline and a question mark, and the
+  source panel says **Not confirmed**. Compare the claim with the source before you rely
+  on it.
+
+The check is automatic and can be wrong. It compares the answer with its sources, so it
+cannot tell whether a source is outdated. Older and stopped answers are not checked.
+It uses the same Gemini decision model as [chat routing](/docs/knowledge/agent-architecture#routing).
+Without that model, citations work as usual but show no highlight.
 
 ## Follow Progress
 
@@ -95,7 +107,7 @@ actual actions in order. When the answer starts to appear, the heading changes t
 was done, for example **Searched files, read 2 sources**. It names up to five
 actions and counts the rest, like **+1**. When the answer finishes, the list closes. You can reopen it to review the actions and any available file details. The list reflects each request without fixed stages.
 Expand an action to see its returned filenames or folders. Expand a filename
-to see that action’s passage excerpts, then select an excerpt to open it in the
+to see that action’s excerpts, then select an excerpt to open it in the
 source panel. New answers save these results so they remain available after reload. Older answers may say that results
 weren’t saved.
 
@@ -123,14 +135,14 @@ the completed answer is kept.
 
 ## Continue an Interrupted Answer
 
-If an interrupted answer has saved source passages, ask **Continue please** to
-finish it using those passages. Tride carries the partial answer into the next
+If an interrupted answer has saved sources, ask **Continue please** to
+finish it using those sources. Tride carries the partial answer into the next
 call and reuses the saved evidence instead of searching again. An incomplete
 last sentence may be restated before the remaining answer continues.
 
 If you add a new question, Tride can search for additional information. If Stop
-happened before any source passages were saved, retrieval may still be needed.
-Continuation uses saved text and passages in a new model call.
+happened before any sources were saved, retrieval may still be needed.
+Continuation uses saved text and sources in a new model call.
 
 ## Retry a Failed Answer
 

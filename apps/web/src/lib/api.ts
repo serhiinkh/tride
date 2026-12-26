@@ -267,7 +267,7 @@ export type UsageReport = {
   period_start: string;
   period_end: string;
   totals: UsageMetrics;
-  activities: Array<UsageMetrics & { activity: "answer_generation" | "answer_planning" | "search_embeddings" | "search_rewrite" | "document_embeddings" | "document_summaries" | "project_introductions" | "other" }>;
+  activities: Array<UsageMetrics & { activity: "answer_generation" | "answer_planning" | "citation_checks" | "search_embeddings" | "search_rewrite" | "document_embeddings" | "document_summaries" | "project_introductions" | "other" }>;
   models: Array<UsageMetrics & {
     provider: string;
     model: string;
@@ -447,6 +447,10 @@ export type Chat = {
 
 export type ChatMessageRole = "user" | "assistant";
 
+/** Result of the automatic check of one claim. `marker` counts the answer's groups of
+ *  `[N]` from 0. `quote` is the supporting sentence, copied from the passage. */
+export type CitationCheck = { marker: number; supported: boolean; quote: string | null };
+
 export type Citation = {
   chunk_id: string;
   file_id: string;
@@ -456,6 +460,8 @@ export type Citation = {
   page_no: number | null;
   content: string;
   score: number;
+  /** Missing until the answer was checked. */
+  checks?: CitationCheck[] | null;
 };
 
 /** Replay record of one tool the chat agent invoked while answering.
@@ -859,6 +865,8 @@ export const api = {
         `/v1/projects/${projectId}/chats/${chatId}/messages/${messageId}/drafts/${eventId}`,
         { method: "POST", body: JSON.stringify(input) },
       ),
+    checkCitations: (projectId: string, chatId: string, messageId: string): Promise<ChatMessage> =>
+      apiFetch(`/v1/projects/${projectId}/chats/${chatId}/messages/${messageId}/citation-checks`, { method: "POST" }),
     stopGeneration: (projectId: string, chatId: string, requestId: string): Promise<void> =>
       apiFetch(`/v1/projects/${projectId}/chats/${chatId}/requests/${requestId}/stop`, {method: "POST"}),
     streamMessage: streamMessage,

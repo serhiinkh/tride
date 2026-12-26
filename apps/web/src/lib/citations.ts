@@ -14,12 +14,90 @@ export function uniqueCitationRefs(
 }
 
 /** One `[N]` cluster: the markers that belong to the same claim. */
-export type CitationCluster = { refs: number[]; text: string };
+export type CitationCluster = { refs: number[]; text: string; marker?: number };
 
 // One bracket, then more brackets separated only by spaces or commas. The
 // separators after the last bracket are not part of the cluster, so the
 // space or punctuation that follows a citation stays in the text.
-const CLUSTER_RE = /\[[\d,\s]*\d[\d,\s]*\](?:[\s,]*\[[\d,\s]*\d[\d,\s]*\])*/g;
+const CLUSTER = String.raw`\[[\d,\s]*\d[\d,\s]*\](?:[\s,]*\[[\d,\s]*\d[\d,\s]*\])*`;
+// A cluster's number, written in invisible characters so it survives Markdown parsing.
+const TAG = "\u2063";
+const ZERO = "\u2061";
+const ONE = "\u2062";
+const CLUSTER_RE = new RegExp(`(${CLUSTER})(?:${TAG}([${ZERO}${ONE}]+)${TAG})?`, "g");
+const CODE_OR_CLUSTER_RE = new RegExp(`\`\`\`[\\s\\S]*?(?:\`\`\`|$)|\`[^\`\\n]*\`|(${CLUSTER})`, "g");
+
+/** Number the clusters of an answer, so each badge finds the check of its own claim.
+ *  Counts like `find_claims` in the API's citation_check.py: in order, skipping code. */
+export function numberedClusters(content: string): string {
+  let next = 0;
+  return content.replace(CODE_OR_CLUSTER_RE, (match, cluster: string | undefined, offset: number) => {
+    if (cluster === undefined) return match;
+    const digits = (next++).toString(2).replaceAll("0", ZERO).replaceAll("1", ONE);
+    // `[1](…)` is a link. Anything in between would break it.
+    return content[offset + match.length] === "(" ? match : `${match}${TAG}${digits}${TAG}`;
+  });
+}
+
+type Checked = { checks?: readonly { marker: number; supported: boolean; quote: string | null }[] | null };
+
+/** The check of the claim a badge belongs to, if there is one. */
+export function checkFor(citation: Checked, marker: number | undefined) {
+  return marker === undefined ? undefined : citation.checks?.find((check) => check.marker === marker);
+}
+
+// Unusual brackets around a quote. Markdown treats them as punctuation, so bold text
+// next to them still works.
+const QUOTE_START = "\u2983";
+const QUOTE_END = "\u2984";
+
+/** Mark `quote` inside a Markdown passage for `highlightQuote`. */
+export function markQuote(content: string, quote: string | null | undefined): string {
+  const start = quote ? content.indexOf(quote) : -1;
+  if (!quote || start < 0 || content.includes(QUOTE_START) || content.includes(QUOTE_END)) return content;
+  const end = start + quote.length;
+  return content.slice(0, start) + QUOTE_START + quote + QUOTE_END + content.slice(end);
+}
+
+type HastNode = {
+  type: string;
+  tagName?: string;
+  value?: string;
+  properties?: Record<string, unknown>;
+  children?: HastNode[];
+};
+
+/** Rehype plugin: put the marked quote in `<mark>`, also across bold text, links and cells. */
+export function highlightQuote() {
+  return (tree: HastNode) => {
+    let inside = false;
+    const visit = (node: HastNode): HastNode[] => {
+      if (node.type === "text") {
+        const out: HastNode[] = [];
+        for (const part of (node.value ?? "").split(/([\u2983\u2984])/)) {
+          if (part === QUOTE_START) inside = true;
+          else if (part === QUOTE_END) inside = false;
+          else if (part) {
+            const text = { type: "text", value: part };
+            out.push(
+              inside && part.trim()
+                ? { type: "element", tagName: "mark", properties: {}, children: [text] }
+                : text,
+            );
+          }
+        }
+        return out;
+      }
+      // A bare web address at the end of the quote takes the bracket into its link.
+      if (typeof node.properties?.href === "string") {
+        node.properties.href = node.properties.href.replace(/%E2%A6%8[34]|[\u2983\u2984]/gi, "");
+      }
+      if (node.children) node.children = node.children.flatMap(visit);
+      return [node];
+    };
+    visit(tree);
+  };
+}
 
 /** Split text into plain strings and citation clusters, in order. */
 export function splitCitationText(text: string): Array<string | CitationCluster> {
@@ -28,13 +106,14 @@ export function splitCitationText(text: string): Array<string | CitationCluster>
   for (const match of text.matchAll(CLUSTER_RE)) {
     const start = match.index ?? 0;
     if (start > last) out.push(text.slice(last, start));
-    const refs = [...match[0].matchAll(/\[([\d,\s]+)\]/g)].flatMap((m) =>
+    const refs = [...match[1].matchAll(/\[([\d,\s]+)\]/g)].flatMap((m) =>
       m[1]
         .split(",")
         .map((token) => parseInt(token.trim(), 10))
         .filter((n) => Number.isFinite(n) && n > 0),
     );
-    out.push({ refs, text: match[0] });
+    const tag = match[2]?.replaceAll(ZERO, "0").replaceAll(ONE, "1");
+    out.push({ refs, text: match[1], ...(tag ? { marker: parseInt(tag, 2) } : {}) });
     last = start + match[0].length;
   }
   if (last < text.length) out.push(text.slice(last));

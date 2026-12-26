@@ -222,6 +222,27 @@ def stop_generation(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "chat not found")
 
 
+@router.post("/{chat_id}/messages/{message_id}/citation-checks", response_model=ChatMessageOut)
+def check_citations(
+    chat_id: UUID,
+    message_id: UUID,
+    ctx: MemberContext = Depends(require_project_member()),
+    svc: ChatService = Depends(get_chat_service),
+) -> ChatMessageOut:
+    """Check whether the cited passages support the answer. The web app asks for this
+    after an answer is shown. Repeating the request returns the saved result."""
+    try:
+        message = svc.check_citations(
+            project_id=ctx.project_id,
+            chat_id=chat_id,
+            requester_user_id=ctx.user.id,
+            message_id=message_id,
+        )
+    except ChatNotFoundError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "answer not found")
+    return _message_to_out(message)
+
+
 @router.post(
     "/{chat_id}/messages/{message_id}/drafts/{event_id}",
     response_model=ChatMessageOut,

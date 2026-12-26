@@ -13,8 +13,15 @@ import {
   useStreamMessage,
 } from "@/hooks/useChats";
 import { type ChatMode, type Citation } from "@/lib/api";
+import { checkFor } from "@/lib/citations";
 
-type ActiveCitation = { citation: Citation; index?: number; truncated?: boolean };
+type ActiveCitation = {
+  citation: Citation;
+  index?: number;
+  truncated?: boolean;
+  /** Which claim's badge was clicked. */
+  marker?: number;
+};
 
 export function ChatView() {
   const { projectId, chatId } = useParams<{ projectId: string; chatId: string }>();
@@ -110,13 +117,13 @@ export function ChatView() {
 
   // Toggle behavior: clicking the same citation pill while the panel is open
   // closes it. A different pill swaps the panel content (panel stays open).
-  const onCiteClick = (message: { citations: Citation[] | null }, i: number) => {
+  const onCiteClick = (message: { citations: Citation[] | null }, i: number, marker?: number) => {
     const c = message.citations?.[i];
     if (!c) return;
     setActiveCitation((prev) =>
-      prev && prev.citation.chunk_id === c.chunk_id
+      prev && prev.citation.chunk_id === c.chunk_id && prev.marker === marker
         ? null
-        : { citation: c, index: i + 1 },
+        : { citation: c, index: i + 1, marker },
     );
   };
 
@@ -176,6 +183,7 @@ export function ChatView() {
           citation={activeCitation.citation}
           index={activeCitation.index}
           truncated={activeCitation.truncated}
+          check={checkFor(activeCitation.citation, activeCitation.marker)}
           onClose={() => setActiveCitation(null)}
         />
       )}

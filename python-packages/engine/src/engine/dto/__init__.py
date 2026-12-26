@@ -1,6 +1,7 @@
 from engine.dto.chat import (
     ChatDTO,
     ChatMessageDTO,
+    CitationCheckDTO,
     CitationDTO,
     FileDraftDTO,
     FileProposalDTO,
@@ -16,6 +17,7 @@ from engine.dto.user import UserDTO
 __all__ = [
     "ChatDTO",
     "ChatMessageDTO",
+    "CitationCheckDTO",
     "CitationDTO",
     "FileDraftDTO",
     "FileProposalDTO",

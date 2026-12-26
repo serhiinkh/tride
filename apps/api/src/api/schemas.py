@@ -128,6 +128,7 @@ class ActivityUsageOut(UsageMetricsOut):
     activity: Literal[
         "answer_generation",
         "answer_planning",
+        "citation_checks",
         "search_embeddings",
         "search_rewrite",
         "document_embeddings",
@@ -224,6 +225,12 @@ class ChatOut(BaseModel):
     updated_at: datetime
 
 
+class CitationCheckOut(BaseModel):
+    marker: int
+    supported: bool
+    quote: str | None = None
+
+
 class CitationOut(BaseModel):
     chunk_id: UUID
     file_id: UUID
@@ -233,6 +240,7 @@ class CitationOut(BaseModel):
     page_no: int | None
     content: str
     score: float
+    checks: list[CitationCheckOut] | None = None
 
 
 class ToolResultItemOut(BaseModel):
