@@ -1,19 +1,14 @@
 import { Check, ChevronDown, ChevronLeft, ChevronRight, FileText, Folder, Info, Loader2, X } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { DecidedSuggestions } from "@/components/files/DecidedSuggestions";
 import { ReasonDialog } from "@/components/files/ReasonDialog";
 import { SuggestedUpdateDiff } from "@/components/files/SuggestedUpdateDiff";
-import {
-  Accordion,
-  AccordionContent,
-  AccordionItem,
-  AccordionTrigger,
-} from "@/components/ui/accordion";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Tooltip,
@@ -34,14 +29,16 @@ import { cn, formatRelative } from "@/lib/utils";
 type Props = {
   projectId: string;
   files: ProjectFile[];
+  /** From the address. Without one, the first open suggestion is shown. */
+  selectedId: string | null;
+  onSelect: (id: string | null) => void;
 };
 
-export function SuggestedUpdatesPanel({ projectId, files }: Props) {
+export function SuggestedUpdatesPanel({ projectId, files, selectedId, onSelect }: Props) {
   const suggestedUpdates = useSuggestedUpdates(projectId, "open");
   const decided = useChanges(projectId, { decisionsOnly: true });
   const apply = useApplySuggestedUpdate(projectId);
   const setStatus = useSetSuggestedUpdateStatus(projectId);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [fileTreeOpen, setFileTreeOpen] = useState(true);
   const [dismissing, setDismissing] = useState<SuggestedUpdate | null>(null);
 
@@ -59,17 +56,9 @@ export function SuggestedUpdatesPanel({ projectId, files }: Props) {
   const selectedFile = selectedUpdate
     ? filesById.get(selectedUpdate.target_file_id)
     : undefined;
+  const linkedIsClosed = 
+    Boolean(selectedId) && selectedUpdate?.id !== selectedId && !suggestedUpdates.isFetching;
   const isBusy = apply.isPending || setStatus.isPending;
-
-  useEffect(() => {
-    if (openUpdates.length === 0) {
-      setSelectedId(null);
-      return;
-    }
-    if (!selectedId || !openUpdates.some((item) => item.id === selectedId)) {
-      setSelectedId(openUpdates[0].id);
-    }
-  }, [openUpdates, selectedId]);
 
   if (suggestedUpdates.isLoading || decided.isLoading) {
     return <Card className="h-20 animate-pulse bg-muted/20" />;
@@ -83,13 +72,13 @@ export function SuggestedUpdatesPanel({ projectId, files }: Props) {
       </Card>
     );
   }
-  if (openUpdates.length === 0 && decided.changes.length === 0 && !decided.isError) {
-    return null;
-  }
 
   const applyUpdate = (item: SuggestedUpdate) => {
     apply.mutate(item.id, {
-      onSuccess: () => toast.success("Suggested update applied"),
+      onSuccess: () => {
+        onSelect(null);
+        toast.success("Suggested update applied");
+      },
       onError: (err) =>
         toast.error("Could not apply suggested update", {
           description: err.detail(),
@@ -103,6 +92,7 @@ export function SuggestedUpdatesPanel({ projectId, files }: Props) {
       {
         onSuccess: () => {
           setDismissing(null);
+          onSelect(null);
           toast.success("Dismissed");
         },
         onError: (err) =>
@@ -114,73 +104,59 @@ export function SuggestedUpdatesPanel({ projectId, files }: Props) {
   };
 
   return (
-    <Card className="overflow-hidden p-0">
-      <Accordion type="single" collapsible defaultValue={openUpdates.length > 0 ? "suggested-updates" : undefined}>
-        <AccordionItem value="suggested-updates" className="border-b-0">
-          <AccordionTrigger className="px-4 py-3 hover:no-underline">
-            <div className="flex min-w-0 items-center gap-3 text-left">
-              <div className="min-w-0">
-                <h2 className="text-sm font-semibold text-foreground">
-                  Suggested Updates
-                </h2>
-                <p className="text-xs text-muted-foreground">
-                  {openUpdates.length} open {openUpdates.length === 1 ? "change" : "changes"}
-                </p>
-              </div>
-            </div>
-          </AccordionTrigger>
-          <AccordionContent className="p-0">
-            <Tabs defaultValue={openUpdates.length > 0 ? "open" : "decided"}>
-              <div className="border-t px-4 py-2">
-                <TabsList>
-                  <TabsTrigger value="open">Open</TabsTrigger>
-                  <TabsTrigger value="decided">Decided</TabsTrigger>
-                </TabsList>
-              </div>
-              <TabsContent value="open" className="mt-0">
-                {openUpdates.length === 0 ? (
-                  <p className="border-t px-4 py-10 text-center text-sm text-muted-foreground">
-                    No open suggestions
-                  </p>
-                ) : (
-                <div
-                  className={cn(
-                    "grid min-w-0 border-t",
-                    fileTreeOpen
-                      ? "lg:grid-cols-[19rem_minmax(0,1fr)]"
-                      : "lg:grid-cols-[2.75rem_minmax(0,1fr)]",
-                  )}
-                >
-                  <SuggestedUpdateList
-                    tree={updateTree}
-                    open={fileTreeOpen}
-                    onOpenChange={setFileTreeOpen}
-                    selectedId={selectedUpdate?.id ?? null}
-                    onSelect={setSelectedId}
-                  />
-                  {selectedUpdate && (
-                    <SuggestedUpdateReview
-                      projectId={projectId}
-                      item={selectedUpdate}
-                      file={selectedFile}
-                      isBusy={isBusy}
-                      isApplying={
-                        apply.isPending && apply.variables === selectedUpdate.id
-                      }
-                      onApply={applyUpdate}
-                      onDismiss={setDismissing}
-                    />
-                  )}
-                </div>
-                )}
-              </TabsContent>
-              <TabsContent value="decided" className="mt-0 border-t">
-                <DecidedSuggestions projectId={projectId} decided={decided} />
-              </TabsContent>
-            </Tabs>
-          </AccordionContent>
-        </AccordionItem>
-      </Accordion>
+    <Tabs defaultValue="open" className="flex flex-col gap-3">
+      <TabsList className="self-start">
+        <TabsTrigger value="open">Open</TabsTrigger>
+        <TabsTrigger value="decided">Decided</TabsTrigger>
+      </TabsList>
+      <TabsContent value="open" className="mt-0 flex flex-col gap-3">
+        {linkedIsClosed && (
+          <p role="status" className="text-sm text-muted-foreground">
+            This suggestion is no longer open. It was applied or dismissed, or its file was deleted.
+          </p>
+        )}
+        {!selectedUpdate ? (
+          <Empty className="border py-12">
+            <EmptyHeader>
+              <EmptyTitle>No open suggestions</EmptyTitle>
+              <EmptyDescription>
+                When an agent or a chat proposes a change to a file, you review it here.
+              </EmptyDescription>
+            </EmptyHeader>
+          </Empty>
+        ) : (
+          <Card
+            className={cn(
+              "grid min-w-0 overflow-hidden p-0",
+              fileTreeOpen
+                ? "lg:grid-cols-[19rem_minmax(0,1fr)]"
+                : "lg:grid-cols-[2.75rem_minmax(0,1fr)]",
+            )}
+          >
+            <SuggestedUpdateList
+              tree={updateTree}
+              open={fileTreeOpen}
+              onOpenChange={setFileTreeOpen}
+              selectedId={selectedUpdate.id}
+              onSelect={onSelect}
+            />
+            <SuggestedUpdateReview
+              projectId={projectId}
+              item={selectedUpdate}
+              file={selectedFile}
+              isBusy={isBusy}
+              isApplying={apply.isPending && apply.variables === selectedUpdate.id}
+              onApply={applyUpdate}
+              onDismiss={setDismissing}
+            />
+          </Card>
+        )}
+      </TabsContent>
+      <TabsContent value="decided" className="mt-0">
+        <Card className="overflow-hidden p-0">
+          <DecidedSuggestions projectId={projectId} decided={decided} />
+        </Card>
+      </TabsContent>
       {dismissing && (
         <ReasonDialog
           title="Dismiss this suggestion?"
@@ -191,7 +167,7 @@ export function SuggestedUpdatesPanel({ projectId, files }: Props) {
           onClose={() => setDismissing(null)}
         />
       )}
-    </Card>
+    </Tabs>
   );
 }
 
@@ -264,7 +240,7 @@ function SuggestedUpdateList({
           <ChevronLeft className="size-4" />
         </Button>
       </div>
-      <div className="scrollbar-thin max-h-72 overflow-y-auto lg:max-h-[32rem]">
+      <div className="scrollbar-thin max-h-72 overflow-y-auto lg:max-h-[calc(100dvh-15rem)]">
         <ul
           role="tree"
           aria-label="File tree"
@@ -358,7 +334,7 @@ function SuggestedUpdateTreeNode({
         role="treeitem"
         aria-level={level}
         aria-selected={selected}
-        title={node.fullPath}
+        title={`${node.fullPath}: ${node.item.title}`}
         onClick={() => onSelect(node.item.id)}
         className={cn(
           "flex h-8 w-full min-w-0 items-center gap-1.5 border-l-2 pr-3 text-left text-sm transition-colors",

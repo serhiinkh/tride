@@ -17,7 +17,7 @@ import type { SuggestedUpdateRef } from "@/lib/api";
 import { readOnlyMessage } from "@/lib/fileEditing";
 
 /** A file change the chat prepared or looked up. The file changes only when the person applies it
- *  here or in Suggested Updates, and both show the same state. */
+ *  here or on the Suggestions page, and both show the same state. */
 export function FileProposalCard({
   projectId,
   proposal,

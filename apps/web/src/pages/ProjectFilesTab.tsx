@@ -19,7 +19,7 @@ import { MoveFileDialog } from "@/components/files/MoveFileDialog";
 import { NewFolderDialog } from "@/components/files/NewFolderDialog";
 import { RenameFileDialog } from "@/components/files/RenameFileDialog";
 import { RenameFolderDialog } from "@/components/files/RenameFolderDialog";
-import { SuggestedUpdatesPanel } from "@/components/files/SuggestedUpdatesPanel";
+import { FileSuggestionsLink } from "@/components/files/FileSuggestionsLink";
 import { FileNameLink } from "@/components/files/FileNameLink";
 import { FileTags } from "@/components/files/FileTags";
 import { FileRow } from "@/components/FileRow";
@@ -473,13 +473,6 @@ export function ProjectFilesTab() {
                 </>
               )}
             </div>
-          )}
-
-          {projectId && (
-            <SuggestedUpdatesPanel
-              projectId={projectId}
-              files={allFiles.data ?? []}
-            />
           )}
 
           {isLoading ? (
@@ -1040,6 +1033,7 @@ function ConnectedFileRow({
           Ignored
         </Badge>
       )}
+      <FileSuggestionsLink projectId={projectId} fileId={file.id} />
       <FileProcessingFeedback projectId={projectId} file={file} canRetry={canRetry}
         className="pl-12 @xl/file-row:pl-0" />
       <DropdownMenu>

@@ -26,6 +26,8 @@ export function useSuggestedUpdates(
     queryKey: suggestedUpdatesKey(projectId ?? "", status),
     queryFn: () => api.suggestedUpdates.list(projectId!, { status }),
     enabled: !!projectId,
+    // Agents add suggestions from outside the app, and the menu shows how many wait.
+    refetchInterval: status === "open" ? 30_000 : false,
   });
 }
 

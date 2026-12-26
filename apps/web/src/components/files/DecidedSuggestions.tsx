@@ -27,7 +27,7 @@ export function DecidedSuggestions({
 
   return (
     <>
-      <ul className="scrollbar-thin flex max-h-[30rem] flex-col divide-y overflow-y-auto">
+      <ul className="flex flex-col divide-y">
         {decided.changes.map((change) => {
           const proposer = change.proposed_by_name;
           const reason = changeReason(change);

@@ -16,6 +16,7 @@ import { ProjectSettingsTab } from "@/pages/ProjectSettingsTab";
 import { PreferencesPage } from "@/pages/PreferencesPage";
 import { ProjectsPage } from "@/pages/ProjectsPage";
 import { RegisterPage } from "@/pages/RegisterPage";
+import { SuggestionsPage } from "@/pages/SuggestionsPage";
 
 export function App() {
   return (
@@ -49,6 +50,7 @@ export function App() {
             <Route index element={<Navigate to="chat" replace />} />
             <Route path="dashboard" element={<DashboardPage />} />
             <Route path="chat/:chatId?" element={<ProjectChatTab />} />
+            <Route path="suggestions/:suggestionId?" element={<SuggestionsPage />} />
             <Route path="files" element={<ProjectFilesTab />} />
             <Route path="files/:fileId" element={<FilePage />} />
             <Route path="files/f/:folderId" element={<ProjectFilesTab />} />

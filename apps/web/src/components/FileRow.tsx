@@ -4,6 +4,7 @@ import type { MouseEvent as ReactMouseEvent } from "react";
 
 import { DeleteFileDialog } from "@/components/DeleteFileDialog";
 import { FileNameLink } from "@/components/files/FileNameLink";
+import { FileSuggestionsLink } from "@/components/files/FileSuggestionsLink";
 import { FileTags } from "@/components/files/FileTags";
 import { FileProcessingFeedback } from "@/components/files/FileProcessingFeedback";
 import { Badge } from "@/components/ui/badge";
@@ -122,6 +123,8 @@ export function FileRow({
             Archived
           </Badge>
         )}
+
+        <FileSuggestionsLink projectId={projectId} fileId={file.id} />
 
         <FileProcessingFeedback projectId={projectId} file={file} canRetry={canModify}
           className="pl-12 @xl/file-row:pl-0" />

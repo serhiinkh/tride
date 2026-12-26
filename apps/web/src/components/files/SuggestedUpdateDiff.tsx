@@ -4,6 +4,7 @@ import { Loader2 } from "lucide-react";
 import { TextDiff } from "@/components/files/TextDiff";
 import { useFileText } from "@/hooks/useFiles";
 import type { SuggestedUpdate } from "@/lib/api";
+import { cn } from "@/lib/utils";
 
 /** What a suggested update changes in the current file. */
 export function SuggestedUpdateDiff({
@@ -18,6 +19,8 @@ export function SuggestedUpdateDiff({
   /** Two columns where there is room. Turn off to always use one. */
   split?: boolean;
 }) {
+  // The Suggestions page has the whole window. The chat card limits its own height.
+  const maxHeight = split ? "max-h-[calc(100dvh-16rem)]" : "max-h-[32rem]";
   const text = useFileText(projectId, item.target_file_id, Boolean(item.patch));
 
   if (!item.patch) {
@@ -96,7 +99,7 @@ export function SuggestedUpdateDiff({
         <div className="border-b bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
           {banner}
         </div>
-        <pre className="max-h-[32rem] overflow-y-auto overflow-x-hidden whitespace-pre-wrap break-words p-3 text-xs leading-relaxed">
+        <pre className={cn(maxHeight, "overflow-y-auto overflow-x-hidden whitespace-pre-wrap break-words p-3 text-xs leading-relaxed")}>
           {item.patch}
         </pre>
       </div>
@@ -111,7 +114,7 @@ export function SuggestedUpdateDiff({
         beforeTitle="Current"
         afterTitle="Suggested"
         split={split}
-        className="max-h-[32rem]"
+        className={maxHeight}
       />
     </div>
   );
