@@ -1,11 +1,12 @@
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
-from sqlalchemy import and_, delete, func, or_, select
+from sqlalchemy import and_, case, delete, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from engine.document_dates import format_date
 from engine.models import DocumentMetadata, File, StoreFile
 
 
@@ -20,6 +21,15 @@ class DocumentCandidate:
     effective_at: datetime | None
     source_modified_at: datetime | None
     metadata_text: str
+    event_precision: str | None = None
+    effective_precision: str | None = None
+
+    @property
+    def date(self) -> str | None:
+        """Event date, or the effective date, as exactly as it is known."""
+        if self.event_at is not None:
+            return format_date(self.event_at, self.event_precision)
+        return format_date(self.effective_at, self.effective_precision)
 
 
 class DocumentMetadataRepository:
@@ -34,6 +44,8 @@ class DocumentMetadataRepository:
             "artifact_role": row.artifact_role,
             "event_at": row.event_at,
             "effective_at": row.effective_at,
+            "event_precision": row.event_precision,
+            "effective_precision": row.effective_precision,
             "source_created_at": row.source_created_at,
             "source_modified_at": row.source_modified_at,
             "entities": row.entities,
@@ -100,7 +112,7 @@ class DocumentMetadataRepository:
         event_at_start: datetime | None = None,
         event_at_end: datetime | None = None,
         order_latest: bool = False,
-        limit: int = 100,
+        limit: int | None = 100,
     ) -> list[DocumentCandidate]:
         stmt = (
             select(
@@ -113,6 +125,8 @@ class DocumentMetadataRepository:
                 DocumentMetadata.effective_at,
                 DocumentMetadata.source_modified_at,
                 DocumentMetadata.metadata_text,
+                DocumentMetadata.event_precision,
+                DocumentMetadata.effective_precision,
             )
             .join(File, File.id == DocumentMetadata.file_id)
             .where(
@@ -122,10 +136,29 @@ class DocumentMetadataRepository:
         )
         if document_kinds:
             stmt = stmt.where(DocumentMetadata.document_kind.in_(document_kinds))
+        # Many documents have only one of the two dates.
+        document_date = func.coalesce(DocumentMetadata.event_at, DocumentMetadata.effective_at)
+        precision = case(
+            (DocumentMetadata.event_at.is_not(None), DocumentMetadata.event_precision),
+            else_=DocumentMetadata.effective_precision,
+        )
         if event_at_start is not None:
-            stmt = stmt.where(DocumentMetadata.event_at >= event_at_start)
+            # "March 2026" may be any day in March, so it also matches from 15 March on.
+            month_start = _month_start(event_at_start)
+            stmt = stmt.where(
+                or_(
+                    document_date >= event_at_start,
+                    and_(precision == "month", document_date >= month_start),
+                )
+            )
         if event_at_end is not None:
-            stmt = stmt.where(DocumentMetadata.event_at < event_at_end)
+            # "2026" matches only when the whole year is searched, not just January. The
+            # extra day accepts an end such as 2026-12-31T23:59:59.
+            year_start = _month_start(event_at_end + timedelta(days=1)).replace(month=1)
+            stmt = stmt.where(
+                document_date < event_at_end,
+                or_(precision.is_distinct_from("year"), document_date < year_start),
+            )
         if query_terms:
             clauses = []
             for term in query_terms:
@@ -142,8 +175,7 @@ class DocumentMetadataRepository:
             stmt = stmt.where(and_(*clauses))
         if order_latest:
             stmt = stmt.order_by(
-                DocumentMetadata.event_at.desc().nulls_last(),
-                DocumentMetadata.effective_at.desc().nulls_last(),
+                document_date.desc().nulls_last(),
                 DocumentMetadata.source_modified_at.desc().nulls_last(),
                 File.created_at.desc(),
             )
@@ -161,6 +193,13 @@ class DocumentMetadataRepository:
                 effective_at=row[6],
                 source_modified_at=row[7],
                 metadata_text=row[8],
+                event_precision=row[9],
+                effective_precision=row[10],
             )
             for row in rows
         ]
+
+
+def _month_start(value: datetime) -> datetime:
+    utc = value.astimezone(timezone.utc) if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    return utc.replace(day=1, hour=0, minute=0, second=0, microsecond=0)

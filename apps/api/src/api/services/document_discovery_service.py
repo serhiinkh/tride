@@ -12,6 +12,7 @@ from api.services.connected_source_browser_service import (
     ConnectedSourceBrowserService,
 )
 from api.services.file_service import FileNotFoundError, FileService
+from engine.document_dates import format_date
 from engine.models import DocumentMetadata
 from engine.repositories import (
     ChunkRepository,
@@ -344,8 +345,8 @@ def _normalise_document_metadata(row: DocumentMetadata) -> dict:
     return {
         "document_kind": row.document_kind,
         "artifact_role": row.artifact_role,
-        "event_at": row.event_at.isoformat() if row.event_at else None,
-        "effective_at": row.effective_at.isoformat() if row.effective_at else None,
+        "event_at": format_date(row.event_at, row.event_precision),
+        "effective_at": format_date(row.effective_at, row.effective_precision),
         "source_created_at": row.source_created_at.isoformat() if row.source_created_at else None,
         "source_modified_at": row.source_modified_at.isoformat()
         if row.source_modified_at
@@ -366,8 +367,8 @@ def _normalise_candidate(candidate: DocumentCandidate) -> dict:
         "folder_path": candidate.folder_path,
         "document_kind": candidate.document_kind,
         "artifact_role": candidate.artifact_role,
-        "event_at": candidate.event_at.isoformat() if candidate.event_at else None,
-        "effective_at": candidate.effective_at.isoformat() if candidate.effective_at else None,
+        "event_at": format_date(candidate.event_at, candidate.event_precision),
+        "effective_at": format_date(candidate.effective_at, candidate.effective_precision),
         "source_modified_at": candidate.source_modified_at.isoformat()
         if candidate.source_modified_at
         else None,

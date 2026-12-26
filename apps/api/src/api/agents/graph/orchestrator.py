@@ -27,6 +27,7 @@ from __future__ import annotations
 import json
 import logging
 import time
+from datetime import datetime, timezone
 from dataclasses import dataclass, field
 from typing import Any
 from uuid import UUID, uuid4
@@ -146,6 +147,7 @@ How to decide:
 - Call answer at once when no documents are needed: greetings, thanks, rewriting, shortening or translating the previous answer, or questions about the conversation itself.
 - Saved sources from recent answers are listed with their numbers. If they already cover a follow-up, call answer without searching.
 - A passage marked already_shown was found again. Its text is in an earlier result with the same source number.
+- Search all documents by default. Set document_kinds, date_from, date_to or latest only when the user clearly asks about a kind of document or a period, such as decisions in March or the last meeting.
 - If search results miss, refine the query or try other terms. Do not repeat the same query.
 - Read a whole document only when the question is about that document or passages are not enough.
 - Use list_folders and list_files only to learn which documents exist, for overview questions or to find a document by name. Do not call them to double-check search results.
@@ -438,21 +440,6 @@ def _render_for_model(
             "folder_path": result["folder_path"],
             "note": "Shown to the user, who decides. The file does not exist yet.",
         }
-    elif name == "search" and result.get("retrieval_strategy") == "document_metadata":
-        payload = {
-            "query": result.get("query", ""),
-            "matching_files": [
-                {
-                    "file_id": item.get("_file_id"),
-                    "filename": item.get("filename"),
-                    "folder_path": item.get("folder_path"),
-                    "label": item.get("label"),
-                    "summary": _clip(item.get("content") or "", 400),
-                }
-                for item in result.get("results", [])
-            ],
-            "note": "No passages. Read a file with get_file_chunks to get citable passages.",
-        }
     elif name in ("search", "get_file_chunks"):
         passages: list[dict[str, Any]] = []
         for source, number in zip(sources, numbers, strict=True):
@@ -475,12 +462,15 @@ def _render_for_model(
         payload = {"passages": passages}
         if name == "search":
             payload["query"] = result.get("query", "")
-            if result.get("candidate_files"):
-                payload["candidate_files"] = result["candidate_files"]
+            if result.get("filtered_files"):
+                payload["filtered_files"] = result["filtered_files"]
+        notes = [result["note"]] if result.get("note") else []
         if not sources:
-            payload["note"] = "Nothing found."
+            notes.append("Nothing found.")
         elif not new_passages:
-            payload["note"] = "Nothing new. All of these passages were shown before."
+            notes.append("Nothing new. All of these passages were shown before.")
+        if notes:
+            payload["note"] = " ".join(notes)
     else:
         payload = result
     text = json.dumps(payload, ensure_ascii=False, default=str)
@@ -528,6 +518,7 @@ def _initial_messages(
     if state.interrupted_answer is not None:
         lines.append("The user stopped the previous answer before it finished.")
         lines.append("")
+    lines.append(f"Today: {datetime.now(timezone.utc):%Y-%m-%d}")
     lines.append(f"Question: {state.user_message}")
     messages.append(LlmMessage(role="user", content="\n".join(lines)))
     return messages

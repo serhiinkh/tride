@@ -21,6 +21,9 @@ class DocumentMetadata(Base):
     artifact_role: Mapped[str | None] = mapped_column(Text)
     event_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
     effective_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    # "year", "month" or "day". The date is the first day of that period.
+    event_precision: Mapped[str | None] = mapped_column(Text)
+    effective_precision: Mapped[str | None] = mapped_column(Text)
     source_created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     source_modified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     entities: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)

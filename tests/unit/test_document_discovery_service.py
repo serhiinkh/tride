@@ -53,6 +53,8 @@ def test_document_candidate_normalises_dates_for_mcp_output() -> None:
         artifact_role="transcript",
         event_at=datetime(2026, 6, 3, 13, 9, tzinfo=timezone.utc),
         effective_at=None,
+        event_precision=None,
+        effective_precision=None,
         source_modified_at=None,
         metadata_text="custom recommendation workflow",
     )

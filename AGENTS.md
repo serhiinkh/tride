@@ -289,6 +289,12 @@ default engine is two nodes: `orchestrator` → `synthesizer`.
   never changed, so Gemini can cache the start of each round.
   Live `citations` events, the synthesizer prompt and persistence all use this
   order. File and folder lists become navigation context, never citations.
+- **Document kinds** are the fixed list in `engine/document_kinds.py`, shared by the
+  labeling prompt, chat search filters and the `search_documents` MCP tool. The model
+  chooses filters. Never narrow a search by matching words in the query. Kinds and dates
+  can be wrong, so a filtered chat search says so and searches everything when it finds nothing.
+  Document dates keep a precision (`year`, `month` or `day`, see `engine/document_dates.py`).
+  Show them with `format_date`, never as a day the document did not give.
 - **Document text in prompts** goes through `document_block`, with one `new_block_id` per prompt, and the prompt states
   `DOCUMENT_RULE` (`engine/document_text.py`). Use both for any new prompt that contains
   text from files. This only lowers the risk of prompt injection, so keep limits on
