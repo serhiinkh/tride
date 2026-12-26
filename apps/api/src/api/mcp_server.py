@@ -92,11 +92,13 @@ def create_mcp_app() -> Starlette:
     )
 
     @mcp.tool(name="search")
-    async def search(query: str, top_k: int = 5) -> CallToolResult:
+    async def search(query: str, top_k: int = 10) -> CallToolResult:
         """Retrieve ranked source chunks from the authorized project using hybrid lexical + vector search.
 
-        Returns the raw chunks (with file_id, chunk_id, content, score) and the
-        filename, folder and source each one comes from. Use when
+        Returns the raw chunks, best first, with the filename, folder and source each
+        one comes from. A file fills at most two places while other files match too, so
+        use `context` or `read_text_file` when a file looks right but the answer is
+        missing. Use when
         you need the underlying evidence to reason over. For a natural-language
         question that should return a synthesized answer instead of raw chunks,
         use `query`. For browsing what files exist without reading their text,
@@ -991,35 +993,31 @@ def _normalise_origin(origin: FileOrigin | None) -> JsonObject:
     return {
         "filename": origin.filename if origin else None,
         "folder_path": origin.folder_path if origin else None,
-        "source_type": origin.source_type if origin else None,
-        "source_provider": origin.source_provider if origin else None,
+        "source": (origin.source_provider or origin.source_type) if origin else None,
     }
 
 
+def _normalise_page(page_no: int | None) -> JsonObject:
+    return {} if page_no is None else {"page_no": page_no}
+
+
 def _normalise_hit(hit: Any, *, rank: int, origin: FileOrigin | None) -> JsonObject:
+    """Only what an agent can use. Every field is paid for in tokens, once per hit."""
     return {
         "rank": rank,
         "chunk_id": str(hit.chunk_id),
         "file_id": str(hit.file_id),
         **_normalise_origin(origin),
-        "store_file_id": str(hit.store_file_id),
-        "store_id": str(hit.store_id),
+        **_normalise_page(hit.page_no),
         "content": hit.content,
-        "page_no": hit.page_no,
-        "score": float(hit.score),
-        "vector_rank": hit.vector_rank,
-        "lexical_rank": hit.lexical_rank,
     }
 
 
 def _normalise_chunk(chunk: Any) -> JsonObject:
     return {
         "chunk_id": str(chunk.id),
-        "file_id": str(chunk.file_id),
-        "store_file_id": str(chunk.store_file_id),
-        "store_id": str(chunk.store_id),
         "ordinal": chunk.ordinal,
-        "page_no": chunk.page_no,
+        **_normalise_page(chunk.page_no),
         "content": chunk.content,
     }
 
@@ -1126,7 +1124,7 @@ def _grep_result(pattern: str, found: GrepResult, origins: dict[UUID, FileOrigin
             "matches": [
                 {
                     "chunk_id": str(piece.chunk_id),
-                    **({"page_no": piece.page_no} if piece.page_no is not None else {}),
+                    **_normalise_page(piece.page_no),
                     "lines": piece.lines,
                 }
                 for piece in file.pieces
@@ -1177,8 +1175,7 @@ def _format_origin(item: JsonObject) -> str:
     if not item.get("filename"):
         return ""
     folder = (item.get("folder_path") or "/").rstrip("/")
-    source = item.get("source_provider") or item.get("source_type")
-    return f"{folder}/{item['filename']} ({source})"
+    return f"{folder}/{item['filename']} ({item.get('source')})"
 
 
 def _format_context_summary(chunks: list[JsonObject], origin: JsonObject) -> str:
@@ -1365,7 +1362,7 @@ def _format_hit_line(hit: JsonObject) -> str:
     place = _format_origin(hit)
     return (
         f"[{hit['rank']}] {place + ' ' if place else ''}chunk={hit['chunk_id']} "
-        f"file={hit['file_id']}{page} score={hit['score']:.4f}\n{_snippet(hit['content'])}"
+        f"file={hit['file_id']}{page}\n{_snippet(hit['content'])}"
     )
 
 
