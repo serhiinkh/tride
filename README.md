@@ -44,12 +44,23 @@ yourself. This matters most when an answer combines several documents, because t
 where language models most often leave out a source [[2]](#papers). Tride asks the model
 to cite each fact separately, even when several come from the same file.
 
+### Documents keep their structure
+
+Before a document can be searched, it has to be split into smaller pieces. Cutting every
+file into equal parts is simple, but it separates text from its heading and numbers from
+their column names. No single way of splitting suits every document [[3]](#papers), so
+Tride follows the structure each file already has. Text stays with its headings, and
+tables are split between rows, with the column names repeated in every piece.
+
+PDF, Office, and image files are read with [Docling](https://github.com/docling-project/docling),
+which runs as part of Tride, so parsing does not send your files to an outside service.
+
 ### Search by meaning and by exact words
 
 Every search runs twice. Vector search finds text that means the same thing in
 different words. Keyword search (BM25) catches the names, codes, and terms that vector
 search tends to miss. Tride then merges the two lists by rank, which usually beats
-either search alone [[3]](#papers).
+either search alone [[4]](#papers).
 
 All of this runs inside PostgreSQL with pgvector and
 [pg_textsearch](https://github.com/timescale/pg_textsearch), so there is no separate
@@ -68,7 +79,9 @@ again. An agent with good search tools can match or beat graph-based methods
    Mingxuan Du et al., 2026.
 2. [Citation Failure: Definition, Analysis and Efficient Mitigation](https://aclanthology.org/2026.tacl-1.66/).
    Buchmann and Gurevych, TACL 2026.
-3. [An Analysis of Fusion Functions for Hybrid Retrieval](https://arxiv.org/abs/2210.11934).
+3. [Adaptive Chunking: Optimizing Chunking-Method Selection for RAG](https://arxiv.org/abs/2603.25333).
+   Paulo Roberto de Moura Júnior et al., LREC 2026.
+4. [An Analysis of Fusion Functions for Hybrid Retrieval](https://arxiv.org/abs/2210.11934).
    Sebastian Bruch, Siyu Gai and Amir Ingber, 2022.
 
 ## Documentation
