@@ -2,7 +2,7 @@
 
 Hybrid retrieval via Reciprocal Rank Fusion (RRF):
   - Vector ranker: cosine distance via `embedding <=> :qvec` (HNSW index)
-  - Lexical ranker: `ts_rank_cd(content_tsv, plainto_tsquery(:q))` (GIN index)
+  - Lexical ranker: BM25 over `content`, matching any query word (pg_textsearch index)
 
 Each ranker returns N candidates per store. Fuse:
     rrf(c) = Σ 1 / (k + rank_in_ranker)
@@ -12,12 +12,16 @@ across rankers where the chunk appears. No score normalization needed.
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import case, func, select
+from sqlalchemy import ColumnElement, Double, Uuid, case, cast, column, func, select
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Session
 
 from api.filters.compiler import compile_filter
 from api.vectors.base import Hit
 from engine.models import Chunk, File, StoreFile
+
+# The query must name the index, because it is text sent as a parameter.
+_BM25_INDEX = "ix_chunks_content_bm25"
 
 
 class PgVectorStore:
@@ -102,31 +106,21 @@ class PgVectorStore:
             vec_q = vec_q.where(StoreFile.file_id.in_(file_ids))
         vec_subq = vec_q.subquery("vec")
 
-        # ---- lexical (BM25-ish) ranker ----
-        ts_query = func.plainto_tsquery("english", query_text)
-        rank_expr = func.ts_rank_cd(Chunk.content_tsv, ts_query)
-        lex_q = (
-            select(
-                Chunk.id.label("chunk_id"),
-                func.row_number().over(order_by=rank_expr.desc()).label("rank"),
-            )
-            .join(StoreFile, StoreFile.id == Chunk.store_file_id)
-            .join(File, File.id == StoreFile.file_id)
-            .where(
-                Chunk.project_id == project_id,
-                Chunk.store_id.in_(store_ids),
-                Chunk.content_tsv.op("@@")(ts_query),
-                StoreFile.status == "completed",
-                File.archived_at.is_(None),
-            )
-            .order_by(rank_expr.desc())
-            .limit(candidates_per_ranker)
+        # ---- lexical ranker ----
+        lexical_ids = self._bm25_ids(
+            session,
+            project_id=project_id,
+            store_ids=store_ids,
+            query_text=query_text,
+            attr_clause=attr_clause,
+            file_ids=file_ids,
+            limit=candidates_per_ranker,
         )
-        if attr_clause is not None:
-            lex_q = lex_q.where(attr_clause)
-        if file_ids is not None:
-            lex_q = lex_q.where(StoreFile.file_id.in_(file_ids))
-        lex_subq = lex_q.subquery("lex")
+        lex_subq = (
+            func.unnest(cast(lexical_ids, ARRAY(Uuid)))
+            .table_valued(column("chunk_id", Uuid), with_ordinality="rank", name="lex")
+            .render_derived()
+        )
 
         # ---- RRF fusion via FULL OUTER JOIN ----
         k = float(rrf_k)
@@ -183,3 +177,50 @@ class PgVectorStore:
             )
             for r in rows
         ]
+
+    def _bm25_ids(
+        self,
+        session: Session,
+        *,
+        project_id: UUID,
+        store_ids: list[UUID],
+        query_text: str,
+        attr_clause: ColumnElement[bool] | None,
+        file_ids: list[UUID] | None,
+        limit: int,
+    ) -> list[UUID]:
+        """Passages containing any query word, best BM25 score first.
+
+        Word rarity is based on the passages of all projects, because they share one
+        index. The results come only from this project.
+        """
+        # The extension returns scores as negative numbers, and 0 when no word matches.
+        score = Chunk.content.op("<@>", return_type=Double)(
+            func.to_bm25query(query_text, _BM25_INDEX)
+        )
+        query = (
+            select(Chunk.id, score.label("score"))
+            .join(StoreFile, StoreFile.id == Chunk.store_file_id)
+            .join(File, File.id == StoreFile.file_id)
+            .where(
+                Chunk.project_id == project_id,
+                Chunk.store_id.in_(store_ids),
+                StoreFile.status == "completed",
+                File.archived_at.is_(None),
+            )
+            .order_by(score)
+            .limit(limit)
+        )
+        if attr_clause is not None:
+            query = query.where(attr_clause)
+        if file_ids is not None:
+            query = query.where(StoreFile.file_id.in_(file_ids))
+
+        # Otherwise PostgreSQL may skip the index and split every passage of the project
+        # into words again, which took 25 times longer with 3,320 passages. This is
+        # a separate query so that the setting does not affect the vector search.
+        session.execute(select(func.set_config("enable_sort", "off", True)))
+        rows = session.execute(query).all()
+        session.execute(select(func.set_config("enable_sort", "on", True)))
+        # The id breaks ties, so equal passages keep the same order between searches.
+        return [r.id for r in sorted(rows, key=lambda r: (r.score, r.id)) if r.score < 0]

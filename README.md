@@ -56,8 +56,9 @@ file tree, inspect one document card, expand around a chunk, and only then ask
 for deeper retrieval. The same pattern works for uploaded files and connected
 sources such as Google Drive.
 
-**Grounded answers with visible work.** Chat is a LangGraph workflow with
-separate planning, search, deep-reading, and synthesis steps. The UI streams
+**Grounded answers with visible work.** Chat is a LangGraph workflow in
+which the model chooses its own searches and reads within a fixed budget, then a
+separate step writes the cited answer. The UI streams
 tool calls, citations, and final text. Thinking mode can surface provider
 reasoning for harder questions when supported, while standard mode stays fast
 for everyday lookup.
@@ -73,6 +74,42 @@ and embedding services behind Cloud Run IAM, keeps model traffic inside the
 cloud project, stores model weights in GCS, and supports separate databases for
 different embedding dimensions so provider switches do not require destructive
 resets.
+
+## How It Works and Why
+
+The main technical choices, with the research behind them.
+
+### Hybrid search
+
+Tride runs two searches for every query and merges the results:
+
+- **Vector search** finds passages with a similar meaning, even in other words.
+- **Keyword search** ranks passages with BM25. It finds exact names, codes, and
+  terms, and gives rare words more weight.
+- **Reciprocal Rank Fusion** merges the two lists by position, so their different
+  scores do not need to be made comparable.
+
+**Why both.** Merging the two this way beat either search alone on most of the
+nine datasets in [Bruch et al.](https://arxiv.org/abs/2210.11934), and BM25 remained
+a robust baseline across the 18 datasets in
+[BEIR](https://arxiv.org/abs/2104.08663). Both halves need to be good, because a weak
+one can [drag down the combined result](https://arxiv.org/abs/2508.01405).
+
+**Trade-offs.** Bruch et al. also found that a tuned weighted merge ranks better
+than Reciprocal Rank Fusion. It needs example questions with known answers to
+tune, so Tride uses the simpler method. BM25 comes from the open-source
+[pg_textsearch](https://github.com/timescale/pg_textsearch) extension, so search
+needs no service besides PostgreSQL. It judges how rare a word is across all
+projects together, but results only ever come from the current project.
+
+### Papers
+
+- [An Analysis of Fusion Functions for Hybrid Retrieval](https://arxiv.org/abs/2210.11934).
+  Sebastian Bruch, Siyu Gai and Amir Ingber, 2022.
+- [BEIR: A Heterogenous Benchmark for Zero-shot Evaluation of Information Retrieval Models](https://arxiv.org/abs/2104.08663).
+  Nandan Thakur et al., 2021, NeurIPS Datasets and Benchmarks.
+- [Balancing the Blend: An Experimental Analysis of Trade-offs in Hybrid Search](https://arxiv.org/abs/2508.01405).
+  Mengzhao Wang et al., 2025.
 
 ## Documentation
 

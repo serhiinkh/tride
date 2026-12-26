@@ -358,7 +358,7 @@ Gemini), so run it deliberately, not as a routine check.
 - **Each attachment owns its chunks.** Attaching the same `File` to two `Store`s parses + embeds twice, producing two independent `Chunk` sets. This is intentional — different attachments can have different `chunking_strategy` and different `attributes` for filter-time scoping.
 - **Re-uploading the same file produces a fresh attachment.** `FileService.upload` dedupes the `File` by `(project_id, sha256)` but always creates a new `StoreFile` and enqueues a fresh ingest job. Re-uploads should re-ingest, not silently no-op.
 - **Filters target `store_files.attributes`, not `chunks`.** Updating an attribute is O(1) (one row) instead of rewriting thousands of chunk rows. The filter compiler (`api/filters/compiler.py`) emits SQL that joins through the StoreFile table.
-- **Hybrid search is RRF over BM25 + vector** (`api/vectors/pgvector_store.py`). Both rankers select 50 candidates, then a Reciprocal Rank Fusion CTE merges them. The HNSW vector index and GIN/tsvector lexical index both live on `chunks`.
+- **Hybrid search is RRF over BM25 + vector** (`api/vectors/pgvector_store.py`). Each ranker returns up to `candidates_per_ranker` passages (set by `SearchService` from the project size), then Reciprocal Rank Fusion merges them. BM25 comes from the `pg_textsearch` index `ix_chunks_content_bm25`: any query word can match and rare words count more. All projects share the index, so word rarity is global while results stay in the project. `_bm25_ids` runs as its own query with sorting turned off, because PostgreSQL otherwise picks a much slower plan. The HNSW vector index and the BM25 index live on `chunks`. `chunks.content_tsv` and its GIN index are no longer read.
 
 ## Schema migrations
 
