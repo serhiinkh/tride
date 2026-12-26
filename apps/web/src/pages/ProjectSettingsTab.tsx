@@ -342,7 +342,7 @@ function ConnectedSourcesCard({
   const onConnected = (count: number) =>
     toast.success(
       count === 1 ? "Google Drive folder connected" : "Google Drive folders connected",
-      { description: "Sync is queued. Files will appear in Data after syncing finishes." },
+      { description: "Sync is queued. Files will appear in Context after syncing finishes." },
     );
 
   return (

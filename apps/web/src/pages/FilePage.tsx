@@ -53,7 +53,7 @@ export function FilePage() {
           <EmptyContent>
             {missing ? (
               <Button asChild variant="outline">
-                <Link to={`/projects/${projectId}/files`}>Go to Data</Link>
+                <Link to={`/projects/${projectId}/files`}>Go to Context</Link>
               </Button>
             ) : (
               <Button variant="outline" onClick={() => void file.refetch()}>

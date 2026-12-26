@@ -73,7 +73,7 @@ export function ArchiveFileDialog({
                 <span className="font-semibold text-foreground">
                   "{file?.filename}"
                 </span>
-                . It will stay in Data, but disappear from search, chat, and MCP
+                . It will stay in Context, but disappear from search, chat, and MCP
                 answers.
               </>
             )}

@@ -117,7 +117,7 @@ function SideCard({
           <CardTitle><h2>Give your chat some context</h2></CardTitle>
           <CardDescription className="leading-relaxed">
             Add documents to build your project's knowledge. Upload files
-            or connect a source from Data.
+            or connect a source from Context.
           </CardDescription>
         </CardHeader>
         <CardFooter className="px-6 pb-6 pt-0">

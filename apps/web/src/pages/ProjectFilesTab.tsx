@@ -374,8 +374,8 @@ export function ProjectFilesTab() {
       <DropZone onDrop={onDrop} disabled={!canModify || isConnectedView}>
         <section className="flex flex-col gap-3">
           <PageHeader
-            title="Data"
-            description="Project sources, folders, and synced context."
+            title="Context"
+            description="The files and folders your team and agents work from."
             actions={
               canModify && projectId && !isConnectedView && (
                 <DataNewMenu

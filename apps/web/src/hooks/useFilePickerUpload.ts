@@ -4,7 +4,7 @@ import { toast } from "sonner";
 
 import { uploadFiles } from "@/lib/folderUpload";
 
-/** One picker shared by the Data menu and the empty-state upload action. */
+/** One picker shared by the Context menu and the empty-state upload action. */
 export function useFilePickerUpload(projectId: string | undefined, folderId?: string) {
   const qc = useQueryClient();
   const inputRef = useRef<HTMLInputElement>(null);
