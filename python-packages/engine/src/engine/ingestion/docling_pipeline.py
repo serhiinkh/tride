@@ -4,6 +4,7 @@ Stage 1 of ingestion. Heavy on CPU + model load; runs inside the parse service.
 Returns plain dicts so callers don't depend on Docling types.
 """
 
+import re
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -36,6 +37,8 @@ class ParsedChunk:
 
 _PLAIN_TEXT_EXTENSIONS = frozenset({".md", ".markdown", ".txt"})
 _DEFAULT_TEXT_CHUNK_TOKENS = 450
+# The line under a Markdown table header, such as `| --- | :-: |`.
+_TABLE_SEPARATOR = re.compile(r"^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$")
 
 
 @lru_cache
@@ -49,10 +52,14 @@ def _converter():
 def _chunker(max_tokens: int | None, merge_peers: bool):
     from docling.chunking import HybridChunker
 
+    from engine.ingestion.table_serializer import RowTableSerializerProvider
+
     kwargs: dict[str, Any] = {"merge_peers": merge_peers}
     if max_tokens is not None:
         kwargs["max_tokens"] = max_tokens
-    return HybridChunker(**kwargs)
+    chunker = HybridChunker(**kwargs)
+    chunker.serializer_provider = RowTableSerializerProvider(chunker.tokenizer)
+    return chunker
 
 
 def parse_and_chunk(
@@ -232,7 +239,60 @@ def _split_text_section(*, prefix: list[str], body: str, max_tokens: int) -> lis
 
     chunker = _line_text_chunker(max_tokens=max_tokens, prefix=prefix_text)
     chunks = chunker.chunk_text(body.splitlines(keepends=True))
+    if len(chunks) > 1:
+        chunks = _repeat_table_headers(chunks, prefix=prefix_text, body=body, max_tokens=max_tokens)
     return [chunk.strip() for chunk in chunks if chunk.strip()]
+
+
+def _repeat_table_headers(
+    chunks: list[str], *, prefix: str, body: str, max_tokens: int
+) -> list[str]:
+    """Add the column names to chunks that start inside a Markdown table.
+
+    The added lines may push a chunk slightly over `max_tokens`, which is far
+    below what the embedding model accepts. Very long headers are not repeated.
+    """
+    headers = _table_headers_by_offset(body)
+    if not headers or not all(chunk.startswith(prefix) for chunk in chunks):
+        return chunks
+
+    tokenizer = _line_text_tokenizer(max_tokens)
+    out: list[str] = []
+    offset = 0
+    for chunk in chunks:
+        text = chunk[len(prefix) :]
+        header = headers.get(offset)
+        if header and tokenizer.count_tokens(header) <= max_tokens // 2:
+            chunk = prefix + header + text
+        out.append(chunk)
+        offset += len(text)
+    return out
+
+
+def _table_headers_by_offset(body: str) -> dict[int, str]:
+    """Map the start of each table row in `body` to the header lines above it."""
+    lines = body.splitlines(keepends=True)
+    headers: dict[int, str] = {}
+    code_fence: tuple[str, int] | None = None
+    header = ""
+    offset = 0
+    for i, line in enumerate(lines):
+        fence = _markdown_code_fence(line)
+        if code_fence is not None:
+            if fence and fence[0] == code_fence[0] and fence[1] >= code_fence[1]:
+                code_fence = None
+        elif fence:
+            code_fence = fence
+            header = ""
+        elif "|" not in line:
+            header = ""
+        elif header:
+            headers[offset] = header
+        elif i > 0 and "|" in lines[i - 1] and _TABLE_SEPARATOR.match(line):
+            headers[offset] = lines[i - 1]
+            header = lines[i - 1] + line
+        offset += len(line)
+    return headers
 
 
 def _line_text_chunker(*, max_tokens: int, prefix: str):
