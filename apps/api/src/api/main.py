@@ -18,6 +18,7 @@ from api.routers.projects import (
     folders_router,
     members_router,
     suggested_updates_router,
+    file_notes_router,
     search_router,
 )
 from engine.config import get_settings
@@ -51,7 +52,7 @@ def create_app() -> FastAPI:
 
     app = FastAPI(
         title="Tride",
-        description="AI knowledge layer for engineering teams",
+        description="Context layer for teams and agents",
         version="0.1.0",
         lifespan=lifespan,
     )
@@ -96,6 +97,7 @@ def create_app() -> FastAPI:
         app.include_router(connected_sources_callback_router)
         app.include_router(suggested_updates_router)
         app.include_router(changes_router)
+        app.include_router(file_notes_router)
         app.include_router(oauth_router.router)
         # /_internal/jobs is deliberately NOT mounted here. It has no auth of its
         # own and relies on Cloud Run OIDC, which only guards the worker service

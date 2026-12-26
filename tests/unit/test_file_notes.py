@@ -1,0 +1,280 @@
+"""Notes on files that Tride cannot edit. SQLite stands in for the parts without vectors."""
+
+from types import SimpleNamespace
+from uuid import uuid4
+
+import pytest
+
+import api.services.file_note_service as file_note_service
+import engine.services.ingestion_service as ingestion_service
+from api.services import (
+    FileNoteNotFoundError,
+    FileNoteService,
+    SuggestedUpdateInvalidError,
+    SuggestedUpdateService,
+)
+from api.services.search_service import SearchService
+from api.vectors import Hit
+from engine.file_notes import MAX_FIELD_CHARS, note_text
+from engine.models import FileNote, StoreFile, SuggestedUpdate
+from engine.services import IngestionService
+from tests.unit.test_change_history import _patch, _upload, call_tool, env  # noqa: F401
+
+OLD, NEW = "The notice period is 30 days.\n", "The notice period is 60 days.\n"
+
+
+@pytest.fixture
+def queue(monkeypatch):
+    jobs: list = []
+    fake = SimpleNamespace(enqueue=lambda name, payload: jobs.append((name, payload)))
+    monkeypatch.setattr(file_note_service, "get_queue", lambda: fake)
+    monkeypatch.setattr(ingestion_service, "get_queue", lambda: fake)
+    return jobs
+
+
+def _pdf(env, name="contract.pdf"):  # noqa: F811
+    return _upload(env, "%PDF-1.4 " + name, name=name)
+
+
+def _suggest(env, file, patch=None, **kwargs):  # noqa: F811
+    return SuggestedUpdateService(env.session).create(
+        project_id=env.project,
+        target_file_id=file.id,
+        title="Extend the notice period",
+        patch=_patch(OLD, NEW) if patch is None else patch,
+        reason="Signed on 3 May.",
+        **kwargs,
+    )
+
+
+def _apply(env, suggestion):  # noqa: F811
+    return SuggestedUpdateService(env.session).apply(
+        project_id=env.project, suggested_update_id=suggestion.id, actor=env.alex
+    )
+
+
+def test_applying_a_suggestion_for_a_pdf_adds_a_note(env, queue) -> None:  # noqa: F811
+    file = _pdf(env)
+
+    applied = _apply(env, _suggest(env, file))
+
+    assert (applied.status, applied.added_as_note) == ("resolved", True)
+    [note] = FileNoteService(env.session).list(env.project, file.id)
+    assert (note.old_text, note.new_text) == (OLD.strip(), NEW.strip())
+    assert (note.reason, note.created_by_name) == ("Signed on 3 May.", "Alex")
+    assert note.file_changed_since is False
+    assert queue == [("index_file_notes_job", {"file_id": str(file.id)})]
+    change = env.changes()[-1]
+    assert (change.action, change.actor_name) == ("suggestion_noted", "Alex")
+    # The file itself is untouched.
+    assert env.files.get(env.project, file.id).sha256 == file.sha256
+
+
+def test_a_queue_problem_does_not_undo_the_decision(env, monkeypatch) -> None:  # noqa: F811
+    def broken():
+        raise ConnectionError
+
+    monkeypatch.setattr(file_note_service, "get_queue", broken)
+    file = _pdf(env)
+
+    assert _apply(env, _suggest(env, file)).status == "resolved"
+    assert len(FileNoteService(env.session).list(env.project, file.id)) == 1
+
+
+def test_a_suggestion_without_text_cannot_become_a_note(env, queue) -> None:  # noqa: F811
+    suggestion = _suggest(env, _pdf(env), patch="please fix the date")
+
+    with pytest.raises(SuggestedUpdateInvalidError, match="no text"):
+        _apply(env, suggestion)
+    env.session.rollback()
+    assert env.session.get(SuggestedUpdate, suggestion.id).status == "open"
+
+
+def test_a_note_can_be_removed_and_that_is_recorded(env, queue) -> None:  # noqa: F811
+    file, other = _pdf(env), _pdf(env, "other.pdf")
+    _apply(env, _suggest(env, file))
+    notes = FileNoteService(env.session)
+    [note] = notes.list(env.project, file.id)
+
+    # It has to be a note of that file and project.
+    for project, file_id in ((env.project, other.id), (uuid4(), file.id)):
+        with pytest.raises(FileNoteNotFoundError):
+            notes.remove(project, file_id, note.id, actor=env.sam)
+    notes.remove(env.project, file.id, note.id, actor=env.sam, reason="Renewed.")
+
+    assert notes.list(env.project, file.id) == []
+    change = env.changes()[-1]
+    assert (change.action, change.reason) == ("note_removed", "Renewed.")
+    assert change.details == {"title": "Extend the notice period"}
+
+
+def test_an_agent_is_told_that_the_file_got_a_note(env, queue, call_tool) -> None:  # noqa: F811
+    file = _pdf(env)
+    suggestion = _suggest(env, file)
+
+    result, text = call_tool("apply_suggested_update", suggested_update_id=str(suggestion.id))
+    assert result["added_as_note"] is True
+    assert "as a note" in text and "did not change" in text
+
+    [text] = FileNoteService(env.session).texts(env.project, [file.id])[file.id]
+    assert text.startswith("Note added to contract.pdf on ")
+    assert "Text in the file: The notice period is 30 days." in text
+    assert "Correct text: The notice period is 60 days." in text
+
+
+def test_a_note_says_when_the_file_changed_since(env, queue) -> None:  # noqa: F811
+    file = _pdf(env)
+    _apply(env, _suggest(env, file))
+    note = env.session.query(FileNote).one()
+
+    assert "may already be right" not in note_text(note, filename="c.pdf", file_sha256=file.sha256)
+    assert "may already be right" in note_text(note, filename="c.pdf", file_sha256="0" * 64)
+
+
+def test_long_notes_are_shortened_for_agents(env, queue) -> None:  # noqa: F811
+    file = _pdf(env)
+    _apply(env, _suggest(env, file, patch="+" + "x" * 50_000))
+
+    [text] = FileNoteService(env.session).texts(env.project, [file.id])[file.id]
+    assert len(text) < MAX_FIELD_CHARS + 500
+
+
+# --- Search ---
+
+
+def _chunk(store_file, **kwargs):
+    values = {"id": uuid4(), "file_note_id": uuid4(), "content": "note", "embedding": None}
+    return SimpleNamespace(store_file_id=store_file, **{**values, **kwargs})
+
+
+def _hit(store_file, score):
+    return Hit(uuid4(), store_file, uuid4(), uuid4(), "text", 1, score, 1, 1)
+
+
+def _with_notes(hits, notes):
+    service = SearchService.__new__(SearchService)
+    service._chunks = SimpleNamespace(
+        list_notes=lambda ids: [note for note in notes if note.store_file_id in ids]
+    )
+    return service._with_notes(hits)
+
+
+def test_a_result_brings_the_notes_of_its_file() -> None:
+    a, b = uuid4(), uuid4()
+    hits = [_hit(a, 3), _hit(b, 2), _hit(a, 1)]
+    note = _chunk(a)
+
+    found = _with_notes(hits, [note, _chunk(uuid4())])
+
+    assert [hit.chunk_id for hit in found] == [
+        hits[0].chunk_id, note.id, hits[1].chunk_id, hits[2].chunk_id,
+    ]  # fmt: skip
+    assert found[1].file_id == hits[0].file_id
+
+
+def test_a_note_that_was_found_is_not_repeated() -> None:
+    a = uuid4()
+    hits = [_hit(a, 3), _hit(a, 2)]
+
+    assert _with_notes(hits, [_chunk(a, id=hits[1].chunk_id)]) == hits
+    assert _with_notes([], []) == []
+
+
+# --- Indexing ---
+
+
+class _Chunks:
+    def __init__(self):
+        self.rows = []
+
+    def list_notes(self, store_file_ids):
+        return [row for row in self.rows if row.store_file_id in store_file_ids]
+
+    def count_by_store_file(self, store_file_id):
+        return len(self.rows)
+
+    def next_ordinal(self, store_file_id):
+        return 7 + len(self.rows)
+
+    def add_and_flush(self, chunk):
+        self.rows.append(chunk)
+
+
+def _ingestion(env, monkeypatch, embed):  # noqa: F811
+    monkeypatch.setattr(
+        ingestion_service, "get_embedding_provider", lambda: SimpleNamespace(embed=embed)
+    )
+    service = IngestionService(env.session)
+    service._chunks = _Chunks()
+    return service
+
+
+def test_notes_become_chunks_once_the_file_was_parsed(env, queue, monkeypatch) -> None:  # noqa: F811
+    file = _pdf(env)
+    _apply(env, _suggest(env, file))
+    service = _ingestion(env, monkeypatch, lambda texts: [[0.5] for _ in texts])
+
+    service.index_file_notes(file.id)
+    assert service._chunks.rows == []
+
+    env.session.query(StoreFile).one().pending_chunk_count = 0
+    env.session.commit()
+    service.index_file_notes(file.id)
+    service.index_file_notes(file.id)
+
+    [chunk] = service._chunks.rows
+    assert chunk.content.startswith("Note added to contract.pdf on ")
+    assert (chunk.ordinal, chunk.embedding) == (7, [0.5])
+    assert chunk.file_note_id == env.session.query(FileNote).one().id
+
+
+def test_a_failed_embedding_keeps_the_file_and_is_tried_again(env, queue, monkeypatch) -> None:  # noqa: F811
+    file = _pdf(env)
+    _apply(env, _suggest(env, file))
+    store_file = env.session.query(StoreFile).one()
+    store_file.pending_chunk_count, store_file.status = 0, "completed"
+    env.session.commit()
+    answers = [RuntimeError("down"), [[0.5]]]
+
+    def embed(texts):
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    service = _ingestion(env, monkeypatch, embed)
+    with pytest.raises(RuntimeError):
+        service.index_file_notes(file.id)
+    assert env.session.get(StoreFile, store_file.id).status == "completed"
+    service.index_file_notes(file.id)
+    assert [chunk.embedding for chunk in service._chunks.rows] == [[0.5]]
+
+
+def test_a_note_makes_a_photo_without_text_searchable(env, queue, monkeypatch) -> None:  # noqa: F811
+    file = _pdf(env, "whiteboard.png")
+    _apply(env, _suggest(env, file))
+    store_file = env.session.query(StoreFile).one()
+    store_file.status, store_file.error = "failed", ingestion_service.NO_TEXT_ERROR
+    env.session.commit()
+
+    _ingestion(env, monkeypatch, lambda texts: [[0.5] for _ in texts]).index_file_notes(file.id)
+
+    env.session.refresh(store_file)
+    assert (store_file.status, store_file.error) == ("completed", None)
+
+    notes = FileNoteService(env.session)
+    [note] = notes.list(env.project, file.id)
+    notes.remove(env.project, file.id, note.id, actor=env.alex)
+    _ingestion(env, monkeypatch, None).index_file_notes(file.id)
+
+    env.session.refresh(store_file)
+    assert (store_file.status, store_file.error) == ("failed", ingestion_service.NO_TEXT_ERROR)
+
+
+def test_only_the_newest_notes_are_attached() -> None:
+    a = uuid4()
+    notes = [_chunk(a) for _ in range(8)]
+
+    found = _with_notes([_hit(a, 1)], notes)
+
+    assert [hit.chunk_id for hit in found[1:]] == [note.id for note in notes[:2:-1]]

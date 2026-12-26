@@ -6,6 +6,7 @@ from api.routers.projects.connected_sources import (
 )
 from api.routers.projects.connected_sources import router as connected_sources_router
 from api.routers.projects.crud import router as crud_router
+from api.routers.projects.file_notes import router as file_notes_router
 from api.routers.projects.files import router as files_router
 from api.routers.projects.folders import router as folders_router
 from api.routers.projects.members import router as members_router
@@ -19,6 +20,7 @@ __all__ = [
     "connected_sources_callback_router",
     "connected_sources_router",
     "crud_router",
+    "file_notes_router",
     "files_router",
     "folders_router",
     "members_router",

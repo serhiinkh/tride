@@ -30,6 +30,7 @@ from api.services import (
     FileNameInvalidError,
     FileNameTakenError,
     FileNotFoundError,
+    FileNoteService,
     FileOrigin,
     FileService,
     FileTextPart,
@@ -170,9 +171,12 @@ def create_mcp_app() -> Starlette:
                 origins = FileService(session).list_file_origins(
                     project_id, [file.file_id for file in found.files]
                 )
+                notes = FileNoteService(session).texts(
+                    project_id, [file.file_id for file in found.files]
+                )
         except GrepPatternError as e:
             raise ToolError(str(e)) from e
-        return _text_result(_format_grep(pattern, found, origins))
+        return _text_result(_format_grep(pattern, found, origins, notes))
 
     @mcp.tool(name="query")
     async def query(question: str, top_k: int = 5) -> CallToolResult:
@@ -225,6 +229,7 @@ def create_mcp_app() -> Starlette:
                 origin = files.list_file_origins(project_id, [requested_file_id]).get(
                     requested_file_id
                 )
+                notes = FileNoteService(session).texts(project_id, [requested_file_id])
         except (ValueError, ChunkNotFoundError, FileNotFoundError) as e:
             raise ToolError("chunk context not found for authorized project") from e
         if any(chunk.file_id != requested_file_id for chunk in chunks):
@@ -234,6 +239,7 @@ def create_mcp_app() -> Starlette:
             "chunk_id": chunk_id,
             "window": window,
             **_normalise_origin(origin),
+            "notes": notes.get(requested_file_id, []),
             "chunks": [_normalise_chunk(chunk) for chunk in chunks],
         }
         result["summary"] = _format_context_summary(result["chunks"], result)
@@ -260,11 +266,14 @@ def create_mcp_app() -> Starlette:
                     .list_file_origins(project_id, [requested_file_id])
                     .get(requested_file_id)
                 )
+                notes = FileNoteService(session).texts(project_id, [requested_file_id])
         except FileNotFoundError as e:
             raise ToolError("file not found for authorized project") from e
         except FileTextUnavailableError as e:
             raise ToolError(str(e)) from e
-        return _text_result(_format_file_part(_normalise_origin(origin), part))
+        return _text_result(
+            _format_file_part(_normalise_origin(origin), part, notes.get(requested_file_id, []))
+        )
 
     @mcp.tool(name="snapshot")
     async def snapshot() -> CallToolResult:
@@ -387,6 +396,7 @@ def create_mcp_app() -> Starlette:
                     project_id=project_id,
                     file_id=requested_file_id,
                 )
+                notes = FileNoteService(session).texts(project_id, [requested_file_id])
         except DocumentDiscoveryNotFoundError as e:
             raise ToolError("file not found for authorized project") from e
         result = {
@@ -394,6 +404,7 @@ def create_mcp_app() -> Starlette:
             "source": dto.source,
             "metadata": dto.metadata,
             "attachments": dto.attachments,
+            "notes": notes.get(requested_file_id, []),
         }
         result["summary"] = _format_document_card_summary(result)
         return _tool_result(result)
@@ -478,6 +489,11 @@ def create_mcp_app() -> Starlette:
         Pass `replaces_suggested_update_id` when this is a new version of an open
         update, for example one marked `conflict`. The old one closes when the user
         applies the new one.
+
+        This also works for files that Tride cannot edit: PDF, Office, images and Google
+        Drive. Applying the update then adds it to the file as a note, which search shows
+        together with the file. People read only your new lines there, so write them as
+        full sentences. The line numbers in the patch do not matter for these files.
 
         The reply lists earlier updates for this file that were dismissed, and
         why. If yours repeats one of them, tell the user.
@@ -639,7 +655,7 @@ def create_mcp_app() -> Starlette:
         tool writes to project files. If the file changed since the proposal,
         the change is moved onto the current version. It fails only when the
         same lines changed. Then offer the user a new proposal for the current
-        text.
+        text. A file that Tride cannot edit, such as a PDF, gets the update as a note.
 
         `reason` is shown to the project's members as the user's own reason for
         this. Pass why, in one short sentence, only as the user told you. If they
@@ -673,8 +689,12 @@ def create_mcp_app() -> Starlette:
         except SuggestedUpdateInvalidError as e:
             raise ToolError(str(e)) from e
         result = _normalise_suggested_update(dto)
+        result["added_as_note"] = dto.added_as_note
         result["summary"] = (
-            f"Applied suggested update {dto.id} to file {dto.target_file_id}. "
+            f"Added suggested update {dto.id} as a note on file {dto.target_file_id}, because "
+            "Tride cannot edit this file. The file itself did not change."
+            if dto.added_as_note
+            else f"Applied suggested update {dto.id} to file {dto.target_file_id}. "
             "The update is now resolved and re-ingestion has been queued."
         )
         return _changed_file_result(result)
@@ -1179,7 +1199,12 @@ def _add_supported_scope_metadata_route(app: Starlette, api_base: str) -> None:
     )
 
 
-def _format_grep(pattern: str, found: GrepResult, origins: dict[UUID, FileOrigin]) -> str:
+def _format_grep(
+    pattern: str,
+    found: GrepResult,
+    origins: dict[UUID, FileOrigin],
+    notes: dict[UUID, list[str]],
+) -> str:
     """Matched lines are indented, so a document cannot imitate the line of a file."""
     summary = [
         f'{found.total_matches} matching lines in {found.total_files} files for "{pattern}".'
@@ -1194,9 +1219,17 @@ def _format_grep(pattern: str, found: GrepResult, origins: dict[UUID, FileOrigin
     for file in found.files:
         place = _format_origin(_normalise_origin(origins.get(file.file_id)))
         lines.append(f"{place} file={file.file_id}".strip())
+        file_notes = notes.get(file.file_id, [])
+        note_lines = {line for note in file_notes for line in note.split("\n")}
         for piece in file.pieces:
+            if note_lines.issuperset(piece.lines):
+                # The whole note follows below.
+                continue
             lines.append(f"  chunk={piece.chunk_id}{_format_page(piece.page_no)}")
             lines.extend(f"    {line}" for line in piece.lines)
+        for note in file_notes:
+            lines.append("  note on this file")
+            lines.extend(f"    {line}" for line in note.split("\n"))
     return "\n".join(lines)
 
 
@@ -1232,14 +1265,16 @@ def _format_origin(item: JsonObject) -> str:
     return f"{folder}/{item['filename']} ({item.get('source')})"
 
 
-def _format_file_part(origin: JsonObject, part: FileTextPart) -> str:
+def _format_file_part(origin: JsonObject, part: FileTextPart, notes: list[str]) -> str:
     end = part.offset + len(part.content)
     kind = "extracted text" if part.extracted else "original text"
     more = "This is the end." if part.next_offset is None else f"Read on with offset={end}."
-    return (
+    header = (
         f"{_format_origin(origin)} {kind}, characters {part.offset} to {end} of "
-        f"{part.total_chars}. {more}\n\n{part.content}"
+        f"{part.total_chars}. {more}"
     )
+    # Before the text and with every part, so that nobody misses them in a long file.
+    return "\n\n".join([header, *notes, part.content])
 
 
 def _format_context_summary(chunks: list[JsonObject], origin: JsonObject) -> str:
@@ -1247,7 +1282,10 @@ def _format_context_summary(chunks: list[JsonObject], origin: JsonObject) -> str
         return "No neighboring chunks found."
     place = _format_origin(origin)
     where = f" from {place}" if place else ""
-    lines = [f"Loaded {len(chunks)} neighboring chunks{where} in reading order."]
+    lines = [
+        f"Loaded {len(chunks)} neighboring chunks{where} in reading order.",
+        *origin.get("notes", []),
+    ]
     for chunk in chunks:
         page = f" page={chunk['page_no']}" if chunk.get("page_no") is not None else ""
         lines.append(
@@ -1282,7 +1320,7 @@ def _format_change_line(change: JsonObject) -> str:
     if change["suggestion_title"]:
         line += f" ({change['suggestion_title']})"
     # A suggestion's reasoning explains applying it, never dismissing it.
-    applied = change["action"] == "suggestion_applied"
+    applied = change["action"] in ("suggestion_applied", "suggestion_noted")
     reason = change["reason"] or (change["suggestion_rationale"] if applied else None)
     return f"{line}. Reason: {reason}" if reason else line
 
@@ -1385,6 +1423,7 @@ def _format_document_card_summary(result: JsonObject) -> str:
         lines.append("Metadata: not extracted yet.")
     if file.get("summary"):
         lines.append(f"Summary: {file['summary']}")
+    lines.extend(result.get("notes", []))
     for attachment in attachments:
         lines.append(
             f"Attachment {attachment['store_file_id']}: status={attachment['status']} "

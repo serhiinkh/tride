@@ -1,7 +1,7 @@
 from collections.abc import Iterable
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from engine.models import Chunk, File, StoreFile
@@ -23,12 +23,11 @@ class ChunkRepository:
     def list_by_store_file(
         self, store_file_id: UUID, limit: int = 200, offset: int = 0
     ) -> list[Chunk]:
-        """Ordered chunk listing for one attachment. Used by summarization
-        + the agent's `get_file_chunks` tool."""
+        """Ordered text of one attachment for summarization, without its notes."""
         return list(
             self._s.execute(
                 select(Chunk)
-                .where(Chunk.store_file_id == store_file_id)
+                .where(Chunk.store_file_id == store_file_id, Chunk.file_note_id.is_(None))
                 .order_by(Chunk.ordinal)
                 .limit(limit)
                 .offset(offset)
@@ -36,14 +35,34 @@ class ChunkRepository:
         )
 
     def list_contents(self, store_file_id: UUID) -> list[str]:
-        """Only the texts, in reading order. The embeddings of a long file are large."""
+        """Only the texts, in reading order and without notes. The embeddings of a long
+        file are large."""
         return list(
             self._s.scalars(
                 select(Chunk.content)
-                .where(Chunk.store_file_id == store_file_id)
+                .where(Chunk.store_file_id == store_file_id, Chunk.file_note_id.is_(None))
                 .order_by(Chunk.ordinal)
             )
         )
+
+    def list_notes(self, store_file_ids: Iterable[UUID]) -> list[Chunk]:
+        """Chunks that hold notes, in the order they were added."""
+        return list(
+            self._s.scalars(
+                select(Chunk)
+                .where(
+                    Chunk.store_file_id.in_(list(set(store_file_ids))),
+                    Chunk.file_note_id.is_not(None),
+                )
+                .order_by(Chunk.ordinal)
+            )
+        )
+
+    def next_ordinal(self, store_file_id: UUID) -> int:
+        last = self._s.scalar(
+            select(func.max(Chunk.ordinal)).where(Chunk.store_file_id == store_file_id)
+        )
+        return 0 if last is None else last + 1
 
     def list_by_ids(self, chunk_ids: Iterable[UUID]) -> list[Chunk]:
         return list(
@@ -94,7 +113,8 @@ class ChunkRepository:
                 Chunk.project_id == project_id,
                 StoreFile.file_id == file_id,
             )
-            .order_by(Chunk.store_id, Chunk.ordinal)
+            # Notes first, so a limit never cuts off what corrects the text.
+            .order_by(Chunk.store_id, Chunk.file_note_id.is_(None), Chunk.ordinal)
             .limit(limit)
             .offset(offset)
         )
@@ -144,6 +164,8 @@ class ChunkRepository:
                     Chunk.store_file_id == anchor.store_file_id,
                     Chunk.ordinal >= anchor.ordinal - window,
                     Chunk.ordinal <= anchor.ordinal + window,
+                    # A note is not next to any text of the file.
+                    or_(Chunk.id == anchor.id, Chunk.file_note_id.is_(None)),
                 )
                 .order_by(Chunk.ordinal)
             ).scalars()

@@ -309,6 +309,19 @@ export type SuggestedUpdate = {
 };
 
 /** What applying would do to the file as it is now. `conflict` means the same lines changed. */
+/** A correction to a file that Tride cannot edit. */
+export type FileNote = {
+  id: string;
+  title: string;
+  old_text: string;
+  new_text: string;
+  reason: string | null;
+  created_by_name: string | null;
+  created_at: string;
+  /** The file may already say what the note says. */
+  file_changed_since: boolean;
+};
+
 export type SuggestedUpdatePreview = {
   state: "ready" | "conflict" | "invalid" | "read_only";
   before: string | null;
@@ -732,6 +745,17 @@ export const api = {
         method: "POST",
         body: JSON.stringify({ expected_sha256: expectedSha256, reason }),
       }),
+  },
+  fileNotes: {
+    list: (projectId: string, fileId: string): Promise<FileNote[]> =>
+      apiFetch(`/v1/projects/${projectId}/files/${fileId}/notes`),
+    remove: (projectId: string, fileId: string, noteId: string, reason?: string): Promise<void> =>
+      apiFetch(
+        `/v1/projects/${projectId}/files/${fileId}/notes/${noteId}${
+          reason ? `?${new URLSearchParams({ reason })}` : ""
+        }`,
+        { method: "DELETE" },
+      ),
   },
   suggestedUpdates: {
     list: (

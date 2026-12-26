@@ -1,5 +1,6 @@
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 
+import { fileNotesAllKey } from "@/hooks/useFileNotes";
 import {
   api,
   type ApiError,
@@ -89,6 +90,7 @@ export function useApplySuggestedUpdate(projectId: string) {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: suggestedUpdatesAllKey(projectId) });
       qc.invalidateQueries({ queryKey: filesAllKey(projectId) });
+      qc.invalidateQueries({ queryKey: fileNotesAllKey(projectId) });
       qc.invalidateQueries({ queryKey: changesAllKey(projectId) });
     },
     onError: (error) => {

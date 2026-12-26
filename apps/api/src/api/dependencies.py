@@ -20,6 +20,7 @@ from api.services import (
     AuthService,
     ChatService,
     ConnectedSourceBrowserService,
+    FileNoteService,
     FileService,
     FolderService,
     ProjectBriefService,
@@ -110,6 +111,10 @@ def get_project_brief_service(
 
 def get_chat_service(session: Session = Depends(get_session)) -> ChatService:
     return ChatService(session)
+
+
+def get_file_note_service(session: Session = Depends(get_session)) -> FileNoteService:
+    return FileNoteService(session)
 
 
 def get_suggested_update_service(

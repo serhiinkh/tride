@@ -5,6 +5,7 @@ import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { PageContainer } from "@/components/PageContainer";
 import { SimpleTextFileEditor } from "@/components/SimpleTextFileEditor";
 import { FileHistoryDialog } from "@/components/files/FileHistoryDialog";
+import { FileNotes } from "@/components/files/FileNotes";
 import { FileProcessingFeedback } from "@/components/files/FileProcessingFeedback";
 import { FileSuggestionsLink } from "@/components/files/FileSuggestionsLink";
 import { FileTags } from "@/components/files/FileTags";
@@ -140,6 +141,7 @@ function FileDetails({
           </Button>
         </div>
       </div>
+      <FileNotes projectId={projectId} fileId={file.id} />
       <Card className="@container/file-row flex flex-col gap-3 p-4 text-sm">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="text-muted-foreground">

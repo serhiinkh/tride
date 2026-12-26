@@ -56,7 +56,7 @@ export function FileProposalCard({
       suggestedUpdateId: proposal.suggested_update_id,
       overwriteSha256: overwriteSha256 ?? undefined,
     }, {
-      onSuccess: () => toast.success("Change applied"),
+      onSuccess: () => toast.success(readOnly ? "Added as note" : "Change applied"),
       onError: (error) => {
         void update.refetch();
         toast.error("Could not apply the change", {
@@ -129,11 +129,12 @@ export function FileProposalCard({
             <Button size="sm" variant="outline" disabled={!item || isBusy} onClick={() => (conflict ? onDismiss() : setDismissing(true))}>
               {conflict ? "Keep current text" : "Dismiss"}
             </Button>
-            {readOnly ? (
-              <Button size="sm" disabled={isBusy} onClick={onDone}>
+            {readOnly && (
+              <Button size="sm" variant="outline" disabled={!item || isBusy} onClick={onDone}>
                 Mark as done
               </Button>
-            ) : conflict && !overwriteSha256 ? null : (
+            )}
+            {conflict && !overwriteSha256 ? null : (
               <Button
                 size="sm"
                 variant={conflict ? "outline" : "default"}
@@ -141,7 +142,7 @@ export function FileProposalCard({
                 onClick={onApply}
               >
                 {apply.isPending && <Loader2 data-icon="inline-start" className="animate-spin" />}
-                {conflict ? "Use suggested text" : "Apply"}
+                {conflict ? "Use suggested text" : readOnly ? "Add as note" : "Apply"}
               </Button>
             )}
           </div>

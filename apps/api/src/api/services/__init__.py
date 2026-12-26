@@ -59,6 +59,11 @@ from api.services.project_service import (
 )
 from api.services.project_brief_service import ProjectBriefDTO, ProjectBriefService
 from api.services.project_snapshot_service import ProjectSnapshotService
+from api.services.file_note_service import (
+    FileNoteEmptyError,
+    FileNoteNotFoundError,
+    FileNoteService,
+)
 from api.services.suggested_update_service import (
     SuggestedUpdateInvalidError,
     SuggestedUpdateNotFoundError,
@@ -72,6 +77,9 @@ from api.services.search_service import (
 )
 
 __all__ = [
+    "FileNoteEmptyError",
+    "FileNoteNotFoundError",
+    "FileNoteService",
     "AccountCreationNotAllowedError",
     "AuthService",
     "CannotRemoveLastOwnerError",

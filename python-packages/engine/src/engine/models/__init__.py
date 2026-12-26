@@ -14,6 +14,7 @@ from engine.models.connected_source import ConnectedSource, ConnectedSourceItem
 from engine.models.document_metadata import DocumentMetadata
 from engine.models.embedding_state import EmbeddingState
 from engine.models.file import File
+from engine.models.file_note import FileNote
 from engine.models.folder import Folder
 from engine.models.model_usage import ModelUsage
 from engine.models.oauth import (
@@ -45,6 +46,7 @@ __all__ = [
     "DocumentMetadata",
     "EmbeddingState",
     "File",
+    "FileNote",
     "Folder",
     "ModelUsage",
     "OAuthAccessToken",

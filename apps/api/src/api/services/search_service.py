@@ -14,7 +14,7 @@ from api.vectors import Hit, get_vector_store
 from engine.document_text import DOCUMENT_RULE, document_block, new_block_id
 from engine.providers import get_embedding_provider, get_llm_provider
 from engine.providers.usage_context import usage_context
-from engine.repositories import StoreRepository
+from engine.repositories import ChunkRepository, StoreRepository
 
 log = logging.getLogger(__name__)
 
@@ -27,6 +27,8 @@ _MIN_CANDIDATES_PER_RANKER = 50
 _MAX_CANDIDATES_PER_RANKER = 500
 _CANDIDATES_PER_RESULT = 40
 _DEFAULT_MAX_RESULTS_PER_FILE = 2
+# Newest first. The file's page and `read_file` show all of them.
+_MAX_ATTACHED_NOTES_PER_FILE = 5
 _REWRITE_SYSTEM = (
     "You help a knowledge-base search engine. Given the recent "
     "conversation and the user's latest message, produce 2-3 SHORT search "
@@ -131,6 +133,7 @@ class SearchService:
     def __init__(self, session: Session) -> None:
         self._session = session
         self._stores = StoreRepository(session)
+        self._chunks = ChunkRepository(session)
         self._embedding = get_embedding_provider()
         self._llm = get_llm_provider()
         self._vector_store = get_vector_store()
@@ -157,11 +160,37 @@ class SearchService:
             filter=filter,
             file_ids=file_ids,
         )
-        return _select_diverse_hits(
-            hits,
-            top_k=top_k,
-            max_results_per_file=max_results_per_file,
+        return self._with_notes(
+            _select_diverse_hits(hits, top_k=top_k, max_results_per_file=max_results_per_file)
         )
+
+    def _with_notes(self, hits: list[Hit]) -> list[Hit]:
+        """Put the notes of a file right after its first passage, also when the search did
+        not find them. Otherwise a reader could take corrected text for current."""
+        found = {hit.chunk_id for hit in hits}
+        notes: dict[UUID, list[Hit]] = {}
+        saved = self._chunks.list_notes([hit.store_file_id for hit in hits]) if hits else []
+        for chunk in reversed(saved):
+            if chunk.id in found:
+                continue
+            first = next(hit for hit in hits if hit.store_file_id == chunk.store_file_id)
+            attached = notes.setdefault(first.chunk_id, [])
+            if len(attached) >= _MAX_ATTACHED_NOTES_PER_FILE:
+                continue
+            attached.append(
+                Hit(
+                    chunk_id=chunk.id,
+                    store_file_id=first.store_file_id,
+                    store_id=first.store_id,
+                    file_id=first.file_id,
+                    content=chunk.content,
+                    page_no=None,
+                    score=first.score,
+                    vector_rank=None,
+                    lexical_rank=None,
+                )
+            )
+        return [found_hit for hit in hits for found_hit in (hit, *notes.get(hit.chunk_id, []))]
 
     def _search_pool(
         self,
@@ -261,10 +290,12 @@ class SearchService:
                 if prev is None or h.score > prev[0]:
                     merged[h.chunk_id] = (h.score, h)
         ordered = sorted(merged.values(), key=lambda t: t[0], reverse=True)
-        return _select_diverse_hits(
-            [h for _, h in ordered],
-            top_k=top_k,
-            max_results_per_file=max_results_per_file,
+        return self._with_notes(
+            _select_diverse_hits(
+                [h for _, h in ordered],
+                top_k=top_k,
+                max_results_per_file=max_results_per_file,
+            )
         )
 
     def _rewrite_queries(self, user_query: str, history_lines: list[str]) -> list[str]:

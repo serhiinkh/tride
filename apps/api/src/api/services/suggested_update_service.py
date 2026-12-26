@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from api.dto import SuggestedUpdateDTO, SuggestedUpdatePreviewDTO
 from api.repositories import SuggestedUpdateRepository
+from api.services.file_note_service import FileNoteEmptyError, FileNoteService
 from api.services.file_service import (
     EditableTextDecodeError,
     EditableTextUnsupportedError,
@@ -177,7 +178,9 @@ class SuggestedUpdateService:
         reason: str | None = None,
         overwrite_sha256: str | None = None,
     ) -> SuggestedUpdateDTO:
-        """`overwrite_sha256` settles a conflict in favour of the suggestion. It is the
+        """Write the change, or add it as a note when Tride cannot edit the file.
+
+        `overwrite_sha256` settles a conflict in favour of the suggestion. It is the
         hash of the file the person looked at, so newer text is never replaced unseen."""
         suggested_update = self._suggested_updates.lock(project_id, suggested_update_id)
         if suggested_update is None:
@@ -186,10 +189,13 @@ class SuggestedUpdateService:
             raise SuggestedUpdateInvalidError("only open suggested updates can be applied")
 
         files = FileService(self._session)
-        content, current_sha256 = files.read_editable_text(
-            project_id,
-            suggested_update.target_file_id,
-        )
+        try:
+            content, current_sha256 = files.read_editable_text(
+                project_id,
+                suggested_update.target_file_id,
+            )
+        except (EditableTextUnsupportedError, EditableTextDecodeError):
+            return self._add_note(suggested_update, actor, reason)
         if overwrite_sha256 is not None and overwrite_sha256 != current_sha256:
             raise FileConflictError("the file changed since you looked at it, so check it again")
         next_content, conflict = self._updated_text(suggested_update, content, current_sha256)
@@ -217,6 +223,24 @@ class SuggestedUpdateService:
         files.finish_editable_text(staged)
         self._session.refresh(suggested_update)
         return SuggestedUpdateDTO.model_validate(suggested_update)
+
+    def _add_note(
+        self, suggested_update: SuggestedUpdate, actor: Actor, reason: str | None
+    ) -> SuggestedUpdateDTO:
+        """Tride cannot edit this file, so the correction is kept next to it."""
+        notes = FileNoteService(self._session)
+        try:
+            notes.stage(suggested_update, actor=actor, reason=reason)
+        except FileNoteEmptyError as e:
+            raise SuggestedUpdateInvalidError(str(e)) from e
+        self._suggested_updates.set_status(suggested_update, status="resolved", changed_at=_now())
+        self._close_replaced(suggested_update, actor)
+        self._session.commit()
+        notes.index(suggested_update.target_file_id)
+        self._session.refresh(suggested_update)
+        return SuggestedUpdateDTO.model_validate(suggested_update).model_copy(
+            update={"added_as_note": True}
+        )
 
     def _close_replaced(self, applied: SuggestedUpdate, actor: Actor) -> None:
         """Close the older version of an applied suggestion. The person chose the new

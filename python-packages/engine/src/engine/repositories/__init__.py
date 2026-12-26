@@ -10,6 +10,7 @@ from engine.repositories.document_metadata_repository import (
     DocumentMetadataRepository,
 )
 from engine.repositories.embedding_state_repository import EmbeddingStateRepository
+from engine.repositories.file_note_repository import FileNoteRepository
 from engine.repositories.file_repository import FileRepository
 from engine.repositories.folder_repository import FolderRepository
 from engine.repositories.project_change_repository import ProjectChangeRepository
@@ -29,6 +30,7 @@ __all__ = [
     "DocumentCandidate",
     "DocumentMetadataRepository",
     "EmbeddingStateRepository",
+    "FileNoteRepository",
     "FileRepository",
     "FolderRepository",
     "ProjectChangeRepository",

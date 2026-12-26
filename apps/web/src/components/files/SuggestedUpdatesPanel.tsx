@@ -21,7 +21,7 @@ import {
   useSuggestedUpdates,
 } from "@/hooks/useSuggestedUpdates";
 import type { ProjectFile, SuggestedUpdate } from "@/lib/api";
-import { googleDriveUrl, readOnlyLabel, readOnlyMessage } from "@/lib/fileEditing";
+import { googleDriveUrl, readOnlyMessage } from "@/lib/fileEditing";
 import { chatQuestion, groupByFile, neighbourId, type SuggestionGroup } from "@/lib/suggestionGroups";
 import { cn, formatRelative } from "@/lib/utils";
 
@@ -45,13 +45,11 @@ export function SuggestedUpdatesPanel({ projectId, files, selectedId, onSelect }
   const groups = useMemo(() => groupByFile(openUpdates ?? [], files), [openUpdates, files]);
   const ordered = groups.flatMap((group) => group.items);
   const conflicts = useConflictingIds(projectId, ordered, files);
-  const filesById = new Map(files.map((file) => [file.id, file]));
+  const readOnlyIds = new Set(files.filter((file) => readOnlyMessage(file)).map(({ id }) => id));
   const labels = new Map(
     ordered.flatMap((item): [string, string][] => {
-      const label = conflicts.has(item.id)
-        ? CONFLICT
-        : readOnlyLabel(filesById.get(item.target_file_id));
-      return label ? [[item.id, label]] : [];
+      if (conflicts.has(item.id)) return [[item.id, CONFLICT]];
+      return readOnlyIds.has(item.target_file_id) ? [[item.id, READ_ONLY]] : [];
     }),
   );
   const selectedUpdate = ordered.find((item) => item.id === selectedId) ?? ordered[0] ?? null;
@@ -76,7 +74,9 @@ export function SuggestedUpdatesPanel({ projectId, files, selectedId, onSelect }
     apply.mutate({ suggestedUpdateId: item.id, overwriteSha256 }, {
       onSuccess: () => {
         onSelect(neighbourId(ordered, item.id));
-        toast.success("Suggested update applied");
+        toast.success(
+          readOnlyIds.has(item.target_file_id) ? "Added as note" : "Suggested update applied",
+        );
       },
       onError: (err) =>
         toast.error("Could not apply suggested update", {
@@ -279,6 +279,7 @@ function SuggestedUpdateList({
 }
 
 const CONFLICT = "Conflict";
+const READ_ONLY = "Read-only";
 
 function StateBadge({ label, className }: { label: string | null | undefined; className?: string }) {
   if (!label) return null;
@@ -318,7 +319,7 @@ function SuggestedUpdateReview({
   const driveUrl =
     file?.source_provider === "google_drive" ? googleDriveUrl(file.external_id) : null;
   const chat = useAskInNewChat(projectId);
-  const canApply = !readOnly && preview.data?.state === "ready";
+  const canApply = Boolean(readOnly) || preview.data?.state === "ready";
 
   return (
     <section className="flex min-w-0 flex-col">
@@ -326,13 +327,13 @@ function SuggestedUpdateReview({
         className={cn(
           "flex flex-col gap-3 border-b px-4 py-3",
           // More buttons would squeeze the text beside them.
-          !driveUrl && !conflict && "xl:flex-row xl:items-start xl:justify-between",
+          !readOnly && !conflict && "xl:flex-row xl:items-start xl:justify-between",
         )}
       >
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="break-words text-sm font-semibold">{item.title}</h2>
-            <StateBadge label={conflict ? CONFLICT : readOnlyLabel(file)} />
+            <StateBadge label={conflict ? CONFLICT : readOnly && READ_ONLY} />
           </div>
           <p className="mt-1 text-xs text-muted-foreground">
             <Link
@@ -368,6 +369,7 @@ function SuggestedUpdateReview({
           {readOnly && (
             <Button
               type="button"
+              variant="outline"
               size="sm"
               className="h-8"
               disabled={isBusy}
@@ -376,7 +378,7 @@ function SuggestedUpdateReview({
               Mark as done
             </Button>
           )}
-          {!readOnly && !conflict && (
+          {!conflict && (
             <Button
               type="button"
               size="sm"
@@ -385,7 +387,7 @@ function SuggestedUpdateReview({
               onClick={() => onApply(item)}
             >
               {isApplying && <Loader2 data-icon="inline-start" className="animate-spin" />}
-              Apply
+              {readOnly ? "Add as note" : "Apply"}
             </Button>
           )}
           {conflict ? (
