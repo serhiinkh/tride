@@ -162,9 +162,13 @@ def test_runner_stream_and_replay_keep_summary_separate_and_actions_intact(
 
 def test_only_thinking_requests_enable_provider_summaries(monkeypatch):
     monkeypatch.setattr(
-        chat_model, "get_settings", lambda: SimpleNamespace(gemini_llm_model="gemini-model")
+        chat_model,
+        "get_settings",
+        lambda: SimpleNamespace(gemini_llm_model="gemini-4-hydrogen", chat_thinking_level="low"),
     )
     monkeypatch.setattr(chat_model, "resolve_gemini_auth", lambda: ("api_key", "dummy"))
     monkeypatch.setattr(langchain_google_genai, "ChatGoogleGenerativeAI", lambda **kw: kw)
     assert chat_model._gemini(thinking=True)["include_thoughts"] is True
+    assert "thinking_level" not in chat_model._gemini(thinking=True)
     assert "include_thoughts" not in chat_model._gemini(thinking=False)
+    assert chat_model._gemini(thinking=False)["thinking_level"] == "low"

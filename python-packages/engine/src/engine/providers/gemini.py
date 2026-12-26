@@ -1,3 +1,4 @@
+import re
 import uuid
 from typing import Iterator, Literal
 
@@ -10,6 +11,7 @@ from tenacity import (
     wait_exponential,
 )
 
+from engine.config import get_settings
 from engine.providers._shared_client import shared_client
 from engine.providers.usage import model_call
 from engine.providers.cancellation import cancellable_stream
@@ -89,6 +91,19 @@ class GeminiEmbedding:
         return out
 
 
+def supports_thinking_level(model: str) -> bool:
+    """Levels came with Gemini 3. Older models take a token budget instead."""
+    match = re.match(r"gemini-(\d+)", model)
+    return match is not None and int(match.group(1)) >= 3
+
+
+def thinking_level_config(model: str, level: str) -> types.ThinkingConfig | None:
+    """None leaves the choice to the model, which means "high" on Gemini 4."""
+    if not level or not supports_thinking_level(model):
+        return None
+    return types.ThinkingConfig(thinking_level=types.ThinkingLevel(level.upper()))
+
+
 class GeminiLLM:
     def __init__(
         self,
@@ -120,7 +135,12 @@ class GeminiLLM:
             result = self._client.models.generate_content(
                 model=self.model,
                 contents=user,
-                config=types.GenerateContentConfig(system_instruction=system),
+                # Labels, overviews and short answers from given text. The model's own
+                # default is "high", and thinking is billed as output.
+                config=types.GenerateContentConfig(
+                    system_instruction=system,
+                    thinking_config=thinking_level_config(self.model, "low"),
+                ),
             )
             usage.gemini(getattr(result, "usage_metadata", None))
             return result.text or ""
@@ -138,7 +158,12 @@ class GeminiLLM:
             response = self._client.models.generate_content_stream(
                 model=self.model,
                 contents=user,
-                config=types.GenerateContentConfig(system_instruction=system),
+                config=types.GenerateContentConfig(
+                    system_instruction=system,
+                    thinking_config=thinking_level_config(
+                        self.model, get_settings().chat_thinking_level
+                    ),
+                ),
             )
             for chunk in cancellable_stream(response):
                 usage.gemini(getattr(chunk, "usage_metadata", None))

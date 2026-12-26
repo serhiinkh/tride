@@ -28,6 +28,7 @@ from langchain_core.language_models import BaseChatModel
 from engine.config import get_settings
 from engine.providers import resolve_gemini_auth
 from engine.providers.gateway import gateway_headers
+from engine.providers.gemini import supports_thinking_level
 
 log = logging.getLogger(__name__)
 
@@ -71,6 +72,8 @@ def _gemini(*, thinking: bool) -> BaseChatModel:
         # the entire 32k thinking budget on its own.
         kwargs["thinking_budget"] = _THINKING_BUDGET_TOKENS
         kwargs["include_thoughts"] = True
+    elif s.chat_thinking_level and supports_thinking_level(s.gemini_llm_model):
+        kwargs["thinking_level"] = s.chat_thinking_level
     return ChatGoogleGenerativeAI(**kwargs)
 
 

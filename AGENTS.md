@@ -301,7 +301,9 @@ default engine is two nodes: `orchestrator` → `synthesizer`.
   what a model may do in code.
 - **`synthesizer.py`** — streams the final answer from the numbered passages
   via `ChatGoogleGenerativeAI` / `ChatOpenAI`, or the engine provider on
-  Vertex. Honors the request's `thinking` flag.
+  Vertex. Honors the request's `thinking` flag. Normal answers use
+  `CHAT_THINKING_LEVEL` (default `low`). `GeminiLLM.generate` (labels, overviews, query
+  rewrites, search answers) always uses low. Models before Gemini 3 get no level.
 - **`runner.py`** — `GraphChatAgent` drives the compiled graph and translates
   its events into the `AgentEvent` stream the SSE endpoint speaks.
 - **`tools.py`** — thin runner around the `chat_tools.py` handlers. Emits
