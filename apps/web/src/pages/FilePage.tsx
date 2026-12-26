@@ -8,7 +8,6 @@ import { FileColumns } from "@/components/files/FileColumns";
 import { FileHistoryDialog } from "@/components/files/FileHistoryDialog";
 import { FileMoreMenu } from "@/components/files/FileMoreMenu";
 import { FilePreview } from "@/components/files/FilePreview";
-import { FileSuggestionsLink } from "@/components/files/FileSuggestionsLink";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
@@ -124,7 +123,6 @@ function FileDetails({
           <h1 className="truncate text-lg font-semibold tracking-tight">{file.filename}</h1>
         </div>
         <div className="flex items-center gap-2">
-          <FileSuggestionsLink projectId={projectId} fileId={file.id} className="mr-2" />
           {driveUrl && (
             <Button asChild variant="outline" size="sm" className="h-8">
               <a href={driveUrl} target="_blank" rel="noreferrer">

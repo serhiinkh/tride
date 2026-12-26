@@ -2,6 +2,7 @@ import { Fragment, type ReactNode } from "react";
 
 import { FileNotes } from "@/components/files/FileNotes";
 import { FileProcessingFeedback } from "@/components/files/FileProcessingFeedback";
+import { FileSuggestions } from "@/components/files/FileSuggestions";
 import { FileTags } from "@/components/files/FileTags";
 import { Card } from "@/components/ui/card";
 import type { ProjectFile } from "@/lib/api";
@@ -9,7 +10,8 @@ import { documentKindLabel } from "@/lib/filePreview";
 import { processingAttachment } from "@/lib/fileProcessing";
 import { formatBytes, formatRelative } from "@/lib/utils";
 
-/** The document with its notes and details beside it, or above it on a small screen. */
+/** The document with its details, suggestions and notes beside it, or above it on a
+ *  small screen. */
 export function FileColumns({
   projectId,
   file,
@@ -23,8 +25,9 @@ export function FileColumns({
     <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_20rem]">
       {/* First in the page, so that notes come before the document on a phone. */}
       <aside className="flex min-w-0 flex-col gap-3 lg:order-last">
-        <FileNotes projectId={projectId} fileId={file.id} />
         <FileAbout projectId={projectId} file={file} />
+        <FileSuggestions projectId={projectId} fileId={file.id} />
+        <FileNotes projectId={projectId} fileId={file.id} />
       </aside>
       <div className="min-w-0">{children}</div>
     </div>

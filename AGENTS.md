@@ -190,7 +190,7 @@ lazily. Keep these rules when changing it:
 
 ### File page
 
-- `FileColumns` puts notes and details beside the document. The preview page and the text
+- `FileColumns` puts details, suggestions and notes beside the document. The preview page and the text
   editor both use it, so keep them the same.
 - `lib/filePreview.ts` decides how a file is shown. Only PDFs and common images reach the
   browser as files, with a type set there and never the uploaded one. Everything else is

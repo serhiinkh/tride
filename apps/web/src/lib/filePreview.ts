@@ -37,3 +37,22 @@ export function documentKindLabel(kind: string | null | undefined): string | nul
   const words = kind.replaceAll("_", " ");
   return words[0].toUpperCase() + words.slice(1);
 }
+
+/** Tride extracts one line per paragraph, list item or table row, without empty lines
+ *  between them. Markdown would join such lines, so separate them. */
+export function separateBlocks(text: string): string {
+  const kind = (line: string) =>
+    line.startsWith("|") ? "table" : /^\s*([-*+]|\d+[.)])\s/.test(line) ? "list" : "text";
+  const lines = text.split("\n");
+  let inCode = false;
+  return lines
+    .map((line, n) => {
+      const wasInCode = inCode;
+      if (line.trimStart().startsWith("```")) inCode = !inCode;
+      const before = lines[n - 1];
+      if (!before?.trim() || !line.trim() || wasInCode) return line;
+      const together = kind(line) !== "text" && kind(line) === kind(before);
+      return together ? line : `\n${line}`;
+    })
+    .join("\n");
+}

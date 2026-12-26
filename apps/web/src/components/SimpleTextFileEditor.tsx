@@ -5,7 +5,6 @@ import { toast } from "sonner";
 
 import { FileColumns } from "@/components/files/FileColumns";
 import { FileHistoryDialog } from "@/components/files/FileHistoryDialog";
-import { FileSuggestionsLink } from "@/components/files/FileSuggestionsLink";
 import type { MarkdownEditorHandle } from "@/components/files/MarkdownEditor";
 import type { TextEditorProps } from "@/components/files/TextEditor";
 import { Badge } from "@/components/ui/badge";
@@ -171,7 +170,6 @@ export function SimpleTextFileEditor({ projectId, file, onBack }: Props) {
             </div>
           </div>
           <div className="flex flex-1 flex-wrap items-center justify-end gap-2">
-            <FileSuggestionsLink projectId={projectId} fileId={file.id} className="mr-2" />
             {isDirty && (
               <Button
                 type="button"
