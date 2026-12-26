@@ -37,12 +37,19 @@ agent sees the original text and can judge it for itself. This works better than
 search pipeline, especially with stronger models [[1]](#papers). For a quick question there is also a
 `query` tool that returns a written answer.
 
+### Answers you can check
+
+Answers link to the passages they use, so you can open the original text and judge for
+yourself. This matters most when an answer combines several documents, because that is
+where language models most often leave out a source [[2]](#papers). Tride asks the model
+to cite each fact separately, even when several come from the same file.
+
 ### Search by meaning and by exact words
 
 Every search runs twice. Vector search finds passages that mean the same thing in
 different words. Keyword search (BM25) catches the names, codes, and terms that vector
 search tends to miss. Tride then merges the two lists by rank, which usually beats
-either search alone [[2]](#papers).
+either search alone [[3]](#papers).
 
 All of this runs inside PostgreSQL with pgvector and
 [pg_textsearch](https://github.com/timescale/pg_textsearch), so there is no separate
@@ -52,7 +59,9 @@ search service to operate.
 
 1. [A-RAG: Scaling Agentic Retrieval-Augmented Generation via Hierarchical Retrieval Interfaces](https://arxiv.org/abs/2602.03442).
    Mingxuan Du et al., 2026.
-2. [An Analysis of Fusion Functions for Hybrid Retrieval](https://arxiv.org/abs/2210.11934).
+2. [Citation Failure: Definition, Analysis and Efficient Mitigation](https://aclanthology.org/2026.tacl-1.66/).
+   Buchmann and Gurevych, TACL 2026.
+3. [An Analysis of Fusion Functions for Hybrid Retrieval](https://arxiv.org/abs/2210.11934).
    Sebastian Bruch, Siyu Gai and Amir Ingber, 2022.
 
 ## Documentation
