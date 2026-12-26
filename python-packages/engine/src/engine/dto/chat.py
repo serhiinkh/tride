@@ -5,6 +5,15 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 
+class CitationCheckDTO(BaseModel):
+    """Whether the cited passages support one claim. `marker` counts the answer's groups
+    of `[N]` from 0. `quote` is the supporting sentence, copied from this passage."""
+
+    marker: int
+    supported: bool
+    quote: str | None = None
+
+
 class CitationDTO(BaseModel):
     """A snapshot of one chunk the LLM was shown when generating an
     assistant message. Stored denormalized on the message so the citation
@@ -18,6 +27,8 @@ class CitationDTO(BaseModel):
     page_no: int | None
     content: str
     score: float
+    # None until the answer was checked.
+    checks: list[CitationCheckDTO] | None = None
 
 
 class ToolResultItemDTO(BaseModel):

@@ -17,7 +17,7 @@ type Props = {
   message: ChatMessage;
   /** Called when the user clicks an inline numbered citation badge.
    *  Index is 0-based into `message.citations`. */
-  onCiteClick?: (index: number) => void;
+  onCiteClick?: (index: number, marker?: number) => void;
   onSourceClick?: (source: Citation, truncated: boolean) => void;
   /** Called when the user saves an edit on this user-role message. The
    *  parent truncates the chat from this message and streams the new

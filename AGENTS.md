@@ -257,6 +257,13 @@ default engine is two nodes: `orchestrator` → `synthesizer`.
   `CHAT_DECISION_MODEL` defaults to `gemini-decision-2` (Gemini Decisions API,
   API key only). Other setups and `off` skip routing. Do not route with the
   chat model instead: measured, it saved little and skipped needed research. Unit tests run with routing off (`tests/unit/conftest.py`).
+- **Citation check** — after an answer is saved, the web app calls
+  `POST /chats/{chat_id}/messages/{message_id}/citation-checks`. `agents/citation_check.py`
+  asks the decision provider to pick the supporting sentence for each cited claim, or
+  none. Results are stored inside the message's citations (`CitationDTO.checks`, None
+  means not checked) and must not be carried into the next answer. `find_claims` and
+  `numberedClusters` in `apps/web/src/lib/citations.ts` count `[N]` groups the same way.
+  Change them together.
 - **File edits** — `agents/edit_tools.py` adds `read_file` and `propose_edit`. Chat
   never writes a file. `propose_edit` turns exact find and replace pairs into a
   suggested update, and only the person's click on Apply changes the file. Keep it

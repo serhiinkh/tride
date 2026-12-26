@@ -34,6 +34,7 @@ class ActivityUsageDTO(UsageMetricsDTO):
     activity: Literal[
         "answer_generation",
         "answer_planning",
+        "citation_checks",
         "search_embeddings",
         "search_rewrite",
         "document_embeddings",

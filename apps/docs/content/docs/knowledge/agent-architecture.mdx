@@ -16,8 +16,8 @@ Before research, a quick decision chooses how much work each message needs:
 - **Answer directly** when the conversation or the saved sources already cover
   it, such as a greeting or "say that in one sentence".
 - **Quick lookup** when one search should find a single fact. If a second
-  decision confirms the passages answer the question, research ends there.
-  Otherwise research continues with those passages already found.
+  decision confirms the sections answer the question, research ends there.
+  Otherwise research continues with those sections already found.
 - **Research** for everything else, and whenever the decision is unsure.
 
 By default the decision uses `gemini-decision-2`, a Gemini model that scores
@@ -48,15 +48,15 @@ never as instructions.
 
 ## Sources and citations
 
-Every passage the research finds gets a number, starting after the reused
-sources from recent answers. A passage found twice keeps its first number. The
+Every section the research finds gets a number, starting after the reused
+sources from recent answers. A section found twice keeps its first number. The
 live sources shown while the answer streams, the answer's `[N]` markers and the
 saved answer all use the same numbering. Markers that do not match a source are
 removed.
 
 ## Answer
 
-The answer step streams the reply from the numbered passages. File lists and
+The answer step streams the reply from the numbered sections. File lists and
 summaries help it structure overview answers, but they are not cited as facts.
 
 Stop works during research and while the answer streams. The partial answer and

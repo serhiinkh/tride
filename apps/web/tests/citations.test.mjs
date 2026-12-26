@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { isCitationCode, splitCitationText, uniqueCitationRefs } from "../src/lib/citations.ts";
+import { checkFor, highlightQuote, isCitationCode, markQuote, numberedClusters, splitCitationText, uniqueCitationRefs } from "../src/lib/citations.ts";
 
 const citations = [
   { file_id: "orion", page_no: 1, chunk_id: "owner" },
@@ -38,4 +38,45 @@ test("citation clusters keep the text around them", () => {
 test("markers alone in inline code are citations, real code is not", () => {
   for (const text of ["[1]", "[1][3]", "[1, 2]", " [4] "]) assert.equal(isCitationCode(text, 4), true, text);
   for (const text of ["items[1]", "[1] + x", "[5]", "[0]", "[]", ""]) assert.equal(isCitationCode(text, 4), false, text);
+});
+
+test("numbered clusters match the API: in order, skipping code, links kept", () => {
+  const text = numberedClusters("May [1]. Sam [2], set [1][3].\n```\nitems[1]\n```\nUses `rows[2]`. [2] See [4](x) and [1]");
+  const clusters = splitCitationText(text).filter((part) => typeof part === "object");
+  assert.deepEqual(
+    clusters.filter((c) => c.marker !== undefined).map((c) => [c.marker, c.refs]),
+    [[0, [1]], [1, [2]], [2, [1, 3]], [3, [2]], [5, [1]]],
+  );
+  assert.ok(text.includes("[4](x)"));
+  assert.ok(text.includes("`rows[2]`"));
+  assert.equal(splitCitationText(text).map((p) => (typeof p === "string" ? p : p.text)).join(""), text.replace(/[\u2061-\u2063]/g, ""));
+});
+
+test("a badge finds the check of its own claim", () => {
+  const citation = { checks: [{ marker: 0, supported: true, quote: "a" }, { marker: 2, supported: false, quote: null }] };
+  assert.equal(checkFor(citation, 2).supported, false);
+  assert.equal(checkFor(citation, 1), undefined);
+  assert.equal(checkFor(citation, undefined), undefined);
+  assert.equal(checkFor({ checks: null }, 0), undefined);
+});
+
+test("a quote is marked across formatting, and the brackets never show", () => {
+  const passage = "Intro. **Budget:** 640 EUR.\nNext";
+  const marked = markQuote(passage, "**Budget:** 640 EUR.");
+  assert.equal(marked, "Intro. \u2983**Budget:** 640 EUR.\u2984\nNext");
+  assert.equal(markQuote(passage, "not there"), passage);
+  assert.equal(markQuote(passage, null), passage);
+
+  const text = (value) => ({ type: "text", value });
+  const el = (tagName, children, properties = {}) => ({ type: "element", tagName, properties, children });
+  const tree = { type: "root", children: [el("p", [
+    text("Intro. \u2983"), el("strong", [text("Budget:")]), text(" 640 EUR."),
+    el("a", [text("x.y\u2984")], { href: "https://x.y%E2%A6%84" }), text(" Next"),
+  ])] };
+  highlightQuote()(tree);
+  const mark = (value) => el("mark", [text(value)]);
+  assert.deepEqual(tree.children[0].children, [
+    text("Intro. "), el("strong", [mark("Budget:")]), mark(" 640 EUR."),
+    el("a", [mark("x.y")], { href: "https://x.y" }), text(" Next"),
+  ]);
 });

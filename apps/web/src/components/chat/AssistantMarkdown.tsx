@@ -4,7 +4,7 @@ import remarkGfm from "remark-gfm";
 
 import { MarkdownPre } from "@/components/chat/MarkdownPre";
 import { type Citation } from "@/lib/api";
-import { isCitationCode, splitCitationText, uniqueCitationRefs } from "@/lib/citations";
+import { checkFor, isCitationCode, numberedClusters, splitCitationText, uniqueCitationRefs } from "@/lib/citations";
 import { cn } from "@/lib/utils";
 
 type Props = {
@@ -15,8 +15,9 @@ type Props = {
    *  before the citation snapshot lands, and for non-citation prose
    *  like the agent's thought text). */
   citations: Citation[];
-  /** Receives 0-based citation index when the user clicks a badge. */
-  onCiteClick?: (index: number) => void;
+  /** Receives the 0-based citation index when the user clicks a badge, and the number
+   *  of its marker group once the answer was checked. */
+  onCiteClick?: (index: number, marker?: number) => void;
 };
 
 type Cited = Pick<Props, "citations" | "onCiteClick">;
@@ -93,6 +94,10 @@ const COMPONENTS: Components = {
  */
 export function AssistantMarkdown({ content, citations, onCiteClick, variant = "answer" }: Props) {
   const cited = useMemo(() => ({ citations, onCiteClick }), [citations, onCiteClick]);
+  const text = useMemo(
+    () => (citations.some((citation) => citation.checks) ? numberedClusters(content) : content),
+    [citations, content],
+  );
 
   return (
     <div className={cn(
@@ -103,7 +108,7 @@ export function AssistantMarkdown({ content, citations, onCiteClick, variant = "
     )}>
       <CitationContext.Provider value={cited}>
         <ReactMarkdown remarkPlugins={[remarkGfm]} components={COMPONENTS}>
-          {content}
+          {text}
         </ReactMarkdown>
       </CitationContext.Provider>
     </div>
@@ -113,7 +118,7 @@ export function AssistantMarkdown({ content, citations, onCiteClick, variant = "
 function splitCitations(
   text: string,
   citations: Citation[],
-  onCiteClick?: (index: number) => void,
+  onCiteClick?: (index: number, marker?: number) => void,
 ): ReactNode[] {
   return splitCitationText(text).map((part, i) => {
     if (typeof part === "string") return part;
@@ -127,7 +132,8 @@ function splitCitations(
             key={n}
             n={n}
             citation={citations[n - 1]}
-            onClick={() => onCiteClick?.(n - 1)}
+            unconfirmed={checkFor(citations[n - 1], part.marker)?.supported === false}
+            onClick={() => onCiteClick?.(n - 1, part.marker)}
           />
         ))}
       </span>
@@ -138,25 +144,34 @@ function splitCitations(
 function CitationBadge({
   n,
   citation,
+  unconfirmed,
   onClick,
 }: {
   n: number;
   citation: Citation;
+  unconfirmed: boolean;
   onClick: () => void;
 }) {
-  const tooltip =
+  const source =
     citation.page_no != null
       ? `${citation.filename} · p.${citation.page_no}`
       : citation.filename;
+  const tooltip = unconfirmed ? `${source} · Not confirmed` : source;
   return (
     <button
       type="button"
       onClick={onClick}
       title={tooltip}
       aria-label={`Source ${n}: ${tooltip}`}
-      className="inline-flex h-4 min-w-[1rem] items-center justify-center rounded bg-primary/15 px-1 text-[10px] font-medium leading-none text-primary transition-colors hover:bg-primary/30 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+      className={cn(
+        "inline-flex h-4 min-w-[1rem] items-center justify-center rounded px-1 text-[10px] font-medium leading-none transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
+        unconfirmed
+          ? "border border-dashed border-amber-600 text-amber-700 hover:bg-amber-500/20 dark:border-amber-400 dark:text-amber-300"
+          : "bg-primary/15 text-primary hover:bg-primary/30",
+      )}
     >
       {n}
+      {unconfirmed && <span aria-hidden="true">?</span>}
     </button>
   );
 }
