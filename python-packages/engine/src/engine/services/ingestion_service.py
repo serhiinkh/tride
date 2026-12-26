@@ -9,12 +9,13 @@ Both stages are idempotent — Pub/Sub at-least-once delivery is handled by:
 
 import logging
 from datetime import datetime, timezone
+from pathlib import Path
 from uuid import UUID
 
 from sqlalchemy.orm import Session
 
 from engine.config import get_settings
-from engine.ingestion.docling_pipeline import DocumentTooLargeError
+from engine.ingestion.docling_pipeline import PLAIN_TEXT_EXTENSIONS, DocumentTooLargeError
 from engine.ingestion.parse_client import parse_and_chunk_remote
 from engine.models import Chunk
 from engine.providers import get_embedding_provider
@@ -29,6 +30,7 @@ from engine.repositories import (
 log = logging.getLogger(__name__)
 
 EMBED_BATCH_SIZE = 100
+NO_TEXT_ERROR = "No readable text was found in this file, so it will not appear in search."
 
 
 class IngestionService:
@@ -94,6 +96,12 @@ class IngestionService:
             return
 
         if not parsed:
+            if Path(file_row.filename).suffix.lower() not in PLAIN_TEXT_EXTENSIONS:
+                # An empty note is fine. A PDF or slide deck without text is not:
+                # search would silently miss it.
+                self._store_files.mark_failed(store_file_id, NO_TEXT_ERROR)
+                self._session.commit()
+                return
             self._store_files.set_pending_chunk_count(store_file_id, 0)
             self._store_files.mark_completed(store_file_id, datetime.now(timezone.utc))
             self._session.commit()

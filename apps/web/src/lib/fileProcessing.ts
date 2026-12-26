@@ -29,6 +29,9 @@ export function processingFailureMessage(error: string | null): string {
   if (/connection refused|connecterror|all connection attempts failed/.test(detail)) {
     return "The processing service is unavailable. Try again when it is running.";
   }
+  if (detail.includes("no readable text")) {
+    return "No readable text was found in this file, so it will not appear in search.";
+  }
   if (/exceeds limit|document too large/.test(detail)) {
     return "This file is too large to process. Upload a smaller file.";
   }
