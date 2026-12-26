@@ -37,7 +37,8 @@ export function FileNotes({ projectId, fileId }: { projectId: string; fileId: st
       <div className="border-b px-4 py-3">
         <h2 className="font-semibold">Notes</h2>
         <p className="mt-1 text-xs text-muted-foreground">
-          The file itself did not change. Agents and chat read these notes together with it.
+          Agents and chat read these notes together with the file. They are removed when the file
+          changes.
         </p>
       </div>
       <ul className="divide-y">
@@ -64,8 +65,8 @@ export function FileNotes({ projectId, fileId }: { projectId: string; fileId: st
               </p>
               {note.file_changed_since && (
                 <p className="mt-2 text-xs">
-                  The file changed after this note was suggested. Remove the note if the file is
-                  right now.
+                  Written for an earlier version of the file. Remove the note if the file is right
+                  now.
                 </p>
               )}
             </div>

@@ -14,7 +14,7 @@ export function readOnlyMessage(file: FileSource | undefined): string | null {
   if (!file || isEditableDirectUpload(file)) return null;
   const change =
     file.source_type === "direct_upload"
-      ? "upload a corrected version"
+      ? "replace the file"
       : `change it in ${file.source_provider === "google_drive" ? "Google Drive" : "its original source"}`;
   return `Tride cannot edit this file. Add the correction as a note, or ${change} and mark this as done.`;
 }

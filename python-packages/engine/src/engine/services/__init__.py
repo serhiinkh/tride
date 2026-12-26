@@ -1,4 +1,5 @@
 from engine.services.change_recorder import UNKNOWN_ACTOR, Actor, ChangeRecorder, FileChange
+from engine.services.outdated_notes import remove_outdated_notes
 from engine.services.connected_source_service import (
     ConnectedSourceConfigurationError,
     ConnectedSourceDTO,
@@ -40,4 +41,5 @@ __all__ = [
     "IngestionService",
     "SummarizationService",
     "UNKNOWN_ACTOR",
+    "remove_outdated_notes",
 ]

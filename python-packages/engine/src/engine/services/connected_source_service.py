@@ -26,6 +26,7 @@ from engine.queues import get_queue
 from engine.repositories import (
     ConnectedSourceItemRepository,
     ConnectedSourceRepository,
+    FileNoteRepository,
     FileRepository,
     ProjectMemberRepository,
     StoreFileRepository,
@@ -33,6 +34,7 @@ from engine.repositories import (
 )
 from engine.repositories.connected_source_repository import OWNER_LEFT_REASON, PAUSED_STATUS
 from engine.services.change_recorder import Actor, ChangeRecorder, FileChange
+from engine.services.outdated_notes import remove_outdated_notes
 from engine.services.connector_access import ConnectorAccessService, StoredAccess
 from engine.storage import get_file_storage
 
@@ -128,6 +130,7 @@ class ConnectedSourceService:
         self._items = ConnectedSourceItemRepository(session)
         self._members = ProjectMemberRepository(session)
         self._files = FileRepository(session)
+        self._notes = FileNoteRepository(session)
         self._stores = StoreRepository(session)
         self._store_files = StoreFileRepository(session)
         self._storage = get_file_storage()
@@ -646,6 +649,12 @@ class ConnectedSourceService:
             and item.sync_status == "synced"
         )
 
+        # A Google document is exported again after any change, also to its sharing, and
+        # two exports of the same text can differ. Only an edit moves this date.
+        edited = (
+            connector_file.external_modified_at is None
+            or item.external_modified_at != connector_file.external_modified_at
+        )
         self._update_item_metadata(item, connector_file, now)
         item.ignored_at = None
         item.ignored_by_user_id = None
@@ -700,7 +709,8 @@ class ConnectedSourceService:
             changes.append(FileChange(file_id, filename, "synced", after_sha256=sha))
         else:
             changes.extend(_location_changes(existing_file, connector_file))
-            if existing_file.sha256 != sha:
+            new_content = existing_file.sha256 != sha
+            if new_content:
                 changes.append(
                     FileChange(
                         existing_file.id,
@@ -717,6 +727,8 @@ class ConnectedSourceService:
             existing_file.sha256 = sha
             existing_file.byte_size = len(downloaded.content)
             existing_file.archived_at = None
+            if new_content and edited:
+                changes.extend(remove_outdated_notes(self._notes, existing_file))
             self._store_files.delete_all_for_file(source.project_id, existing_file.id)
             self._session.flush()
 

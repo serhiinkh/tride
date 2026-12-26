@@ -157,7 +157,9 @@ Key invariants:
   `FileNoteService`). `index_file_notes_job` also saves it as a chunk with `file_note_id`,
   apart from the file's own progress. Processing a file again rebuilds these chunks.
   `SearchService` adds the notes of every file it returns, and the MCP file tools show them.
-  Never mix them into the file's extracted text or its summary. The wording is in
+  A new version of the file removes all its notes (`remove_outdated_notes`), from Drive sync
+  and from `FileService.replace`, which is only for uploaded files Tride cannot edit.
+  Never mix notes into the file's extracted text or its summary. The wording is in
   `engine/file_notes.py`.
 - A new version of an open suggestion names it (`replaces_id`, kept in `citations`).
   Applying the new one closes the old one in the same transaction, never before.

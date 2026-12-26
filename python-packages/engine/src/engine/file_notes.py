@@ -7,9 +7,16 @@ MAX_FIELD_CHARS = 1_500
 
 def note_text(note: FileNote, *, filename: str, file_sha256: str) -> str:
     """It names the file and says what it corrects, because it can be read on its own."""
+    # Notes go when the file changes. This one was suggested for an earlier version.
+    changed = note.file_sha256 != file_sha256
     lines = [
         f"Note added to {filename} on {note.created_at:%Y-%m-%d}. Tride cannot edit this file, "
-        "so the note corrects it. Where they differ, the note is newer.",
+        "so the note corrects it. "
+        + (
+            "It was written for an earlier version, so the file may already be right."
+            if changed
+            else "Where they differ, the note is newer."
+        ),
         note.title,
     ]
     if note.old_text:
@@ -20,10 +27,6 @@ def note_text(note: FileNote, *, filename: str, file_sha256: str) -> str:
         lines.append("This text no longer applies.")
     if note.reason:
         lines.append(f"Reason: {_clip(note.reason)}")
-    if note.file_sha256 != file_sha256:
-        lines.append(
-            "The file changed after this note was suggested, so the file may already be right."
-        )
     return "\n".join(lines)
 
 

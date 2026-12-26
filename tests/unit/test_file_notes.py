@@ -13,6 +13,11 @@ from api.services import (
     SuggestedUpdateInvalidError,
     SuggestedUpdateService,
 )
+from api.services.file_service import (
+    FileConflictError,
+    FileNameInvalidError,
+    FileReplaceUnsupportedError,
+)
 from api.services.search_service import SearchService
 from api.vectors import Hit
 from engine.file_notes import MAX_FIELD_CHARS, note_text
@@ -127,8 +132,59 @@ def test_a_note_says_when_the_file_changed_since(env, queue) -> None:  # noqa: F
     _apply(env, _suggest(env, file))
     note = env.session.query(FileNote).one()
 
-    assert "may already be right" not in note_text(note, filename="c.pdf", file_sha256=file.sha256)
-    assert "may already be right" in note_text(note, filename="c.pdf", file_sha256="0" * 64)
+    current = note_text(note, filename="c.pdf", file_sha256=file.sha256)
+    later = note_text(note, filename="c.pdf", file_sha256="0" * 64)
+    assert "the note is newer" in current and "may already be right" not in current
+    assert "the note is newer" not in later and "may already be right" in later
+
+
+def _replace(env, file, content="%PDF-1.4 new", name="new.PDF"):  # noqa: F811
+    return env.files.replace(
+        project_id=env.project,
+        file_id=file.id,
+        filename=name,
+        mime_type="application/pdf",
+        data=content.encode(),
+        actor=env.sam,
+        reason="Signed version.",
+    )
+
+
+def test_a_new_version_takes_the_place_of_the_file_and_its_notes(env, queue, call_tool) -> None:  # noqa: F811
+    file, other = _pdf(env), _pdf(env, "other.pdf")
+    _apply(env, _suggest(env, file))
+    _apply(env, _suggest(env, other))
+    before = env.session.query(StoreFile).filter_by(file_id=file.id).one().id
+
+    replaced = _replace(env, file)
+
+    assert (replaced.id, replaced.filename) == (file.id, "contract.pdf")
+    assert replaced.sha256 != file.sha256
+    assert env.files.read(env.project, file.id)[0] == b"%PDF-1.4 new"
+    attachment = env.session.query(StoreFile).filter_by(file_id=file.id).one()
+    assert (attachment.id != before, attachment.status) == (True, "in_progress")
+    notes = FileNoteService(env.session)
+    assert notes.list(env.project, file.id) == []
+    assert len(notes.list(env.project, other.id)) == 1
+    new_version, removed = env.changes()[-2:]
+    assert (new_version.action, new_version.reason) == ("replaced", "Signed version.")
+    assert (new_version.before_sha256, new_version.after_sha256) == (file.sha256, replaced.sha256)
+    assert (removed.action, removed.details["file_changed"]) == ("note_removed", True)
+
+    _, text = call_tool("list_changes")
+    assert "note removed" in text and "(Extend the notice period). The file changed" in text
+
+
+def test_only_a_new_version_of_the_same_kind_can_replace_a_file(env, queue) -> None:  # noqa: F811
+    file = _pdf(env)
+    with pytest.raises(FileNameInvalidError, match="Choose a .pdf file"):
+        _replace(env, file, name="new.docx")
+    env.session.rollback()
+    with pytest.raises(FileConflictError, match="same version"):
+        _replace(env, file, content="%PDF-1.4 contract.pdf")
+    env.session.rollback()
+    with pytest.raises(FileReplaceUnsupportedError):
+        _replace(env, _upload(env, "text", name="a.md"), name="a.md")
 
 
 def test_long_notes_are_shortened_for_agents(env, queue) -> None:  # noqa: F811

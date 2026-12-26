@@ -423,6 +423,73 @@ class OwnerIsMember:
         return object()
 
 
+class FakeNotes:
+    def __init__(self, *titles: str) -> None:
+        self.rows = [SimpleNamespace(title=title) for title in titles]
+
+    def list_by_files(self, project_id, file_ids):
+        return list(self.rows)
+
+    def delete(self, note) -> None:
+        self.rows.remove(note)
+
+
+@pytest.mark.parametrize(
+    ("edited", "actions", "left"),
+    [
+        (True, ["synced", "note_removed", "note_removed"], 0),
+        # Only shared with someone: a new export can differ although the text did not change.
+        (False, ["synced"], 2),
+    ],
+)
+def test_an_edit_in_drive_removes_the_notes_of_the_file(edited, actions, left) -> None:
+    source = _source(uuid4())
+    provider = FakeProvider()
+    [listed] = provider.list_items(credentials={}, root_external_id="folder-1")[2]
+    file = SimpleNamespace(
+        id=uuid4(),
+        project_id=source.project_id,
+        filename=listed.name,
+        folder_path=listed.display_path,
+        sha256="a" * 64,
+        storage_key="key",
+        archived_at=None,
+    )
+    item = SimpleNamespace(
+        id=uuid4(),
+        connected_source_id=source.id,
+        project_id=source.project_id,
+        file_id=file.id,
+        item_type="file",
+        external_id=listed.external_id,
+        parent_external_id=listed.parent_external_id,
+        version="0",
+        checksum="old",
+        external_modified_at=None if edited else listed.external_modified_at,
+        sync_status="synced",
+        trashed=False,
+        ignored_at=None,
+    )
+    assert listed.external_modified_at is not None
+    service = ConnectedSourceService(FakeSession(), providers={"google_drive": provider})
+    service._sources = FakeConnectedSourceRepository(source)  # noqa: SLF001
+    service._items = FakeConnectedSourceItemRepository([item])  # noqa: SLF001
+    service._members = OwnerIsMember()  # noqa: SLF001
+    service._changes = FakeRecorder()  # noqa: SLF001
+    service._notes = FakeNotes("New price", "Contact")  # noqa: SLF001
+    service._files = FakeFileRepository([file])  # noqa: SLF001
+    service._stores = FakeStoreRepository()  # noqa: SLF001
+    service._store_files = FakeStoreFileRepository()  # noqa: SLF001
+    service._storage = FakeStorage()  # noqa: SLF001
+    service._queue = FakeQueue()  # noqa: SLF001
+
+    service.sync_source(source.id)
+
+    recorded = [change for _, change in service._changes.recorded]  # noqa: SLF001
+    assert [change.action for change in recorded] == actions
+    assert len(service._notes.rows) == left  # noqa: SLF001
+
+
 def test_resync_records_what_changed_under_the_sync() -> None:
     project_id = uuid4()
     source = _source(project_id)
@@ -447,6 +514,7 @@ def test_resync_records_what_changed_under_the_sync() -> None:
 
     changed = SimpleNamespace(
         id=uuid4(),
+        project_id=project_id,
         filename="Old plan.md",
         folder_path="/Drive docs",
         sha256="a" * 64,
@@ -461,6 +529,7 @@ def test_resync_records_what_changed_under_the_sync() -> None:
     )
     service._members = OwnerIsMember()  # noqa: SLF001
     service._changes = FakeRecorder()  # noqa: SLF001
+    service._notes = FakeNotes()  # noqa: SLF001
     service._files = FakeFileRepository([changed, removed])  # noqa: SLF001
     service._stores = FakeStoreRepository()  # noqa: SLF001
     service._store_files = FakeStoreFileRepository()  # noqa: SLF001

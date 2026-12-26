@@ -58,6 +58,8 @@ export function changeAction(change: ProjectChange, target = change.filename): s
       return `created ${target}`;
     case "edited":
       return `edited ${target}`;
+    case "replaced":
+      return `replaced ${target} with a new version`;
     case "version_restored":
       return `restored an earlier version of ${target}`;
     case "renamed":
@@ -79,7 +81,9 @@ export function changeAction(change: ProjectChange, target = change.filename): s
     case "suggestion_noted":
       return `added a note to ${target}`;
     case "note_removed":
-      return `removed a note from ${target}`;
+      return change.details.file_changed
+        ? `removed a note from ${target} because the file changed`
+        : `removed a note from ${target}`;
     case "suggestion_dismissed":
       return `dismissed a suggestion for ${target}`;
     case "suggestion_resolved":
@@ -99,6 +103,7 @@ const SHORT_ACTIONS: Record<string, string> = {
   uploaded: "uploaded",
   created: "created",
   edited: "edited",
+  replaced: "replaced",
   version_restored: "restored to an earlier version",
   renamed: "renamed",
   moved: "moved",

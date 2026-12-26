@@ -294,6 +294,33 @@
         "title": "AvatarOut",
         "type": "object"
       },
+      "Body_replace_file_v1_projects__project_id__files__file_id__content_put": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "format": "binary",
+            "title": "File",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_replace_file_v1_projects__project_id__files__file_id__content_put",
+        "type": "object"
+      },
       "Body_upload_file_v1_projects__project_id__files_post": {
         "properties": {
           "attributes": {
@@ -6676,6 +6703,69 @@
           }
         },
         "summary": "List Chunks",
+        "tags": [
+          "files"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/files/{file_id}/content": {
+      "put": {
+        "description": "Put a new version in place of an uploaded file that Tride cannot edit, such as a\nPDF. Notes on the file are removed.",
+        "operationId": "replace_file_v1_projects__project_id__files__file_id__content_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "file_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "File Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_replace_file_v1_projects__project_id__files__file_id__content_put"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Replace File",
         "tags": [
           "files"
         ]

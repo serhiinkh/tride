@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
+import { fileNotesAllKey } from "@/hooks/useFileNotes";
 import {
   api,
   type ApiError,
@@ -107,6 +108,18 @@ export function useUpdateFileText(projectId: string, fileId: string) {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: filesAllKey(projectId) });
       qc.invalidateQueries({ queryKey: fileTextKey(projectId, fileId) });
+      qc.invalidateQueries({ queryKey: changesAllKey(projectId) });
+    },
+  });
+}
+
+export function useReplaceFile(projectId: string, fileId: string) {
+  const qc = useQueryClient();
+  return useMutation<ProjectFile, ApiError, { file: File; reason?: string }>({
+    mutationFn: (input) => api.files.replace(projectId, fileId, input),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: filesAllKey(projectId) });
+      qc.invalidateQueries({ queryKey: fileNotesAllKey(projectId) });
       qc.invalidateQueries({ queryKey: changesAllKey(projectId) });
     },
   });

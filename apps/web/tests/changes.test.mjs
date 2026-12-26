@@ -104,3 +104,10 @@ test("a suggestion added as a note counts as accepted", () => {
   assert.equal(changeReason(noted), "Signed on 3 May.");
   assert.equal(changeAction(noted), "added a note to contract.pdf");
 });
+
+test("a note removed with an old version says why", () => {
+  const removed = change({ action: "note_removed", filename: "a.pdf", details: { title: "x" } });
+  assert.equal(changeAction(removed), "removed a note from a.pdf");
+  removed.details.file_changed = true;
+  assert.equal(changeAction(removed), "removed a note from a.pdf because the file changed");
+});
