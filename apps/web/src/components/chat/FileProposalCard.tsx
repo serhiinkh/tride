@@ -7,12 +7,14 @@ import { ReasonDialog } from "@/components/files/ReasonDialog";
 import { SuggestedUpdateDiff } from "@/components/files/SuggestedUpdateDiff";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { useFile } from "@/hooks/useFiles";
 import {
   useApplySuggestedUpdate,
   useSetSuggestedUpdateStatus,
   useSuggestedUpdate,
 } from "@/hooks/useSuggestedUpdates";
 import type { SuggestedUpdateRef } from "@/lib/api";
+import { readOnlyMessage } from "@/lib/fileEditing";
 
 /** A file change the chat prepared or looked up. The file changes only when the person applies it
  *  here or in Suggested Updates, and both show the same state. */
@@ -33,6 +35,8 @@ export function FileProposalCard({
   const [showDiff, setShowDiff] = useState(!collapsed);
 
   const item = update.data;
+  const file = useFile(projectId, item?.status === "open" ? proposal.file_id : undefined);
+  const readOnly = item?.status === "open" ? readOnlyMessage(file.data) : null;
   const isBusy = apply.isPending || setStatus.isPending;
   const isGone = update.error?.status === 404;
   const state = isGone
@@ -85,6 +89,7 @@ export function FileProposalCard({
             )}
             {` · ${proposal.lines_added} added, ${proposal.lines_removed} removed`}
           </p>
+          {readOnly && <p className="mt-1 text-xs text-muted-foreground">{readOnly}</p>}
         </div>
         {state ? (
           <span className="text-sm text-muted-foreground">{state}</span>
@@ -108,7 +113,7 @@ export function FileProposalCard({
             <Button size="sm" variant="outline" disabled={!item || isBusy} onClick={() => setDismissing(true)}>
               Dismiss
             </Button>
-            <Button size="sm" disabled={!item || isBusy} onClick={onApply}>
+            <Button size="sm" disabled={!item || isBusy || Boolean(readOnly)} onClick={onApply}>
               {apply.isPending && <Loader2 data-icon="inline-start" className="animate-spin" />}
               Apply
             </Button>
