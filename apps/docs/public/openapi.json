@@ -2960,22 +2960,11 @@
             "title": "Patch",
             "type": "string"
           },
-          "problem": {
+          "reason": {
             "maxLength": 10000,
             "minLength": 1,
-            "title": "Problem",
+            "title": "Reason",
             "type": "string"
-          },
-          "rationale": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Rationale"
           },
           "target_file_id": {
             "format": "uuid",
@@ -2992,8 +2981,8 @@
         "required": [
           "target_file_id",
           "title",
-          "problem",
-          "patch"
+          "patch",
+          "reason"
         ],
         "title": "SuggestedUpdateCreate",
         "type": "object"
@@ -3029,16 +3018,12 @@
             ],
             "title": "Patch"
           },
-          "problem": {
-            "title": "Problem",
-            "type": "string"
-          },
           "project_id": {
             "format": "uuid",
             "title": "Project Id",
             "type": "string"
           },
-          "rationale": {
+          "reason": {
             "anyOf": [
               {
                 "type": "string"
@@ -3047,7 +3032,7 @@
                 "type": "null"
               }
             ],
-            "title": "Rationale"
+            "title": "Reason"
           },
           "source_client_id": {
             "anyOf": [
@@ -3119,12 +3104,52 @@
           "target_file_sha256",
           "status",
           "title",
-          "problem",
           "citations",
           "created_at",
           "updated_at"
         ],
         "title": "SuggestedUpdateOut",
+        "type": "object"
+      },
+      "SuggestedUpdatePreviewOut": {
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before"
+          },
+          "state": {
+            "enum": [
+              "ready",
+              "conflict",
+              "invalid",
+              "read_only"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "SuggestedUpdatePreviewOut",
         "type": "object"
       },
       "SuggestedUpdateRefOut": {
@@ -7791,6 +7816,58 @@
           }
         },
         "summary": "Apply Suggested Update",
+        "tags": [
+          "suggested updates"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/suggested-updates/{suggested_update_id}/preview": {
+      "get": {
+        "operationId": "preview_suggested_update_v1_projects__project_id__suggested_updates__suggested_update_id__preview_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "suggested_update_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Suggested Update Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuggestedUpdatePreviewOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview Suggested Update",
         "tags": [
           "suggested updates"
         ]
