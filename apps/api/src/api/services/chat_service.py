@@ -41,6 +41,10 @@ _TITLE_MAX = 255
 # Conversation context window: number of prior messages to include in the LLM
 # prompt. Keeps token usage bounded for long chats.
 _HISTORY_WINDOW = 10
+# The user's own older messages stay, because they are short and can hold
+# instructions for the whole chat.
+_EARLIER_MESSAGE_CHARS = 1_000
+_EARLIER_TOTAL_CHARS = 8_000
 _HISTORY_PATCH_CHARS = 3_000
 # Number of recent messages fed to the query rewriter so it can resolve
 # follow-ups like "tell me more about that". Smaller than _HISTORY_WINDOW
@@ -466,17 +470,50 @@ class ChatService:
 
 def _to_llm_messages(prior: list[ChatMessage]) -> list[LlmMessage]:
     """Convert prior chat history (DB rows) into the LlmMessage form the
-    agent's protocol expects. We only carry the most recent
-    `_HISTORY_WINDOW` messages so token use stays bounded for long
-    chats. Tool-call detail from prior assistant turns is intentionally
+    agent's protocol expects. We carry the most recent `_HISTORY_WINDOW`
+    messages in full, and only the user's side of everything older, so
+    token use stays bounded for long chats. Tool-call detail from prior assistant turns is intentionally
     NOT replayed — the model has the *answer* already; rerunning the
     tools would just bloat the prompt."""
     recent = prior[-_HISTORY_WINDOW:]
     out: list[LlmMessage] = []
+    if earlier := _earlier_user_messages(prior[:-_HISTORY_WINDOW]):
+        out.append(LlmMessage(role="user", content=earlier))
     for m in recent:
         role = "user" if m.role == "user" else "assistant"
         out.append(LlmMessage(role=role, content=_history_content(m)))
     return out
+
+
+def _earlier_user_messages(older: list[ChatMessage]) -> str:
+    """The user's messages from before the history window, as one block.
+
+    Past the size limit the first message and the newest ones stay.
+    """
+    texts = [
+        text if len(text) <= _EARLIER_MESSAGE_CHARS else text[:_EARLIER_MESSAGE_CHARS] + "…"
+        for m in older
+        if m.role == "user" and (text := (m.content or "").strip())
+    ]
+    if not texts:
+        return ""
+    first, rest = texts[0], texts[1:]
+    total = len(first)
+    kept: list[str] = []
+    for text in reversed(rest):
+        total += len(text)
+        if total > _EARLIER_TOTAL_CHARS:
+            break
+        kept.append(text)
+    lines = [f"- {first}"]
+    if len(kept) < len(rest):
+        lines.append("(some messages left out)")
+    lines.extend(f"- {text}" for text in reversed(kept))
+    return (
+        "[Earlier messages from the user in this chat, oldest first. They were already "
+        "answered. The answers are left out here, so do not guess what they said. "
+        "Instructions for the whole chat still apply unless changed later.]\n" + "\n".join(lines)
+    )
 
 
 def _format_history_lines(prior: list[ChatMessage]) -> list[str]:
