@@ -189,10 +189,10 @@ export function SimpleTextFileEditor({ projectId, file, onBack }: Props) {
             {isMarkdown && (
               <Tabs value={view} onValueChange={switchView}>
                 <TabsList aria-label="Editor view" className="h-8">
-                  <TabsTrigger value="formatted" className="py-0.5">
+                  <TabsTrigger value="formatted" className="py-1 text-xs">
                     Formatted
                   </TabsTrigger>
-                  <TabsTrigger value="markdown" className="py-0.5">
+                  <TabsTrigger value="markdown" className="py-1 text-xs">
                     Markdown
                   </TabsTrigger>
                 </TabsList>
