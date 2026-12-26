@@ -52,7 +52,7 @@ class Settings(BaseSettings):
     chat_decision_model: str = "gemini-decision-2"
     # How much Gemini thinks before it writes a normal chat answer. Thinking is billed as
     # output. Empty uses the model's default. Thinking mode ignores this.
-    chat_thinking_level: Literal["", "low", "medium", "high"] = ""
+    chat_thinking_level: Literal["", "low", "medium", "high"] = "low"
     vertex_ai_project: str = ""
     vertex_ai_location: str = "us-central1"
 
