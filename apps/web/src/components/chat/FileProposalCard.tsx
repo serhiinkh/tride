@@ -36,8 +36,8 @@ export function FileProposalCard({
   const [showDiff, setShowDiff] = useState(!collapsed);
 
   const item = update.data;
-  const file = useFile(projectId, item?.status === "open" ? proposal.file_id : undefined);
-  const readOnly = item?.status === "open" ? readOnlyMessage(file.data) : null;
+  const file = useFile(projectId, item ? proposal.file_id : undefined);
+  const readOnly = readOnlyMessage(file.data);
   const preview = useSuggestedUpdatePreview(projectId, showDiff ? item : undefined);
   const cannotApply =
     preview.data?.state === "conflict" || preview.data?.state === "invalid";
@@ -46,7 +46,9 @@ export function FileProposalCard({
   const state = isGone
     ? "File deleted"
     : item?.status === "resolved"
-      ? "Applied"
+      ? readOnly
+        ? "Done"
+        : "Applied"
       : item?.status === "dismissed"
         ? "Dismissed"
         : null;
@@ -102,7 +104,7 @@ export function FileProposalCard({
             )}
             {` · ${proposal.lines_added} added, ${proposal.lines_removed} removed`}
           </p>
-          {readOnly && <p className="mt-1 text-xs text-muted-foreground">{readOnly}</p>}
+          {readOnly && !state && <p className="mt-1 text-xs text-muted-foreground">{readOnly}</p>}
         </div>
         {state ? (
           <span className="text-sm text-muted-foreground">{state}</span>

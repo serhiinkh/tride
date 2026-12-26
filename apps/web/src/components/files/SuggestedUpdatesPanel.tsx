@@ -1,4 +1,4 @@
-import { Check, ChevronLeft, ChevronRight, Loader2, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
@@ -379,11 +379,7 @@ function SuggestedUpdateReview({
               disabled={!canApply || isBusy}
               onClick={() => onApply(item)}
             >
-              {isApplying ? (
-                <Loader2 data-icon="inline-start" className="animate-spin" />
-              ) : (
-                <Check data-icon="inline-start" />
-              )}
+              {isApplying && <Loader2 data-icon="inline-start" className="animate-spin" />}
               Apply
             </Button>
           )}
@@ -395,7 +391,6 @@ function SuggestedUpdateReview({
             disabled={isBusy}
             onClick={() => onDismiss(item)}
           >
-            <X data-icon="inline-start" />
             Dismiss
           </Button>
         </div>

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Outlet, useLocation } from "react-router-dom";
 
 import { AppSidebar } from "@/components/AppSidebar";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { SideDrawer } from "@/components/SideDrawer";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 
@@ -60,7 +61,9 @@ export function AppShell() {
         <AppSidebar open={sidebarOpen} onToggle={() => setSidebarOpen((o) => !o)} />
       )}
       <main className="min-w-0 flex-1 overflow-hidden">
-        <Outlet />
+        <ErrorBoundary resetKey={location.pathname}>
+          <Outlet />
+        </ErrorBoundary>
       </main>
     </div>
   );

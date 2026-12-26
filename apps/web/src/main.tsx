@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { createBrowserRouter, RouterProvider } from "react-router-dom";
 
 import { App } from "@/App";
+import { PageError } from "@/components/ErrorBoundary";
 import { ThemeProvider } from "@/components/ThemeProvider";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -14,6 +15,12 @@ import "@/index.css";
 const router = createBrowserRouter([
   {
     path: "*",
+    // For crashes outside a page, such as in the sidebar. Pages have their own boundary.
+    errorElement: (
+      <div className="h-screen bg-background text-foreground">
+        <PageError />
+      </div>
+    ),
     element: (
       <TooltipProvider delayDuration={200}>
         <App />
