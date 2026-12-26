@@ -129,8 +129,8 @@ def test_follow_up_reuses_saved_sources_without_searching(monkeypatch):
     assert tools.calls == []
     assert _sources(update) == saved
     prompt = llm.requests[0]["messages"][-1].content
-    assert "[1] <document>\npilot.pdf p.1: pilot passage" in prompt
-    assert "[2] <document>\nrisk.pdf p.1: risk passage" in prompt
+    assert "[1] <document id=test>\npilot.pdf p.1: pilot passage" in prompt
+    assert "[2] <document id=test>\nrisk.pdf p.1: risk passage" in prompt
     assert prompt.endswith("Question: More on 2?")
     assert update["research_notes"] == "Use [2]."
 
@@ -276,8 +276,8 @@ def test_loop_graph_streams_only_the_answer_with_one_citation_order(monkeypatch)
     text = "".join(e.data["text"] for e in events if e.kind == "text_chunk")
     assert text == "Saved [1] and fresh [2]. Phantom [3]."
     assert "hidden" not in text
-    assert "[1] <document>\nsaved.pdf p.1: saved passage" in prompts[0]
-    assert "[2] <document>\nfresh.pdf p.1: fresh passage" in prompts[0]
+    assert "[1] <document id=test>\nsaved.pdf p.1: saved passage" in prompts[0]
+    assert "[2] <document id=test>\nfresh.pdf p.1: fresh passage" in prompts[0]
     assert "Research notes (guidance, not evidence): Compare both." in prompts[0]
     done = events[-1]
     assert done.kind == "done"

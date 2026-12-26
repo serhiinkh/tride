@@ -106,7 +106,7 @@ def test_unanswered_lookup_continues_research_with_its_results(monkeypatch):
 
     first_prompt = llm.requests[0]["messages"][-1].content
     assert "Results of a search for the question, already done:" in first_prompt
-    assert "[1] <document>\npartial.pdf p.1: partial passage" in first_prompt
+    assert "[1] <document id=test>\npartial.pdf p.1: partial passage" in first_prompt
     assert tools.rewrites == [True, False]
     assert len(llm.requests) == 2
 

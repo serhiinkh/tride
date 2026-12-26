@@ -46,8 +46,8 @@ def _state():
 def test_prompt_uses_citation_snapshots_and_global_positions():
     state = _state()
     prompt = synthesizer._build_user_prompt(state)
-    assert "[1] <document>\norion.pdf p.1: Maya Chen" in prompt
-    assert "[2] <document>\norion.pdf p.2: Escalate to Samir Patel" in prompt
+    assert "[1] <document id=test>\norion.pdf p.1: Maya Chen" in prompt
+    assert "[2] <document id=test>\norion.pdf p.2: Escalate to Samir Patel" in prompt
     assert "Wrong raw body" not in prompt and "Extra raw body" not in prompt
     assert "[99]" not in prompt
     assert collect_citations(state.evidence) == collect_citations(
@@ -57,9 +57,12 @@ def test_prompt_uses_citation_snapshots_and_global_positions():
 
 def test_prompt_budget_keeps_registry_positions_without_using_uncitable_background(monkeypatch):
     state = _state()
-    monkeypatch.setattr(synthesizer, "_MAX_EVIDENCE_CHARS", 80)
+    monkeypatch.setattr(synthesizer, "_MAX_EVIDENCE_CHARS", 100)
     prompt = synthesizer._build_user_prompt(state)
-    assert "[1] <document>\norion.pdf" in prompt and "[2] <document>\norion.pdf" not in prompt
+    assert (
+        "[1] <document id=test>\norion.pdf" in prompt
+        and "[2] <document id=test>\norion.pdf" not in prompt
+    )
     assert len(collect_citations(state.evidence)) == 2
     state.evidence = [Evidence(source_node="deep_diver", raw_chunks=[{"content": "No source ID"}])]
     assert "No source ID" not in synthesizer._build_user_prompt(state)

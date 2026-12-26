@@ -24,7 +24,7 @@ from api.dto import FileDTO
 from api.repositories import ProjectBriefRepository
 from api.services.file_service import FileService
 from api.services.project_snapshot_service import _best_attachment
-from engine.document_text import DOCUMENT_RULE, document_block
+from engine.document_text import DOCUMENT_RULE, document_block, new_block_id
 from engine.providers import get_llm_provider
 from engine.providers.base import LLMProvider
 from engine.providers.usage_context import usage_context
@@ -209,7 +209,7 @@ def _build_prompt(ready: list[_ReadyFile]) -> str:
         lines.append(f"- {item.filename} [{item.label or 'Unlabeled'}]")
         lines.append(f"  {_compact(item.summary, MAX_SUMMARY_CHARS)}")
     heading = f"Documents ({len(recent)} of {len(ready)}):"
-    return f"{heading}\n\n" + document_block("\n".join(lines))
+    return f"{heading}\n\n" + document_block("\n".join(lines), new_block_id())
 
 
 def _parse_response(raw: str) -> tuple[str | None, str, list[str]]:

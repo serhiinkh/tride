@@ -44,7 +44,7 @@ from api.agents.edit_tools import (
 )
 from api.agents.graph.state import AgentState, Evidence
 from api.agents.graph.tools import make_context, run_tool_with_sources
-from engine.document_text import DOCUMENT_RULE, document_block
+from engine.document_text import DOCUMENT_RULE, document_block, new_block_id
 from engine.dto import CitationDTO, ToolEventDTO
 from engine.providers import get_llm_provider
 from engine.providers.base import (
@@ -513,6 +513,7 @@ def _initial_messages(
             len(registry.citations),
         ),
     )
+    block_id = new_block_id()
     for heading, start, end in groups:
         if start >= end:
             continue
@@ -521,7 +522,8 @@ def _initial_messages(
             citation = registry.citations[number - 1]
             page = f" p.{citation.page_no}" if citation.page_no is not None else ""
             preview = _clip(" ".join(citation.content.split()), CARRIED_PREVIEW_CHARS)
-            lines.append(f"[{number}] {document_block(f'{citation.filename}{page}: {preview}')}")
+            block = document_block(f"{citation.filename}{page}: {preview}", block_id)
+            lines.append(f"[{number}] {block}")
         lines.append("")
     if state.interrupted_answer is not None:
         lines.append("The user stopped the previous answer before it finished.")
