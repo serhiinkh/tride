@@ -55,6 +55,13 @@ All of this runs inside PostgreSQL with pgvector and
 [pg_textsearch](https://github.com/timescale/pg_textsearch), so there is no separate
 search service to operate.
 
+### No knowledge graph
+
+Some tools turn your documents into a graph of people, systems, and the links between
+them. Tride keeps the original text and lets the agent follow those links by searching
+again. An agent with good search tools can match or beat graph-based methods
+[[1]](#papers), and there is no second copy of your knowledge to keep up to date.
+
 ### Papers
 
 1. [A-RAG: Scaling Agentic Retrieval-Augmented Generation via Hierarchical Retrieval Interfaces](https://arxiv.org/abs/2602.03442).
