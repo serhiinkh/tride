@@ -6,7 +6,7 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "sqlalchemy>=2.1.10",
-    "psycopg[binary]>=3.3.10",
+    "psycopg[binary]>=3.3.11",
     "pgvector>=0.5.1",
     "alembic>=1.20.1",
     "pydantic>=2.14.4",
