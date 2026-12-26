@@ -32,6 +32,8 @@ from api.services import (
     FileNotFoundError,
     FileOrigin,
     FileService,
+    FileTextService,
+    FileTextUnavailableError,
     FileTooLargeError,
     GrepPatternError,
     GrepResult,
@@ -97,7 +99,7 @@ def create_mcp_app() -> Starlette:
 
         Returns the raw chunks, best first, with the filename, folder and source each
         one comes from. A file fills at most two places while other files match too, so
-        use `context` or `read_text_file` when a file looks right but the answer is
+        use `context` or `read_file` when a file looks right but the answer is
         missing. Use when
         you need the underlying evidence to reason over. For a natural-language
         question that should return a synthesized answer instead of raw chunks,
@@ -200,8 +202,7 @@ def create_mcp_app() -> Starlette:
 
         Pair with `search`: call search first, pick a relevant hit, then pass
         its (file_id, chunk_id) here to read the surrounding context. To read
-        the full source text of a Markdown/text file uploaded directly to the
-        project, use `read_text_file` instead.
+        the whole file, use `read_file` instead.
         """
         project_id = _current_project_id()
         requested_file_id = UUID(file_id)
@@ -229,6 +230,43 @@ def create_mcp_app() -> Starlette:
             "chunks": [_normalise_chunk(chunk) for chunk in chunks],
         }
         result["summary"] = _format_context_summary(result["chunks"], result)
+        return _tool_result(result)
+
+    @mcp.tool(name="read_file")
+    async def read_file(file_id: str, offset: int = 0) -> CallToolResult:
+        """Read the text of any file in the project, also PDF, Office and Google Drive files.
+
+        Use it when you need a whole document, for example to list or compare everything
+        in it. For a single fact, `search`, `grep` and `context` return less text. A long
+        file comes in parts: while the reply has `next_offset`, more text follows. Pass it
+        as `offset` to read on. `text_from` is `original` for Markdown and text files.
+        `extracted` means Tride took the text out of the file, so layout and pictures are
+        missing. Drive files are as of their last sync.
+        """
+        project_id = _current_project_id()
+        requested_file_id = _parse_uuid(file_id, "file_id")
+        try:
+            with get_sessionmaker()() as session:
+                part = FileTextService(session).read(project_id, requested_file_id, offset=offset)
+                origin = (
+                    FileService(session)
+                    .list_file_origins(project_id, [requested_file_id])
+                    .get(requested_file_id)
+                )
+        except FileNotFoundError as e:
+            raise ToolError("file not found for authorized project") from e
+        except FileTextUnavailableError as e:
+            raise ToolError(str(e)) from e
+        result = {
+            "file_id": file_id,
+            **_normalise_origin(origin),
+            "text_from": "extracted" if part.extracted else "original",
+            "content": part.content,
+            "offset": part.offset,
+            "total_chars": part.total_chars,
+            **({} if part.next_offset is None else {"next_offset": part.next_offset}),
+        }
+        result["summary"] = _format_file_part(result)
         return _tool_result(result)
 
     @mcp.tool(name="snapshot")
@@ -341,8 +379,7 @@ def create_mcp_app() -> Starlette:
         """Return one document's metadata, source path, summary, and ingestion status.
 
         Use to inspect a single file you've already located (e.g. from `snapshot`
-        or `search`). For the file's full source text — Markdown/plain-text only —
-        use `read_text_file`. For chunk-level retrieval across the project, use
+        or `search`). For the file's full text use `read_file`. For chunk-level retrieval across the project, use
         `search`.
         """
         project_id = _current_project_id()
@@ -669,15 +706,14 @@ def create_mcp_app() -> Starlette:
 
     @mcp.tool(name="read_text_file")
     async def read_text_file(file_id: str) -> CallToolResult:
-        """Read the full source text of a Markdown or plain-text file uploaded
-        directly to the project (not synced from a connector). Requires
-        `files:write`.
+        """Read a Markdown or plain-text file that you are about to change. It must be
+        uploaded directly to the project (not synced from a connector). Requires
+        `files:write`. Only to read a file, use `read_file`, which works for every file.
 
         Returns the file's UTF-8 content and current sha256. Pass that sha256
         as `expected_sha256` to `apply_text_patch` for an optimistic-concurrency
         check on the next write. For files synced from Google Drive or other
-        connectors, this returns an error — use `search`/`context` instead,
-        and propose changes via `suggest_update`.
+        connectors, this returns an error. Propose changes via `suggest_update`.
         """
         token = _current_access_token()
         _require_scope(token, "files:write")
@@ -1176,6 +1212,15 @@ def _format_origin(item: JsonObject) -> str:
         return ""
     folder = (item.get("folder_path") or "/").rstrip("/")
     return f"{folder}/{item['filename']} ({item.get('source')})"
+
+
+def _format_file_part(part: JsonObject) -> str:
+    end = part["offset"] + len(part["content"])
+    more = f" Read on with offset={end}." if "next_offset" in part else " This is the end."
+    return (
+        f"{_format_origin(part)} characters {part['offset']} to {end} of "
+        f"{part['total_chars']}.{more}\n\n{part['content']}"
+    )
 
 
 def _format_context_summary(chunks: list[JsonObject], origin: JsonObject) -> str:

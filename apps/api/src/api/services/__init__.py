@@ -13,6 +13,11 @@ from api.services.document_discovery_service import (
     DocumentDiscoveryNotFoundError,
     DocumentDiscoveryService,
 )
+from api.services.file_text_service import (
+    FileTextPart,
+    FileTextService,
+    FileTextUnavailableError,
+)
 from api.services.grep_service import GrepPatternError, GrepResult, GrepService
 from api.services.file_service import (
     ChunkNotFoundError,
@@ -90,6 +95,9 @@ __all__ = [
     "FileOrigin",
     "GrepPatternError",
     "GrepResult",
+    "FileTextPart",
+    "FileTextService",
+    "FileTextUnavailableError",
     "GrepService",
     "FileService",
     "AgentFileLimitError",

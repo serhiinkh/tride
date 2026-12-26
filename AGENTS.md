@@ -412,6 +412,7 @@ For project MCP tools, prefer:
 - `search` for retrieving matching source chunks
 - `grep` for every line with an exact name, ID or setting, or to confirm that there is none
 - `context` to expand around a chunk returned by search
+- `read_file` for the whole text of any file, `read_text_file` only before a change
 - `suggest_update` when an agent should propose a reviewable file change
 - `list_suggested_updates` to inspect pending suggested updates
 - `list_changes` to catch up since the last number you saw, and `read_change` for a diff

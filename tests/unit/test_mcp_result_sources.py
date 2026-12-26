@@ -214,3 +214,35 @@ def test_grep_names_each_file_once_and_says_when_lines_are_left_out(call, monkey
     assert "7 matching lines in 2 files" in text and "first 1" in text and "1 files have no" in text
     assert f"/Meetings/notes.md (direct_upload) file={file_id}" in text
     assert f"chunk={chunk_id}" in text
+
+
+def test_read_file_names_the_file_and_says_how_to_read_on(call, monkeypatch):
+    file_id = uuid4()
+    call.origins[file_id] = DRIVE
+    parts = {
+        0: SimpleNamespace(
+            content="First. ", offset=0, next_offset=7, total_chars=12, extracted=True
+        ),
+        7: SimpleNamespace(
+            content="Last.", offset=7, next_offset=None, total_chars=12, extracted=True
+        ),
+    }
+
+    class Text:
+        def __init__(self, session):
+            pass
+
+        def read(self, project_id, requested, *, offset):
+            assert (project_id, requested) == (PROJECT_ID, file_id)
+            return parts[offset]
+
+    monkeypatch.setattr(mcp_server, "FileTextService", Text)
+
+    data, text = call.run("read_file", file_id=str(file_id))
+    assert (data["filename"], data["source"]) == ("Plan.docx", "google_drive")
+    assert (data["text_from"], data["next_offset"]) == ("extracted", 7)
+    assert "offset=7" in text and "First." in text
+
+    data, text = call.run("read_file", file_id=str(file_id), offset=7)
+    assert data["content"] == "Last." and "next_offset" not in data
+    assert "This is the end." in text
