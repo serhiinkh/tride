@@ -9,6 +9,7 @@ import {
   groupTarget,
   shortAction,
   unappliedSuggestion,
+  decision,
 } from "../src/lib/changes.ts";
 
 const change = (values = {}) => ({
@@ -89,4 +90,17 @@ test("a file an agent created reads as created, not uploaded", () => {
   const created = change({ action: "created", via: "agent" });
   assert.equal(changeAction(created), "created notes.md");
   assert.equal(shortAction(created), "created");
+});
+
+test("a suggestion added as a note counts as accepted", () => {
+  const noted = change({
+    action: "suggestion_noted",
+    filename: "contract.pdf",
+    reason: null,
+    proposal_title: "Extend the notice period",
+    proposal_rationale: "Signed on 3 May.",
+  });
+  assert.equal(decision(noted), "Added as note");
+  assert.equal(changeReason(noted), "Signed on 3 May.");
+  assert.equal(changeAction(noted), "added a note to contract.pdf");
 });

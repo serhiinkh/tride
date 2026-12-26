@@ -35,6 +35,7 @@ def call(monkeypatch):
     origins: dict[UUID, FileOrigin] = {}
     hits: list[SimpleNamespace] = []
     lookups: list[list[UUID]] = []
+    notes: dict[UUID, list[str]] = {}
 
     class Search:
         def __init__(self, session):
@@ -63,6 +64,15 @@ def call(monkeypatch):
                 for n, h in enumerate(hits)
             ]
 
+    class Notes:
+        def __init__(self, session):
+            pass
+
+        def texts(self, project_id, file_ids):
+            assert project_id == PROJECT_ID
+            return {i: notes[i] for i in file_ids if i in notes}
+
+    monkeypatch.setattr(mcp_server, "FileNoteService", Notes)
     tools = {}
 
     class Server:
@@ -92,7 +102,7 @@ def call(monkeypatch):
         result = anyio.run(invoke)
         return result.structured_content, result.content[0].text
 
-    return SimpleNamespace(run=run, origins=origins, hits=hits, lookups=lookups)
+    return SimpleNamespace(run=run, origins=origins, hits=hits, lookups=lookups, notes=notes)
 
 
 def test_query_hits_name_their_file_folder_and_source(call):
@@ -172,6 +182,11 @@ def test_context_names_its_file(call):
     assert (data["filename"], data["folder_path"]) == ("notes.md", "/Meetings/")
     assert text.startswith("Loaded 1 neighboring chunks from /Meetings/notes.md (direct_upload)")
 
+    call.notes[file_id] = ["Note added to notes.md"]
+    data, text = call.run("context", file_id=str(file_id), chunk_id=str(uuid4()))
+    assert data["notes"] == ["Note added to notes.md"]
+    assert "\nNote added to notes.md\n" in text
+
 
 def test_origins_never_include_files_of_another_project():
     def row(project_id, **kwargs):
@@ -227,6 +242,17 @@ def test_grep_names_each_file_once_and_says_when_lines_are_left_out(call, monkey
         "    CHAT_ENGINE=fixed"
     )
 
+    call.notes[file_id] = ["Note added to notes.md\nCorrect text: x"]
+    _, text = call.run("grep", pattern="CHAT_ENGINE")
+    assert text.endswith("\n  note on this file\n    Note added to notes.md\n    Correct text: x")
+    assert "CHAT_ENGINE=fixed" in text
+
+    # A note that matched is shown once.
+    piece.lines = ["Correct text: x"]
+    _, text = call.run("grep", pattern="x")
+    assert text.count("Correct text: x") == 1
+    assert "chunk=" not in text
+
 
 def test_read_file_names_the_file_and_says_how_to_read_on(call, monkeypatch):
     file_id = uuid4()
@@ -257,3 +283,7 @@ def test_read_file_names_the_file_and_says_how_to_read_on(call, monkeypatch):
 
     _, text = call.run("read_file", file_id=str(file_id), offset=7)
     assert text.endswith("characters 7 to 12 of 12. This is the end.\n\nLast.")
+
+    call.notes[file_id] = ["Note added to Plan.docx"]
+    _, text = call.run("read_file", file_id=str(file_id), offset=7)
+    assert text.endswith("This is the end.\n\nNote added to Plan.docx\n\nLast.")

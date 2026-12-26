@@ -142,6 +142,31 @@ def make_unified_diff(old: str, new: str, filename: str) -> str:
     return "".join(line if line.endswith("\n") else f"{line}\n{_NO_NEWLINE}\n" for line in diff)
 
 
+def changed_text(patch: str) -> tuple[str, str]:
+    """The removed and the added text, without diff marks. Parts from different places
+    are separated by an empty line. Patches for files that Tride cannot read as text are
+    never checked, so this also accepts one without line numbers."""
+    lines = _split_lines(patch)
+    in_hunk = not any(line.startswith("@@") for line in lines)
+    parts: dict[str, list[list[str]]] = {"-": [], "+": []}
+    open_part = {"-": False, "+": False}
+    for line in lines:
+        kind = line[0]
+        if line.startswith("@@"):
+            in_hunk = True
+        elif in_hunk and kind in parts and not line.startswith(("--- a/", "+++ b/")):
+            if not open_part[kind]:
+                parts[kind].append([])
+                open_part[kind] = True
+            parts[kind][-1].append(line[1:].rstrip("\r\n"))
+            continue
+        elif _is_no_newline_marker(line):
+            continue
+        open_part = {"-": False, "+": False}
+    old, new = ("\n\n".join("\n".join(part) for part in parts[k]).strip() for k in "-+")
+    return old, new
+
+
 def patch_line_counts(patch: str) -> tuple[int, int]:
     """Lines added and removed."""
     added = removed = 0

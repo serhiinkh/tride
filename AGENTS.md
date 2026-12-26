@@ -117,6 +117,7 @@ projects  ←─ project_members ─→  user_id
    ├─→ folders             (Drive-like organization, archived/restored by subtree)
    ├─→ files               (uploaded or synced source files, deduped by sha256 within project)
    ├─→ suggested_updates   (agent-suggested file changes for user review)
+   ├─→ file_notes          (corrections to files Tride cannot edit)
    └─→ project_changes     (append-only record of who changed or decided what)
 ```
 
@@ -152,6 +153,12 @@ Key invariants:
   Apply writes. Never work out the result in the browser. A person settles a conflict for
   the suggestion with `overwrite_sha256`, the hash of the file they looked at, so newer
   text is never replaced unseen.
+- Applying a suggestion to a file that Tride cannot edit adds a note (`file_notes`,
+  `FileNoteService`). `index_file_notes_job` also saves it as a chunk with `file_note_id`,
+  apart from the file's own progress. Processing a file again rebuilds these chunks.
+  `SearchService` adds the notes of every file it returns, and the MCP file tools show them.
+  Never mix them into the file's extracted text or its summary. The wording is in
+  `engine/file_notes.py`.
 - A new version of an open suggestion names it (`replaces_id`, kept in `citations`).
   Applying the new one closes the old one in the same transaction, never before.
 - A suggestion has one `reason`, stored in `rationale`. The older `problem` column only

@@ -527,6 +527,17 @@ class SuggestedUpdatePreviewOut(BaseModel):
     sha256: str | None = None
 
 
+class FileNoteOut(BaseModel):
+    id: UUID
+    title: str
+    old_text: str
+    new_text: str
+    reason: str | None = None
+    created_by_name: str | None = None
+    created_at: datetime
+    file_changed_since: bool
+
+
 class SuggestedUpdateApply(BaseModel):
     # Settles a conflict in favour of the suggestion, if the file still has this hash.
     overwrite_sha256: str | None = Field(default=None, pattern="^[0-9a-f]{64}$")

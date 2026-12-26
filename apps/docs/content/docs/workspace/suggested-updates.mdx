@@ -28,9 +28,21 @@ own page. The Suggestions page shows:
 - A comparison with the file as it is now.
 - Actions to apply, dismiss or discuss it in a new chat.
 
-For text and Markdown files, applying the update writes a new file version and queues re-ingestion. Tride cannot change Google Drive files, PDFs or Word documents. Their suggestions are
-marked **Edit in Drive** or **Upload new version**. Make the change there, then choose
-**Mark as done**.
+For text and Markdown files, applying the update writes a new file version and queues re-ingestion.
+
+## Files Tride Cannot Edit
+
+Tride cannot change PDFs, Office documents, images or Google Drive files. Their
+suggestions are marked **Read-only**. You have two choices:
+
+- **Add as note** keeps the correction next to the file. The file page shows it with the
+  old text, the reason and who added it. Agents and chat get the note together with the
+  file, and search finds the note on its own too.
+- **Mark as done** closes the suggestion after you changed the file yourself.
+
+The file itself never changes, and a note belongs to the whole file. If a newer version of
+the file arrives, the note stays and says that the file changed since. Remove a note on the
+file page when it is no longer needed. The file history records both steps.
 
 ## Several Suggestions for One File
 
@@ -54,6 +66,9 @@ marked **Conflict** and shows both texts. Choose one:
 
 **Mark as done**
 : Closes a suggestion for a file that you changed outside Tride.
+
+**Add as note**
+: Keeps the correction as a note on a file that Tride cannot edit.
 
 **Dismiss**
 : Closes the suggestion without changing the file. You can add a reason.

@@ -17,6 +17,8 @@ split into idempotent jobs.
    without embeddings, and enqueues embedding batches.
 2. `embed_batch_job` embeds up to 100 chunks per invocation. The final batch
    marks the store file as completed.
+3. `index_file_notes_job` makes notes on read-only files searchable. It runs after a note
+was added and after such a file was processed again.
 
 Locally, the worker consumes Redis queue messages. In cloud, Pub/Sub push calls
 the worker Cloud Run service. Both paths route through the same queue dispatcher.

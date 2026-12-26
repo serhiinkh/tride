@@ -39,6 +39,14 @@ def embed_batch_job(payload: dict[str, Any]) -> None:
         IngestionService(session).embed_chunks(store_file_id, chunk_ids)
 
 
+@register("index_file_notes_job")
+def index_file_notes_job(payload: dict[str, Any]) -> None:
+    from engine.services import IngestionService  # lazy: see module docstring
+
+    with get_sessionmaker()() as session:
+        IngestionService(session).index_file_notes(UUID(payload["file_id"]))
+
+
 @register("retry_ingest_job")
 def retry_ingest_job(payload: dict[str, Any]) -> None:
     from engine.services import IngestionService

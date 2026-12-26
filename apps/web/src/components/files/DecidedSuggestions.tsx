@@ -6,7 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { useChanges } from "@/hooks/useChanges";
 import type { ProjectChange } from "@/lib/api";
-import { changeActor, decision, decisionReason } from "@/lib/changes";
+import { changeActor, decision, decisionReason, isAccepted } from "@/lib/changes";
 import { formatRelative } from "@/lib/utils";
 
 const HEAD = "px-4 py-2 text-left font-medium";
@@ -47,7 +47,7 @@ export function DecidedSuggestions({
             const reason = decisionReason(change);
             const person = changeActor(change);
             const badge = (
-              <Badge variant={change.action === "suggestion_applied" ? "success" : "secondary"}>
+              <Badge variant={isAccepted(change) ? "success" : "secondary"}>
                 {decision(change)}
               </Badge>
             );

@@ -15,6 +15,7 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from engine.config import get_settings
+from engine.file_notes import note_text
 from engine.ingestion.docling_pipeline import PLAIN_TEXT_EXTENSIONS, DocumentTooLargeError
 from engine.ingestion.parse_client import parse_and_chunk_remote
 from engine.models import Chunk
@@ -23,6 +24,7 @@ from engine.providers.usage_context import usage_context
 from engine.queues import get_queue
 from engine.repositories import (
     ChunkRepository,
+    FileNoteRepository,
     FileRepository,
     StoreFileRepository,
 )
@@ -31,6 +33,11 @@ log = logging.getLogger(__name__)
 
 EMBED_BATCH_SIZE = 100
 NO_TEXT_ERROR = "No readable text was found in this file, so it will not appear in search."
+
+
+def _needs_text(filename: str) -> bool:
+    """An empty note is fine. A PDF or photo without text would silently be missing."""
+    return Path(filename).suffix.lower() not in PLAIN_TEXT_EXTENSIONS
 
 
 class IngestionService:
@@ -42,6 +49,7 @@ class IngestionService:
         self._store_files = StoreFileRepository(session)
         self._files = FileRepository(session)
         self._chunks = ChunkRepository(session)
+        self._notes = FileNoteRepository(session)
         self._embedding = get_embedding_provider()
         self._queue = get_queue()
 
@@ -96,7 +104,9 @@ class IngestionService:
             return
 
         if not parsed:
-            if Path(file_row.filename).suffix.lower() not in PLAIN_TEXT_EXTENSIONS:
+            # A note is text that search can find, for example on a photo.
+            notes = self._notes.list_by_files(sf.project_id, [sf.file_id])
+            if not notes and _needs_text(file_row.filename):
                 # An empty note is fine. A PDF or slide deck without text is not:
                 # search would silently miss it.
                 self._store_files.mark_failed(store_file_id, NO_TEXT_ERROR)
@@ -105,6 +115,8 @@ class IngestionService:
             self._store_files.set_pending_chunk_count(store_file_id, 0)
             self._store_files.mark_completed(store_file_id, datetime.now(timezone.utc))
             self._session.commit()
+            if notes:
+                self._queue.enqueue("index_file_notes_job", {"file_id": str(sf.file_id)})
             return
 
         chunk_ids: list[UUID] = []
@@ -124,6 +136,60 @@ class IngestionService:
         self._session.commit()
 
         self._enqueue_embedding_batches(store_file_id, chunk_ids)
+        if self._notes.list_by_files(sf.project_id, [sf.file_id]):
+            self._queue.enqueue("index_file_notes_job", {"file_id": str(sf.file_id)})
+
+    def index_file_notes(self, file_id: UUID) -> None:
+        """Make every note on the file searchable. Safe to run again.
+
+        Runs after a note was added and after the file was processed again. It is kept
+        apart from the file's own progress, so a failure never marks the file as failed."""
+        file_row = self._files.get_by_id(file_id)
+        if file_row is None:
+            return
+        # Oldest first, so the ordinals follow the order they were added.
+        notes = self._notes.list_by_files(file_row.project_id, [file_id])[::-1]
+        # Waits for a running parse, which holds the same lock.
+        locked = self._store_files.lock_by_file(file_row.project_id, file_id)
+        for row in locked if notes else []:
+            if row.status == "failed" and row.error == NO_TEXT_ERROR:
+                # Now it has text that search can find.
+                row.status, row.error = "completed", None
+                row.pending_chunk_count, row.completed_at = 0, datetime.now(timezone.utc)
+        for row in locked if not notes and _needs_text(file_row.filename) else []:
+            if row.status == "completed" and not self._chunks.count_by_store_file(row.id):
+                # Its last note was removed, so search misses the file again.
+                self._store_files.mark_failed(row.id, NO_TEXT_ERROR)
+        # Without a count the parse has not run yet and will start this job itself.
+        store_files = [row for row in locked if row.pending_chunk_count is not None]
+        saved = self._chunks.list_notes([row.id for row in store_files])
+        waiting = [chunk for chunk in saved if chunk.embedding is None]
+        known = {(chunk.store_file_id, chunk.file_note_id) for chunk in saved}
+        for row in store_files:
+            for note in notes:
+                if (row.id, note.id) in known:
+                    continue
+                chunk = Chunk(
+                    project_id=row.project_id,
+                    store_id=row.store_id,
+                    store_file_id=row.id,
+                    ordinal=self._chunks.next_ordinal(row.id),
+                    content=note_text(
+                        note, filename=file_row.filename, file_sha256=file_row.sha256
+                    ),
+                    file_note_id=note.id,
+                )
+                self._chunks.add_and_flush(chunk)
+                waiting.append(chunk)
+        # Word search finds them from here on, also if the next step fails.
+        self._session.commit()
+        if not waiting:
+            return
+        with usage_context(file_row.project_id, "document.embed"):
+            embeddings = self._embedding.embed([chunk.content for chunk in waiting])
+        for chunk, vector in zip(waiting, embeddings, strict=True):
+            chunk.embedding = vector
+        self._session.commit()
 
     def _enqueue_embedding_batches(self, store_file_id: UUID, chunk_ids: list[UUID]) -> None:
         try:

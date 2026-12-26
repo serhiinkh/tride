@@ -21,6 +21,9 @@ def service(monkeypatch: pytest.MonkeyPatch) -> IngestionService:
     service._files = MagicMock()
     service._store_files = MagicMock()
     service._store_files.lock_by_id.return_value.pending_chunk_count = None
+    service._notes = MagicMock()
+    service._notes.list_by_files.return_value = []
+    service._queue = MagicMock()
     return service
 
 
@@ -42,3 +45,13 @@ def test_empty_note_is_completed(service: IngestionService) -> None:
 
     service._store_files.mark_completed.assert_called_once()
     service._store_files.mark_failed.assert_not_called()
+
+
+def test_a_photo_with_a_note_stays_searchable(service: IngestionService) -> None:
+    service._files.get_by_id.return_value.filename = "photo.png"
+    service._notes.list_by_files.return_value = [MagicMock()]
+
+    service.parse_and_chunk_store_file(uuid4())
+
+    service._store_files.mark_completed.assert_called_once()
+    assert service._queue.enqueue.call_args.args[0] == "index_file_notes_job"

@@ -13,12 +13,13 @@ export function changeActor(
 /** Why the file changed: the person's own reason, else the one given with the
  *  suggestion they applied. A suggestion's reason never explains its dismissal. */
 export function changeReason(change: ProjectChange): string | null {
-  if (change.action !== "suggestion_applied") return change.reason;
+  if (change.action !== "suggestion_applied") return decisionReason(change);
   return change.reason ?? change.proposal_rationale ?? change.proposal_title;
 }
 
 const DECISIONS: Record<string, string> = {
   suggestion_applied: "Applied",
+  suggestion_noted: "Added as note",
   suggestion_dismissed: "Dismissed",
   suggestion_resolved: "Done",
   suggestion_reopened: "Reopened",
@@ -28,11 +29,16 @@ export function decision(change: Pick<ProjectChange, "action">): string {
   return DECISIONS[change.action] ?? "Changed";
 }
 
+/** The suggested text is in use now, in the file or as a note on it. */
+export function isAccepted(change: Pick<ProjectChange, "action">): boolean {
+  return change.action === "suggestion_applied" || change.action === "suggestion_noted";
+}
+
 /** Like `changeReason`, for lists that already show the title. */
 export function decisionReason(
   change: Pick<ProjectChange, "action" | "reason" | "proposal_rationale">,
 ): string | null {
-  if (change.action !== "suggestion_applied") return change.reason;
+  if (!isAccepted(change)) return change.reason;
   return change.reason ?? change.proposal_rationale;
 }
 
@@ -70,6 +76,10 @@ export function changeAction(change: ProjectChange, target = change.filename): s
       return `saved ${target} as it was before history began`;
     case "suggestion_applied":
       return `applied a suggestion to ${target}`;
+    case "suggestion_noted":
+      return `added a note to ${target}`;
+    case "note_removed":
+      return `removed a note from ${target}`;
     case "suggestion_dismissed":
       return `dismissed a suggestion for ${target}`;
     case "suggestion_resolved":
@@ -97,6 +107,8 @@ const SHORT_ACTIONS: Record<string, string> = {
   deleted: "deleted",
   synced: "synced",
   suggestion_applied: "suggestion applied",
+  suggestion_noted: "note added",
+  note_removed: "note removed",
   suggestion_dismissed: "suggestion dismissed",
   suggestion_resolved: "suggestion closed",
   suggestion_reopened: "suggestion reopened",

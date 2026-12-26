@@ -5,6 +5,7 @@ import pytest
 from api.text_patch import (
     PatchApplyError,
     apply_unified_diff,
+    changed_text,
     make_unified_diff,
     merge_changes,
     patch_line_counts,
@@ -113,3 +114,21 @@ def test_the_updated_text_is_offered_where_both_sides_changed_the_same_lines(
     base, current, updated, merged
 ) -> None:
     assert merge_changes(base, current, updated) == (merged, True)
+
+
+@pytest.mark.parametrize(
+    ("patch", "old", "new"),
+    [
+        (
+            "--- a/x\n+++ b/x\n@@ -1,3 +1,3 @@\n T\n-30 days\n+60 days\n+in writing\n@@ -9 +9 @@\n-a\n+b\n",
+            "30 days\n\na",
+            "60 days\nin writing\n\nb",
+        ),
+        ("@@ -1 +0,0 @@\n-gone\n\\ No newline at end of file\n", "gone", ""),
+        # An agent cannot know the line numbers of a PDF.
+        ("--- a/c.pdf\n+++ b/c.pdf\n-30 days\n+60 days", "30 days", "60 days"),
+        ("just words", "", ""),
+    ],
+)
+def test_changed_text_has_no_diff_marks(patch, old, new) -> None:
+    assert changed_text(patch) == (old, new)

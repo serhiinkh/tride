@@ -34,6 +34,10 @@ class Chunk(Base):
     embedding: Mapped[list[float] | None] = mapped_column(Vector())
     page_no: Mapped[int | None] = mapped_column(Integer)
     token_count: Mapped[int | None] = mapped_column(Integer)
+    # Set when the text is a note on the file and not part of it.
+    file_note_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("file_notes.id", ondelete="CASCADE")
+    )
     created_at: Mapped[datetime] = now_column()
 
     store_file: Mapped[StoreFile] = relationship(back_populates="chunks")

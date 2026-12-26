@@ -38,6 +38,7 @@ from engine.models import (
     ChatMessage,
     DocumentMetadata,
     File,
+    FileNote,
     Folder,
     OAuthClient,
     Project,
@@ -67,7 +68,7 @@ def env(monkeypatch, tmp_path):
     event.listen(engine, "connect", lambda conn, _: conn.execute("PRAGMA foreign_keys=ON"))
     for model in (
         User, Project, OAuthClient, Store, Folder, File, StoreFile,
-        DocumentMetadata, SuggestedUpdate, ProjectChange, Chat, ChatMessage,
+        DocumentMetadata, SuggestedUpdate, FileNote, ProjectChange, Chat, ChatMessage,
     ):  # fmt: skip
         model.__table__.create(engine)
     storage = LocalDiskStorage(str(tmp_path))

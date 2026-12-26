@@ -24,6 +24,8 @@ class SuggestedUpdateDTO(BaseModel):
     status_changed_at: datetime | None = None
     # Why it was dismissed, if a reason was given. Set only when listing.
     dismissal_reason: str | None = None
+    # Set only by applying: the file cannot be edited, so it got a note instead.
+    added_as_note: bool = False
 
 
 class SuggestedUpdatePreviewDTO(BaseModel):
