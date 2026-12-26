@@ -140,3 +140,77 @@ def test_very_long_column_names_are_not_repeated() -> None:
     chunks = _chunks(f"# Wide\n\n{header}\n|{'---|' * 12}\n{rows}")
 
     assert sum("Column 0" in chunk for chunk in chunks) == 1
+
+
+def test_every_piece_of_a_split_subsection_keeps_its_titles() -> None:
+    chunks = _chunks(
+        "# Decisions\n\n## Search\n\n### D-1 Keep BM25\n\n"
+        + "\n".join(f"first{i} word word word word" for i in range(30))
+        + "\n\n#### Reasons\n\n"
+        + "\n".join(f"second{i} word word word word" for i in range(30))
+    )
+
+    for chunk in chunks:
+        assert chunk.startswith("Decisions\nSearch\n### D-1 Keep BM25\n")
+        if "second" in chunk:
+            assert "#### Reasons" in chunk
+    combined = "\n".join(chunks)
+    assert all(
+        combined.count(f"{name}{i} ") == 1 for name in ("first", "second") for i in range(30)
+    )
+
+
+def test_a_title_is_not_left_at_the_end_of_a_piece() -> None:
+    entries = "\n\n".join(f"### Entry {i}\n\n" + f"text{i} " * 18 for i in range(12))
+    chunks = _chunks(f"# Log\n\n## Entries\n\nIntroduction.\n\n{entries}")
+
+    assert len(chunks) > 1
+    assert not any(chunk.splitlines()[-1].startswith("#") for chunk in chunks)
+    for i in range(12):
+        holding = [chunk for chunk in chunks if f"text{i} " in chunk]
+        assert len(holding) == 1
+        assert f"### Entry {i}\n" in holding[0]
+    # Short entries share a piece instead of getting one each.
+    assert len(chunks) < 12
+
+
+def test_subsections_with_the_same_title_both_keep_it() -> None:
+    chunks = _chunks(
+        "# Log\n\n### Status\n\n"
+        + "one " * 20
+        + "\n\n### Status\n\n"
+        + "two " * 5
+        + "\n\n### Status\n\n"
+        + "three " * 40
+    )
+
+    assert "\n".join(chunks).count("### Status") >= 3
+    assert all("### Status" in chunk for chunk in chunks)
+
+
+def test_titles_in_code_are_not_repeated() -> None:
+    code = "\n".join(f"line{i} word word word" for i in range(40))
+    chunks = _chunks(f"# Guide\n\n### Run\n\n```\n### not a title\n{code}\n```")
+
+    assert len(chunks) > 2
+    assert sum(chunk.count("### not a title") for chunk in chunks) == 1
+    assert all("### Run" in chunk for chunk in chunks)
+
+
+def test_a_split_table_keeps_titles_and_column_names() -> None:
+    chunks = _chunks(f"# Vendors\n\n### Active\n\n{_table(20)}\n\n### Old\n\nNone.")
+
+    assert len(chunks) > 2
+    for i in range(1, 21):
+        holding = [chunk for chunk in chunks if f"| Vendor{i} |" in chunk]
+        assert len(holding) == 1
+        assert "### Active" in holding[0]
+        assert "| Vendor | Renewal date |" in holding[0]
+
+
+def test_very_long_titles_are_not_repeated() -> None:
+    title = "### " + " ".join(f"title{i}" for i in range(40))
+    chunks = _chunks(f"# Notes\n\n{title}\n\n" + "word " * 150)
+
+    assert len(chunks) > 2
+    assert sum("title0 " in chunk for chunk in chunks) == 1

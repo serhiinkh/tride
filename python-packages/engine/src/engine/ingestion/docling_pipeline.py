@@ -243,11 +243,113 @@ def _split_text_section(*, prefix: list[str], body: str, max_tokens: int) -> lis
     if prefix_text:
         prefix_text += "\n"
 
-    chunker = _line_text_chunker(max_tokens=max_tokens, prefix=prefix_text)
+    chunks = _split_lines(prefix=prefix_text, body=body, max_tokens=max_tokens)
+    if len(chunks) > 1:
+        parts = _subsections(body)
+        if any(part.titles for part in parts):
+            chunks = _pack_subsections(parts, prefix=prefix_text, max_tokens=max_tokens)
+    return [chunk.strip() for chunk in chunks if chunk.strip()]
+
+
+def _split_lines(*, prefix: str, body: str, max_tokens: int) -> list[str]:
+    chunker = _line_text_chunker(max_tokens=max_tokens, prefix=prefix)
     chunks = chunker.chunk_text(body.splitlines(keepends=True))
     if len(chunks) > 1:
-        chunks = _repeat_table_headers(chunks, prefix=prefix_text, body=body, max_tokens=max_tokens)
-    return [chunk.strip() for chunk in chunks if chunk.strip()]
+        chunks = _repeat_table_headers(chunks, prefix=prefix, body=body, max_tokens=max_tokens)
+    return chunks
+
+
+@dataclass
+class _Subsection:
+    # Every `###` or deeper title above the text, outermost first, with its line
+    # number, because two subsections can share a title.
+    titles: list[tuple[int, str]]
+    text: str
+
+
+def _subsections(body: str) -> list[_Subsection]:
+    """Split a section at its `###` and deeper titles."""
+    parts: list[_Subsection] = []
+    levels: list[int] = []
+    titles: list[tuple[int, str]] = []
+    lines: list[str] = []
+    code_fence: tuple[str, int] | None = None
+
+    def flush() -> None:
+        text = "\n".join(lines).strip("\n")
+        if text or titles:
+            parts.append(_Subsection(titles=list(titles), text=text))
+        lines.clear()
+
+    for number, line in enumerate(body.splitlines()):
+        fence = _markdown_code_fence(line)
+        if code_fence is not None:
+            if fence and fence[0] == code_fence[0] and fence[1] >= code_fence[1]:
+                code_fence = None
+        elif fence:
+            code_fence = fence
+        elif heading := _markdown_heading(line):
+            flush()
+            while levels and levels[-1] >= heading[0]:
+                levels.pop()
+                titles.pop()
+            levels.append(heading[0])
+            titles.append((number, line.strip()))
+            continue
+        lines.append(line)
+    flush()
+    # A title directly followed by a deeper one is repeated with the deeper one.
+    return [
+        part
+        for part, following in zip(parts, [*parts[1:], None], strict=True)
+        if part.text or following is None or following.titles[: len(part.titles)] != part.titles
+    ]
+
+
+def _pack_subsections(parts: list[_Subsection], *, prefix: str, max_tokens: int) -> list[str]:
+    """Fill chunks with whole subsections, and repeat the titles when one is split.
+
+    No chunk starts in the middle of a subsection without its titles, and no
+    title is left at the end of a chunk without its text.
+    """
+    tokenizer = _line_text_tokenizer(max_tokens)
+
+    def fits(text: str) -> bool:
+        return tokenizer.count_tokens(prefix + text) <= max_tokens
+
+    chunks: list[str] = []
+    current = ""
+    shown: list[tuple[int, str]] = []  # titles above the end of `current`
+    for part in parts:
+        if current:
+            new_titles = [title for title in part.titles if title not in shown]
+            addition = "\n\n".join([*(line for _, line in new_titles), part.text])
+            if fits(f"{current}\n\n{addition}"):
+                current = f"{current}\n\n{addition}"
+                shown = part.titles
+                continue
+            chunks.append(prefix + current)
+
+        titles = "".join(f"{line}\n" for _, line in part.titles)
+        shown = part.titles
+        current = f"{titles}\n{part.text}" if titles else part.text
+        if fits(current):
+            continue
+
+        # Titles that would fill half of every chunk are not repeated.
+        repeat = tokenizer.count_tokens(prefix + titles) <= max_tokens // 2
+        split_prefix = prefix + titles if repeat else prefix
+        pieces = _split_lines(
+            prefix=split_prefix, body=part.text if repeat else current, max_tokens=max_tokens
+        )
+        current = ""
+        # Later subsections can fill up the last piece.
+        if pieces and pieces[-1].startswith(prefix):
+            current = pieces.pop()[len(prefix) :].strip("\n")
+        chunks.extend(pieces)
+    if current:
+        chunks.append(prefix + current)
+    return chunks
 
 
 def _repeat_table_headers(
