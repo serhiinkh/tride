@@ -92,24 +92,19 @@ function ExtractedText({ file, version }: { file: ProjectFile; version: string }
   // Markdown files from Drive arrive as they were written.
   const isMarkdown = fileExtension(file.filename) === ".md";
   return (
-    <Card className="min-w-0 p-0">
-      <h2 className="border-b px-4 py-3 text-xs text-muted-foreground">
-        Text Tride reads from this file. Download it to see the original layout.
-      </h2>
-      <div className="p-4 sm:p-6">
-        <DocumentText filename={file.filename} content={isMarkdown ? content : separateBlocks(content)} />
-        {text.hasNextPage && (
-          <Button
-            variant="outline"
-            size="sm"
-            className="mt-6"
-            disabled={text.isFetchingNextPage}
-            onClick={() => void text.fetchNextPage()}
-          >
-            {text.isFetchingNextPage ? "Loading…" : "Show more"}
-          </Button>
-        )}
-      </div>
+    <Card className="min-w-0 p-4 sm:p-6">
+      <DocumentText filename={file.filename} content={isMarkdown ? content : separateBlocks(content)} />
+      {text.hasNextPage && (
+        <Button
+          variant="outline"
+          size="sm"
+          className="mt-6"
+          disabled={text.isFetchingNextPage}
+          onClick={() => void text.fetchNextPage()}
+        >
+          {text.isFetchingNextPage ? "Loading…" : "Show more"}
+        </Button>
+      )}
     </Card>
   );
 }
