@@ -16,7 +16,7 @@ flowchart TD
   Browser[Browser] --> Web[React web UI]
   Web --> API[FastAPI]
   Client[MCP client] --> API
-  API --> DB[(PostgreSQL and pgvector)]
+  API --> DB[(PostgreSQL with pgvector and pg_textsearch)]
   API --> Queue[Redis queue]
   API --> Storage[File storage]
   API --> Models[Model providers]

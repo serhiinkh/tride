@@ -1,6 +1,9 @@
 services:
   postgres:
-    image: pgvector/pgvector:pg16
+    build: infra/postgres
+    image: tride-postgres:18
+    # pg_textsearch must be loaded when PostgreSQL starts.
+    command: postgres -c shared_preload_libraries=pg_textsearch
     environment:
       POSTGRES_USER: tride
       POSTGRES_PASSWORD: tride
@@ -12,9 +15,9 @@ services:
       # running `docker compose up` directly).
       - "127.0.0.1:${POSTGRES_PORT:-15432}:5432"
     volumes:
-      - pg_data:/var/lib/postgresql/data
+      - pg18_data:/var/lib/postgresql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U tride"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U tride"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -50,4 +53,4 @@ services:
       retries: 10
 
 volumes:
-  pg_data:
+  pg18_data:

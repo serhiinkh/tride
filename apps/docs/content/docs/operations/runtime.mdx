@@ -51,6 +51,11 @@ accounts `roles/cloudsql.instanceUser`, and enables IAM database users.
 When `CLOUD_SQL_CONNECTION_NAME` is set, the app uses the Cloud SQL Python
 Connector. Without it, local development falls back to `DATABASE_URL`.
 
+Keyword search uses the `pg_textsearch` extension, which Cloud SQL supports on
+PostgreSQL 17 and 18. Terraform turns on the `cloudsql.enable_pg_textsearch`
+flag. Apply it before running migrations, because migration `0034` creates the
+extension and its index.
+
 The dev database tier starts small to keep idle cost low. HNSW vector indexes
 need memory as corpora grow; plan to increase the tier for large projects.
 

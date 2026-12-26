@@ -23,6 +23,12 @@ resource "google_sql_database_instance" "this" {
       value = "on"
     }
 
+    # Keyword search uses BM25 from pg_textsearch, which needs PostgreSQL 17 or 18.
+    database_flags {
+      name  = "cloudsql.enable_pg_textsearch"
+      value = "on"
+    }
+
     dynamic "database_flags" {
       for_each = var.shared_buffers_pages == null ? [] : [var.shared_buffers_pages]
       content {

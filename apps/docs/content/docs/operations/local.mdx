@@ -37,6 +37,26 @@ Redis, and the local parse service before running the API.
 The web app runs on the configured `WEB_URL`, and the API runs on `API_URL`.
 The parse service runs on `http://localhost:18081`.
 
+## Upgrade From PostgreSQL 16
+
+Local installs now run PostgreSQL 18 on a new Docker volume, `pg18_data`. The old
+volume is not changed or deleted, but its data does not move by itself. Back it
+up **before** you pull this version, while the old database is running:
+
+```bash
+docker compose exec -T postgres pg_dump -U tride -Fc tride > tride-pg16.dump
+```
+
+After you pull, stop the API and worker, start the new database and restore:
+
+```bash
+docker compose up -d --build --wait postgres
+docker compose exec -T postgres pg_restore -U tride -d tride --exit-on-error < tride-pg16.dump
+make migrate
+```
+
+Keep the dump and the old volume until you have checked your projects.
+
 ## First Admin User
 
 In a fresh local database, open the web app and register the first user in the
