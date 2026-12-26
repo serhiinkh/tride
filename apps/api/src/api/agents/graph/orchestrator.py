@@ -144,6 +144,7 @@ Each round, call one or more tools. Call several in the same round when they do 
 How to decide:
 - Call answer at once when no documents are needed: greetings, thanks, rewriting, shortening or translating the previous answer, or questions about the conversation itself.
 - Saved sources from recent answers are listed with their numbers. If they already cover a follow-up, call answer without searching.
+- A passage marked already_shown was found again. Its text is in an earlier result with the same source number.
 - If search results miss, refine the query or try other terms. Do not repeat the same query.
 - Read a whole document only when the question is about that document or passages are not enough.
 - Use list_folders and list_files only to learn which documents exist, for overview questions or to find a document by name. Do not call them to double-check search results.
@@ -249,7 +250,10 @@ def orchestrator_node(
     if route == "direct":
         return _result(registry, navigation, tool_events, notes, stop_reason, tool_calls_used)
 
+    # Append only. Gemini caches a request that starts like an earlier one, so
+    # changing or removing an earlier message would make every round cost more.
     messages = _initial_messages(state, registry, carried_count)
+    shown: set[int] = set()
 
     with usage_context(state.project_id, "chat.orchestrate"):
         for round_no in range(1, MAX_ROUNDS + 1):
@@ -287,7 +291,7 @@ def orchestrator_node(
                     stop_reason = "time"
                     break
                 tool_calls_used += 1
-                content = _run_tool(ctx, call, registry, navigation, tool_events, writer)
+                content = _run_tool(ctx, call, registry, navigation, tool_events, writer, shown)
                 messages.append(
                     LlmMessage(
                         role="tool", content=content, tool_call_id=call.id, tool_name=call.name
@@ -361,8 +365,13 @@ def _run_tool(
     navigation: dict[str, Any],
     tool_events: list[ToolEventDTO],
     writer: StreamWriter,
+    shown: set[int] | None = None,
 ) -> str:
-    """Run one model-requested tool and render its result for the model."""
+    """Run one model-requested tool and render its result for the model.
+
+    `shown` holds the numbers of passages whose text is already in the
+    conversation. It is updated here.
+    """
     if call.name not in _TOOL_DESCRIPTIONS and call.name not in _EDIT_TOOLS:
         result: dict[str, Any] = {"error": f"unknown tool: {call.name}"}
         sources: list[CitationDTO] = []
@@ -397,12 +406,18 @@ def _run_tool(
         navigation["files"] = result
     elif call.name == LIST_SUGGESTIONS_TOOL and "error" not in result:
         navigation.setdefault("suggestion_lists", []).append(result)
-    return _render_for_model(call.name, result, sources, numbers)
+    return _render_for_model(call.name, result, sources, numbers, shown)
 
 
 def _render_for_model(
-    name: str, result: dict[str, Any], sources: list[CitationDTO], numbers: list[int]
+    name: str,
+    result: dict[str, Any],
+    sources: list[CitationDTO],
+    numbers: list[int],
+    shown: set[int] | None = None,
 ) -> str:
+    shown = set() if shown is None else shown
+    new_passages: dict[int, str] = {}
     if "error" in result:
         payload: dict[str, Any] = {"error": result["error"]}
     elif name == READ_FILE_TOOL:
@@ -437,30 +452,44 @@ def _render_for_model(
             "note": "No passages. Read a file with get_file_chunks to get citable passages.",
         }
     elif name in ("search", "get_file_chunks"):
-        payload = {
-            "passages": [
+        passages: list[dict[str, Any]] = []
+        for source, number in zip(sources, numbers, strict=True):
+            if number in shown or number in new_passages:
+                passages.append(
+                    {"source": number, "filename": source.filename, "already_shown": True}
+                )
+                continue
+            new_passages[number] = _clip(source.content, PASSAGE_PREVIEW_CHARS)
+            passages.append(
                 {
                     "source": number,
                     "file_id": str(source.file_id),
                     "filename": source.filename,
                     "folder_path": source.folder_path,
                     "page_no": source.page_no,
-                    "content": _clip(source.content, PASSAGE_PREVIEW_CHARS),
+                    "content": new_passages[number],
                 }
-                for source, number in zip(sources, numbers, strict=True)
-            ]
-        }
+            )
+        payload = {"passages": passages}
         if name == "search":
             payload["query"] = result.get("query", "")
             if result.get("candidate_files"):
                 payload["candidate_files"] = result["candidate_files"]
         if not sources:
             payload["note"] = "Nothing found."
+        elif not new_passages:
+            payload["note"] = "Nothing new. All of these passages were shown before."
     else:
         payload = result
     text = json.dumps(payload, ensure_ascii=False, default=str)
     if len(text) > MAX_TOOL_RESULT_CHARS:
         text = text[:MAX_TOOL_RESULT_CHARS] + " …(result truncated)"
+    # A passage that was cut off has not been shown.
+    shown.update(
+        number
+        for number, content in new_passages.items()
+        if json.dumps(content, ensure_ascii=False) in text
+    )
     return text
 
 
