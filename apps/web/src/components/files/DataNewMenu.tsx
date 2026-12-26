@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, Plus } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import {
   type ChangeEvent,
   type FormEvent,
@@ -151,7 +151,6 @@ export function DataNewMenu({
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button size="sm" disabled={busy}>
-            <Plus data-icon="inline-start" />
             {busy ? "Working..." : "New"}
             <ChevronDown data-icon="inline-end" />
           </Button>
