@@ -29,6 +29,11 @@ The MCP server exposes project-scoped tools.
 `context`
 : Expands around a chunk returned by `search` or `grep`.
 
+`read_file`
+: Reads the text of any file, also PDF, Office and Google Drive files. Long files come
+  in parts. Markdown and text files are returned as they are. For other files it is the
+  text that Tride extracted, as of the last sync.
+
 `list_tree`
 : Browses the project tree without reading chunk text. It can list the project
   root, connected source roots, and nested folders inside a connected source.
@@ -78,7 +83,8 @@ The MCP server exposes project-scoped tools.
 ## Text File Tools
 
 `read_text_file`
-: Reads editable direct-upload text or Markdown files and returns current content plus SHA.
+: Reads an editable direct-upload text or Markdown file before a change and returns its
+  current content plus SHA. To only read a file, use `read_file`.
 
 `apply_text_patch`
 : Applies a unified diff to editable direct-upload text or Markdown files with an optimistic SHA check.

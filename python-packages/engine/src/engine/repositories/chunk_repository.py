@@ -35,6 +35,16 @@ class ChunkRepository:
             ).scalars()
         )
 
+    def list_contents(self, store_file_id: UUID) -> list[str]:
+        """Only the texts, in reading order. The embeddings of a long file are large."""
+        return list(
+            self._s.scalars(
+                select(Chunk.content)
+                .where(Chunk.store_file_id == store_file_id)
+                .order_by(Chunk.ordinal)
+            )
+        )
+
     def list_by_ids(self, chunk_ids: Iterable[UUID]) -> list[Chunk]:
         return list(
             self._s.execute(
