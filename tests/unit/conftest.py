@@ -52,3 +52,11 @@ def no_sign_in_providers(monkeypatch):
     get_settings.cache_clear()
     yield
     get_settings.cache_clear()
+
+
+@pytest.fixture(autouse=True)
+def fixed_document_block_id(monkeypatch):
+    """Prompts mark document text with a random id. Tests need a known one."""
+    monkeypatch.setattr(
+        "engine.document_text.secrets", SimpleNamespace(token_hex=lambda _size: "test")
+    )

@@ -23,6 +23,7 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
+from engine.document_text import DOCUMENT_RULE, document_block, new_block_id
 from engine.document_tags import normalize_tags
 
 from engine.providers import get_llm_provider
@@ -99,7 +100,7 @@ _SYSTEM_PROMPT = (
     "array of status words present in the document, such as blocked, active, "
     "completed, proposed, deprecated, approved.\n\n"
     "confidence: number from 0 to 1 for metadata confidence.\n\n"
-    "Output strict JSON only."
+    f"Output strict JSON only.\n\n{DOCUMENT_RULE}"
 )
 
 
@@ -261,11 +262,12 @@ def _build_prompt(
     closes most of the gap without needing strict JSON-schema mode at
     the inference layer.
     """
-    body = "\n\n---\n\n".join(chunks)
+    block_id = new_block_id()
+    body = document_block("\n\n---\n\n".join(chunks), block_id)
+    source = document_block(f"Filename: {filename}\nFolder: {folder_path}", block_id)
     taxonomy = ", ".join(f'"{t}"' for t in LABEL_TAXONOMY)
     return (
-        f"Filename: {filename}\n"
-        f"Folder: {folder_path}\n\n"
+        f"{source}\n\n"
         f"Suggested labels (reuse when the doc fits): {taxonomy}\n\n"
         f"Existing project tags (reuse exact names when relevant): {json.dumps(existing_tags or [])}\n\n"
         f"Document content (first {len(chunks)} chunks):\n\n{body}\n\n"

@@ -71,7 +71,9 @@ def test_research_is_told_the_last_answer_was_stopped(interrupted):
     registry = orchestrator._Registry(list(state.carried_citations))
     prompt = orchestrator._initial_messages(state, registry)[-1].content
     assert "The user stopped the previous answer before it finished." in prompt
-    assert "[1] Handbook.pdf p.1: The pilot launches on 18 March 2027." in prompt
+    assert (
+        "[1] <document id=test>\nHandbook.pdf p.1: The pilot launches on 18 March 2027." in prompt
+    )
 
 
 def test_answer_prompt_lets_the_model_continue_without_repeating(interrupted):
@@ -85,7 +87,9 @@ def test_answer_prompt_lets_the_model_continue_without_repeating(interrupted):
     assert "The user stopped the previous answer before it finished." in prompt
     assert "without restarting or repeating completed sections" in prompt
     assert "not evidence" in prompt
-    assert "[1] Handbook.pdf p.1: The pilot launches on 18 March 2027." in prompt
+    assert (
+        "[1] <document id=test>\nHandbook.pdf p.1: The pilot launches on 18 March 2027." in prompt
+    )
 
 
 def test_answer_prompt_has_no_stop_note_without_a_stopped_answer():

@@ -26,6 +26,7 @@ from api.agents.graph.chat_model import get_synthesizer_chat_model
 from api.agents.graph.citations import collect_citations
 from api.agents.graph.state import AgentState
 from api.agents.graph.stream_content import answer_text, gemini_summary
+from engine.document_text import DOCUMENT_RULE, document_block, new_block_id
 from engine.dto import ToolEventDTO
 from engine.providers.cancellation import cancellable_stream, check_cancelled
 from engine.providers.base import LlmMessage, TurnTextChunk, TurnThought
@@ -97,7 +98,8 @@ _SYSTEM_PROMPT = (
     "looked up. Discuss them from that list, without [N]. Only the user can apply or "
     "dismiss them, with the buttons below your answer.\n"
     "- If there is NO evidence section at all (chitchat / greeting), "
-    "respond conversationally in 1-2 sentences. No tools, no [N]."
+    "respond conversationally in 1-2 sentences. No tools, no [N].\n\n"
+    f"Document text:\n- {DOCUMENT_RULE}"
 )
 
 
@@ -273,6 +275,7 @@ def _build_user_prompt(state: AgentState) -> str:
     cumulative `[N]` labels matching the runner's final citation array
     (which is concat(ev.citations for ev in state.evidence) in order).
     Navigation context has no `[N]` — it's scaffolding, not citable."""
+    block_id = new_block_id()
     blocks: list[str] = [f"User question: {state.user_message}", ""]
     if state.interrupted_answer is not None:
         # Describe the situation and let the model tell a continuation
@@ -297,7 +300,7 @@ def _build_user_prompt(state: AgentState) -> str:
     for index, citation in enumerate(collect_citations(state.evidence), start=1):
         body = _truncate(citation.content)
         page = f" p.{citation.page_no}" if citation.page_no is not None else ""
-        line = f"[{index}] {citation.filename}{page}: {body}"
+        line = f"[{index}] {document_block(f'{citation.filename}{page}: {body}', block_id)}"
         if total_chars + len(line) > _MAX_EVIDENCE_CHARS:
             blocks.append("(remaining evidence omitted to keep prompt bounded)")
             break
@@ -310,7 +313,7 @@ def _build_user_prompt(state: AgentState) -> str:
             context = _render_navigation(ev)
             remaining = max(0, _MAX_EVIDENCE_CHARS - total_chars)
             blocks.append("Navigation context (not factual evidence):")
-            blocks.append(context[:remaining])
+            blocks.append(document_block(context[:remaining], block_id))
             total_chars += min(len(context), remaining)
 
     blocks.append("---")
@@ -326,7 +329,12 @@ def _build_user_prompt(state: AgentState) -> str:
             "that it waits for their decision. Do not repeat the diff. No citation needed."
         )
         for proposal in state.proposals:
-            blocks.append(f"{proposal.filename}: {proposal.title}\n{_truncate(proposal.patch)}")
+            blocks.append(
+                document_block(
+                    f"{proposal.filename}: {proposal.title}\n{_truncate(proposal.patch)}",
+                    block_id,
+                )
+            )
     if state.drafts:
         blocks.append("")
         blocks.append(
@@ -336,14 +344,18 @@ def _build_user_prompt(state: AgentState) -> str:
             "not repeat the text. No citation needed."
         )
         for draft in state.drafts:
-            blocks.append(f"{draft.folder_path}{draft.filename}:\n{_truncate(draft.content)}")
+            blocks.append(
+                document_block(
+                    f"{draft.folder_path}{draft.filename}:\n{_truncate(draft.content)}", block_id
+                )
+            )
     for listed in state.suggestion_lists:
         blocks.append("")
-        blocks.append(_render_suggestions(listed))
+        blocks.append(_render_suggestions(listed, block_id))
     return "\n".join(blocks)
 
 
-def _render_suggestions(listed: dict[str, Any]) -> str:
+def _render_suggestions(listed: dict[str, Any], block_id: str) -> str:
     rows = listed["suggested_updates"]
     lines = [
         f"Suggested updates (status: {listed['status']}, {len(rows)} of {listed['total']} "
@@ -352,6 +364,7 @@ def _render_suggestions(listed: dict[str, Any]) -> str:
     ]
     if not rows:
         lines.append("There are none.")
+    heading, lines = lines, []
     for row in rows:
         lines.append(f"- {row['filename']}: {row['title']} ({row['status']})")
         for label, key in (
@@ -364,7 +377,9 @@ def _render_suggestions(listed: dict[str, Any]) -> str:
                 lines.append(f"  {label}: {row[key]}")
         if row["patch"]:
             lines.append(row["patch"])
-    return "\n".join(lines)
+    if lines:
+        heading.append(document_block("\n".join(lines), block_id))
+    return "\n".join(heading)
 
 
 def _build_direct_user_prompt(state: AgentState) -> str:

@@ -11,6 +11,7 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from api.vectors import Hit, get_vector_store
+from engine.document_text import DOCUMENT_RULE, document_block, new_block_id
 from engine.providers import get_embedding_provider, get_llm_provider
 from engine.providers.usage_context import usage_context
 from engine.repositories import StoreRepository
@@ -39,7 +40,7 @@ _SYSTEM_PROMPT = (
     "You answer questions strictly from the provided context. "
     "Cite sources inline using bracketed numbers like [1], [2] that match "
     "the numbered context blocks. If the context does not contain the answer, "
-    "say so plainly."
+    "say so plainly. " + DOCUMENT_RULE
 )
 
 
@@ -314,7 +315,10 @@ class SearchService:
         if not contents:
             return SummaryDTO(answer="The provided context does not contain an answer.")
 
-        blocks = "\n\n".join(f"[{i + 1}] {c}" for i, c in enumerate(contents))
+        block_id = new_block_id()
+        blocks = "\n\n".join(
+            f"[{i}] {document_block(c, block_id)}" for i, c in enumerate(contents, start=1)
+        )
         user_prompt = f"Context:\n{blocks}\n\nQuestion: {query}"
         with usage_context(project_id, "search.answer"):
             text = self._llm.generate(_SYSTEM_PROMPT, user_prompt)
