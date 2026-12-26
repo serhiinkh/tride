@@ -90,3 +90,53 @@ Actual paragraph.
     assert "Notes\nReal Section" in combined
     assert "# Example Heading" in combined
     assert "Example Heading\nActual paragraph" not in combined
+
+
+def _table(rows: int) -> str:
+    lines = ["| Vendor | Renewal date |", "| --- | --- |"]
+    lines += [f"| Vendor{i} | 2027-01-{i:02d} |" for i in range(1, rows + 1)]
+    return "\n".join(lines)
+
+
+def _chunks(text: str, max_tokens: int = 60) -> list[str]:
+    return [
+        chunk.content
+        for chunk in parse_and_chunk(
+            filename="notes.md",
+            data=text.encode(),
+            chunking_strategy={"type": "hybrid", "max_tokens": max_tokens},
+        )
+    ]
+
+
+def test_split_markdown_table_repeats_column_names() -> None:
+    chunks = _chunks(f"# Vendors\n\nAll contracts.\n\n{_table(20)}\n\nEnd of list.")
+
+    assert len(chunks) > 2
+    for i in range(1, 21):
+        row = f"| Vendor{i} | 2027-01-{i:02d} |"
+        holding = [chunk for chunk in chunks if row in chunk]
+        assert len(holding) == 1
+        assert holding[0].count("| Vendor | Renewal date |\n| --- | --- |") == 1
+
+
+def test_text_after_a_table_gets_no_column_names() -> None:
+    chunks = _chunks(f"# Vendors\n\n{_table(4)}\n\n" + "word " * 120)
+
+    assert len(chunks) > 1
+    assert "Renewal date" not in chunks[-1]
+
+
+def test_table_inside_a_code_fence_is_left_as_written() -> None:
+    chunks = _chunks(f"# Example\n\n```\n{_table(20)}\n```")
+
+    assert len(chunks) > 1
+    assert sum(chunk.count("| Vendor | Renewal date |") for chunk in chunks) == 1
+
+
+def test_very_long_column_names_are_not_repeated() -> None:
+    header = "| " + " | ".join(f"Column {i}" for i in range(12)) + " |"
+    rows = "\n".join("| " + " | ".join(str(i) for i in range(12)) + " |" for _ in range(6))
+    chunks = _chunks(f"# Wide\n\n{header}\n|{'---|' * 12}\n{rows}")
+
+    assert sum("Column 0" in chunk for chunk in chunks) == 1
