@@ -82,7 +82,7 @@ function AuthLayout() {
         <div className="text-center">
           <div className="text-2xl font-semibold tracking-tight">Tride</div>
           <p className="mt-1 text-xs text-muted-foreground">
-            AI knowledge layer for engineering teams
+            <span className="text-shimmer">Context layer for teams and agents</span>
           </p>
         </div>
         <Outlet />

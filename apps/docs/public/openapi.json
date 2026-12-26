@@ -3722,7 +3722,7 @@
     }
   },
   "info": {
-    "description": "AI knowledge layer for engineering teams",
+    "description": "Context layer for teams and agents",
     "title": "Tride",
     "version": "0.1.0"
   },

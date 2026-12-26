@@ -81,7 +81,7 @@
 }
 
 @layer utilities {
-  /* Text of work in progress. A soft highlight moves across it. */
+  /* Text of work in progress, and the tagline. A soft highlight moves across it. */
   .text-shimmer {
     background: linear-gradient(
         90deg,

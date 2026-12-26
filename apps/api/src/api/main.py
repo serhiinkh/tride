@@ -52,7 +52,7 @@ def create_app() -> FastAPI:
 
     app = FastAPI(
         title="Tride",
-        description="AI knowledge layer for engineering teams",
+        description="Context layer for teams and agents",
         version="0.1.0",
         lifespan=lifespan,
     )
