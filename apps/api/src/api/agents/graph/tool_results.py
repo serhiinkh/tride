@@ -53,7 +53,7 @@ def build_tool_result(name: str, result: dict, sources: list[CitationDTO]) -> To
             items.append(
                 ToolResultItemDTO(
                     kind="passage",
-                    title=source.filename or "Source section",
+                    title=source.filename or "Source text",
                     excerpt=_clip(" ".join(source.content.split()), MAX_EXCERPT_CHARS),
                     path=source.folder_path,
                     source=snapshot,

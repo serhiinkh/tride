@@ -41,7 +41,7 @@ export function SourcePanel(props: Props) {
       onClose={props.onClose}
       side="right"
       title={`Source: ${props.citation.filename}`}
-      description="The cited section of this file."
+      description="The cited text from this file."
     >
       <SourceContent {...props} />
     </SideDrawer>
@@ -81,11 +81,11 @@ function SourceContent({ projectId, citation, index, truncated = false, check, o
         {check?.supported === false && (
           <p className="mb-4 rounded-md border border-dashed border-amber-600 p-3 text-xs leading-5 text-foreground dark:border-amber-400">
             <strong className="font-medium">Not confirmed.</strong> An automatic check did not find this claim in the
-            cited sections. Compare them before you rely on it.
+            cited text. Compare them before you rely on it.
           </p>
         )}
         <h3 className="mb-3 text-xs font-medium text-muted-foreground">
-          {truncated ? "Cited section, shortened" : "Cited section"}
+          {truncated ? "Cited text, shortened" : "Cited text"}
         </h3>
         <Passage filename={citation.filename} content={citation.content} quote={quote} />
       </div>

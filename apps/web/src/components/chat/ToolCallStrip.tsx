@@ -93,12 +93,12 @@ export function ToolCallStrip({ items, isStreaming = false, isStopped = false, h
                                   </span>
                                   <ChevronRight aria-hidden="true" className="mt-0.5 size-3 shrink-0 transition-transform group-open/file:rotate-90" />
                                 </summary>
-                                <ul aria-label={`Sections from ${group.filename}`} className="mt-2 space-y-2">
+                                <ul aria-label={`Excerpts from ${group.filename}`} className="mt-2 space-y-2">
                                   {group.passages.map((passage, index) => (
                                     <li key={`${passage.source!.chunk_id}:${index}`}>
                                       <ResultPreview
                                         item={passage}
-                                        passageLabel={passage.source!.page_no != null ? `Page ${passage.source!.page_no}` : `Section ${index + 1}`}
+                                        passageLabel={passage.source!.page_no != null ? `Page ${passage.source!.page_no}` : `Excerpt ${index + 1}`}
                                         onSourceClick={onSourceClick}
                                       />
                                     </li>

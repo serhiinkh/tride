@@ -17,7 +17,7 @@ self-hosted open-source inference.
 - **One place for team knowledge.** Upload files or sync Google Drive folders, and
   search them together.
 - **Answers you can check.** Chat reads your documents and links its answers to the
-  sections it used.
+  text it used.
 - **Works with your agents.** Codex, Claude, and other MCP clients can search and read
   the same project, with only the access you give them.
 - **Changes stay visible.** Agents and chat can suggest edits as diffs for your team to
@@ -39,14 +39,14 @@ search pipeline, especially with stronger models [[1]](#papers). For a quick que
 
 ### Answers you can check
 
-Answers link to the sections they use, so you can open the original text and judge for
+Answers link to the text they use, so you can open the original and judge for
 yourself. This matters most when an answer combines several documents, because that is
 where language models most often leave out a source [[2]](#papers). Tride asks the model
 to cite each fact separately, even when several come from the same file.
 
 ### Search by meaning and by exact words
 
-Every search runs twice. Vector search finds sections that mean the same thing in
+Every search runs twice. Vector search finds text that means the same thing in
 different words. Keyword search (BM25) catches the names, codes, and terms that vector
 search tends to miss. Tride then merges the two lists by rank, which usually beats
 either search alone [[3]](#papers).

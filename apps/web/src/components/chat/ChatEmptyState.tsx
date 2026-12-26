@@ -149,7 +149,7 @@ function SideCard({
         <CardHeader className="gap-3 space-y-0 p-6">
           <CardTitle><h2>Ask about your files</h2></CardTitle>
           <CardDescription className="leading-relaxed">
-            Type a question below. Answers cite the sections they come from.
+            Type a question below. Answers cite the text they come from.
           </CardDescription>
         </CardHeader>
       </Card>
