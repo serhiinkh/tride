@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { decision, decisionReason } from "../src/lib/changes.ts";
-import { changedText, chatQuestion, groupByFile, neighbourId } from "../src/lib/suggestionGroups.ts";
+import { changedLines, changedText, chatQuestion, groupByFile, neighbourId } from "../src/lib/suggestionGroups.ts";
 
 const item = (id, target_file_id, created_at) => ({ id, target_file_id, created_at });
 const files = [
@@ -47,8 +47,38 @@ test("the suggested text has no diff marks or removed lines", () => {
   assert.equal(changedText(patch, "old"), "March\n\na");
 });
 
-test("the chat question names the suggestion and asks for a new version only in a conflict", () => {
-  const conflict = chatQuestion("Fix the date", "plan.md", true);
-  assert.match(conflict, /"Fix the date" for plan\.md.*new version.*ask me first/);
-  assert.doesNotMatch(chatQuestion("Fix the date", "plan.md", false), /new version/);
+const suggestion = {
+  title: "Fix the date",
+  patch: "--- a/x\n+++ b/x\n@@ -1 +1 @@\n-March\n+June\n",
+  reason: "Sam said so.",
+};
+
+test("the chat question of a conflict quotes both texts and the reason", () => {
+  const message = chatQuestion(suggestion, "plan.md", {
+    state: "conflict",
+    before: "# Plan\n\nMay\n\nend\n",
+    after: "# Plan\n\nJune\n\nend\n",
+    sha256: "x",
+  });
+  assert.match(message, /"Fix the date" for plan\.md/);
+  assert.match(message, /In the file now:\n> May\n\nSuggested:\n> June\n\nReason given:\n> Sam said so\./);
+  assert.match(message, /prepare a new version.*ask me first/);
+});
+
+test("the chat question never shows old text as the current one", () => {
+  const unsaved = { state: "conflict", before: null, after: null, sha256: null };
+  assert.doesNotMatch(chatQuestion(suggestion, "plan.md", unsaved), /In the file now|Text to replace|March/);
+  const readOnly = chatQuestion(suggestion, "plan.md", { ...unsaved, state: "read_only" });
+  assert.match(readOnly, /Text to replace:\n> March/);
+  assert.doesNotMatch(readOnly, /new version/);
+});
+
+test("long texts are shortened in the chat question", () => {
+  const long = { ...suggestion, reason: "x".repeat(20_000) };
+  assert.ok(chatQuestion(long, "plan.md", undefined).length < 1_500);
+});
+
+test("changed lines leave out what both texts share", () => {
+  assert.deepEqual(changedLines("a\nb\nc", "a\nb\nb\nc"), { before: "", after: "b" });
+  assert.deepEqual(changedLines("same", "same"), { before: "", after: "" });
 });

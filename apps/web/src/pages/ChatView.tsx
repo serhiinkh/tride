@@ -74,16 +74,18 @@ export function ChatView() {
   };
 
   // Another page opened this chat with a question. Taking it out of the history entry
-  // first keeps a reload or the Back button from sending it again.
+  // first keeps a reload or the Back button from sending it again. The timer matters:
+  // React may mount the page twice in development, and leaving a mount stops its answer.
   const location = useLocation();
   const question = (location.state as AskState)?.ask;
-  const askedIn = useRef<string | null>(null);
   const isEmpty = chat.data?.messages.length === 0;
   useEffect(() => {
-    if (!question || !chatId || !isEmpty || askedIn.current === chatId) return;
-    askedIn.current = chatId;
-    void navigate(location.pathname, { replace: true, state: null });
-    void onSend(question, "standard");
+    if (!question || !chatId || !isEmpty) return;
+    const timer = setTimeout(() => {
+      void navigate(location.pathname, { replace: true, state: null });
+      void onSend(question, "standard");
+    });
+    return () => clearTimeout(timer);
   }, [question, chatId, isEmpty]);
 
   const onRetry = async () => {

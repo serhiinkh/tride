@@ -354,7 +354,7 @@ function SuggestedUpdateReview({
             size="sm"
             className="h-8"
             disabled={chat.isPending || !file || preview.isLoading}
-            onClick={() => file && chat.ask(chatQuestion(item.title, file.filename, conflict))}
+            onClick={() => file && chat.ask(chatQuestion(item, file.filename, preview.data))}
           >
             {conflict ? "Resolve in chat" : "Discuss in chat"}
           </Button>
