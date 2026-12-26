@@ -28,6 +28,7 @@ import {
   useSuggestedUpdates,
 } from "@/hooks/useSuggestedUpdates";
 import type { ProjectFile, SuggestedUpdate } from "@/lib/api";
+import { readOnlyMessage } from "@/lib/fileEditing";
 import { cn, formatRelative } from "@/lib/utils";
 
 type Props = {
@@ -391,7 +392,8 @@ function SuggestedUpdateReview({
   onApply: (item: SuggestedUpdate) => void;
   onDismiss: (item: SuggestedUpdate) => void;
 }) {
-  const canApply = Boolean(item.patch);
+  const readOnly = readOnlyMessage(file);
+  const canApply = Boolean(item.patch) && !readOnly;
 
   return (
     <section className="flex min-w-0 flex-col">
@@ -413,6 +415,7 @@ function SuggestedUpdateReview({
             <span aria-hidden="true">·</span>
             <ReasonForUpdate item={item} />
           </div>
+          {readOnly && <p className="mt-2 text-xs text-muted-foreground">{readOnly}</p>}
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
           <Button

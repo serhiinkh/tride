@@ -2,7 +2,6 @@ import { ArrowLeft } from "lucide-react";
 import { useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 
-import { isEditableDirectUpload } from "@/components/FileRow";
 import { PageContainer } from "@/components/PageContainer";
 import { SimpleTextFileEditor } from "@/components/SimpleTextFileEditor";
 import { FileHistoryDialog } from "@/components/files/FileHistoryDialog";
@@ -19,6 +18,7 @@ import {
 } from "@/components/ui/empty";
 import { useFile } from "@/hooks/useFiles";
 import type { ProjectFile } from "@/lib/api";
+import { isEditableDirectUpload } from "@/lib/fileEditing";
 import { fileTags } from "@/lib/fileTags";
 import { formatBytes, formatRelative } from "@/lib/utils";
 

@@ -208,9 +208,3 @@ export function FileRow({
     </>
   );
 }
-
-export function isEditableDirectUpload(file: ProjectFile): boolean {
-  if (file.source_type !== "direct_upload") return false;
-  const name = file.filename.toLowerCase();
-  return name.endsWith(".md") || name.endsWith(".txt");
-}
