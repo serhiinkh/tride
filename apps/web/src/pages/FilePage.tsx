@@ -4,12 +4,11 @@ import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 
 import { PageContainer } from "@/components/PageContainer";
 import { SimpleTextFileEditor } from "@/components/SimpleTextFileEditor";
+import { FileColumns } from "@/components/files/FileColumns";
 import { FileHistoryDialog } from "@/components/files/FileHistoryDialog";
-import { FileNotes } from "@/components/files/FileNotes";
-import { FileProcessingFeedback } from "@/components/files/FileProcessingFeedback";
+import { FileMoreMenu } from "@/components/files/FileMoreMenu";
+import { FilePreview } from "@/components/files/FilePreview";
 import { FileSuggestionsLink } from "@/components/files/FileSuggestionsLink";
-import { ReplaceFileButton } from "@/components/files/ReplaceFileButton";
-import { FileTags } from "@/components/files/FileTags";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
@@ -21,9 +20,7 @@ import {
 } from "@/components/ui/empty";
 import { useFile } from "@/hooks/useFiles";
 import type { ProjectFile } from "@/lib/api";
-import { isEditableDirectUpload } from "@/lib/fileEditing";
-import { fileTags } from "@/lib/fileTags";
-import { formatBytes, formatRelative } from "@/lib/utils";
+import { googleDriveUrl, isEditableDirectUpload } from "@/lib/fileEditing";
 
 /** One file at its own address. Text files open in the editor. */
 export function FilePage() {
@@ -97,7 +94,7 @@ export function FilePage() {
   );
 }
 
-/** For files Tride cannot show or edit, such as PDFs and Drive documents. */
+/** For files Tride cannot edit, such as PDFs and Drive documents. */
 function FileDetails({
   projectId,
   file,
@@ -108,8 +105,7 @@ function FileDetails({
   onBack: () => void;
 }) {
   const [historyOpen, setHistoryOpen] = useState(false);
-  const summary = file.attachments[0]?.summary;
-  const folder = file.folder_display_path;
+  const driveUrl = file.source_provider === "google_drive" ? googleDriveUrl(file.external_id) : null;
 
   return (
     <section className="flex flex-col gap-3">
@@ -129,38 +125,27 @@ function FileDetails({
         </div>
         <div className="flex items-center gap-2">
           <FileSuggestionsLink projectId={projectId} fileId={file.id} className="mr-2" />
+          {driveUrl && (
+            <Button asChild variant="outline" size="sm" className="h-8">
+              <a href={driveUrl} target="_blank" rel="noreferrer">
+                Open in Drive
+              </a>
+            </Button>
+          )}
           <Button asChild variant="outline" size="sm" className="h-8">
             <a href={`/v1/projects/${projectId}/files/${file.id}/download`}>Download</a>
           </Button>
-          {file.source_type === "direct_upload" && !file.archived_at && (
-            <ReplaceFileButton projectId={projectId} file={file} />
-          )}
-          <Button
-            variant="outline"
-            size="sm"
-            className="h-8"
-            onClick={() => setHistoryOpen(true)}
-          >
+          <Button variant="outline" size="sm" className="h-8" onClick={() => setHistoryOpen(true)}>
             History
           </Button>
+          {file.source_type === "direct_upload" && !file.archived_at && (
+            <FileMoreMenu projectId={projectId} file={file} />
+          )}
         </div>
       </div>
-      <FileNotes projectId={projectId} fileId={file.id} />
-      <Card className="@container/file-row flex flex-col gap-3 p-4 text-sm">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="text-muted-foreground">
-            {formatBytes(file.byte_size)} · Added {formatRelative(file.created_at)}
-            {folder && folder !== "/" && ` · ${folder.replace(/^\/|\/$/g, "")}`}
-            {file.archived_at && " · Archived"}
-          </p>
-          <FileProcessingFeedback projectId={projectId} file={file} canRetry />
-        </div>
-        <FileTags tags={fileTags(file)} />
-        {summary && <p className="max-w-prose leading-relaxed">{summary}</p>}
-        <p className="text-muted-foreground">
-          Tride cannot show this file type here. Download it to read it.
-        </p>
-      </Card>
+      <FileColumns projectId={projectId} file={file}>
+        <FilePreview key={file.sha256} file={file} />
+      </FileColumns>
       {historyOpen && (
         <FileHistoryDialog
           projectId={projectId}

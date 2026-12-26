@@ -7,7 +7,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from engine.document_dates import format_date
-from engine.models import DocumentMetadata, File, StoreFile
+from engine.models import DocumentMetadata, File
 
 
 @dataclass(frozen=True)
@@ -82,26 +82,26 @@ class DocumentMetadataRepository:
             )
         ).scalar_one_or_none()
 
-    def topics_by_file_ids(self, project_id: UUID, file_ids: list[UUID]) -> dict[UUID, list[str]]:
+    def kinds_and_topics(
+        self, project_id: UUID, file_ids: list[UUID]
+    ) -> dict[UUID, tuple[str | None, list[str]]]:
         if not file_ids:
             return {}
-        return dict(
-            self._s.execute(
-                select(DocumentMetadata.file_id, DocumentMetadata.topics).where(
-                    DocumentMetadata.project_id == project_id,
-                    DocumentMetadata.file_id.in_(file_ids),
-                )
-            ).all()
+        rows = self._s.execute(
+            select(
+                DocumentMetadata.file_id, DocumentMetadata.document_kind, DocumentMetadata.topics
+            ).where(
+                DocumentMetadata.project_id == project_id,
+                DocumentMetadata.file_id.in_(file_ids),
+            )
         )
+        return {row.file_id: (row.document_kind, row.topics) for row in rows}
 
     def tag_vocabulary(self, project_id: UUID, limit: int = 100) -> list[str]:
         topics = select(func.jsonb_array_elements_text(DocumentMetadata.topics).label("tag")).where(
             DocumentMetadata.project_id == project_id
         )
-        categories = select(StoreFile.label.label("tag")).where(
-            StoreFile.project_id == project_id, StoreFile.label.is_not(None)
-        )
-        return list(self._s.scalars(topics.union(categories).order_by("tag").limit(limit)))
+        return list(self._s.scalars(topics.distinct().order_by("tag").limit(limit)))
 
     def find_candidates(
         self,

@@ -62,7 +62,7 @@ def test_prompt_recommends_reusing_project_tags():
     assert "sentence case" in prompt
 
 
-def test_file_listing_batch_loads_topics_and_preserves_legacy_categories():
+def test_file_listing_shows_the_kind_and_topics_but_not_the_category():
     from datetime import datetime, timezone
 
     project_id, file_id = uuid4(), uuid4()
@@ -102,12 +102,13 @@ def test_file_listing_batch_loads_topics_and_preserves_legacy_categories():
     )
     service._store_files.list_by_file.return_value = [attachment]
     service._document_metadata = Mock()
-    service._document_metadata.topics_by_file_ids.return_value = {
-        file_id: ["Planning", "meeting notes"]
+    service._document_metadata.kinds_and_topics.return_value = {
+        file_id: ("meeting_notes", ["Planning", "Marketing / sales", "CI/CD"])
     }
-    service._topics_cache = {}
+    service._labels = {}
     result = service.list(project_id)
-    assert result[0].tags == ["Meeting notes", "Planning"]
+    assert result[0].tags == ["Planning", "Marketing", "Sales", "CI/CD"]
+    assert result[0].document_kind == "meeting_notes"
     assert result[0].attachments[0].label == "Meeting Notes"
-    service._document_metadata.topics_by_file_ids.assert_called_once_with(project_id, [file_id])
+    service._document_metadata.kinds_and_topics.assert_called_once_with(project_id, [file_id])
     service._document_metadata.get_by_file_id.assert_not_called()

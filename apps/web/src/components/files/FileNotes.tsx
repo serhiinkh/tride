@@ -43,8 +43,8 @@ export function FileNotes({ projectId, fileId }: { projectId: string; fileId: st
       </div>
       <ul className="divide-y">
         {notes.data.map((note) => (
-          <li key={note.id} className="flex items-start justify-between gap-4 px-4 py-3">
-            <div className="min-w-0 max-w-prose">
+          <li key={note.id} className="flex flex-col items-start gap-3 px-4 py-3">
+            <div className="w-full min-w-0">
               <h3 className="break-words font-medium">{note.title}</h3>
               <p className="mt-1 whitespace-pre-wrap break-words">
                 {note.new_text || "This text no longer applies."}

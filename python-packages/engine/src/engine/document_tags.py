@@ -3,7 +3,6 @@
 from collections.abc import Iterable
 import re
 
-# Keep in sync with web/src/lib/fileTags.ts for legacy API responses.
 _ACRONYMS = frozenset(
     "AI API AWS CI CD CPU CRM CSS CSV CTO DB DNS DOCX ERP ETL GDPR GPU HTML HTTP HTTPS "
     "ID IAM IP ISO IT JSON JWT KPI LLM MCP ML OCR PDF PII QA RAG RBAC REST RPC SDK "
@@ -26,15 +25,19 @@ def normalize_tags(values: Iterable[str], *, vocabulary: Iterable[str] = ()) -> 
     def clean(value: str) -> str:
         return sentence_case_tag(" ".join(value.split())[:64].strip())
 
+    # "Marketing / sales" is two tags, "CI/CD" is one.
+    def split(items: Iterable[str]) -> list[str]:
+        return [
+            part for item in items if isinstance(item, str) for part in re.split(r"\s+/\s+", item)
+        ]
+
     canonical = {}
-    for value in vocabulary:
-        if isinstance(value, str) and (text := clean(value)):
+    for value in split(vocabulary):
+        if text := clean(value):
             canonical.setdefault(text.casefold(), text)
     tags: list[str] = []
     seen: set[str] = set()
-    for value in values:
-        if not isinstance(value, str):
-            continue
+    for value in split(values):
         text = clean(value)
         key = text.casefold()
         if text and key not in seen:

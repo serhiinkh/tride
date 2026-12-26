@@ -101,7 +101,7 @@ _SYSTEM_PROMPT = (
     "vendors, or teams. topics: 2-5 concise, relevant topic tags, with fewer "
     "when there is little content. Prefer existing project tag names when "
     "they accurately describe the topic. Avoid synonymous or overly broad "
-    "tags, and do not invent facts to fill the list. Write labels and topics "
+    "tags, name one topic per tag, and do not invent facts to fill the list. Write labels and topics "
     "in sentence case, preserving acronyms such as API and SQL. status_signals: "
     "array of status words present in the document, such as blocked, active, "
     "completed, proposed, deprecated, approved.\n\n"

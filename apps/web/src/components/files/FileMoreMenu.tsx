@@ -1,17 +1,25 @@
+import { MoreVertical } from "lucide-react";
 import { type ChangeEvent, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { ReasonDialog } from "@/components/files/ReasonDialog";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { useReplaceFile } from "@/hooks/useFiles";
 import type { ProjectFile } from "@/lib/api";
+import { fileExtension } from "@/lib/filePreview";
 
-/** Uploads a new version of a file that Tride cannot edit. */
-export function ReplaceFileButton({ projectId, file }: { projectId: string; file: ProjectFile }) {
+/** Rare actions for an uploaded file that Tride cannot edit. */
+export function FileMoreMenu({ projectId, file }: { projectId: string; file: ProjectFile }) {
   const input = useRef<HTMLInputElement>(null);
   const [picked, setPicked] = useState<File | null>(null);
   const replace = useReplaceFile(projectId, file.id);
-  const extension = file.filename.slice(file.filename.lastIndexOf(".")).toLowerCase();
+  const extension = fileExtension(file.filename);
 
   const onPick = (event: ChangeEvent<HTMLInputElement>) => {
     const next = event.target.files?.[0] ?? null;
@@ -48,9 +56,16 @@ export function ReplaceFileButton({ projectId, file }: { projectId: string; file
         aria-label="New version"
         onChange={onPick}
       />
-      <Button variant="outline" size="sm" className="h-8" onClick={() => input.current?.click()}>
-        Replace file
-      </Button>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="outline" size="icon" className="size-8" aria-label="More actions">
+            <MoreVertical className="size-4" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem onSelect={() => input.current?.click()}>Replace file</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
       {picked && (
         <ReasonDialog
           title={`Replace ${file.filename}?`}

@@ -188,6 +188,19 @@ lazily. Keep these rules when changing it:
   (`lib/diagram.ts`, also used in chat answers) are shown as an SVG inside an
   `<img>`, which isolates them. Do not insert that SVG into the page.
 
+### File page
+
+- `FileColumns` puts notes and details beside the document. The preview page and the text
+  editor both use it, so keep them the same.
+- `lib/filePreview.ts` decides how a file is shown. Only PDFs and common images reach the
+  browser as files, with a type set there and never the uploaded one. Everything else is
+  shown as extracted text through `DocumentText`. HTML must stay text, because it can
+  contain scripts.
+- The PDF frame needs `frame-src blob:` in `apps/web/nginx.conf`. The dev server sends no
+  such headers, so check preview changes against a build served with them.
+- A file shows its `document_kind` once and its topics as tags. The free-form
+  `store_files.label` is only for chat filters and the dashboard.
+
 ## Auth flow
 
 Cookie-based JWT only. There's a single dependency factory:
