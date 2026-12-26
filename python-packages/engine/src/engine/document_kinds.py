@@ -11,6 +11,7 @@ DocumentKind = Literal[
     "transcript",
     "decision",
     "incident",
+    "log",
     "plan",
     "specification",
     "report",
@@ -31,6 +32,7 @@ KIND_GUIDE = (
     "transcript: word-for-word record of a conversation. "
     "decision: a record made to document a decision. "
     "incident: an incident report or postmortem. "
+    "log: a running record with dated entries, such as a maintenance log or journal. "
     "plan: a project plan, charter, roadmap or budget for the future. "
     "specification: requirements, design or architecture. "
     "report: results, status, financials, research findings or an assessment. "
@@ -51,6 +53,7 @@ _ALIASES = {
     "post_mortem": "incident",
     "meeting_minutes": "meeting_notes",
     "minutes": "meeting_notes",
+    "journal": "log",
     "spec": "specification",
     "requirements": "specification",
     "runbook": "guide",
