@@ -6,6 +6,7 @@ import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
 from api.mcp_server import (
+    _changed_file_result,
     _format_suggested_updates_summary,
     _require_scope,
     _suggested_update_status_filter,
@@ -44,3 +45,11 @@ def test_format_suggested_updates_summary_includes_ids_and_targets() -> None:
 
     assert "Found 1 suggested updates with status open." in summary
     assert "suggestion-1 status=open file=file-1: Update test file" in summary
+
+
+def test_a_changed_file_reminds_the_agent_of_other_files_in_both_parts_of_the_reply() -> None:
+    result = _changed_file_result({"id": "file-1", "summary": "Applied patch."})
+
+    assert result.structured_content["id"] == "file-1"
+    assert "suggest_update" in result.structured_content["next_step"]
+    assert result.content[0].text == f"Applied patch. {result.structured_content['next_step']}"
