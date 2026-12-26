@@ -14,10 +14,12 @@ The MCP server exposes project-scoped tools.
   and knowledge review freshness warnings.
 
 `query`
-: Answers a natural-language question using project context.
+: Answers a natural-language question using project context, and returns the
+  chunks it used.
 
 `search`
-: Retrieves matching source chunks.
+: Retrieves matching source chunks. Each one names its file, folder, and source, so
+  the agent can tell where it comes from.
 
 `context`
 : Expands around a chunk returned by search.

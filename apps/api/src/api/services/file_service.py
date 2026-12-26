@@ -154,6 +154,16 @@ class DefaultStoreMissingError(RuntimeError):
 
 
 @dataclass(frozen=True)
+class FileOrigin:
+    """What a reader needs to recognize the document behind a passage."""
+
+    filename: str
+    folder_path: str
+    source_type: str
+    source_provider: str | None
+
+
+@dataclass(frozen=True)
 class StagedText:
     """Text written but not committed. `store_file` is None if nothing changed."""
 
@@ -750,12 +760,7 @@ class FileService:
             ]
         )
         source_type = getattr(file_row, "source_type", "direct_upload")
-        folder_display_path = self.folder_display_path(
-            file_row.project_id,
-            file_row.folder_id,
-        )
-        if source_type != "direct_upload" and file_row.folder_id is None:
-            folder_display_path = file_row.folder_path or "/"
+        folder_display_path = self._file_display_path(file_row)
         return FileDTO(
             id=file_row.id,
             project_id=file_row.project_id,
@@ -775,6 +780,27 @@ class FileService:
             attachments=[StoreFileDTO.model_validate(a) for a in attachments],
             tags=tags,
         )
+
+    def list_file_origins(self, project_id: UUID, file_ids: list[UUID]) -> dict[UUID, FileOrigin]:
+        """Where passages come from, for many files at once. Files of another project are
+        left out."""
+        rows = self._files.find_many_by_ids(list(set(file_ids)))
+        return {
+            row.id: FileOrigin(
+                filename=row.filename,
+                folder_path=self._file_display_path(row),
+                source_type=row.source_type,
+                source_provider=row.source_provider,
+            )
+            for row in rows
+            if row.project_id == project_id
+        }
+
+    def _file_display_path(self, file_row: File) -> str:
+        source_type = getattr(file_row, "source_type", "direct_upload")
+        if source_type != "direct_upload" and file_row.folder_id is None:
+            return file_row.folder_path or "/"
+        return self.folder_display_path(file_row.project_id, file_row.folder_id)
 
     def folder_display_path(self, project_id: UUID, folder_id: UUID | None) -> str:
         if folder_id is None:

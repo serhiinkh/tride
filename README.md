@@ -74,41 +74,33 @@ cloud project, stores model weights in GCS, and supports separate databases for
 different embedding dimensions so provider switches do not require destructive
 resets.
 
-## How It Works and Why
+## Design Choices
 
-The main technical choices, with the research behind them.
+### Agents get tools, not finished answers
 
-### Hybrid search
+Your agent already knows what it is working on, so Tride does not try to think for it.
+It gives the agent search and reading tools and lets it decide what to look up. The
+agent sees the original text and can judge it for itself. This works better than a fixed
+search pipeline, especially with stronger models [[1]](#papers). For a quick question there is also a
+`query` tool that returns a written answer.
 
-Tride runs two searches for every query and merges the results:
+### Search by meaning and by exact words
 
-- **Vector search** finds passages with a similar meaning, even in other words.
-- **Keyword search** ranks passages with BM25. It finds exact names, codes, and
-  terms, and gives rare words more weight.
-- **Reciprocal Rank Fusion** merges the two lists by position, so their different
-  scores do not need to be made comparable.
+Every search runs twice. Vector search finds passages that mean the same thing in
+different words. Keyword search (BM25) catches the names, codes, and terms that vector
+search tends to miss. Tride then merges the two lists by rank, which usually beats
+either search alone [[2]](#papers).
 
-**Why both.** Merging the two this way beat either search alone on most of the
-nine datasets in [Bruch et al.](https://arxiv.org/abs/2210.11934), and BM25 remained
-a robust baseline across the 18 datasets in
-[BEIR](https://arxiv.org/abs/2104.08663). Both halves need to be good, because a weak
-one can [drag down the combined result](https://arxiv.org/abs/2508.01405).
-
-**Trade-offs.** Bruch et al. also found that a tuned weighted merge ranks better
-than Reciprocal Rank Fusion. It needs example questions with known answers to
-tune, so Tride uses the simpler method. BM25 comes from the open-source
-[pg_textsearch](https://github.com/timescale/pg_textsearch) extension, so search
-needs no service besides PostgreSQL. It judges how rare a word is across all
-projects together, but results only ever come from the current project.
+All of this runs inside PostgreSQL with pgvector and
+[pg_textsearch](https://github.com/timescale/pg_textsearch), so there is no separate
+search service to operate.
 
 ### Papers
 
-- [An Analysis of Fusion Functions for Hybrid Retrieval](https://arxiv.org/abs/2210.11934).
-  Sebastian Bruch, Siyu Gai and Amir Ingber, 2022.
-- [BEIR: A Heterogenous Benchmark for Zero-shot Evaluation of Information Retrieval Models](https://arxiv.org/abs/2104.08663).
-  Nandan Thakur et al., 2021, NeurIPS Datasets and Benchmarks.
-- [Balancing the Blend: An Experimental Analysis of Trade-offs in Hybrid Search](https://arxiv.org/abs/2508.01405).
-  Mengzhao Wang et al., 2025.
+1. [A-RAG: Scaling Agentic Retrieval-Augmented Generation via Hierarchical Retrieval Interfaces](https://arxiv.org/abs/2602.03442).
+   Mingxuan Du et al., 2026.
+2. [An Analysis of Fusion Functions for Hybrid Retrieval](https://arxiv.org/abs/2210.11934).
+   Sebastian Bruch, Siyu Gai and Amir Ingber, 2022.
 
 ## Documentation
 

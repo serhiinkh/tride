@@ -30,6 +30,7 @@ from api.services import (
     FileNameInvalidError,
     FileNameTakenError,
     FileNotFoundError,
+    FileOrigin,
     FileService,
     FileTooLargeError,
     KnowledgeReviewProjectNotFoundError,
@@ -81,7 +82,8 @@ def create_mcp_app() -> Starlette:
     async def search(query: str, top_k: int = 5) -> CallToolResult:
         """Retrieve ranked source chunks from the authorized project using hybrid lexical + vector search.
 
-        Returns the raw chunks (with file_id, chunk_id, content, score). Use when
+        Returns the raw chunks (with file_id, chunk_id, content, score) and the
+        filename, folder and source each one comes from. Use when
         you need the underlying evidence to reason over. For a natural-language
         question that should return a synthesized answer instead of raw chunks,
         use `query`. For browsing what files exist without reading their text,
@@ -95,10 +97,11 @@ def create_mcp_app() -> Starlette:
                 query=query,
                 top_k=top_k,
             )
+            structured_hits = _normalise_hits(session, project_id, hits)
         result = {
             "query": query,
             "top_k": top_k,
-            "hits": [_normalise_hit(hit, rank=i + 1) for i, hit in enumerate(hits)],
+            "hits": structured_hits,
         }
         result["summary"] = _format_search_summary(query, result["hits"])
         return _tool_result(result)
@@ -116,7 +119,7 @@ def create_mcp_app() -> Starlette:
         with get_sessionmaker()() as session:
             service = SearchService(session)
             hits = service.search(project_id=project_id, query=question, top_k=top_k)
-            structured_hits = [_normalise_hit(hit, rank=i + 1) for i, hit in enumerate(hits)]
+            structured_hits = _normalise_hits(session, project_id, hits)
             summary = service.summarize(
                 project_id=project_id,
                 query=question,
@@ -145,11 +148,15 @@ def create_mcp_app() -> Starlette:
         requested_file_id = UUID(file_id)
         try:
             with get_sessionmaker()() as session:
-                chunks = FileService(session).get_chunk_context(
+                files = FileService(session)
+                chunks = files.get_chunk_context(
                     project_id=project_id,
                     chunk_id=UUID(chunk_id),
                     window=window,
                     active_only=True,
+                )
+                origin = files.list_file_origins(project_id, [requested_file_id]).get(
+                    requested_file_id
                 )
         except (ValueError, ChunkNotFoundError, FileNotFoundError) as e:
             raise ToolError("chunk context not found for authorized project") from e
@@ -159,9 +166,10 @@ def create_mcp_app() -> Starlette:
             "file_id": file_id,
             "chunk_id": chunk_id,
             "window": window,
+            **_normalise_origin(origin),
             "chunks": [_normalise_chunk(chunk) for chunk in chunks],
         }
-        result["summary"] = _format_context_summary(result["chunks"])
+        result["summary"] = _format_context_summary(result["chunks"], result)
         return _tool_result(result)
 
     @mcp.tool(name="snapshot")
@@ -909,11 +917,33 @@ def _tool_result(result: JsonObject) -> CallToolResult:
     )
 
 
-def _normalise_hit(hit: Any, *, rank: int) -> JsonObject:
+def _normalise_hits(session: Any, project_id: UUID, hits: list[Any]) -> list[JsonObject]:
+    if not hits:
+        return []
+    origins = FileService(session).list_file_origins(project_id, [hit.file_id for hit in hits])
+    return [
+        _normalise_hit(hit, rank=rank, origin=origins.get(hit.file_id))
+        for rank, hit in enumerate(hits, start=1)
+    ]
+
+
+def _normalise_origin(origin: FileOrigin | None) -> JsonObject:
+    """No date: Tride knows when a file arrived, not when its content was written, and
+    a date that looks like the second would mislead."""
+    return {
+        "filename": origin.filename if origin else None,
+        "folder_path": origin.folder_path if origin else None,
+        "source_type": origin.source_type if origin else None,
+        "source_provider": origin.source_provider if origin else None,
+    }
+
+
+def _normalise_hit(hit: Any, *, rank: int, origin: FileOrigin | None) -> JsonObject:
     return {
         "rank": rank,
         "chunk_id": str(hit.chunk_id),
         "file_id": str(hit.file_id),
+        **_normalise_origin(origin),
         "store_file_id": str(hit.store_file_id),
         "store_id": str(hit.store_id),
         "content": hit.content,
@@ -1043,10 +1073,20 @@ def _format_query_summary(answer: str, hits: list[JsonObject]) -> str:
     return f"{answer}\n\n{source_line}" if answer else source_line
 
 
-def _format_context_summary(chunks: list[JsonObject]) -> str:
+def _format_origin(item: JsonObject) -> str:
+    if not item.get("filename"):
+        return ""
+    folder = (item.get("folder_path") or "/").rstrip("/")
+    source = item.get("source_provider") or item.get("source_type")
+    return f"{folder}/{item['filename']} ({source})"
+
+
+def _format_context_summary(chunks: list[JsonObject], origin: JsonObject) -> str:
     if not chunks:
         return "No neighboring chunks found."
-    lines = [f"Loaded {len(chunks)} neighboring chunks in reading order."]
+    place = _format_origin(origin)
+    where = f" from {place}" if place else ""
+    lines = [f"Loaded {len(chunks)} neighboring chunks{where} in reading order."]
     for chunk in chunks:
         page = f" page={chunk['page_no']}" if chunk.get("page_no") is not None else ""
         lines.append(
@@ -1222,9 +1262,10 @@ def _format_document_line(file: JsonObject) -> str:
 
 def _format_hit_line(hit: JsonObject) -> str:
     page = f" page={hit['page_no']}" if hit.get("page_no") is not None else ""
+    place = _format_origin(hit)
     return (
-        f"[{hit['rank']}] chunk={hit['chunk_id']} file={hit['file_id']}{page} "
-        f"score={hit['score']:.4f}\n{_snippet(hit['content'])}"
+        f"[{hit['rank']}] {place + ' ' if place else ''}chunk={hit['chunk_id']} "
+        f"file={hit['file_id']}{page} score={hit['score']:.4f}\n{_snippet(hit['content'])}"
     )
 
 
