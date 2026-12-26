@@ -3,7 +3,7 @@
 import pytest
 
 from engine.document_dates import format_date, parse_date
-from engine.services.summarization_service import _parse_response
+from engine.services.summarization_service import _SYSTEM_PROMPT, _parse_response
 
 
 @pytest.mark.parametrize(
@@ -47,3 +47,7 @@ def test_label_response_keeps_precision():
     )
 
     assert (parsed.event_precision, parsed.effective_precision) == ("month", None)
+
+
+def test_labeling_prompt_dates_a_log_by_its_latest_entry():
+    assert "month of the latest entry" in _SYSTEM_PROMPT
