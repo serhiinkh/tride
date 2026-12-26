@@ -7,12 +7,11 @@ import re
 _NO_NEWLINE = "\\ No newline at end of file"
 
 
+_Edit = tuple[int, int, list[str]]
+
+
 class PatchApplyError(ValueError):
     pass
-
-
-class MergeConflictError(ValueError):
-    """Both sides changed the same lines."""
 
 
 _HUNK_RE = re.compile(
@@ -80,31 +79,54 @@ def apply_unified_diff(original: str, patch: str) -> str:
     return "".join(result)
 
 
-def merge_changes(base: str, current: str, updated: str) -> str:
+def merge_changes(base: str, current: str, updated: str) -> tuple[str, bool]:
     """Combine two edits of `base`, as git does when it merges.
 
     Neighbouring lines may change on both sides, because their order stays clear and
     a person sees the result before it is saved. The same edit on both sides counts
-    once. Raises MergeConflictError when both sides changed the same lines."""
+    once. The second value is True when both sides changed the same lines. The text
+    then has the version of `updated` there, which a person must confirm."""
     if base == current:
-        return updated
+        return updated, False
     base_lines = _split_lines(base)
     ours = _edits(base_lines, _split_lines(current))
-    theirs = [edit for edit in _edits(base_lines, _split_lines(updated)) if edit not in ours]
-    if any(_collide(left, right) for left in ours for right in theirs):
-        raise MergeConflictError("the same lines were changed")
+    all_theirs = _edits(base_lines, _split_lines(updated))
+    theirs = [edit for edit in all_theirs if edit not in ours]
 
-    merged: list[str] = []
-    position = 0
-    for start, end, lines in sorted([*ours, *theirs], key=lambda edit: edit[:2]):
-        merged.extend(base_lines[position:start])
-        merged.extend(lines)
-        position = end
-    merged.extend(base_lines[position:])
+    # Edits that collide are settled together, over all lines that any of them covers.
+    chosen: list[_Edit] = []
+    conflict = False
+    waiting = sorted([*ours, *theirs], key=lambda edit: edit[:2])
+    while waiting:
+        group = [waiting.pop(0)]
+        while more := [edit for edit in waiting if any(_collide(edit, member) for member in group)]:
+            group.extend(more)
+            waiting = [edit for edit in waiting if edit not in more]
+        if len(group) == 1:
+            chosen.extend(group)
+            continue
+        start = min(edit[0] for edit in group)
+        end = max(edit[1] for edit in group)
+        ours_text = _lines_with(base_lines, start, end, [e for e in group if e in ours])
+        theirs_text = _lines_with(base_lines, start, end, [e for e in group if e not in ours])
+        conflict = conflict or ours_text != theirs_text
+        chosen.append((start, end, theirs_text))
+
+    merged = _lines_with(base_lines, 0, len(base_lines), sorted(chosen, key=lambda e: e[:2]))
     # One side ended the file without a line end and the other added text after it.
-    if any(not line.endswith("\n") for line in merged[:-1]):
-        raise MergeConflictError("both sides changed the end of the file")
-    return "".join(merged)
+    merged = [line if line.endswith("\n") else f"{line}\n" for line in merged[:-1]] + merged[-1:]
+    return "".join(merged), conflict
+
+
+def _lines_with(base: list[str], start: int, end: int, edits: list[_Edit]) -> list[str]:
+    """Lines `start` to `end` of `base` after the sorted `edits` inside them."""
+    lines: list[str] = []
+    for edit_start, edit_end, new_lines in edits:
+        lines.extend(base[start:edit_start])
+        lines.extend(new_lines)
+        start = edit_end
+    lines.extend(base[start:end])
+    return lines
 
 
 def make_unified_diff(old: str, new: str, filename: str) -> str:
@@ -131,9 +153,6 @@ def patch_line_counts(patch: str) -> tuple[int, int]:
             added += line.startswith("+")
             removed += line.startswith("-")
     return added, removed
-
-
-_Edit = tuple[int, int, list[str]]
 
 
 def _edits(old: list[str], new: list[str]) -> list[_Edit]:

@@ -166,11 +166,7 @@ class FakeSuggestedUpdateService:
         return self.suggested_update
 
     def apply(
-        self,
-        *,
-        project_id: UUID,
-        suggested_update_id: UUID,
-        actor: Actor,
+        self, *, project_id: UUID, suggested_update_id: UUID, actor: Actor, overwrite_sha256=None
     ) -> SuggestedUpdateDTO:
         assert actor.via == "web" and actor.user_id is not None
         self.apply_args = (project_id, suggested_update_id)

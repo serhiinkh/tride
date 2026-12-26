@@ -39,8 +39,8 @@ export function FileProposalCard({
   const file = useFile(projectId, item ? proposal.file_id : undefined);
   const readOnly = readOnlyMessage(file.data);
   const preview = useSuggestedUpdatePreview(projectId, showDiff ? item : undefined);
-  const cannotApply =
-    preview.data?.state === "conflict" || preview.data?.state === "invalid";
+  const conflict = preview.data?.state === "conflict";
+  const overwriteSha256 = conflict && preview.data?.after != null ? preview.data.sha256 : null;
   const isBusy = apply.isPending || setStatus.isPending;
   const isGone = update.error?.status === 404;
   const state = isGone
@@ -52,14 +52,17 @@ export function FileProposalCard({
         : null;
 
   const onApply = () =>
-    apply.mutate(proposal.suggested_update_id, {
+    apply.mutate({
+      suggestedUpdateId: proposal.suggested_update_id,
+      overwriteSha256: overwriteSha256 ?? undefined,
+    }, {
       onSuccess: () => toast.success("Change applied"),
       onError: (error) => {
         void update.refetch();
         toast.error("Could not apply the change", {
           description:
             error.status === 409
-              ? "The same lines changed after this was prepared. Ask again to get a new version."
+              ? "The file changed since. Check the change again."
               : error.detail(),
         });
       },
@@ -123,17 +126,22 @@ export function FileProposalCard({
                 {showDiff ? "Hide change" : "Show change"}
               </Button>
             )}
-            <Button size="sm" variant="outline" disabled={!item || isBusy} onClick={() => setDismissing(true)}>
-              Dismiss
+            <Button size="sm" variant="outline" disabled={!item || isBusy} onClick={() => (conflict ? onDismiss() : setDismissing(true))}>
+              {conflict ? "Keep current text" : "Dismiss"}
             </Button>
-            {readOnly || preview.data?.state === "conflict" ? (
+            {readOnly ? (
               <Button size="sm" disabled={isBusy} onClick={onDone}>
                 Mark as done
               </Button>
-            ) : (
-              <Button size="sm" disabled={!item || isBusy || cannotApply} onClick={onApply}>
+            ) : conflict && !overwriteSha256 ? null : (
+              <Button
+                size="sm"
+                variant={conflict ? "outline" : "default"}
+                disabled={!item || isBusy || preview.isFetching || preview.data?.state === "invalid"}
+                onClick={onApply}
+              >
                 {apply.isPending && <Loader2 data-icon="inline-start" className="animate-spin" />}
-                Apply
+                {conflict ? "Use suggested text" : "Apply"}
               </Button>
             )}
           </div>

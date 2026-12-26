@@ -72,8 +72,8 @@ export function SuggestedUpdatesPanel({ projectId, files, selectedId, onSelect }
     );
   }
 
-  const applyUpdate = (item: SuggestedUpdate) => {
-    apply.mutate(item.id, {
+  const applyUpdate = (item: SuggestedUpdate, overwriteSha256?: string) => {
+    apply.mutate({ suggestedUpdateId: item.id, overwriteSha256 }, {
       onSuccess: () => {
         onSelect(neighbourId(ordered, item.id));
         toast.success("Suggested update applied");
@@ -160,10 +160,11 @@ export function SuggestedUpdatesPanel({ projectId, files, selectedId, onSelect }
               item={selectedUpdate}
               file={files.find((file) => file.id === selectedUpdate.target_file_id)}
               isBusy={isBusy}
-              isApplying={apply.isPending && apply.variables === selectedUpdate.id}
+              isApplying={apply.isPending && apply.variables.suggestedUpdateId === selectedUpdate.id}
               onApply={applyUpdate}
               onDone={markDone}
               onDismiss={setDismissing}
+              onKeepCurrent={(item) => dismissUpdate(item)}
             />
           </Card>
         )}
@@ -297,19 +298,23 @@ function SuggestedUpdateReview({
   onApply,
   onDone,
   onDismiss,
+  onKeepCurrent,
 }: {
   projectId: string;
   item: SuggestedUpdate;
   file: ProjectFile | undefined;
   isBusy: boolean;
   isApplying: boolean;
-  onApply: (item: SuggestedUpdate) => void;
+  onApply: (item: SuggestedUpdate, overwriteSha256?: string) => void;
   onDone: (item: SuggestedUpdate) => void;
   onDismiss: (item: SuggestedUpdate) => void;
+  /** Settles a conflict for the file as it is. */
+  onKeepCurrent: (item: SuggestedUpdate) => void;
 }) {
   const readOnly = readOnlyMessage(file);
   const preview = useSuggestedUpdatePreview(projectId, item);
   const conflict = preview.data?.state === "conflict";
+  const overwriteSha256 = conflict && preview.data?.after != null ? preview.data.sha256 : null;
   const driveUrl =
     file?.source_provider === "google_drive" ? googleDriveUrl(file.external_id) : null;
   const chat = useAskInNewChat(projectId);
@@ -320,8 +325,8 @@ function SuggestedUpdateReview({
       <div
         className={cn(
           "flex flex-col gap-3 border-b px-4 py-3",
-          // Drive files have one more button, which would squeeze the text beside it.
-          !driveUrl && "xl:flex-row xl:items-start xl:justify-between",
+          // More buttons would squeeze the text beside them.
+          !driveUrl && !conflict && "xl:flex-row xl:items-start xl:justify-between",
         )}
       >
         <div className="min-w-0">
@@ -345,7 +350,7 @@ function SuggestedUpdateReview({
         <div className="flex shrink-0 flex-wrap items-center gap-2">
           <Button
             type="button"
-            variant={conflict ? "default" : "outline"}
+            variant="outline"
             size="sm"
             className="h-8"
             disabled={chat.isPending || !file || preview.isLoading}
@@ -360,10 +365,9 @@ function SuggestedUpdateReview({
               </a>
             </Button>
           )}
-          {(readOnly || conflict) && (
+          {readOnly && (
             <Button
               type="button"
-              variant={conflict ? "outline" : "default"}
               size="sm"
               className="h-8"
               disabled={isBusy}
@@ -384,16 +388,44 @@ function SuggestedUpdateReview({
               Apply
             </Button>
           )}
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="h-8"
-            disabled={isBusy}
-            onClick={() => onDismiss(item)}
-          >
-            Dismiss
-          </Button>
+          {conflict ? (
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-8"
+                disabled={isBusy}
+                onClick={() => onKeepCurrent(item)}
+              >
+                Keep current text
+              </Button>
+              {overwriteSha256 && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-8"
+                  disabled={isBusy || preview.isFetching}
+                  onClick={() => onApply(item, overwriteSha256)}
+                >
+                  {isApplying && <Loader2 data-icon="inline-start" className="animate-spin" />}
+                  Use suggested text
+                </Button>
+              )}
+            </>
+          ) : (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-8"
+              disabled={isBusy}
+              onClick={() => onDismiss(item)}
+            >
+              Dismiss
+            </Button>
+          )}
         </div>
       </div>
       <SuggestedUpdateDiff projectId={projectId} item={item} filename={file?.filename} />

@@ -3,7 +3,6 @@ from __future__ import annotations
 import pytest
 
 from api.text_patch import (
-    MergeConflictError,
     PatchApplyError,
     apply_unified_diff,
     make_unified_diff,
@@ -87,25 +86,30 @@ def test_line_counts_include_lines_that_look_like_headers() -> None:
         ("a\nb\nc\n", "A\nb\nc\n", "A\nb\nC\n", "A\nb\nC\n"),
         # A last line without a line end stays as it is.
         ("a\nb", "A\nb", "a\nB", "A\nB"),
+        # Text added after a line that lost its line end.
+        ("a\nb\n", "a\nb", "a\nb\nc\n", "a\nb\nc\n"),
     ],
 )
 def test_merge_changes_combines_both_edits(base, current, updated, merged) -> None:
-    assert merge_changes(base, current, updated) == merged
+    assert merge_changes(base, current, updated) == (merged, False)
 
 
 @pytest.mark.parametrize(
-    ("base", "current", "updated"),
+    ("base", "current", "updated", "merged"),
     [
-        ("a\nb\nc\n", "a\nX\nc\n", "a\nY\nc\n"),
-        ("a\nb\nc\n", "a\nc\n", "a\nY\nc\n"),
+        ("a\nb\nc\n", "a\nX\nc\n", "a\nY\nc\n", "a\nY\nc\n"),
+        ("a\nb\nc\n", "a\nc\n", "a\nY\nc\n", "a\nY\nc\n"),
         # Both add text at the same place, so the order is unclear.
-        ("a\nb\n", "a\nX\nb\n", "a\nY\nb\n"),
+        ("a\nb\n", "a\nX\nb\n", "a\nY\nb\n", "a\nY\nb\n"),
         # One adds text inside a section that the other rewrote.
-        ("a\nb\nc\nd\n", "a\nX\nd\n", "a\nb\ny\nc\nd\n"),
-        # Text added after a line that lost its line end.
-        ("a\nb\n", "a\nb", "a\nb\nc\n"),
+        ("a\nb\nc\nd\n", "a\nX\nd\n", "a\nb\ny\nc\nd\n", "a\nb\ny\nc\nd\n"),
+        # Changes of other lines stay, on both sides.
+        ("a\n1\nb\n2\nc\n", "A\n1\nX\n2\nc\n", "a\n1\nY\n2\nC\n", "A\n1\nY\n2\nC\n"),
+        # One rewrite that covers two separate edits of the other side.
+        ("a\nb\nc\nd\n", "X\nd\n", "A\nb\nC\nd\n", "A\nb\nC\nd\n"),
     ],
 )
-def test_merge_changes_refuses_edits_of_the_same_lines(base, current, updated) -> None:
-    with pytest.raises(MergeConflictError):
-        merge_changes(base, current, updated)
+def test_the_updated_text_is_offered_where_both_sides_changed_the_same_lines(
+    base, current, updated, merged
+) -> None:
+    assert merge_changes(base, current, updated) == (merged, True)

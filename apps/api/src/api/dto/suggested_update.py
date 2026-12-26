@@ -30,6 +30,9 @@ class SuggestedUpdatePreviewDTO(BaseModel):
     """`conflict` means the same lines changed since. `invalid` means the patch is broken."""
 
     state: Literal["ready", "conflict", "invalid", "read_only"]
-    # Set only when ready.
+    # Set when ready, and in a conflict unless the version it was suggested for is not
+    # saved. In a conflict, `after` has the suggested version of the lines in question.
     before: str | None = None
     after: str | None = None
+    # Hash of `before`.
+    sha256: str | None = None

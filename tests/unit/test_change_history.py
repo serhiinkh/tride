@@ -777,9 +777,12 @@ def test_only_the_chat_owner_can_create_its_prepared_file(env, draft) -> None:
 PLAN = "# Plan\n\nLaunch in March.\n\n## Price\n\n12 USD\n\n## Goals\n\n- teams\n- support\n"
 
 
-def _apply(env, suggestion):
+def _apply(env, suggestion, overwrite_sha256=None):
     return SuggestedUpdateService(env.session).apply(
-        project_id=env.project, suggested_update_id=suggestion.id, actor=env.alex
+        project_id=env.project,
+        suggested_update_id=suggestion.id,
+        actor=env.alex,
+        overwrite_sha256=overwrite_sha256,
     )
 
 
@@ -836,7 +839,37 @@ def test_a_suggestion_is_refused_when_its_version_was_not_saved(env) -> None:
     env.session.query(ProjectChange).delete()
     env.session.commit()
 
-    assert _preview(env, suggestion).state == "conflict"
+    preview = _preview(env, suggestion)
+    assert (preview.state, preview.after) == ("conflict", None)
+
+
+def test_a_person_can_choose_the_suggested_text_in_a_conflict(env) -> None:
+    file = _upload(env, PLAN)
+    june = _suggest(env, file, PLAN, PLAN.replace("March", "June"))
+    now = PLAN.replace("March", "May").replace("12 USD", "15 USD")
+    _edit(env, file, now, env.alex)
+    seen = _preview(env, june)
+
+    assert (seen.state, seen.before) == ("conflict", now)
+    _apply(env, june, seen.sha256)
+
+    # Only the lines in question are replaced.
+    assert _text(env, file) == seen.after == now.replace("May", "June")
+    assert env.session.get(SuggestedUpdate, june.id).status == "resolved"
+    assert env.changes()[-1].action == "suggestion_applied"
+
+
+def test_choosing_the_suggested_text_never_replaces_text_nobody_saw(env) -> None:
+    file = _upload(env, PLAN)
+    june = _suggest(env, file, PLAN, PLAN.replace("March", "June"))
+    file = _edit(env, file, PLAN.replace("March", "May"), env.alex)
+    seen = _preview(env, june)
+    _edit(env, file, PLAN.replace("March", "August"), env.alex)
+
+    with pytest.raises(FileConflictError, match="check it again"):
+        _apply(env, june, seen.sha256)
+    env.session.rollback()
+    assert "August" in _text(env, file)
 
 
 def test_an_edit_that_already_made_the_change_is_not_a_conflict(env) -> None:

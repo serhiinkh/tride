@@ -17,7 +17,6 @@ from api.services.file_service import (
 )
 from api.services.project_change_service import ProjectChangeService
 from api.text_patch import (
-    MergeConflictError,
     PatchApplyError,
     apply_unified_diff,
     merge_changes,
@@ -176,7 +175,10 @@ class SuggestedUpdateService:
         suggested_update_id: UUID,
         actor: Actor,
         reason: str | None = None,
+        overwrite_sha256: str | None = None,
     ) -> SuggestedUpdateDTO:
+        """`overwrite_sha256` settles a conflict in favour of the suggestion. It is the
+        hash of the file the person looked at, so newer text is never replaced unseen."""
         suggested_update = self._suggested_updates.lock(project_id, suggested_update_id)
         if suggested_update is None:
             raise SuggestedUpdateNotFoundError(str(suggested_update_id))
@@ -188,7 +190,13 @@ class SuggestedUpdateService:
             project_id,
             suggested_update.target_file_id,
         )
-        next_content = self._updated_text(suggested_update, content, current_sha256)
+        if overwrite_sha256 is not None and overwrite_sha256 != current_sha256:
+            raise FileConflictError("the file changed since you looked at it, so check it again")
+        next_content, conflict = self._updated_text(suggested_update, content, current_sha256)
+        if conflict and overwrite_sha256 is None:
+            raise FileConflictError(
+                "the same lines changed after this was suggested, so it needs a new version"
+            )
 
         staged = files.stage_editable_text(
             project_id=project_id,
@@ -263,16 +271,21 @@ class SuggestedUpdateService:
         except (EditableTextUnsupportedError, EditableTextDecodeError):
             return SuggestedUpdatePreviewDTO(state="read_only")
         try:
-            after = self._updated_text(row, content, sha256)
+            after, conflict = self._updated_text(row, content, sha256)
         except FileConflictError:
             return SuggestedUpdatePreviewDTO(state="conflict")
         except SuggestedUpdateInvalidError:
             return SuggestedUpdatePreviewDTO(state="invalid")
-        return SuggestedUpdatePreviewDTO(state="ready", before=content, after=after)
+        return SuggestedUpdatePreviewDTO(
+            state="conflict" if conflict else "ready",
+            before=content,
+            after=after,
+            sha256=sha256,
+        )
 
-    def _updated_text(self, row: SuggestedUpdate, content: str, sha256: str) -> str:
-        """The current text with the suggested change. When the file changed since, the
-        change is moved onto the current version, unless the same lines changed."""
+    def _updated_text(self, row: SuggestedUpdate, content: str, sha256: str) -> tuple[str, bool]:
+        """The current text with the suggested change, and whether the same lines changed
+        since. If they did, the text has the suggested version of those lines."""
         if not row.patch:
             raise SuggestedUpdateInvalidError("patch is required")
         base: str | None = content
@@ -288,10 +301,6 @@ class SuggestedUpdateService:
             return merge_changes(base, content, apply_unified_diff(base, row.patch))
         except PatchApplyError as e:
             raise SuggestedUpdateInvalidError(f"patch did not apply cleanly: {e}") from e
-        except MergeConflictError as e:
-            raise FileConflictError(
-                "the same lines changed after this was suggested, so it needs a new version"
-            ) from e
 
     def get(self, project_id: UUID, suggested_update_id: UUID) -> SuggestedUpdateDTO:
         row = self._suggested_updates.get(project_id, suggested_update_id)

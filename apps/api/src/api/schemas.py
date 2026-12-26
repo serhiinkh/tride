@@ -524,6 +524,12 @@ class SuggestedUpdatePreviewOut(BaseModel):
     state: Literal["ready", "conflict", "invalid", "read_only"]
     before: str | None = None
     after: str | None = None
+    sha256: str | None = None
+
+
+class SuggestedUpdateApply(BaseModel):
+    # Settles a conflict in favour of the suggestion, if the file still has this hash.
+    overwrite_sha256: str | None = Field(default=None, pattern="^[0-9a-f]{64}$")
 
 
 # --- Change history ---

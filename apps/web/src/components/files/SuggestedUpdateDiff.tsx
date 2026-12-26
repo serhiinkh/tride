@@ -32,9 +32,10 @@ export function SuggestedUpdateDiff({
     );
   }
 
-  if (preview.data?.state === "ready") {
-    const { before, after } = preview.data;
-    if (before === after) {
+  const state = preview.data?.state;
+  const { before = null, after = null } = preview.data ?? {};
+  if (before !== null && after !== null) {
+    if (state === "ready" && before === after) {
       return (
         <p className="p-4 text-sm text-muted-foreground">
           The file already contains this change. Apply it to close the suggestion.
@@ -43,10 +44,16 @@ export function SuggestedUpdateDiff({
     }
     return (
       <div className="min-w-0 flex-1 overflow-hidden" aria-label={filename}>
+        {state === "conflict" && (
+          <p className="border-b px-4 py-3 text-sm">
+            These lines changed after this was suggested. Which text is right?
+            {!split && " Lines with - are in the file now. Lines with + are suggested."}
+          </p>
+        )}
         <TextDiff
-          before={before ?? ""}
-          after={after ?? ""}
-          beforeTitle="Current"
+          before={before}
+          after={after}
+          beforeTitle={state === "conflict" ? "In the file now" : "Current"}
           afterTitle="Suggested"
           split={split}
           className={maxHeight}
@@ -55,14 +62,13 @@ export function SuggestedUpdateDiff({
     );
   }
 
-  const state = preview.data?.state;
   if (state === "conflict" || state === "read_only") {
     return (
       <div className="flex min-w-0 flex-col gap-3 p-4 text-sm" aria-label={filename}>
         {state === "conflict" ? (
           <p>
-            Someone changed the same lines after this was suggested. Resolve it in chat, or edit
-            the file yourself and mark this as done. If the file is already right, dismiss it.
+            The file changed after this was suggested, and the version it was written for is not
+            saved. Compare the suggested text with the file yourself, or resolve it in chat.
           </p>
         ) : (
           <PlainText label="Text to replace" text={changedText(item.patch, "old")} />

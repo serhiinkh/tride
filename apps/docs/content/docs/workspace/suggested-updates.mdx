@@ -39,11 +39,13 @@ suggestion was made, Tride moves the suggested change onto the current version. 
 comparison always shows the result before you apply it.
 
 If the same lines changed, Tride cannot tell which text is right. The suggestion is
-marked **Conflict** and cannot be applied. Choose **Resolve in chat** to start a chat
-that compares both texts with your documents. It prepares a new version, or asks you
-when it is not clear which text is right. When you apply the new version, the old
-suggestion closes by itself. You can also edit the file yourself and choose
-**Mark as done**. Dismiss the suggestion if the file is already right.
+marked **Conflict** and shows both texts. Choose one:
+
+- **Keep current text** closes the suggestion and leaves the file as it is.
+- **Use suggested text** replaces the lines in question. Your other edits stay.
+- **Resolve in chat** starts a chat that compares both texts with your documents. It
+  prepares a new version, or asks you when it is not clear which text is right. When you
+  apply the new version, the old suggestion closes by itself.
 
 ## Apply or Dismiss
 
@@ -51,7 +53,7 @@ suggestion closes by itself. You can also edit the file yourself and choose
 : Accepts the suggested patch for an editable direct-upload text file.
 
 **Mark as done**
-: Closes a suggestion after you made the change yourself, in Tride or at the source.
+: Closes a suggestion for a file that you changed outside Tride.
 
 **Dismiss**
 : Closes the suggestion without changing the file. You can add a reason.
