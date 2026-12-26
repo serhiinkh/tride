@@ -150,6 +150,8 @@ Key invariants:
   written for, the current text and the suggested text. Only changes to the same lines
   conflict. The web shows `/suggested-updates/{id}/preview`, so what a person sees is what
   Apply writes. Never work out the result in the browser.
+- A new version of an open suggestion names it (`replaces_id`, kept in `citations`).
+  Applying the new one closes the old one in the same transaction, never before.
 - A suggestion has one `reason`, stored in `rationale`. The older `problem` column only
   keeps old rows readable.
 - Folder create and rename, and file attribute edits, are not recorded.

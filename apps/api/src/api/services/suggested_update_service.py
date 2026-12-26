@@ -35,6 +35,10 @@ _DECISIONS: dict[str, str] = {
 }
 
 
+# In `citations`: this suggestion is a new version of another one.
+_REPLACES = "replaces"
+
+
 class SuggestedUpdateNotFoundError(LookupError):
     pass
 
@@ -62,6 +66,7 @@ class SuggestedUpdateService:
         citations: list[dict[str, Any]] | None = None,
         source_client_id: str | None = None,
         source_user_id: UUID | None = None,
+        replaces_id: UUID | None = None,
     ) -> SuggestedUpdateDTO:
         suggested_update = self.stage(
             project_id=project_id,
@@ -72,6 +77,7 @@ class SuggestedUpdateService:
             citations=citations,
             source_client_id=source_client_id,
             source_user_id=source_user_id,
+            replaces_id=replaces_id,
         )
         self._session.commit()
         self._session.refresh(suggested_update)
@@ -88,9 +94,13 @@ class SuggestedUpdateService:
         citations: list[dict[str, Any]] | None = None,
         source_client_id: str | None = None,
         source_user_id: UUID | None = None,
+        replaces_id: UUID | None = None,
     ) -> SuggestedUpdate:
         """Check and add a suggestion without committing. Chat saves it together
-        with the answer, whose transaction also holds the chat's lock."""
+        with the answer, whose transaction also holds the chat's lock.
+
+        `replaces_id` is an open suggestion for the same file that this one is a new
+        version of. Applying this one closes it."""
         file_row = self._files.get(project_id, target_file_id)
         if file_row is None:
             raise SuggestedUpdateNotFoundError(str(target_file_id))
@@ -127,6 +137,19 @@ class SuggestedUpdateService:
                     f"patch did not apply cleanly to the current file: {e}"
                 ) from e
 
+        citations = list(citations or [])
+        if replaces_id is not None:
+            replaced = self._suggested_updates.get(project_id, replaces_id)
+            if (
+                replaced is None
+                or replaced.status != "open"
+                or replaced.target_file_id != target_file_id
+            ):
+                raise SuggestedUpdateInvalidError(
+                    "the replaced suggestion must be an open one for the same file"
+                )
+            citations.append({"kind": _REPLACES, "suggested_update_id": str(replaces_id)})
+
         now = _now()
         suggested_update = SuggestedUpdate(
             project_id=project_id,
@@ -138,7 +161,7 @@ class SuggestedUpdateService:
             problem=reason or "",
             patch=patch,
             rationale=reason,
-            citations=citations or [],
+            citations=citations,
             source_client_id=source_client_id,
             source_user_id=source_user_id,
             updated_at=now,
@@ -181,10 +204,50 @@ class SuggestedUpdateService:
             status="resolved",
             changed_at=_now(),
         )
+        self._close_replaced(suggested_update, actor)
         self._session.commit()
         files.finish_editable_text(staged)
         self._session.refresh(suggested_update)
         return SuggestedUpdateDTO.model_validate(suggested_update)
+
+    def _close_replaced(self, applied: SuggestedUpdate, actor: Actor) -> None:
+        """Close the older version of an applied suggestion. The person chose the new
+        one, so the reason states that fact and is not a guess about their motives."""
+        for citation in applied.citations:
+            if citation.get("kind") != _REPLACES:
+                continue
+            replaced = self._suggested_updates.lock(
+                applied.project_id, UUID(citation["suggested_update_id"])
+            )
+            if replaced is None or replaced.status != "open":
+                continue
+            file = self._files.get(applied.project_id, replaced.target_file_id)
+            if file is None:
+                continue
+            self._suggested_updates.set_status(replaced, status="dismissed", changed_at=_now())
+            self._changes.record(
+                applied.project_id,
+                actor,
+                FileChange(
+                    file.id,
+                    file.filename,
+                    _DECISIONS["dismissed"],
+                    suggestion=replaced,
+                    reason=f"Replaced by a newer version: {applied.title}",
+                ),
+            )
+
+    def conflicting_ids(self, project_id: UUID, rows: list[SuggestedUpdateDTO]) -> set[UUID]:
+        """Open suggestions whose lines changed since. Files that did not change are skipped."""
+        waiting = [row for row in rows if row.status == "open"]
+        files = self._files.find_many_by_ids(list({row.target_file_id for row in waiting}))
+        hashes = {file.id: file.sha256 for file in files}
+        return {
+            row.id
+            for row in waiting
+            if hashes.get(row.target_file_id, row.target_file_sha256) != row.target_file_sha256
+            and self.preview(project_id, row.id).state == "conflict"
+        }
 
     def preview(self, project_id: UUID, suggested_update_id: UUID) -> SuggestedUpdatePreviewDTO:
         """What applying would do to the file as it is now."""

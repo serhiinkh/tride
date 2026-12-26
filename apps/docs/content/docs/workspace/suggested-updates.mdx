@@ -26,9 +26,11 @@ own page. The Suggestions page shows:
 - The open suggestions, grouped by file.
 - The reason for the selected one, and a link to its file.
 - A comparison with the file as it is now.
-- Actions to apply or dismiss.
+- Actions to apply, dismiss or discuss it in a new chat.
 
-For text and Markdown files, applying the update writes a new file version and queues re-ingestion. For non-editable formats, use the suggestion as review material and update the original source manually.
+For text and Markdown files, applying the update writes a new file version and queues re-ingestion. Tride cannot change Google Drive files, PDFs or Word documents. Their suggestions are
+marked **Edit in Drive** or **Upload new version**. Make the change there, then choose
+**Mark as done**.
 
 ## Several Suggestions for One File
 
@@ -37,13 +39,19 @@ suggestion was made, Tride moves the suggested change onto the current version. 
 comparison always shows the result before you apply it.
 
 If the same lines changed, Tride cannot tell which text is right. The suggestion is
-marked **Conflict** and cannot be applied. Ask the agent or chat for a new version, edit the file yourself, or dismiss
-the suggestion.
+marked **Conflict** and cannot be applied. Choose **Resolve in chat** to start a chat
+that compares both texts with your documents. It prepares a new version, or asks you
+when it is not clear which text is right. When you apply the new version, the old
+suggestion closes by itself. You can also edit the file yourself or dismiss the
+suggestion.
 
 ## Apply or Dismiss
 
 **Apply**
 : Accepts the suggested patch for an editable direct-upload text file.
+
+**Mark as done**
+: Closes a suggestion for a file that you changed outside Tride.
 
 **Dismiss**
 : Closes the suggestion without changing the file. You can add a reason.

@@ -40,7 +40,7 @@ export function FileProposalCard({
   const readOnly = item?.status === "open" ? readOnlyMessage(file.data) : null;
   const preview = useSuggestedUpdatePreview(projectId, showDiff ? item : undefined);
   const cannotApply =
-    Boolean(readOnly) || preview.data?.state === "conflict" || preview.data?.state === "invalid";
+    preview.data?.state === "conflict" || preview.data?.state === "invalid";
   const isBusy = apply.isPending || setStatus.isPending;
   const isGone = update.error?.status === 404;
   const state = isGone
@@ -64,6 +64,15 @@ export function FileProposalCard({
         });
       },
     });
+
+  const onDone = () =>
+    setStatus.mutate(
+      { suggestedUpdateId: proposal.suggested_update_id, status: "resolved" },
+      {
+        onError: (error) =>
+          toast.error("Could not close the change", { description: error.detail() }),
+      },
+    );
 
   const onDismiss = (reason?: string) =>
     setStatus.mutate(
@@ -117,10 +126,16 @@ export function FileProposalCard({
             <Button size="sm" variant="outline" disabled={!item || isBusy} onClick={() => setDismissing(true)}>
               Dismiss
             </Button>
-            <Button size="sm" disabled={!item || isBusy || cannotApply} onClick={onApply}>
-              {apply.isPending && <Loader2 data-icon="inline-start" className="animate-spin" />}
-              Apply
-            </Button>
+            {readOnly ? (
+              <Button size="sm" disabled={isBusy} onClick={onDone}>
+                Mark as done
+              </Button>
+            ) : (
+              <Button size="sm" disabled={!item || isBusy || cannotApply} onClick={onApply}>
+                {apply.isPending && <Loader2 data-icon="inline-start" className="animate-spin" />}
+                Apply
+              </Button>
+            )}
           </div>
         )}
       </div>

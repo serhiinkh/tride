@@ -29,6 +29,7 @@ from api.services import (
     FolderService,
     ProjectChangeNotFoundError,
     ProjectChangeService,
+    SuggestedUpdateInvalidError,
     SuggestedUpdateService,
 )
 from api.services.file_service import FileConflictError
@@ -846,3 +847,59 @@ def test_an_edit_that_already_made_the_change_is_not_a_conflict(env) -> None:
     preview = _preview(env, suggestion)
     assert preview.state == "ready"
     assert preview.before == preview.after
+
+
+def test_applying_a_new_version_closes_the_one_it_replaces(env, call_tool) -> None:
+    file = _upload(env, PLAN)
+    old = _suggest(env, file, PLAN, PLAN.replace("March", "June"))
+    now = PLAN.replace("March", "May")
+    _edit(env, file, now, env.alex)
+
+    listed, text = call_tool("list_suggested_updates")
+    assert [u["conflict"] for u in listed["suggested_updates"]] == [True]
+    assert "Fix the date (conflict)" in text
+    new, _ = call_tool(
+        "suggest_update",
+        file_id=str(file.id),
+        title="Launch in June",
+        patch=_patch(now, PLAN.replace("March", "June")),
+        reason="The user chose June.",
+        replaces_suggested_update_id=str(old.id),
+    )
+    # Nothing closes before the person applies it.
+    assert env.session.get(SuggestedUpdate, old.id, populate_existing=True).status == "open"
+    call_tool("apply_suggested_update", suggested_update_id=new["suggested_update_id"])
+
+    env.session.expire_all()
+    assert env.session.get(SuggestedUpdate, old.id).status == "dismissed"
+    assert "June" in _text(env, file)
+    applied, closed = env.changes()[-2:]
+    assert (applied.action, applied.reason) == ("suggestion_applied", None)
+    assert (closed.action, closed.proposal_title, closed.reason) == (
+        "suggestion_dismissed",
+        "Fix the date",
+        "Replaced by a newer version: Launch in June",
+    )
+
+
+def test_only_an_open_suggestion_for_the_same_file_can_be_replaced(env) -> None:
+    file = _upload(env)
+    other = _upload(env, "x\n", name="other.md")
+    elsewhere = _suggest(env, other, "x\n", "y\n")
+    decided = _suggest(env, file, "one\n", "two\n")
+    service = SuggestedUpdateService(env.session)
+    service.set_status(
+        project_id=env.project,
+        suggested_update_id=decided.id,
+        status="dismissed",
+        actor=env.alex,
+    )
+    for replaces_id in (elsewhere.id, decided.id, uuid4()):
+        with pytest.raises(SuggestedUpdateInvalidError, match="open one for the same file"):
+            service.create(
+                project_id=env.project,
+                target_file_id=file.id,
+                title="A",
+                patch=_patch("one\n", "three\n"),
+                replaces_id=replaces_id,
+            )

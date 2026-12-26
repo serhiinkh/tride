@@ -2,14 +2,9 @@ import { Loader2 } from "lucide-react";
 
 import { TextDiff } from "@/components/files/TextDiff";
 import { useSuggestedUpdatePreview } from "@/hooks/useSuggestedUpdates";
-import type { SuggestedUpdate, SuggestedUpdatePreview } from "@/lib/api";
-import { suggestedText } from "@/lib/suggestionGroups";
+import type { SuggestedUpdate } from "@/lib/api";
+import { changedText } from "@/lib/suggestionGroups";
 import { cn } from "@/lib/utils";
-
-const NOTES: Record<Exclude<SuggestedUpdatePreview["state"], "ready" | "conflict">, string> = {
-  invalid: "This change could not be read. This is what was sent.",
-  read_only: "This is what was suggested.",
-};
 
 /** What applying a suggested update would do to the file as it is now. */
 export function SuggestedUpdateDiff({
@@ -61,29 +56,28 @@ export function SuggestedUpdateDiff({
   }
 
   const state = preview.data?.state;
-  if (state === "conflict") {
-    const text = suggestedText(item.patch);
+  if (state === "conflict" || state === "read_only") {
     return (
       <div className="flex min-w-0 flex-col gap-3 p-4 text-sm" aria-label={filename}>
-        <p>
-          Someone changed the same lines after this was suggested. Ask your agent or chat for a
-          new version, edit the file yourself, or dismiss the suggestion.
-        </p>
-        {text && (
-          <div>
-            <p className="mb-1 text-xs text-muted-foreground">Suggested text</p>
-            <pre className="scrollbar-thin max-h-72 overflow-y-auto whitespace-pre-wrap break-words rounded-md border bg-muted/20 p-3 text-xs leading-relaxed">
-              {text}
-            </pre>
-          </div>
+        {state === "conflict" ? (
+          <p>
+            Someone changed the same lines after this was suggested. Resolve it in chat, edit the
+            file yourself, or dismiss the suggestion.
+          </p>
+        ) : (
+          <PlainText label="Text to replace" text={changedText(item.patch, "old")} />
         )}
+        <PlainText label="Suggested text" text={changedText(item.patch, "new")} />
       </div>
     );
   }
+
   return (
     <div className="min-w-0 flex-1 overflow-hidden" aria-label={filename}>
       <p className="border-b bg-muted/30 px-4 py-2 text-xs text-muted-foreground">
-        {state ? NOTES[state] : "Could not load the current file. This is what was suggested."}
+        {state === "invalid"
+          ? "This change could not be read. This is what was sent."
+          : "Could not load the current file. This is what was suggested."}
       </p>
       <pre
         className={cn(
@@ -92,6 +86,18 @@ export function SuggestedUpdateDiff({
         )}
       >
         {item.patch}
+      </pre>
+    </div>
+  );
+}
+
+function PlainText({ label, text }: { label: string; text: string }) {
+  if (!text) return null;
+  return (
+    <div>
+      <p className="mb-1 text-xs text-muted-foreground">{label}</p>
+      <pre className="scrollbar-thin max-h-72 overflow-y-auto whitespace-pre-wrap break-words rounded-md border bg-muted/20 p-3 text-xs leading-relaxed">
+        {text}
       </pre>
     </div>
   );

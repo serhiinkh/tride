@@ -35,22 +35,33 @@ export function groupByFile(
   );
 }
 
-/** The new text of a change, without diff marks. Parts from different places are
- *  separated by an empty line. */
-export function suggestedText(patch: string | null): string {
+/** The new or the old text of a change, without diff marks. Parts from different places
+ *  are separated by an empty line. */
+export function changedText(patch: string | null, side: "old" | "new"): string {
+  const mark = side === "new" ? "+" : "-";
+  const other = side === "new" ? "-" : "+";
   const parts: string[][] = [];
   let part: string[] | null = null;
   let inHunk = false;
   for (const line of (patch ?? "").split("\n")) {
     if (line.startsWith("@@")) inHunk = true;
-    if (inHunk && line.startsWith("+")) {
+    if (inHunk && line.startsWith(mark)) {
       if (!part) parts.push((part = []));
       part.push(line.slice(1));
-    } else if (!line.startsWith("-") && !line.startsWith("\\")) {
+    } else if (!line.startsWith(other) && !line.startsWith("\\")) {
       part = null;
     }
   }
   return parts.map((lines) => lines.join("\n")).join("\n\n");
+}
+
+/** The first message of a chat about a suggestion. It names the title, because the
+ *  assistant looks suggestions up by it. */
+export function chatQuestion(title: string, filename: string, conflict: boolean): string {
+  const subject = `the suggestion "${title}" for ${filename}`;
+  return conflict
+    ? `Help me resolve ${subject}. The same lines changed since. Compare it with the current text and our documents, and prepare a new version. If it is not clear which is right, ask me first.`
+    : `Tell me about ${subject}. What would it change and why? Check it against our other documents.`;
 }
 
 /** What to show after this one was decided: the next in the list, else the one before. */

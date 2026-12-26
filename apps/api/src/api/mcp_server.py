@@ -447,6 +447,7 @@ def create_mcp_app() -> Starlette:
         patch: str,
         reason: str,
         citations: list[dict[str, Any]] | None = None,
+        replaces_suggested_update_id: str | None = None,
     ) -> CallToolResult:
         """Propose a reviewable change to a project file.
 
@@ -474,6 +475,10 @@ def create_mcp_app() -> Starlette:
         its newer statement, or say that the user corrected it. Leave past decisions,
         meeting notes and logs as they are.
 
+        Pass `replaces_suggested_update_id` when this is a new version of an open
+        update, for example one marked `conflict`. The old one closes when the user
+        applies the new one.
+
         The reply lists earlier updates for this file that were dismissed, and
         why. If yours repeats one of them, tell the user.
         """
@@ -483,6 +488,11 @@ def create_mcp_app() -> Starlette:
             target_file_id = UUID(file_id)
         except ValueError as e:
             raise ToolError("file_id must be a UUID") from e
+        replaces_id = (
+            _parse_uuid(replaces_suggested_update_id, "replaces_suggested_update_id")
+            if replaces_suggested_update_id
+            else None
+        )
         try:
             with get_sessionmaker()() as session:
                 dto = SuggestedUpdateService(session).create(
@@ -494,6 +504,7 @@ def create_mcp_app() -> Starlette:
                     citations=citations,
                     source_client_id=token.client_id,
                     source_user_id=getattr(token, "user_id", None),
+                    replaces_id=replaces_id,
                 )
                 dismissed = SuggestedUpdateService(session).list(
                     project_id,
@@ -590,20 +601,26 @@ def create_mcp_app() -> Starlette:
         `dismissed`, or `null` for all. Dismissed ones include the reason, if
         one was given, so check them before proposing something similar. Use to find pending reviewer-actionable
         items before calling `apply_suggested_update` / `dismiss_suggested_update`.
+
+        `conflict` means that the same lines changed since, so it can no longer be
+        applied. Show the user what the file says now and what was suggested, ask which
+        is right, then propose a new version that replaces it.
         """
         project_id = _current_project_id()
         status_filter = _suggested_update_status_filter(status)
         try:
             with get_sessionmaker()() as session:
-                rows = SuggestedUpdateService(session).list(
-                    project_id,
-                    status=status_filter,
-                )
+                service = SuggestedUpdateService(session)
+                rows = service.list(project_id, status=status_filter)
+                conflicts = service.conflicting_ids(project_id, rows)
         except SuggestedUpdateInvalidError as e:
             raise ToolError(str(e)) from e
         result = {
             "status": status_filter,
-            "suggested_updates": [_normalise_suggested_update(row) for row in rows],
+            "suggested_updates": [
+                {**_normalise_suggested_update(row), "conflict": row.id in conflicts}
+                for row in rows
+            ],
         }
         result["summary"] = _format_suggested_updates_summary(
             result["suggested_updates"],
@@ -1284,6 +1301,7 @@ def _format_suggested_updates_summary(
         lines.append(
             f"- {item['suggested_update_id']} status={item['status']} "
             f"file={item['target_file_id']}: {item['title']}"
+            + (" (conflict)" if item.get("conflict") else "")
             + (
                 f" (dismissed because: {reason})"
                 if (reason := item.get("dismissal_reason"))

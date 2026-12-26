@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { decision, decisionReason } from "../src/lib/changes.ts";
-import { groupByFile, neighbourId, suggestedText } from "../src/lib/suggestionGroups.ts";
+import { changedText, chatQuestion, groupByFile, neighbourId } from "../src/lib/suggestionGroups.ts";
 
 const item = (id, target_file_id, created_at) => ({ id, target_file_id, created_at });
 const files = [
@@ -41,7 +41,14 @@ test("a decision never borrows the suggestion's reason for a dismissal", () => {
 test("the suggested text has no diff marks or removed lines", () => {
   const patch =
     "--- a/x\n+++ b/x\n@@ -1,3 +1,4 @@\n # Plan\n-March\n+May\n+2027\n end\n@@ -9 +10 @@\n-a\n+b\n\\ No newline at end of file\n";
-  assert.equal(suggestedText(patch), "May\n2027\n\nb");
-  assert.equal(suggestedText("@@ -1 +0,0 @@\n-gone\n"), "");
-  assert.equal(suggestedText(null), "");
+  assert.equal(changedText(patch, "new"), "May\n2027\n\nb");
+  assert.equal(changedText("@@ -1 +0,0 @@\n-gone\n", "new"), "");
+  assert.equal(changedText(null, "new"), "");
+  assert.equal(changedText(patch, "old"), "March\n\na");
+});
+
+test("the chat question names the suggestion and asks for a new version only in a conflict", () => {
+  const conflict = chatQuestion("Fix the date", "plan.md", true);
+  assert.match(conflict, /"Fix the date" for plan\.md.*new version.*ask me first/);
+  assert.doesNotMatch(chatQuestion("Fix the date", "plan.md", false), /new version/);
 });

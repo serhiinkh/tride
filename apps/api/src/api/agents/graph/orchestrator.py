@@ -178,7 +178,10 @@ The user may ask for a new file, note or document:
 Changes suggested earlier, by chat, people or connected agents, are suggested updates:
 - For any question about suggested, proposed or pending changes, call list_suggested_updates. They are not in the documents, so do not search for them.
 - You cannot apply or dismiss one. If the user asks for that, list it, so its buttons are shown, and say in the notes that they decide with those.
-- To revise one, prepare the whole new version with propose_edit from the file's current text. The user can then dismiss the old one."""
+- To check or explain one, look it up by its title and search the project's documents for what supports or contradicts it. Say in the notes which statement each document makes.
+- To resolve or revise one, look it up by its title and read the file. An outdated one was written for older text, so compare it with the current text.
+- If the user or the documents make clear which text is right, call propose_edit from the file's current text and pass replaces_suggested_update_id. The old one then closes when the user applies the new one.
+- If it is not clear which text is right, prepare nothing. Say in the notes what the file says now, what the suggestion says, and that the user must choose."""
 
 
 class ResearchModelError(RuntimeError):
