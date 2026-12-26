@@ -51,10 +51,6 @@ export function ProjectSwitcher({ collapsed = false }: { collapsed?: boolean }) 
             )) : <DropdownMenuItem disabled>No projects yet</DropdownMenuItem>}
           <DropdownMenuItem onSelect={() => setCreateOpen(true)}>New project</DropdownMenuItem>
           <DropdownMenuItem onSelect={() => navigate('/projects')}>All projects</DropdownMenuItem>
-          {projectId && <>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={() => navigate(`/projects/${projectId}/settings/general`)}>Project settings</DropdownMenuItem>
-          </>}
           <DropdownMenuSeparator />
           <div className="mx-1 my-1 flex items-center gap-2 rounded-md bg-muted/50 px-2 py-2">
             <Avatar url={user?.avatar_url} name={user?.name || user?.email || "Account"} className="rounded-full" /><div className="min-w-0">

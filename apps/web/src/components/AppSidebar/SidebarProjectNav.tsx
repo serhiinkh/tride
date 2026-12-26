@@ -2,6 +2,7 @@ import {
   FilePen,
   FileText,
   LayoutDashboard,
+  Settings,
 } from "lucide-react";
 import { NavLink, useParams } from "react-router-dom";
 
@@ -13,6 +14,7 @@ const NAV = [
   { to: "files", label: "Context", Icon: FileText },
   { to: "suggestions", label: "Suggestions", Icon: FilePen },
   { to: "dashboard", label: "Dashboard", Icon: LayoutDashboard },
+  { to: "settings", label: "Settings", Icon: Settings },
 ] as const;
 
 /**
