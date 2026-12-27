@@ -106,6 +106,8 @@ def test_file_listing_shows_the_kind_and_topics_but_not_the_category():
         file_id: ("meeting_notes", ["Planning", "Marketing / sales", "CI/CD"])
     }
     service._labels = {}
+    service._notes = Mock()
+    service._notes.count_by_files.return_value = {}
     result = service.list(project_id)
     assert result[0].tags == ["Planning", "Marketing", "Sales", "CI/CD"]
     assert result[0].document_kind == "meeting_notes"

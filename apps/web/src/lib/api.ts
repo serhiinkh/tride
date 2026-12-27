@@ -132,6 +132,8 @@ export type ProjectFile = {
   tags?: string[];
   /** Such as "meeting_notes". Null or "unknown" when Tride could not tell. */
   document_kind?: string | null;
+  /** Optional for older API versions. */
+  note_count?: number;
   id: string;
   project_id: string;
   folder_id: string | null;

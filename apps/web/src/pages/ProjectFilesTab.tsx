@@ -19,7 +19,7 @@ import { MoveFileDialog } from "@/components/files/MoveFileDialog";
 import { NewFolderDialog } from "@/components/files/NewFolderDialog";
 import { RenameFileDialog } from "@/components/files/RenameFileDialog";
 import { RenameFolderDialog } from "@/components/files/RenameFolderDialog";
-import { FileSuggestionsLink } from "@/components/files/FileSuggestionsLink";
+import { FileBadges } from "@/components/files/FileBadges";
 import { googleDriveUrl } from "@/lib/fileEditing";
 import { FileNameLink } from "@/components/files/FileNameLink";
 import { FileTags } from "@/components/files/FileTags";
@@ -1040,7 +1040,7 @@ function ConnectedFileRow({
           Ignored
         </Badge>
       )}
-      <FileSuggestionsLink projectId={projectId} fileId={file.id} />
+      <FileBadges projectId={projectId} file={file} />
       <FileProcessingFeedback projectId={projectId} file={file} canRetry={canRetry}
         className="pl-12 @xl/file-row:pl-0" />
       <DropdownMenu>

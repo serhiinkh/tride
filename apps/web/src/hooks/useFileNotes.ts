@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api, type ApiError, type FileNote } from "@/lib/api";
 import { changesAllKey } from "@/lib/changesKey";
+import { invalidateFileLists } from "@/lib/filesKey";
 
 export const fileNotesAllKey = (projectId: string) =>
   ["projects", projectId, "file-notes"] as const;
@@ -19,6 +20,7 @@ export function useRemoveFileNote(projectId: string, fileId: string) {
     mutationFn: ({ noteId, reason }) => api.fileNotes.remove(projectId, fileId, noteId, reason),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: fileNotesAllKey(projectId) });
+      invalidateFileLists(qc, projectId);
       qc.invalidateQueries({ queryKey: changesAllKey(projectId) });
     },
   });

@@ -382,6 +382,7 @@ class FileOut(BaseModel):
     attachments: list[AttachmentOut]
     tags: list[str] = Field(default_factory=list)
     document_kind: str | None = None
+    note_count: int = 0
 
 
 class FileAttributesUpdate(BaseModel):

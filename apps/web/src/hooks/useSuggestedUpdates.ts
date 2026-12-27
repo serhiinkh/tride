@@ -10,6 +10,7 @@ import {
   type SuggestedUpdateStatus,
 } from "@/lib/api";
 import { changesAllKey } from "@/lib/changesKey";
+import { invalidateFileLists } from "@/lib/filesKey";
 
 const suggestedUpdatesKey = (
   projectId: string,
@@ -89,7 +90,7 @@ export function useApplySuggestedUpdate(projectId: string) {
       api.suggestedUpdates.apply(projectId, suggestedUpdateId, overwriteSha256),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: suggestedUpdatesAllKey(projectId) });
-      qc.invalidateQueries({ queryKey: filesAllKey(projectId) });
+      invalidateFileLists(qc, projectId);
       qc.invalidateQueries({ queryKey: fileNotesAllKey(projectId) });
       qc.invalidateQueries({ queryKey: changesAllKey(projectId) });
     },

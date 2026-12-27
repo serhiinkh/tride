@@ -8,6 +8,7 @@ import pytest
 
 import api.services.file_note_service as file_note_service
 import engine.services.ingestion_service as ingestion_service
+from api.routers.projects.file_out import file_out
 from api.services import (
     FileNoteNotFoundError,
     FileNoteService,
@@ -365,3 +366,14 @@ def test_only_the_newest_notes_are_attached() -> None:
     found = _with_notes([_hit(a, 1)], notes)
 
     assert [hit.chunk_id for hit in found[1:]] == [note.id for note in notes[:2:-1]]
+
+
+def test_files_carry_their_number_of_notes(env, queue):  # noqa: F811
+    noted, plain = _pdf(env), _pdf(env, "other.pdf")
+    _apply(env, _suggest(env, noted))
+    _apply(env, _suggest(env, noted))
+
+    counts = {file.id: file.note_count for file in env.files.list(env.project)}
+
+    assert counts == {noted.id: 2, plain.id: 0}
+    assert file_out(env.files.get(env.project, noted.id)).note_count == 2
