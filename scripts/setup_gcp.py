@@ -6,6 +6,7 @@ change before it is saved, and never deletes the database, the files or the gene
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import subprocess
@@ -89,6 +90,29 @@ OPENAI_DEFAULTS = {
     "cloud_openai_llm_auth_mode": "static",
     "cloud_openai_embed_auth_mode": "static",
 }
+
+# What each image contains, from its Dockerfile. A change here means a new version.
+IMAGE_SOURCES = {
+    "api": (
+        "pyproject.toml",
+        "uv.lock",
+        "python-packages/engine",
+        "apps/worker/pyproject.toml",
+        "apps/api",
+    ),
+    "web": (
+        "pnpm-workspace.yaml",
+        "pnpm-lock.yaml",
+        "package.json",
+        "turbo.json",
+        "packages",
+        "apps/web",
+    ),
+    "parse": ("python-packages/engine/src", "scripts/warm_parse_models.py", "apps/parse"),
+}
+NOT_SOURCE = {"node_modules", "dist", "tests", "__pycache__", ".turbo", ".DS_Store"}
+BUILD_MINUTES = {"api": "5 to 10", "web": "2 to 5", "parse": "10 to 15"}
+SERVICE_IMAGES = {"api": "api", "agents": "api", "worker": "api", "parse": "parse", "web": "web"}
 
 # Replaced when a domain or a secret changes. The new one is created first and no data is lost.
 REPLACEABLE_TYPES = {
@@ -601,8 +625,8 @@ def ask_people(answers: dict) -> None:
         print("Use emails, domain:NAME or group:EMAIL.")
     answers["iap_allowed_members"] = members
     explain(
-        "The admin registers first and can invite new people. Only this email can become the "
-        "first admin."
+        "The admin signs in first, creates projects and can invite new people. Only this email "
+        "can become the first admin."
     )
     answers["bootstrap_admin_email"] = ask_valid(
         "Admin email",
@@ -853,7 +877,41 @@ def ensure_state_bucket(project_id: str, region: str) -> None:
     run(["gcloud", "storage", "buckets", "update", bucket, "--versioning"], check=True)
 
 
-def build_command(app: str, project_id: str, region: str) -> list[str]:
+def source_tag(app: str) -> str:
+    """The same source code always gives the same tag, so finished images are found again."""
+    digest = hashlib.sha256()
+    for source in IMAGE_SOURCES[app]:
+        path = ROOT / source
+        for file in [path] if path.is_file() else sorted(path.rglob("*")):
+            name = file.relative_to(ROOT)
+            if not file.is_file() or NOT_SOURCE & set(name.parts) or file.suffix == ".tsbuildinfo":
+                continue
+            digest.update(f"{name}\0".encode())
+            digest.update(hashlib.sha256(file.read_bytes()).digest())
+    return f"src-{digest.hexdigest()[:16]}"
+
+
+def image_name(app: str, tag: str, project_id: str, region: str) -> str:
+    return f"{region}-docker.pkg.dev/{project_id}/tride/{app}:{tag}"
+
+
+def deployed_images(kind: str, field: str, project_id: str, region: str) -> dict[str, str]:
+    """The image of every Cloud Run service or job that exists."""
+    command = ["gcloud", "run", kind, "list", f"--format=value(metadata.name,{field})"]
+    listed = capture([*command, "--region", region, "--project", project_id])
+    if listed is None:
+        raise SystemExit("Cannot read which version is running. Nothing was changed.")
+    return dict(line.split("\t", 1) for line in listed.splitlines() if "\t" in line)
+
+
+def code_version() -> str:
+    """The branch and commit of this folder, for people."""
+    branch = capture(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=ROOT)
+    commit = capture(["git", "describe", "--always", "--dirty=, with local changes"], cwd=ROOT)
+    return f"{branch}, {commit}" if branch and commit else "unknown version"
+
+
+def build_command(app: str, tag: str, project_id: str, region: str) -> list[str]:
     """The build, its uploaded source code and the image all stay in the region."""
     return [
         "gcloud",
@@ -862,7 +920,7 @@ def build_command(app: str, project_id: str, region: str) -> list[str]:
         f"--config=apps/{app}/cloudbuild.yaml",
         f"--region={region}",
         "--default-buckets-behavior=regional-user-owned-bucket",
-        f"--substitutions=_REGION={region}",
+        f"--substitutions=_REGION={region},_TAG={tag}",
         "--project",
         project_id,
         ".",
@@ -884,18 +942,47 @@ def run_deploy(project_id: str, region: str, answers: dict, *, is_running: bool)
 
 def plan_and_apply(project_id: str, region: str, answers: dict, *, is_running: bool) -> bool:
     with console.status("Checking what would be created. This takes a minute."):
-        plan = make_plan()
+        tags = {app: source_tag(app) for app in IMAGE_SOURCES}
+        # Only new services take their image from here. Existing ones are updated below, after
+        # the database.
+        images = [
+            f"-var=image_tag={tags['api']}",
+            f"-var=web_image_tag={tags['web']}",
+            f"-var=parse_image_tag={tags['parse']}",
+        ]
+        plan = make_plan(images)
+        wanted = {app: image_name(app, tag, project_id, region) for app, tag in tags.items()}
+        services, jobs = {}, {}
+        if is_running:
+            image = "containers[0].image"
+            services = deployed_images(
+                "services", f"spec.template.spec.{image}", project_id, region
+            )
+            jobs = deployed_images(
+                "jobs", f"spec.template.spec.template.spec.{image}", project_id, region
+            )
+        outdated = [
+            name
+            for name, app in SERVICE_IMAGES.items()
+            if name in services and services[name] != wanted[app]
+        ]
     if plan is None:
         return False
     show_plan(plan)
+    if outdated:
+        console.print(f"\nNew version for: [bold]{', '.join(outdated)}[/]")
+        note(f"It installs the code of this folder: {code_version()}.")
     if blocked_by_data(plan):
         return False
-    price = estimate(answers)
-    console.print(f"\nGoogle Cloud infrastructure: [bold]{price}[/]")
-    note(
-        "An estimate from US list prices. Google bills it to your project, together with model use. "
-        "You can stop the database with `make pause` or remove everything at any time."
-    )
+    # An update costs the same as before, unless it changes the database.
+    database = "google_sql_database_instance"
+    if not is_running or any(database in address for address in plan["update"]):
+        price = estimate(answers)
+        console.print(f"\nGoogle Cloud infrastructure: [bold]{price}[/]")
+        note(
+            "An estimate from US list prices. Google bills it to your project, together with model use. "
+            "You can stop the database with `make pause` or remove everything at any time."
+        )
     if plan["delete"]:
         warn(f"\n{len(plan['delete'])} existing resources would be deleted or replaced:")
         for address in plan["delete"]:
@@ -918,30 +1005,48 @@ def plan_and_apply(project_id: str, region: str, answers: dict, *, is_running: b
         return False
     approved = set(plan["delete"])
     steps: list[Step] = [
-        ApplyStep("Create the image registry", approved, ["-target=module.artifact_registry"])
+        ApplyStep(
+            "Check the image registry" if is_running else "Create the image registry",
+            approved,
+            ["-target=module.artifact_registry", *images],
+        )
     ]
-    for app, minutes in (("api", "5 to 10"), ("web", "2 to 5"), ("parse", "10 to 15")):
-        if image_exists(app, project_id, region):
-            note(f"The {app} image already exists, so it is not built again.")
+    for app, image in wanted.items():
+        if image_exists(image, project_id):
+            note(f"The {app} image is up to date, so it is not built again.")
             continue
-        label = f"Build the {app} image ({minutes} minutes)"
-        steps.append(Step(label, build_command(app, project_id, region), cwd=ROOT))
-    steps += [
-        ApplyStep("Create everything else (15 to 20 minutes)", approved),
-        Step(
-            "Prepare the database",
-            ["gcloud", "run", "jobs", "execute", "migrate"]
-            + ["--region", region, "--wait", "--project", project_id],
-        ),
-    ]
-    note(
-        f"\nThe first time takes 30 to 60 minutes. Keep this window open. Full log: {LOG_FILE.relative_to(ROOT)}"
+        label = f"Build the {app} image ({BUILD_MINUTES[app]} minutes)"
+        steps.append(Step(label, build_command(app, tags[app], project_id, region), cwd=ROOT))
+    place = ["--region", region, "--project", project_id]
+    steps.append(
+        ApplyStep(
+            "Apply the changes" if is_running else "Create everything else (15 to 20 minutes)",
+            approved,
+            images,
+        )
     )
+    # The database first, because new code can need new tables.
+    if "migrate" in jobs and jobs["migrate"] != wanted["api"]:
+        command = ["gcloud", "run", "jobs", "update", "migrate", f"--image={wanted['api']}"]
+        steps.append(Step("Prepare the database update", [*command, *place]))
+    command = ["gcloud", "run", "jobs", "execute", "migrate", "--wait"]
+    steps.append(Step("Update the database", [*command, *place]))
+    for name in outdated:
+        command = ["gcloud", "run", "services", "update", name]
+        image = f"--image={wanted[SERVICE_IMAGES[name]]}"
+        steps.append(Step(f"Switch {name} to the new version", [*command, image, *place]))
+    how_long = "" if is_running else "The first time takes 30 to 60 minutes. "
+    note(f"\n{how_long}Keep this window open. Full log: {LOG_FILE.relative_to(ROOT)}")
     for number, step in enumerate(steps, 1):
         step.label = f"{number} of {len(steps)}  {step.label}"
         if not step.run():
             return False
-    print_address(bool(answers.get("app_domain")))
+    certificate = "google_compute_managed_ssl_certificate"
+    print_address(
+        bool(answers.get("app_domain")),
+        new_certificate=bool(plan["create"][certificate])
+        or any(certificate in address for address in plan["update"]),
+    )
     return True
 
 
@@ -1027,27 +1132,28 @@ def show_plan(plan: dict) -> None:
     console.print(table)
 
 
-def image_exists(app: str, project_id: str, region: str) -> bool:
-    image = f"{region}-docker.pkg.dev/{project_id}/tride/{app}:latest"
+def image_exists(image: str, project_id: str) -> bool:
     command = ["gcloud", "artifacts", "docker", "images", "describe", image]
     return capture([*command, "--project", project_id]) is not None
 
 
-def print_address(own_domain: bool) -> None:
+def print_address(own_domain: bool, *, new_certificate: bool) -> None:
     url = capture(["terraform", "output", "-raw", "app_url"], cwd=ENV_DIR)
     if url:
         print(f"\nAddress: {url}")
         print(f"For agents: {url}/mcp")
     address = capture(["terraform", "output", "-raw", "lb_ip"], cwd=ENV_DIR)
+    if not new_certificate:
+        return
     if own_domain and address:
         print(f"Add a DNS record of type A for your domain with the value {address}.")
     print("The certificate can take up to an hour. Until then the browser shows an error.")
 
 
 def print_post_deploy(admin_email: str) -> None:
-    print(f"\nOpen the address and register as {admin_email or 'the first person'}.")
-    print("That account becomes the admin.")
-    print("New code later: make deploy. Stop the database to save money: make pause.")
+    print(f"\nOpen the address and sign in with Google as {admin_email or 'the first person'}.")
+    print("That account becomes the admin. No separate password is needed.")
+    print("New code later: run make gcp again. Stop the database to save money: make pause.")
 
 
 def print_summary(answers: dict) -> None:

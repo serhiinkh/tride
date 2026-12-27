@@ -35,7 +35,7 @@ from engine.config import Settings, get_settings
 
 _HTTP_TIMEOUT = 10.0
 _DISCOVERY_TTL_SECONDS = 3600
-_CLOCK_SKEW_SECONDS = 60
+CLOCK_SKEW_SECONDS = 60
 _GUID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 
 
@@ -104,10 +104,11 @@ def enabled_providers(settings: Settings | None = None) -> list[OIDCProvider]:
 
 
 def password_sign_in_enabled(settings: Settings | None = None) -> bool:
-    """Passwords and activation links are off while any provider is configured
-    (decision D-041). Removing the `OIDC_*` values turns them back on, which is
-    also the recovery path if the provider becomes unusable."""
-    return not enabled_providers(settings)
+    """Passwords and activation links are off while a provider or IAP identifies people
+    (decisions D-041 and D-089). Removing the `OIDC_*` and `IAP_PROJECT_NUMBER` values turns
+    them back on, which is also the recovery path if sign-in becomes unusable."""
+    s = settings or get_settings()
+    return not enabled_providers(s) and not s.iap_project_number.strip()
 
 
 def get_provider(provider_id: str) -> OIDCProvider | None:
@@ -171,13 +172,13 @@ def exchange_code(provider: OIDCProvider, *, code: str, verifier: str) -> str:
 
 def verify_id_token(provider: OIDCProvider, id_token: str, *, nonce: str) -> VerifiedIdentity:
     try:
-        key = _jwks_client(_discovery(provider)["jwks_uri"]).get_signing_key_from_jwt(id_token)
+        key = jwks_client(_discovery(provider)["jwks_uri"]).get_signing_key_from_jwt(id_token)
         claims = jwt.decode(
             id_token,
             key.key,
             algorithms=["RS256"],
             audience=provider.client_id,
-            leeway=_CLOCK_SKEW_SECONDS,
+            leeway=CLOCK_SKEW_SECONDS,
             options={"require": ["iss", "sub", "aud", "exp", "iat"], "verify_iss": False},
         )
     except jwt.PyJWTError as e:
@@ -255,7 +256,7 @@ def _discovery(provider: OIDCProvider) -> dict[str, Any]:
     return doc
 
 
-def _jwks_client(jwks_uri: str) -> jwt.PyJWKClient:
+def jwks_client(jwks_uri: str) -> jwt.PyJWKClient:
     with _cache_lock:
         client = _jwks_clients.get(jwks_uri)
         if client is None:

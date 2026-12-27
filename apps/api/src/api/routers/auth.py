@@ -22,7 +22,7 @@ from api.auth.cookie import (
     current_user,
     set_session_cookie,
 )
-from api.auth.oidc import enabled_providers
+from api.auth.oidc import enabled_providers, password_sign_in_enabled
 from api.dependencies import get_auth_service
 from api.schemas import (
     ActivateRequest,
@@ -158,14 +158,14 @@ def update_profile(
 
 def _require_password_sign_in() -> None:
     """Password sign-in, password registration and activation links are off
-    while a provider is configured (decision D-041)."""
-    providers = enabled_providers()
-    if providers:
-        names = " or ".join(p.label for p in providers)
-        raise HTTPException(
-            status.HTTP_403_FORBIDDEN,
-            f"Password sign-in is turned off. Continue with {names} instead.",
-        )
+    while a provider or IAP identifies people (decisions D-041 and D-089)."""
+    if password_sign_in_enabled():
+        return
+    names = " or ".join(p.label for p in enabled_providers()) or "Google"
+    raise HTTPException(
+        status.HTTP_403_FORBIDDEN,
+        f"Password sign-in is turned off. Continue with {names} instead.",
+    )
 
 
 def _to_out(dto: UserDTO) -> UserOut:

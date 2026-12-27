@@ -1,17 +1,24 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery } from "@tanstack/react-query";
-import { forwardRef } from "react";
+import { forwardRef, useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { Navigate, useLocation, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { z } from "zod";
 
+import { AuthLoadingScreen } from "@/components/RequireAuth";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useLogin, useSignInProviders } from "@/hooks/useAuth";
 import { api, ApiError } from "@/lib/api";
+import {
+  automaticProvider,
+  lastSignInAttempt,
+  LEAVE_IAP_URL,
+  rememberSignInAttempt,
+} from "@/lib/automaticSignIn";
 
 const schema = z.object({
   email: z.string().email("invalid email"),
@@ -61,6 +68,24 @@ export function LoginPage() {
   const providerOnly = providerList.length > 0;
   const passwordSignIn = providers.isError || (providers.isSuccess && !providerOnly);
 
+  const signedOut = searchParams.has("signed_out");
+  const [lastAttempt] = useState(lastSignInAttempt);
+  const [openedAt] = useState(() => Date.now());
+  const automatic = automaticProvider(providerList, {
+    error: errorCode,
+    signedOut,
+    lastAttempt,
+    now: openedAt,
+  });
+  const automaticUrl = automatic && `${automatic.start_url}?next=${encodeURIComponent(next)}`;
+  useEffect(() => {
+    if (!automaticUrl) return;
+    rememberSignInAttempt();
+    window.location.replace(automaticUrl);
+  }, [automaticUrl]);
+
+  if (providers.isLoading || automaticUrl) return <AuthLoadingScreen />;
+
   if (status.data?.bootstrap && !providerOnly && !providers.isLoading) {
     return <Navigate to="/register" replace state={location.state} />;
   }
@@ -89,7 +114,7 @@ export function LoginPage() {
       <div className="mb-6 space-y-1">
         <h1 className="text-lg font-semibold tracking-tight">Sign in</h1>
         <p className="text-xs text-muted-foreground">
-          Continue to your projects.
+          {signedOut ? "You are signed out of Tride." : "Continue to your projects."}
         </p>
       </div>
 
@@ -113,6 +138,11 @@ export function LoginPage() {
               </a>
             </Button>
           ))}
+          {providerList.some((provider) => provider.id === "iap") && (
+            <Button asChild variant="ghost" className="w-full">
+              <a href={LEAVE_IAP_URL}>Use another Google account</a>
+            </Button>
+          )}
         </div>
       )}
 

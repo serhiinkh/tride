@@ -2,6 +2,7 @@ import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tansta
 import { useLocation, useNavigate } from "react-router-dom";
 
 import { api, ApiError, type User } from "@/lib/api";
+import { forgetSignInAttempt, LEAVE_IAP_URL } from "@/lib/automaticSignIn";
 
 const ME_KEY = ["auth", "me"] as const;
 
@@ -98,11 +99,20 @@ export function useActivate() {
 export function useLogout() {
   const qc = useQueryClient();
   const navigate = useNavigate();
+  const providers = useSignInProviders();
+  const behindIap = !!providers.data?.some((provider) => provider.id === "iap");
   return useMutation<void, ApiError, void>({
     mutationFn: api.auth.logout,
     onSuccess: () => {
+      if (behindIap) {
+        // Without this, one click would sign the same person in again. The page reloads,
+        // which also drops everything cached.
+        forgetSignInAttempt();
+        window.location.replace(LEAVE_IAP_URL);
+        return;
+      }
       qc.clear();
-      navigate("/login", { replace: true });
+      navigate("/login?signed_out=1", { replace: true });
     },
   });
 }

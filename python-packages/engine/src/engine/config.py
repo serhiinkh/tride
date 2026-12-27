@@ -177,6 +177,10 @@ class Settings(BaseSettings):
     pubsub_topic: str = "tride-jobs"
     gcp_project_id: str = ""
 
+    # Number of the Google Cloud project whose Identity-Aware Proxy (IAP) stands in front of
+    # the app. When set, people sign in with the account that IAP checked, without a password.
+    iap_project_number: str = ""
+
     # Sign-in with an identity provider (OpenID Connect). A provider is enabled
     # when its client ID and secret are set. Only emails that already have an
     # account or a pending invitation can sign in. Use OAuth clients separate

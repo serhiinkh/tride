@@ -652,6 +652,8 @@ resource "google_cloud_run_v2_job" "migrate" {
 
   lifecycle {
     ignore_changes = [
+      client,
+      client_version,
       template[0].template[0].containers[0].image,
     ]
   }
@@ -685,6 +687,8 @@ module "api" {
 
   env = merge(local.shared_env, {
     DATABASE_USER = trimsuffix(module.iam.api_sa_email, ".gserviceaccount.com")
+    # People sign in with the account that IAP checked. Only this service is behind IAP.
+    IAP_PROJECT_NUMBER = data.google_project.this.number
   })
   secret_env = local.api_secret_env
 
