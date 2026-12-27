@@ -20,6 +20,8 @@ CLIENT_ID = "123-abc.apps.googleusercontent.com"
 SECRET = 'se"cret${x}\\'
 ENTER = "\r"
 CLEAR = "\x15"  # Ctrl+U
+DOWN = "\x1b[B"
+SPACE = " "
 # These questions take one key, without Enter.
 YES_NO = {"y", "n"}
 CREATE_DATABASE = {
@@ -32,13 +34,11 @@ FIRST_RUN = [
     "1",  # the only project
     "",  # Belgium
     "",  # Team
-    "",  # protect the data
-    "",  # free address
+    "",  # protect the data, free address, no Drive
     CLIENT_ID,
     SECRET,
     "",  # me
     "",  # me as the admin
-    "",  # no Drive
     "",  # Gemini
     "",  # show the plan
 ]
@@ -52,7 +52,7 @@ with (home / "calls").open("a") as calls:
     calls.write(name + " " + line + "\\n")
 for part, code, output in json.loads((home / "rules.json").read_text()):
     if part in name + " " + line:
-        print(output)
+        print(output, file=sys.stderr if code else sys.stdout)
         sys.exit(code)
 """
 
@@ -78,6 +78,7 @@ class Cloud:
             ("projects list", 0, json.dumps([{"projectId": "my-project", "name": "Mine"}])),
             ("billing projects describe", 0, "True"),
             ("config get-value account", 0, "me@example.com"),
+            ("storage ls", 1, "ERROR: gs://my-project-terraform-state not found: 404."),
             ("buckets describe", 1, ""),
             ("images describe", 1, ""),
             ("terraform show", 0, json.dumps({"resource_changes": [CREATE_DATABASE]})),
@@ -137,16 +138,18 @@ def test_first_run_plans_asks_and_then_creates(cloud: Cloud, capsys) -> None:
     assert cloud.run([*FIRST_RUN, "y"]) == 0
 
     order = [
-        "terraform plan",
         "-target=module.artifact_registry",
         "apps/api/cloudbuild.yaml",
         "apps/web/cloudbuild.yaml",
         "apps/parse/cloudbuild.yaml",
-        "terraform apply -input=false -auto-approve",
+        "terraform apply -input=false",
         "run jobs execute migrate",
     ]
     positions = [max(i for i, call in enumerate(cloud.calls) if part in call) for part in order]
     assert positions == sorted(positions)
+    first_plan = next(i for i, call in enumerate(cloud.calls) if "terraform plan" in call)
+    first_apply = next(i for i, call in enumerate(cloud.calls) if "terraform apply" in call)
+    assert first_plan < first_apply
     builds = [call for call in cloud.calls if "builds submit" in call]
     assert len(builds) == 3
     for build in builds:
@@ -184,7 +187,7 @@ def test_running_again_keeps_settings_that_are_not_asked(cloud: Cloud) -> None:
         file.write('cloud_gemini_llm_location = "eu"\n')
 
     # Change the settings, and press Enter for every question.
-    cloud.run(["2", *[""] * 12, "n"])
+    cloud.run(["2", *[""] * 8, "n"])
 
     assert cloud.settings["jwt_secret"] == "keep-me"
     assert cloud.settings["database_tier"] == "db-custom-8-32768"
@@ -199,12 +202,115 @@ def test_continue_skips_the_questions_and_finished_images(cloud: Cloud) -> None:
     assert cloud.called("run jobs execute migrate")
 
 
-def test_deleting_needs_more_than_a_yes(cloud: Cloud, capsys) -> None:
+def test_deleting_data_is_never_possible(cloud: Cloud, capsys) -> None:
     replaced = {**CREATE_DATABASE, "change": {"actions": ["delete", "create"]}}
     rule = ("terraform show", 0, json.dumps({"resource_changes": [replaced]}))
-    assert cloud.run([*FIRST_RUN, "yes"], rule) == 1
+    # It stops without asking.
+    assert cloud.run(FIRST_RUN, rule) == 1
     assert not cloud.called("terraform apply")
     assert replaced["address"] in capsys.readouterr().out
+
+
+SERVICE = {
+    "mode": "managed",
+    "type": "google_cloud_run_v2_service",
+    "address": "module.web.google_cloud_run_v2_service.this",
+    "change": {"actions": ["delete", "create"]},
+}
+
+
+def test_deleting_anything_else_needs_more_than_a_yes(cloud: Cloud) -> None:
+    rule = ("terraform show", 0, json.dumps({"resource_changes": [SERVICE]}))
+    assert cloud.run([*FIRST_RUN, "yes"], rule) == 1
+    assert not cloud.called("terraform apply")
+    assert cloud.run(["", "", "delete"], rule) == 0
+
+
+def test_a_later_plan_cannot_delete_more_than_approved(cloud: Cloud, capsys) -> None:
+    cloud.run([*FIRST_RUN, "n"])
+    script = cloud.script
+    plan = {"create": {}, "update": [], "delete": [SERVICE["address"]], "data": []}
+    cloud.monkeypatch.setattr(script, "make_plan", lambda options=None: plan)
+    cloud.monkeypatch.setattr(script.Step, "run", lambda self: True)
+    assert script.ApplyStep("Apply", set()).run() is False
+    assert SERVICE["address"] in capsys.readouterr().out
+    assert script.ApplyStep("Apply", {SERVICE["address"]}).run() is True
+
+
+def running(settings: str) -> list[tuple[str, int, str]]:
+    folder = "gs://my-project-terraform-state/dev/"
+    return [
+        ("storage ls", 0, f"{folder}default.tfstate\n{folder}settings.tfvars"),
+        ("storage cat", 0, settings),
+    ]
+
+
+RUNNING = f"""
+project_id = "my-project"
+region = "europe-west4"
+database_tier = "db-custom-8-32768"
+database_high_availability = false
+deletion_protection = true
+app_domain = "tride.example.com"
+iap_oauth_client_id = "{CLIENT_ID}"
+iap_oauth_client_secret = "old"
+iap_allowed_members = ["user:me@example.com", "user:anna@example.com"]
+bootstrap_admin_email = "me@example.com"
+google_drive_client_id = "drive-id"
+google_drive_client_secret = "drive-secret"
+connector_token_secret = "keep-me"
+"""
+
+
+def test_new_computer_starts_from_the_running_setup(cloud: Cloud, capsys) -> None:
+    # Only Enter: nothing about the running setup may change, and the region is not asked.
+    assert cloud.run(["1", *[""] * 11, "y"], *running(RUNNING)) == 0
+    assert "No settings changed." in capsys.readouterr().out
+    before = cloud.script.parse_tfvars(RUNNING)
+    assert {key: cloud.settings[key] for key in before} == before
+    assert cloud.called("dev/settings.tfvars")
+
+
+def test_turning_off_parts_in_use_needs_a_second_answer(cloud: Cloud, capsys) -> None:
+    drive_off = f"{DOWN}{DOWN}{SPACE}"
+    typed = ["1", "", drive_off, *[""] * 10, "n"]
+    cloud.run(typed, *running(RUNNING))
+    assert cloud.settings["google_drive_client_id"] == "drive-id"
+    assert "stop syncing" in " ".join(capsys.readouterr().out.split())
+
+
+def test_changes_are_listed_without_secrets_and_can_be_refused(cloud: Cloud, capsys) -> None:
+    drive_off = f"{DOWN}{DOWN}{SPACE}"
+    typed = ["1", "", drive_off, "y", "", "", "", "", "", "", "n"]
+    with pytest.raises(FileNotFoundError):  # No settings were written.
+        cloud.run(typed, *running(RUNNING))
+    output = capsys.readouterr().out
+    assert "google_drive_client_id" in output
+    assert "drive-secret" not in output
+    assert "Nothing was changed" in output
+
+
+def test_running_setup_wins_over_old_settings_on_this_computer(cloud: Cloud) -> None:
+    cloud.run([*FIRST_RUN, "n"])
+    cloud.run(["", "", "", "n"], *running(RUNNING))
+    assert cloud.settings["region"] == "europe-west4"
+    assert "user:anna@example.com" in cloud.settings["iap_allowed_members"]
+
+
+def test_unclear_answer_is_not_taken_as_a_new_setup(cloud: Cloud) -> None:
+    with pytest.raises(SystemExit, match="Cannot check"):
+        cloud.run(["1"], ("storage ls", 1, "403 permission denied"))
+    assert not cloud.tfvars.exists()
+
+
+def test_another_project_keeps_the_settings_of_the_first(cloud: Cloud) -> None:
+    cloud.run([*FIRST_RUN, "n"])
+    projects = json.dumps([{"projectId": "second-project", "name": "Second"}])
+    cloud.run(["3", *FIRST_RUN, "n"], ("projects list", 0, projects))
+    assert cloud.settings["project_id"] == "second-project"
+    kept = cloud.script.parse_tfvars((cloud.env_dir / "my-project.tfvars").read_text())
+    assert kept["project_id"] == "my-project"
+    assert kept["iap_oauth_client_secret"] == SECRET
 
 
 def test_every_size_shows_its_price_and_differences(cloud: Cloud, capsys) -> None:

@@ -1,6 +1,7 @@
 """Guided Google Cloud setup: asks, writes the Terraform settings, shows the plan, applies it.
 
-Run it again at any time. Saved answers are the defaults, and finished steps are kept.
+Run it again at any time. It starts from the settings of the running setup, shows every
+change before it is saved, and never deletes the database, the files or the generated keys.
 """
 
 from __future__ import annotations
@@ -84,6 +85,15 @@ OPENAI_DEFAULTS = {
     "cloud_openai_embed_auth_mode": "static",
 }
 
+# Losing one of these loses data or the access to it, so this script never deletes them.
+KEPT_TYPES = {
+    "google_sql_database_instance",
+    "google_sql_database",
+    "google_storage_bucket",
+    "random_password",
+}
+SECRET_SETTINGS = re.compile(r"secret|api_key")
+
 REQUIRED = (
     "project_id",
     "region",
@@ -105,20 +115,55 @@ def main() -> int:
         )
     )
 
-    answers = load_existing()
     with console.status("Checking the tools and your login"):
         missing = missing_logins()
     log_in(missing)
-    if all(answers.get(key) for key in REQUIRED):
-        print(f"\nSaved settings: {answers['project_id']} in {answers['region']}")
-        if choose("What now?", ["Continue with the saved settings", "Change the settings"], 0) == 1:
-            ask_everything(answers)
-        else:
-            ensure_project(answers["project_id"])
-    else:
-        ask_everything(answers)
 
-    write_backend(answers["project_id"])
+    saved, unfinished = load_saved(), load_unfinished()
+    choice = "ask"
+    if is_complete(saved):
+        console.print(f"\nSaved settings: [bold]{saved['project_id']}[/] in {saved['region']}")
+        options = {
+            "continue": "Continue with these settings",
+            "change": "Change these settings",
+            "other": "Set up another project",
+        }
+        choice = list(options)[choose("What now?", list(options.values()), 0)]
+    if choice == "other":
+        if unfinished.get("project_id") == saved["project_id"]:
+            unfinished = {}
+        saved = {}
+    if choice in ("continue", "change"):
+        project_id = str(saved["project_id"])
+        ensure_project(project_id)
+        if choice == "continue" or unfinished.get("project_id") != project_id:
+            unfinished = {}
+    else:
+        title(1, "Project")
+        project_id = ask_project(str(unfinished.get("project_id", "")))
+        # Sign-in clients and people belong to one project.
+        if unfinished.get("project_id") != project_id:
+            unfinished = {}
+    answers = {**saved, **unfinished, "project_id": project_id}
+
+    running = find_running(project_id)
+    before = saved
+    if running is not None:
+        answers, before = start_from_running(answers, saved, running)
+    if choice != "continue":
+        ask_everything(answers, before, is_running=running is not None)
+    if before:
+        changes = changed_settings(before, answers)
+        if changes:
+            show_changes(before, answers, changes)
+            if not yes_no("Save these changes?", default=True):
+                CACHE_FILE.unlink(missing_ok=True)
+                print("Stopped. Nothing was changed.")
+                return 0
+        else:
+            note("\nNo settings changed.")
+
+    write_backend(project_id)
     write_tfvars(answers)
     CACHE_FILE.unlink(missing_ok=True)
     print_summary(answers)
@@ -127,37 +172,128 @@ def main() -> int:
         print("Stopped. Run `make gcp` to continue.")
         return 0
 
-    ensure_bootstrap_apis(answers["project_id"])
-    ensure_state_bucket(answers["project_id"], answers["region"])
-    if not run_deploy(answers["project_id"], answers["region"], answers):
+    ensure_bootstrap_apis(project_id)
+    ensure_state_bucket(project_id, str(answers["region"]))
+    if not run_deploy(project_id, str(answers["region"]), answers, is_running=running is not None):
         print("\nNot finished. Run `make gcp` to continue. Finished steps are kept.")
         return 1
     print_post_deploy(str(answers.get("bootstrap_admin_email", "")))
     return 0
 
 
+# --- A setup that already runs ---
+
+
+def find_running(project_id: str) -> dict | None:
+    """The settings of a setup in this project, or None if there is none yet.
+
+    An unclear answer stops the script: a running setup must never look like a new one.
+    """
+    folder = f"{state_bucket(project_id)}/dev/"
+    with console.status("Looking for an existing setup"):
+        listed = subprocess.run(
+            ["gcloud", "storage", "ls", folder],
+            check=False,
+            capture_output=True,
+            text=True,
+            stdin=subprocess.DEVNULL,
+        )
+        if listed.returncode != 0:
+            if re.search(r"404|not found|matched no objects", listed.stderr, re.I):
+                return None
+            warn(listed.stderr)
+            raise SystemExit("Cannot check if Tride already runs in this project. Nothing changed.")
+        if f"{folder}default.tfstate" not in listed.stdout:
+            return None
+        if f"{folder}settings.tfvars" not in listed.stdout:
+            settings = {}
+        else:
+            text = capture(["gcloud", "storage", "cat", f"{folder}settings.tfvars"])
+            if text is None:
+                raise SystemExit("Cannot read the settings of the running setup. Nothing changed.")
+            settings = parse_tfvars(text)
+        if not settings.get("region"):
+            place = capture(
+                ["gcloud", "storage", "buckets", "describe", state_bucket(project_id)]
+                + ["--format=value(location)"]
+            )
+            if not place:
+                raise SystemExit("Cannot find the region of the running setup. Nothing changed.")
+            settings["region"] = place.lower()
+    return settings
+
+
+def start_from_running(answers: dict, saved: dict, running: dict) -> tuple[dict, dict]:
+    """The answers to start with, and the settings to compare them with."""
+    project_id = answers["project_id"]
+    console.print(f"\n[bold]Tride already runs in {project_id}.[/]")
+    if not is_complete(running):
+        warn("It has no saved copy of its settings. Check every answer before you apply it.")
+        return {**answers, **running}, {**saved, **running}
+    differences = changed_settings(running, saved) if is_complete(saved) else []
+    if differences:
+        print("The settings on this computer are different:")
+        show_changes(running, saved, differences)
+        if choose("Which settings?", ["The running setup", "This computer"], 0) == 1:
+            return {**answers, "region": running["region"]}, running
+    else:
+        note("Its settings are loaded.")
+    return {**answers, **running} if not saved else {**saved, **running}, running
+
+
+def changed_settings(before: dict, after: dict) -> list[str]:
+    """Names with another value. An empty value and a missing one are the same."""
+    names = list(dict.fromkeys([*before, *after]))
+    return [
+        name
+        for name in names
+        if before.get(name) != after.get(name) and (before.get(name) or after.get(name))
+    ]
+
+
+def show_changes(before: dict, after: dict, names: list[str]) -> None:
+    def shown(name: str, value: object) -> str:
+        if value in (None, "", []):
+            return "[dim]empty[/]"
+        return "hidden" if SECRET_SETTINGS.search(name) else escape(str(value))
+
+    table = Table(title="Changed settings", title_justify="left", box=SIMPLE_HEAVY)
+    for column in ("Setting", "Before", "After"):
+        table.add_column(column, overflow="fold")
+    for name in names:
+        after_text = shown(name, after.get(name))
+        if SECRET_SETTINGS.search(name) and before.get(name) and after.get(name):
+            after_text = "hidden, a new value"
+        table.add_row(name, shown(name, before.get(name)), after_text)
+    console.print(table)
+
+
+def is_complete(settings: dict) -> bool:
+    return all(settings.get(key) for key in REQUIRED)
+
+
 # --- Questions ---
 
 
-def ask_everything(answers: dict) -> None:
-    title(1, "Project")
-    answers["project_id"] = ask_project(str(answers.get("project_id", "")))
+def ask_everything(answers: dict, before: dict, *, is_running: bool) -> None:
     save_cache(answers)
 
     title(2, "Region")
-    print("The database, files, backups and logs stay in this region.")
-    print("With an EU region, Gemini also runs in the EU.")
-    answers["region"] = ask_region(str(answers.get("region", "")))
+    if is_running:
+        print(f"{answers['region']}. It cannot change, because the data would not move with it.")
+        print("For another region, set up a new project.")
+    else:
+        print("The database, files, backups and logs stay in this region.")
+        print("With an EU region, Gemini also runs in the EU.")
+        answers["region"] = ask_region(str(answers.get("region", "")))
     save_cache(answers)
 
     title(3, "Size")
     answers.update(ask_size(answers))
     save_cache(answers)
 
-    title(4, "Address")
-    print("Leave empty for a free address like tride-1-2-3-4.nip.io.")
-    print("With your own domain, you add a DNS record at the end.")
-    answers["app_domain"] = ask_domain(str(answers.get("app_domain", "")))
+    title(4, "Options")
+    ask_options(answers)
     save_cache(answers)
 
     title(5, "Google sign-in")
@@ -168,12 +304,8 @@ def ask_everything(answers: dict) -> None:
     ask_people(answers)
     save_cache(answers)
 
-    title(7, "Google Drive")
-    ask_drive(answers)
-    save_cache(answers)
-
-    title(8, "Model")
-    ask_model(answers)
+    title(7, "Model")
+    ask_model(answers, before if is_running else {})
     save_cache(answers)
 
 
@@ -242,7 +374,7 @@ def ask_region(saved: str) -> str:
         else ask_valid("Region", saved, r"[a-z]+-[a-z]+\d+", "Use a name like europe-west1.")
     )
     if saved and region != saved:
-        print(f"The saved region was {saved}. Data in an existing setup does not move with it.")
+        note(f"Changed from {saved}.")
     return region
 
 
@@ -286,21 +418,57 @@ def ask_size(answers: dict) -> dict:
         options.append(f"Keep {answers['database_tier']}")
     picked = choose("Size", options, len(SIZES) if custom else (1 if saved is None else saved))
     size = dict(SIZES[picked]["settings"]) if picked < len(SIZES) else {}
-    note("Protection stops `terraform destroy` from deleting the database and files.")
-    size["deletion_protection"] = yes_no(
-        "Protect the data?", default=bool(answers.get("deletion_protection", picked != 0))
-    )
     return size
 
 
-def ask_domain(saved: str) -> str:
-    while True:
-        value = prompt("Domain", saved)
-        if not value:
-            return ""
-        if re.fullmatch(r"([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}", value):
-            return value
-        print("Enter only the name, like tride.example.com.")
+def ask_options(answers: dict) -> None:
+    """Optional parts. Removing one that is in use needs a second answer."""
+    names = {
+        "protect": "Protect the database and files from being deleted",
+        "domain": "Use your own domain (without it: a free address like tride-1-2-3-4.nip.io)",
+        "drive": "Connect Google Drive",
+    }
+    lost = {
+        "protect": "`terraform destroy` could then delete all documents.",
+        "domain": "The current address and all links to it stop working.",
+        "drive": "Its saved login is removed, and connected folders stop syncing.",
+    }
+    used = {
+        "protect": bool(answers.get("deletion_protection", False)),
+        "domain": bool(answers.get("app_domain")),
+        "drive": bool(answers.get("google_drive_client_id")),
+    }
+    checked = {**used, "protect": bool(answers.get("deletion_protection", True))}
+    picked = set(
+        questionary.checkbox(
+            "Options",
+            choices=[
+                questionary.Choice(text, value=name, checked=checked[name])
+                for name, text in names.items()
+            ],
+            instruction="(space to select, Enter to continue)",
+        ).unsafe_ask()
+    )
+    for name in names:
+        if used[name] and name not in picked:
+            warn(f"{names[name]}: {lost[name]}")
+            if not yes_no("Turn it off?", default=False):
+                picked.add(name)
+    answers["deletion_protection"] = "protect" in picked
+    if "domain" in picked:
+        print("You add a DNS record for the domain at the end.")
+        answers["app_domain"] = ask_valid(
+            "Domain",
+            str(answers.get("app_domain", "")),
+            r"([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}",
+            "Enter only the name, like tride.example.com.",
+        )
+    else:
+        answers["app_domain"] = ""
+    if "drive" in picked:
+        ask_drive(answers)
+    else:
+        answers.update(google_drive_client_id="", google_drive_client_secret="")
 
 
 def ask_iap_client(answers: dict) -> None:
@@ -359,10 +527,6 @@ def to_member(text: str) -> str:
 
 
 def ask_drive(answers: dict) -> None:
-    if not yes_no("Connect Google Drive now?", default=bool(answers.get("google_drive_client_id"))):
-        answers.update(google_drive_client_id="", google_drive_client_secret="")
-        print("You can add it later with `make gcp`.")
-        return
     print("Create a second client of type Web application for Drive, with this redirect URI:")
     domain = answers.get("app_domain") or "YOUR_ADDRESS"
     print(f"  https://{domain}/v1/connectors/google-drive/callback")
@@ -377,12 +541,11 @@ def ask_drive(answers: dict) -> None:
     )
 
 
-def ask_model(answers: dict) -> None:
-    saved = answers.get("cloud_gemini_llm_model", "")
-    answers["cloud_gemini_llm_model"] = (
-        DEFAULT_GEMINI_LLM_MODEL if not saved or saved in RETIRED_MODELS else saved
-    )
-    answers.setdefault("cloud_gemini_embed_model", "gemini-embedding-001")
+def ask_model(answers: dict, running: dict) -> None:
+    # Without a saved name, Terraform uses its own default.
+    if answers.get("cloud_gemini_llm_model") in RETIRED_MODELS:
+        answers["cloud_gemini_llm_model"] = DEFAULT_GEMINI_LLM_MODEL
+    gemini = answers.get("cloud_gemini_llm_model") or DEFAULT_GEMINI_LLM_MODEL
     if answers.get("use_private_inference"):
         print("Keeping the private model servers from your settings.")
         return
@@ -391,12 +554,18 @@ def ask_model(answers: dict) -> None:
     picked = choose(
         "Model",
         [
-            f"Gemini on Google Cloud ({answers['cloud_gemini_llm_model']}), no API key needed",
+            f"Gemini on Google Cloud ({gemini}), no API key needed",
             "Another service with an OpenAI-compatible API",
         ],
         providers.index(current) if current in providers else 0,
     )
-    answers["cloud_model_provider"] = providers[picked]
+    if running and providers[picked] != running.get("cloud_model_provider", "gemini"):
+        warn("The documents were prepared for search with the current service. Tride does not")
+        warn("start with another one until its documents are prepared again.")
+        if not yes_no("Change it anyway?", default=False):
+            picked = providers.index(current)
+    if providers[picked] != current:
+        answers["cloud_model_provider"] = providers[picked]
     if picked == 0:
         return
     for key, value in OPENAI_DEFAULTS.items():
@@ -428,21 +597,21 @@ def ask_model(answers: dict) -> None:
 # --- Saving ---
 
 
-def load_existing() -> dict:
-    values: dict = {}
-    if TFVARS_FILE.exists():
-        values.update(parse_tfvars(TFVARS_FILE.read_text(encoding="utf-8")))
-    # Only from an unfinished run. Older versions of this script left the file behind.
-    if CACHE_FILE.exists() and (
-        not TFVARS_FILE.exists() or CACHE_FILE.stat().st_mtime > TFVARS_FILE.stat().st_mtime
+def load_saved() -> dict:
+    return parse_tfvars(TFVARS_FILE.read_text(encoding="utf-8")) if TFVARS_FILE.exists() else {}
+
+
+def load_unfinished() -> dict:
+    """Answers of a stopped run. Older versions of this script left the file behind."""
+    if not CACHE_FILE.exists() or (
+        TFVARS_FILE.exists() and CACHE_FILE.stat().st_mtime < TFVARS_FILE.stat().st_mtime
     ):
-        try:
-            cached = json.loads(CACHE_FILE.read_text(encoding="utf-8"))
-        except (ValueError, OSError):
-            cached = None
-        if isinstance(cached, dict):
-            values.update(cached)
-    return values
+        return {}
+    try:
+        cached = json.loads(CACHE_FILE.read_text(encoding="utf-8"))
+    except (ValueError, OSError):
+        return {}
+    return cached if isinstance(cached, dict) else {}
 
 
 def parse_tfvars(text: str) -> dict:
@@ -467,15 +636,24 @@ def write_tfvars(answers: dict) -> None:
             r'^variable "(\w+)"', (ENV_DIR / "variables.tf").read_text(encoding="utf-8"), re.M
         )
     )
+    previous = load_saved().get("project_id")
+    if previous and previous != answers["project_id"]:
+        # Terraform reads only terraform.tfvars, so this file waits for its project.
+        aside = ENV_DIR / f"{previous}.tfvars"
+        TFVARS_FILE.replace(aside)
+        note(f"The settings of {previous} are kept in {aside.name}.")
     lines = ["# Written by `make gcp`. Your own changes are kept."]
     lines += [f"{key} = {hcl(value)}" for key, value in answers.items() if key in known]
     write_private(TFVARS_FILE, "\n".join(lines) + "\n")
 
 
 def write_backend(project_id: str) -> None:
-    BACKEND_FILE.write_text(
-        f'bucket = "{project_id}-terraform-state"\nprefix = "dev"\n', encoding="utf-8"
-    )
+    bucket = state_bucket(project_id).removeprefix("gs://")
+    BACKEND_FILE.write_text(f'bucket = "{bucket}"\nprefix = "dev"\n', encoding="utf-8")
+
+
+def state_bucket(project_id: str) -> str:
+    return f"gs://{project_id}-terraform-state"
 
 
 def save_cache(answers: dict) -> None:
@@ -545,7 +723,7 @@ def ensure_bootstrap_apis(project_id: str) -> None:
 
 
 def ensure_state_bucket(project_id: str, region: str) -> None:
-    bucket = f"gs://{project_id}-terraform-state"
+    bucket = state_bucket(project_id)
     if capture(["gcloud", "storage", "buckets", "describe", bucket]) is None:
         run(
             [
@@ -582,14 +760,26 @@ def build_command(app: str, project_id: str, region: str) -> list[str]:
     ]
 
 
-def run_deploy(project_id: str, region: str, answers: dict) -> bool:
+def run_deploy(project_id: str, region: str, answers: dict, *, is_running: bool) -> bool:
     """Plan, ask once, then create everything. Stops at the first step that fails."""
     write_private(LOG_FILE, "")
     init = ["terraform", "init", "-input=false", "-backend-config=backend.hcl", "-reconfigure"]
     if not Step("Prepare Terraform", init, cwd=ENV_DIR).run():
         return False
-    plan = show_plan()
+    try:
+        return plan_and_apply(project_id, region, answers, is_running=is_running)
+    finally:
+        # The plan holds secrets.
+        PLAN_FILE.unlink(missing_ok=True)
+
+
+def plan_and_apply(project_id: str, region: str, answers: dict, *, is_running: bool) -> bool:
+    with console.status("Checking what would be created. This takes a minute."):
+        plan = make_plan()
     if plan is None:
+        return False
+    show_plan(plan)
+    if blocked_by_data(plan):
         return False
     price = estimate(answers)
     console.print(f"\nEstimated price without use: [bold]{price}[/]")
@@ -597,17 +787,28 @@ def run_deploy(project_id: str, region: str, answers: dict) -> bool:
         "Model use and larger storage are extra. Prices are US list prices, your region can differ."
     )
     if plan["delete"]:
-        print(f"\nWARNING: {len(plan['delete'])} existing resources would be deleted or replaced:")
+        warn(f"\n{len(plan['delete'])} existing resources would be deleted or replaced:")
         for address in plan["delete"]:
-            print(f"  {address}")
+            warn(f"  {address}")
         if prompt("Type delete to allow this", "") != "delete":
             return False
-    elif not yes_no("Create this now? It starts to cost money", default=False):
+    elif not yes_no(
+        "Apply these changes to the running setup?"
+        if is_running
+        else "Create this now? It starts to cost money",
+        default=False,
+    ):
         return False
 
-    apply = ["terraform", "apply", "-input=false", "-auto-approve", "-json"]
-    steps = [
-        Step("Create the image registry", [*apply, "-target=module.artifact_registry"], cwd=ENV_DIR)
+    # Another computer needs these settings too. The bucket is private and already holds
+    # the same secrets in the Terraform state.
+    copy = f"{state_bucket(project_id)}/dev/settings.tfvars"
+    if capture(["gcloud", "storage", "cp", str(TFVARS_FILE), copy]) is None:
+        warn("Could not save a copy of the settings in the project. Nothing was changed.")
+        return False
+    approved = set(plan["delete"])
+    steps: list[Step] = [
+        ApplyStep("Create the image registry", approved, ["-target=module.artifact_registry"])
     ]
     for app, minutes in (("api", "5 to 10"), ("web", "2 to 5"), ("parse", "10 to 15")):
         if image_exists(app, project_id, region):
@@ -616,7 +817,7 @@ def run_deploy(project_id: str, region: str, answers: dict) -> bool:
         label = f"Build the {app} image ({minutes} minutes)"
         steps.append(Step(label, build_command(app, project_id, region), cwd=ROOT))
     steps += [
-        Step("Create everything else (15 to 20 minutes)", apply, cwd=ENV_DIR),
+        ApplyStep("Create everything else (15 to 20 minutes)", approved),
         Step(
             "Prepare the database",
             ["gcloud", "run", "jobs", "execute", "migrate"]
@@ -624,7 +825,7 @@ def run_deploy(project_id: str, region: str, answers: dict) -> bool:
         ),
     ]
     note(
-        f"\nThis takes 30 to 60 minutes. Keep this window open. Full log: {LOG_FILE.relative_to(ROOT)}"
+        f"\nThe first time takes 30 to 60 minutes. Keep this window open. Full log: {LOG_FILE.relative_to(ROOT)}"
     )
     for number, step in enumerate(steps, 1):
         step.label = f"{number} of {len(steps)}  {step.label}"
@@ -634,30 +835,26 @@ def run_deploy(project_id: str, region: str, answers: dict) -> bool:
     return True
 
 
-def show_plan() -> dict | None:
-    """What Terraform would change. The plan file holds secrets, so it is deleted."""
-    try:
-        # Owner-only before Terraform writes to it.
-        write_private(PLAN_FILE, "")
-        command = ["terraform", "plan", "-input=false", "-no-color", f"-out={PLAN_FILE.name}"]
-        with console.status("Checking what would be created. This takes a minute."):
-            result = subprocess.run(
-                command,
-                cwd=ENV_DIR,
-                check=False,
-                capture_output=True,
-                text=True,
-                stdin=subprocess.DEVNULL,
-            )
-            if result.returncode != 0:
-                warn(result.stderr)
-                warn("Terraform could not make a plan.")
-                return None
-            shown = capture(["terraform", "show", "-json", PLAN_FILE.name], cwd=ENV_DIR)
-    finally:
-        PLAN_FILE.unlink(missing_ok=True)
+def make_plan(options: list[str] | None = None) -> dict | None:
+    """Writes the plan file and returns what it would change."""
+    # Owner-only before Terraform writes to it.
+    write_private(PLAN_FILE, "")
+    command = ["terraform", "plan", "-input=false", "-no-color", f"-out={PLAN_FILE.name}"]
+    result = subprocess.run(
+        [*command, *(options or [])],
+        cwd=ENV_DIR,
+        check=False,
+        capture_output=True,
+        text=True,
+        stdin=subprocess.DEVNULL,
+    )
+    if result.returncode != 0:
+        warn(result.stderr)
+        warn("Terraform could not make a plan.")
+        return None
+    shown = capture(["terraform", "show", "-json", PLAN_FILE.name], cwd=ENV_DIR)
     if shown is None:
-        print("!! Terraform could not show the plan.")
+        warn("Terraform could not show the plan.")
         return None
     changes = [
         change
@@ -667,6 +864,26 @@ def show_plan() -> dict | None:
     created = Counter(c["type"] for c in changes if c["change"]["actions"] == ["create"])
     updated = [c["address"] for c in changes if c["change"]["actions"] == ["update"]]
     deleted = [c["address"] for c in changes if "delete" in c["change"]["actions"]]
+    lost = [
+        c["address"]
+        for c in changes
+        if "delete" in c["change"]["actions"] and c["type"] in KEPT_TYPES
+    ]
+    return {"create": created, "update": updated, "delete": deleted, "data": lost}
+
+
+def blocked_by_data(plan: dict) -> bool:
+    if not plan["data"]:
+        return False
+    warn("\nStopped. This would delete or replace a part that holds your data:")
+    for address in plan["data"]:
+        warn(f"  {address}")
+    print("This script never does that. Nothing was changed in the cloud.")
+    return True
+
+
+def show_plan(plan: dict) -> None:
+    created, updated, deleted = plan["create"], plan["update"], plan["delete"]
     paid = {
         "google_sql_database_instance": "PostgreSQL database",
         "google_compute_global_forwarding_rule": "Load balancer addresses",
@@ -689,7 +906,6 @@ def show_plan() -> dict | None:
         f"New: {sum(created.values())}, changed: {len(updated)}, deleted: {len(deleted)}"
     )
     console.print(table)
-    return {"create": created, "update": updated, "delete": deleted}
 
 
 def image_exists(app: str, project_id: str, region: str) -> bool:
@@ -721,7 +937,7 @@ def print_summary(answers: dict) -> None:
         if answers.get("use_private_inference")
         else answers.get("cloud_openai_llm_model")
         if answers.get("cloud_model_provider") == "openai_compat"
-        else answers.get("cloud_gemini_llm_model")
+        else answers.get("cloud_gemini_llm_model") or DEFAULT_GEMINI_LLM_MODEL
     )
     rows = [
         ("Project", answers["project_id"]),
@@ -767,11 +983,11 @@ class Step:
         self.label = label
         self.command = command
         self.cwd = cwd
+        self.total: int | None = None
 
     def run(self) -> bool:
         errors: list[str] = []
         recent: deque[str] = deque(maxlen=15)
-        planned: set[str] = set()
         done: set[str] = set()
         columns = (
             SpinnerColumn(),
@@ -803,10 +1019,8 @@ class Step:
                         if not detail:
                             continue
                         recent.append(detail)
-                        address = event.get("change", event.get("hook", {})).get("resource", {})
-                        if event.get("type") == "planned_change":
-                            planned.add(address.get("addr", ""))
-                        elif event.get("type") == "apply_complete":
+                        address = event.get("hook", {}).get("resource", {})
+                        if event.get("type") == "apply_complete":
                             done.add(address.get("addr", ""))
                         elif event.get("type") == "diagnostic" and event["@level"] == "error":
                             errors.append(f"{detail}\n{event['diagnostic'].get('detail', '')}")
@@ -815,7 +1029,7 @@ class Step:
                         progress.update(
                             task,
                             detail=escape(detail[:room]),
-                            total=len(planned) or None,
+                            total=self.total,
                             completed=len(done),
                         )
                     code = process.wait()
@@ -834,6 +1048,28 @@ class Step:
         warn("\n".join(errors or recent))
         note(f"Full log: {LOG_FILE.relative_to(ROOT)}")
         return False
+
+
+class ApplyStep(Step):
+    """Applies a fresh plan, and only if it deletes nothing that was not approved."""
+
+    def __init__(self, label: str, approved: set[str], options: list[str] | None = None) -> None:
+        command = ["terraform", "apply", "-input=false", "-json", PLAN_FILE.name]
+        super().__init__(label, command, cwd=ENV_DIR)
+        self.approved = approved
+        self.options = options
+
+    def run(self) -> bool:
+        with console.status(escape(self.label)):
+            plan = make_plan(self.options)
+        if plan is None or blocked_by_data(plan):
+            return False
+        if surprise := set(plan["delete"]) - self.approved:
+            warn("Stopped. Something changed since you approved the list. This would be deleted:")
+            warn("\n".join(sorted(surprise)))
+            return False
+        self.total = sum(plan["create"].values()) + len(plan["update"]) or None
+        return super().run()
 
 
 def terraform_event(line: str) -> dict:
@@ -881,7 +1117,7 @@ def capture(command: list[str], *, cwd: Path | None = None) -> str | None:
 
 def title(number: int, name: str) -> None:
     console.print()
-    console.rule(f"[bold]{number} of 8  {name}[/]", align="left")
+    console.rule(f"[bold]{number} of 7  {name}[/]", align="left")
 
 
 def choose(label: str, options: list[str], default: int) -> int:

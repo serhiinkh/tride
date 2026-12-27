@@ -360,7 +360,7 @@ apply-infra:
 	cd $(TF_ENV_DIR) && terraform init -input=false && terraform apply
 
 apply-infra-auto:
-	cd $(TF_ENV_DIR) && terraform init -input=false && terraform apply -auto-approve
+	cd $(TF_ENV_DIR) && terraform init -input=false && terraform apply
 
 ## Stop Cloud SQL + disable worker always-on CPU. Data is preserved; storage still billed.
 pause:
