@@ -460,3 +460,39 @@ def test_an_update_shows_the_price_only_if_the_database_changes(
     ]
     cloud.run(["", "", "n"], *rules)
     assert ("Google Cloud infrastructure:" in capsys.readouterr().out) is shown
+
+
+@pytest.mark.parametrize(
+    ("parent", "audience", "company"),
+    [
+        ("organization", "Choose Internal", "domain:example.com (recommended)"),
+        ("folder", "Choose Internal", "domain:example.com (recommended)"),
+        ("", "Choose External", "domain:example.com"),
+    ],
+)
+def test_the_app_type_follows_the_organization(
+    cloud: Cloud, capsys, parent: str, audience: str, company: str
+) -> None:
+    cloud.run([*FIRST_RUN, "n"], ("--format=value(parent.type)", 0, parent))
+    output = capsys.readouterr().out
+    assert audience in output
+    assert company in output
+    assert ("(recommended)" in output.split("6 of 7")[1].split("7 of 7")[0]) is bool(parent)
+
+
+def test_gmail_is_not_a_company(cloud: Cloud) -> None:
+    cloud.run([*FIRST_RUN, "n"])
+    assert cloud.script.to_member("domain:gmail.com") == ""
+    assert cloud.script.to_member("domain:example.com") == "domain:example.com"
+    assert cloud.script.to_member("anna@gmail.com") == "user:anna@gmail.com"
+
+
+def test_gmail_is_not_recommended_as_the_company(cloud: Cloud, capsys) -> None:
+    cloud.run(
+        [*FIRST_RUN, "n"],
+        ("config get-value account", 0, "me@gmail.com"),
+        ("--format=value(parent.type)", 0, "organization"),
+    )
+    output = capsys.readouterr().out
+    assert "domain:gmail.com" not in output
+    assert "domain:example.com (recommended)" in output

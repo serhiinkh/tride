@@ -354,11 +354,12 @@ def ask_everything(answers: dict, before: dict, *, is_running: bool) -> None:
     save_cache(answers)
 
     title(5, "Google sign-in (IAP)")
-    ask_iap_client(answers)
+    organization = in_organization(answers["project_id"])
+    ask_iap_client(answers, organization)
     save_cache(answers)
 
     title(6, "People")
-    ask_people(answers)
+    ask_people(answers, organization)
     save_cache(answers)
 
     title(7, "Model")
@@ -572,7 +573,16 @@ def ask_options(answers: dict) -> None:
         answers.update(google_drive_client_id="", google_drive_client_secret="")
 
 
-def ask_iap_client(answers: dict) -> None:
+def in_organization(project_id: str) -> bool:
+    """Only a project of a Google organization can have an Internal app."""
+    with console.status("Checking the organization"):
+        parent = capture(
+            ["gcloud", "projects", "describe", project_id, "--format=value(parent.type)"]
+        )
+    return parent in ("organization", "folder")
+
+
+def ask_iap_client(answers: dict, organization: bool) -> None:
     project_id = answers["project_id"]
     base = "https://console.cloud.google.com/auth"
     explain(
@@ -582,9 +592,14 @@ def ask_iap_client(answers: dict) -> None:
     )
     print("1. Name the app, for example Tride, and choose who can use it:")
     print(f"   {base}/branding?project={project_id}\n")
-    print("   Internal: only people of your Google organization.")
-    print("   External: any Google account that you allow. Add each person as a test user:")
-    print(f"   {base}/audience?project={project_id}\n")
+    if organization:
+        print("   Choose Internal. Then only people of your Google organization can sign in.")
+        print("   Take External only if people from outside need access.\n")
+    else:
+        print("   Choose External. Internal needs a project that belongs to a Google organization.")
+        print("   Only people you allow in the next step can sign in.")
+        print("   If Google blocks one of them, add the person as a test user:")
+        print(f"   {base}/audience?project={project_id}\n")
     print("2. Create a client. Choose the type Web application:")
     print(f"   {base}/clients?project={project_id}\n")
     note("Project not found? Check which Google account the browser uses, or reload the page.")
@@ -603,16 +618,20 @@ def ask_iap_client(answers: dict) -> None:
     )
 
 
-def ask_people(answers: dict) -> None:
+def ask_people(answers: dict, organization: bool) -> None:
     me = capture(["gcloud", "config", "get-value", "account"]) or ""
+    company = {"A whole company": "domain:example.com"}
+    others = {"One person": "anna@example.com", "A Google group": "group:team@example.com"}
+    if organization:
+        domain = f"domain:{me.rpartition('@')[2]}"
+        company = {"Your company": f"{to_member(domain) or 'domain:example.com'} (recommended)"}
     explain(
         "Only these people can open Tride in the browser. Separate them with commas.",
-        {
-            "One person": "anna@example.com",
-            "A Google group": "group:team@example.com",
-            "A whole company": "domain:example.com",
-        },
+        {**company, **others} if organization else {**others, **company},
     )
+    if organization:
+        note("With the company domain, you do not need to come back here for each new colleague.")
+    note("They still need an invitation in Tride, and see only the projects they are invited to.\n")
     default = ", ".join(answers.get("iap_allowed_members") or [me])
     while True:
         members = [
@@ -622,7 +641,7 @@ def ask_people(answers: dict) -> None:
         ]
         if members and all(members):
             break
-        print("Use emails, domain:NAME or group:EMAIL.")
+        print("Use emails, domain:NAME or group:EMAIL. For Gmail, enter each email.")
     answers["iap_allowed_members"] = members
     explain(
         "The admin signs in first, creates projects and can invite new people. Only this email "
@@ -642,7 +661,8 @@ def to_member(text: str) -> str:
     if re.fullmatch(r"(user|group|serviceAccount):[^@\s\"]+@[^@\s\"]+", text):
         return text
     if re.fullmatch(r"domain:[\w.-]+\.\w+", text):
-        return text
+        # Gmail belongs to nobody's company, so it cannot be a domain here.
+        return "" if text.lower() in ("domain:gmail.com", "domain:googlemail.com") else text
     return f"user:{text}" if re.fullmatch(r"[^@:\s\"]+@[^@\s\"]+\.[^@\s\"]+", text) else ""
 
 

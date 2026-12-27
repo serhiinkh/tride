@@ -92,7 +92,8 @@ File storage has no backup of its own.
    `tride-<lb-ip>.nip.io`.
 2. Create the Terraform state bucket in the target project. The state bucket is
    a bootstrap prerequisite and should be separate from the app file bucket.
-3. Configure the OAuth consent screen.
+3. Configure the OAuth consent screen. Choose **Internal** if the project belongs to a Google
+   organization, otherwise **External**.
 4. Create a dedicated IAP OAuth client manually and put the client ID and secret
    in local `terraform.tfvars`.
 5. Optionally create a separate Google Drive connector OAuth client.
