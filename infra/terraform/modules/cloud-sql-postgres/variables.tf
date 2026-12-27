@@ -17,7 +17,13 @@ variable "name" {
 # Size up for larger corpora or production loads.
 variable "tier" {
   type    = string
-  default = "db-g1-small"
+  default = "db-custom-2-8192"
+}
+
+variable "availability_type" {
+  description = "ZONAL, or REGIONAL for a standby in a second zone."
+  type        = string
+  default     = "ZONAL"
 }
 
 variable "edition" {
@@ -72,7 +78,7 @@ variable "database_version" {
 
 variable "deletion_protection" {
   type    = bool
-  default = false
+  default = true
 }
 
 variable "activation_policy" {

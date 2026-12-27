@@ -92,3 +92,29 @@ def test_gemini_api_key_client_keeps_local_mode(monkeypatch) -> None:
     assert provider._client is not None
     assert calls[0].pop("http_options").retry_options.attempts == 1
     assert calls == [{"api_key": "secret"}]
+
+
+@pytest.mark.parametrize(
+    ("region", "chosen", "expected"),
+    [
+        ("europe-west4", "", "eu"),
+        ("us-central1", "", "us"),
+        ("asia-south1", "", "global"),
+        ("asia-south1", "eu", "eu"),
+        ("global", "", "global"),
+    ],
+)
+def test_language_model_and_embeddings_use_locations_that_offer_them(
+    monkeypatch, region, chosen, expected
+) -> None:
+    monkeypatch.setenv("GEMINI_API_KEY", "")
+    monkeypatch.setenv("LLM_GATEWAY", "")
+    monkeypatch.setenv("LLM_PROVIDER", "gemini")
+    monkeypatch.setenv("EMBEDDING_PROVIDER", "gemini")
+    monkeypatch.setenv("EMBEDDING_DIM", "768")
+    monkeypatch.setenv("VERTEX_AI_PROJECT", "example-project")
+    monkeypatch.setenv("VERTEX_AI_LOCATION", region)
+    monkeypatch.setenv("VERTEX_AI_LLM_LOCATION", chosen)
+
+    assert registry.get_llm_provider().location == expected
+    assert registry.get_embedding_provider().location == region

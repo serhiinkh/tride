@@ -58,8 +58,8 @@ PostgreSQL 17 and 18. Terraform turns on the `cloudsql.enable_pg_textsearch`
 flag. Apply it before running migrations, because migration `0034` creates the
 extension and its index.
 
-The dev database tier starts small to keep idle cost low. HNSW vector indexes
-need memory as corpora grow; plan to increase the tier for large projects.
+The default database has 8 GB of memory. Vector indexes need memory as projects
+grow, so plan to increase `database_tier` for large ones.
 
 ## Cloud Logging and Trace IDs
 

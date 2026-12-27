@@ -21,6 +21,16 @@ def resolve_gemini_auth() -> tuple[GeminiAuthMode, str]:
     return "vertex_ai", ""
 
 
+def _vertex_llm_location() -> str:
+    """Where Vertex AI runs the language model. "eu" and "us" keep the processing
+    there. "global" can process a request in any country."""
+    s = get_settings()
+    if s.vertex_ai_llm_location:
+        return s.vertex_ai_llm_location
+    area = s.vertex_ai_location.split("-")[0]
+    return {"europe": "eu", "eu": "eu", "us": "us"}.get(area, "global")
+
+
 def _embedding_dim() -> int:
     """The size the database stores, unless EMBEDDING_DIM says it. The startup
     check makes sure that both agree."""
@@ -88,7 +98,7 @@ def get_llm_provider() -> LLMProvider:
             model=s.gemini_llm_model,
             auth_mode=auth_mode,
             project=s.vertex_ai_project or s.gcp_project_id,
-            location=s.vertex_ai_location,
+            location=_vertex_llm_location(),
         )
     if s.llm_provider == "openai_compat":
         base_url = s.openai_llm_base_url or s.openai_base_url
