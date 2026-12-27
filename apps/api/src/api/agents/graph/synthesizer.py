@@ -327,12 +327,11 @@ def _build_user_prompt(state: AgentState) -> str:
     if state.proposals:
         blocks.append("")
         blocks.append(
-            "Prepared changes. No file has changed yet. Each one is shown below your answer on "
-            "a card with its title, file, diff and buttons, and the card explains what "
-            "applying does. Do not repeat any of that. Write one short sentence, such as "
-            "'I prepared this change for you to check.' Add more only for something the card "
-            "cannot show, such as an open question or another document that disagrees. No "
-            "citation needed for the change itself."
+            "Prepared changes, shown to the user below your answer with Apply and Dismiss. "
+            "No file has changed yet. Say in one or two sentences what each one changes and "
+            "that it waits for their decision. Do not repeat the diff. No citation needed. "
+            "Tride cannot edit a file marked 'as a note'. Say that applying adds a note to it "
+            "and the file itself stays the same."
         )
         for proposal in state.proposals:
             blocks.append(
@@ -345,10 +344,10 @@ def _build_user_prompt(state: AgentState) -> str:
     if state.drafts:
         blocks.append("")
         blocks.append(
-            "Prepared new files. None exists yet. Each one is shown below your answer on a card "
-            "with its name, folder, whole text and a Create button. Do not repeat any of that. "
-            "Write one short sentence, such as 'I drafted this file for you to check.' Add more "
-            "only for something the card cannot show. No citation needed."
+            "Prepared new files, shown to the user below your answer with their whole text "
+            "and a Create button. None exists yet. Say in one or two sentences what each "
+            "one holds and that they can change its name or folder and then create it. Do "
+            "not repeat the text. No citation needed."
         )
         for draft in state.drafts:
             blocks.append(
