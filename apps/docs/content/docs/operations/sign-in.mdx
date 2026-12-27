@@ -13,7 +13,8 @@ Tride signs people in one of three ways, depending on configuration:
   password registration and activation links are turned off.
 - **Google Cloud (IAP).** The [cloud setup](/operations/cloud) already asks for a Google
   account before anybody reaches Tride. Tride checks Google's signature and signs the
-  same person in, without a second page or a password.
+  same person in, without a second page or a password. **Log out** ends both sessions, but
+  not the Google account in the browser. On a shared computer, sign out of Google too.
 - **Password.** Used only when no provider is configured, for example local
   development or a private install.
 

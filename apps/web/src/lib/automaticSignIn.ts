@@ -1,5 +1,9 @@
 import type { SignInProvider } from "./api";
 
+/** Ends the IAP session. Google then asks which account to use. The Google account itself
+ *  stays signed in, because it also belongs to Gmail and other apps. */
+export const LEAVE_IAP_URL = "/?gcp-iap-mode=CLEAR_LOGIN_COOKIE";
+
 const ATTEMPT_KEY = "tride-automatic-sign-in";
 const RETRY_AFTER_MS = 30_000;
 
@@ -27,6 +31,14 @@ export function lastSignInAttempt(): number {
   } catch {
     // Without storage a loop cannot be noticed, so leave the click to the person.
     return Date.now();
+  }
+}
+
+export function forgetSignInAttempt(): void {
+  try {
+    sessionStorage.removeItem(ATTEMPT_KEY);
+  } catch {
+    // Nothing was remembered.
   }
 }
 

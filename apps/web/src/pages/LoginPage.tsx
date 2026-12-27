@@ -16,6 +16,7 @@ import { api, ApiError } from "@/lib/api";
 import {
   automaticProvider,
   lastSignInAttempt,
+  LEAVE_IAP_URL,
   rememberSignInAttempt,
 } from "@/lib/automaticSignIn";
 
@@ -139,7 +140,7 @@ export function LoginPage() {
           ))}
           {providerList.some((provider) => provider.id === "iap") && (
             <Button asChild variant="ghost" className="w-full">
-              <a href="/?gcp-iap-mode=CLEAR_LOGIN_COOKIE">Use another Google account</a>
+              <a href={LEAVE_IAP_URL}>Use another Google account</a>
             </Button>
           )}
         </div>
