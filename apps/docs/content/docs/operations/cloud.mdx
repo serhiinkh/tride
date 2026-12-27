@@ -137,6 +137,18 @@ that already runs:
 
 If the setup was stopped with `make pause`, applying changes starts the database again.
 
+To add your own domain later:
+
+1. Add a DNS record of type A for the domain, with the IP address of Tride as the value. The
+   free address contains it: `tride-1-2-3-4.nip.io` means `1.2.3.4`.
+2. Run `make gcp`, choose **Change** and turn on **Own domain**.
+3. Wait for the new certificate, which can take up to an hour. Tride cannot be opened until
+   then, and the old address stops working.
+4. Connect agents again with the new address. If Google Drive is connected, add the redirect
+   URI with the new domain to its client.
+
+Google Drive can be turned on at any time in the same way.
+
 The settings file on your computer holds secrets. It is not in Git.
 
 ## Custom Cloud Model

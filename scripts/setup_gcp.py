@@ -90,6 +90,11 @@ OPENAI_DEFAULTS = {
     "cloud_openai_embed_auth_mode": "static",
 }
 
+# Replaced when a domain or a secret changes. The new one is created first and no data is lost.
+REPLACEABLE_TYPES = {
+    "google_compute_managed_ssl_certificate",
+    "google_secret_manager_secret_version",
+}
 # Losing one of these loses data or the access to it, so this script never deletes them.
 KEPT_TYPES = {
     "google_sql_database_instance",
@@ -967,8 +972,17 @@ def make_plan(options: list[str] | None = None) -> dict | None:
         if change.get("mode") == "managed"
     ]
     created = Counter(c["type"] for c in changes if c["change"]["actions"] == ["create"])
-    updated = [c["address"] for c in changes if c["change"]["actions"] == ["update"]]
-    deleted = [c["address"] for c in changes if "delete" in c["change"]["actions"]]
+    replaced = [
+        c["address"]
+        for c in changes
+        if c["change"]["actions"] == ["create", "delete"] and c["type"] in REPLACEABLE_TYPES
+    ]
+    updated = [c["address"] for c in changes if c["change"]["actions"] == ["update"]] + replaced
+    deleted = [
+        c["address"]
+        for c in changes
+        if "delete" in c["change"]["actions"] and c["address"] not in replaced
+    ]
     lost = [
         c["address"]
         for c in changes

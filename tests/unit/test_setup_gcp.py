@@ -211,6 +211,18 @@ def test_deleting_data_is_never_possible(cloud: Cloud, capsys) -> None:
     assert replaced["address"] in capsys.readouterr().out
 
 
+def test_a_new_domain_replaces_the_certificate_after_a_normal_yes(cloud: Cloud) -> None:
+    certificate = {
+        "mode": "managed",
+        "type": "google_compute_managed_ssl_certificate",
+        "address": "google_compute_managed_ssl_certificate.cert",
+        "change": {"actions": ["create", "delete"]},
+    }
+    rule = ("terraform show", 0, json.dumps({"resource_changes": [certificate]}))
+    assert cloud.run([*FIRST_RUN, "y"], rule) == 0
+    assert cloud.called("terraform apply")
+
+
 SERVICE = {
     "mode": "managed",
     "type": "google_cloud_run_v2_service",
