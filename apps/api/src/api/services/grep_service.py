@@ -16,6 +16,8 @@ MAX_PATTERN_CHARS = 500
 MAX_MATCHES = 200
 MAX_LINE_CHARS = 300
 _CHARS_BEFORE_MATCH = 100
+# The start of a line often says who wrote it or when, as in chats and logs.
+_LINE_START_CHARS = 60
 _TIMEOUT_MS = 5000
 _INVALID_PATTERN = "2201B"
 _CANCELED = "57014"
@@ -79,6 +81,7 @@ class GrepService:
                 limit=max(1, min(limit, MAX_MATCHES)),
                 before=_CHARS_BEFORE_MATCH,
                 width=MAX_LINE_CHARS,
+                beginning=_LINE_START_CHARS,
             )
         except DBAPIError as e:
             self._session.rollback()
@@ -99,7 +102,7 @@ class GrepService:
             pieces = files[-1].pieces
             if not pieces or pieces[-1].chunk_id != row.chunk_id:
                 pieces.append(GrepPiece(row.chunk_id, row.page_no))
-            pieces[-1].lines.append(_shorten(row.excerpt, row.position, row.length))
+            pieces[-1].lines.append(_shorten(row.beginning, row.excerpt, row.position, row.length))
         return GrepResult(
             files=files,
             shown=len(rows),
@@ -127,8 +130,11 @@ def _postgres_pattern(pattern: str) -> str:
     return re.sub(r"\\(.)", lambda m: boundaries.get(m[1], m[0]), pattern)
 
 
-def _shorten(excerpt: str, position: int, length: int) -> str:
-    start = max(position - _CHARS_BEFORE_MATCH, 1)
-    before = "…" if start > 1 else ""
-    after = "…" if start - 1 + len(excerpt) < length else ""
+def _shorten(beginning: str, excerpt: str, position: int, length: int) -> str:
+    skipped = max(position - _CHARS_BEFORE_MATCH, 1) - 1
+    if skipped <= len(beginning):
+        excerpt = beginning[:skipped] + excerpt
+        skipped = 0
+    before = f"{beginning.strip()} … " if skipped else ""
+    after = "…" if skipped + len(excerpt) < length else ""
     return f"{before}{excerpt.strip()}{after}"
