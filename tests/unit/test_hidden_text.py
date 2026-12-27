@@ -109,3 +109,34 @@ def test_speaker_notes_are_included_but_comments_are_not(read: list) -> None:
     add_hidden_text(doc, speaker_notes=True)
 
     assert _body(doc) == ["Slide text", "Speaker notes: The contract is under dispute."]
+
+
+def _workbook(*sheets: tuple[str, ContentLayer]) -> DoclingDocument:
+    doc = DoclingDocument(name="report")
+    for name, layer in sheets:
+        group = doc.add_group(label=GroupLabel.SHEET, name=name, content_layer=layer)
+        doc.add_text(
+            label=DocItemLabel.TEXT, text=f"{name} rows", parent=group, content_layer=layer
+        )
+    return doc
+
+
+def test_every_visible_sheet_gets_its_name() -> None:
+    doc = _workbook(
+        ("North", ContentLayer.BODY),
+        ("Drafts", ContentLayer.INVISIBLE),
+        ("South", ContentLayer.BODY),
+    )
+    doc.add_group(label=GroupLabel.SHEET, name="Empty")
+
+    add_hidden_text(doc, speaker_notes=False)
+
+    assert _body(doc) == ["Sheet: North", "North rows", "Sheet: South", "South rows"]
+
+
+def test_the_default_name_of_a_single_sheet_is_left_out() -> None:
+    doc = _workbook(("Sheet1", ContentLayer.BODY))
+
+    add_hidden_text(doc, speaker_notes=False)
+
+    assert _body(doc) == ["Sheet1 rows"]
