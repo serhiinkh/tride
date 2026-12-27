@@ -67,7 +67,7 @@ SIZES = [
         "promise": "No",
     },
     {
-        "name": "Team + standby",
+        "name": "Team + HA",
         "settings": {"database_tier": "db-custom-2-8192", "database_high_availability": True},
         "database_price": 202,
         "disk_price": 7,
@@ -462,8 +462,10 @@ def ask_size(answers: dict) -> dict:
     explain(
         "",
         {
-            "If a zone fails": "A zone is one Google data center area. Without a standby, Tride "
-            "is offline until Google repairs it or you restore a backup.",
+            "HA": "High availability. A second database in another zone is always ready and "
+            "takes over by itself.",
+            "If a zone fails": "A zone is one Google data center area. Without HA, Tride is "
+            "offline until Google repairs it or you restore a backup.",
             "Uptime promise": "Whether Google promises a certain uptime for the database.",
             "In every size": "Daily backups kept for 7 days, restore to any moment in that "
             "time, and a disk that grows by itself.",
@@ -1053,7 +1055,7 @@ def print_summary(answers: dict) -> None:
         ("Project", answers["project_id"]),
         ("Region", answers["region"]),
         ("Database", answers.get("database_tier", "db-custom-2-8192")),
-        ("Standby", "yes" if answers.get("database_high_availability") else "no"),
+        ("HA", "yes" if answers.get("database_high_availability") else "no"),
         ("Data protected", "yes" if answers.get("deletion_protection", True) else "no"),
         ("Address", answers.get("app_domain") or "free nip.io address"),
         ("People", ", ".join(answers["iap_allowed_members"])),
