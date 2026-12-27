@@ -66,12 +66,21 @@ All of this runs inside PostgreSQL with pgvector and
 [pg_textsearch](https://github.com/timescale/pg_textsearch), so there is no separate
 search service to operate.
 
-### No knowledge graph
+### No knowledge graph for now
 
 Some tools turn your documents into a graph of people, systems, and the links between
 them. Tride keeps the original text and lets the agent follow those links by searching
 again. An agent with good search tools can match or beat graph-based methods
 [[1]](#papers), and there is no second copy of your knowledge to keep up to date.
+
+A small test compared the same agent with and without a graph, using five questions about
+one made-up team chat. It answered all five correctly both times, and building the graph
+took extra model calls for every part of the chat. The test was too small to show how a
+graph would do on larger collections.
+
+Team chats may become a source in Tride, and graphs are worth another look then. Chats
+spread knowledge over many short messages, so the links between people, projects, and
+decisions may matter more there.
 
 ### Papers
 
