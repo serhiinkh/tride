@@ -1,12 +1,11 @@
-import * as TooltipPrimitive from "@radix-ui/react-tooltip";
 import { Children, cloneElement, createContext, isValidElement, type ReactNode, useContext, useMemo } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 import { MarkdownPre } from "@/components/chat/MarkdownPre";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { SourceCard } from "@/components/chat/SourceCard";
 import { type Citation, type CitationCheck } from "@/lib/api";
-import { checkFor, isCitationCode, numberedClusters, plainExcerpt, splitCitationText, uniqueCitationRefs } from "@/lib/citations";
+import { checkFor, isCitationCode, numberedClusters, splitCitationText, uniqueCitationRefs } from "@/lib/citations";
 import { cn } from "@/lib/utils";
 
 type Props = {
@@ -162,43 +161,22 @@ function CitationBadge({
       ? `${citation.filename} · p.${citation.page_no}`
       : citation.filename;
   const name = unconfirmed ? `${source} · Not confirmed` : source;
-  // A quick look. The click opens the whole cited text, also where there is no hover.
-  // The card closes when the mouse leaves the badge, or it would stay over the next one.
   return (
-    <Tooltip delayDuration={300} disableHoverableContent>
-      <TooltipTrigger asChild>
-        <button
-          type="button"
-          onClick={onClick}
-          aria-label={`Source ${n}: ${name}`}
-          className={cn(
-            "inline-flex h-4 min-w-[1rem] items-center justify-center rounded px-1 text-[10px] font-medium leading-none transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
-            unconfirmed
-              ? "border border-dashed border-amber-600 text-amber-700 hover:bg-amber-500/20 dark:border-amber-400 dark:text-amber-300"
-              : "bg-primary/15 text-primary hover:bg-primary/30",
-          )}
-        >
-          {n}
-          {unconfirmed && <span aria-hidden="true">?</span>}
-        </button>
-      </TooltipTrigger>
-      <TooltipPrimitive.Portal>
-        <TooltipContent
-          collisionPadding={12}
-          className="pointer-events-none w-80 max-w-[calc(100vw-1.5rem)] space-y-1.5 px-3.5 py-3 text-left leading-relaxed data-[state=closed]:animate-none"
-        >
-          <p className="font-medium [overflow-wrap:anywhere]">
-            {citation.filename}
-            {citation.page_no != null && (
-              <span className="font-normal text-muted-foreground"> · Page {citation.page_no}</span>
-            )}
-          </p>
-          {unconfirmed && <p>Not confirmed. Compare the cited text with this claim.</p>}
-          <p className="line-clamp-6 whitespace-pre-line text-muted-foreground [overflow-wrap:anywhere]">
-            {plainExcerpt(check?.quote ?? citation.content)}
-          </p>
-        </TooltipContent>
-      </TooltipPrimitive.Portal>
-    </Tooltip>
+    <SourceCard citation={citation} check={check}>
+      <button
+        type="button"
+        onClick={onClick}
+        aria-label={`Source ${n}: ${name}`}
+        className={cn(
+          "inline-flex h-4 min-w-[1rem] items-center justify-center rounded px-1 text-[10px] font-medium leading-none transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
+          unconfirmed
+            ? "border border-dashed border-amber-600 text-amber-700 hover:bg-amber-500/20 dark:border-amber-400 dark:text-amber-300"
+            : "bg-primary/15 text-primary hover:bg-primary/30",
+        )}
+      >
+        {n}
+        {unconfirmed && <span aria-hidden="true">?</span>}
+      </button>
+    </SourceCard>
   );
 }
