@@ -28,6 +28,12 @@ variable "allow_unauthenticated" {
   default = false
 }
 
+variable "invoker_iam_disabled" {
+  description = "Skip Google's own check of the caller. For services that check callers themselves, with an Authorization header that Google would refuse."
+  type        = bool
+  default     = false
+}
+
 variable "cpu" {
   type    = string
   default = "1"

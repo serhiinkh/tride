@@ -19,8 +19,10 @@ from mcp.server.auth.provider import (
 from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
 from pydantic import AnyUrl
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from api.auth.agent_clients import built_in_agent_client
 from engine.config import get_settings
 from engine.db import get_sessionmaker
 from engine.models import (
@@ -114,6 +116,9 @@ class TrideOAuthProvider(
     ]
 ):
     async def get_client(self, client_id: str) -> OAuthClientInformationFull | None:
+        built_in = built_in_agent_client(client_id, MCP_SCOPES)
+        if built_in is not None:
+            return built_in
         with get_sessionmaker()() as session:
             row = session.get(OAuthClient, client_id)
             if row is None:
@@ -147,6 +152,7 @@ class TrideOAuthProvider(
             raise ValueError("client_id is required")
         now = _now()
         with get_sessionmaker()() as session:
+            _save_built_in_client(session, client.client_id)
             request = OAuthAuthorizationRequest(
                 client_id=client.client_id,
                 scopes=params.scopes or MCP_READ_SCOPES,
@@ -304,6 +310,21 @@ class TrideOAuthProvider(
             if row is not None and row.revoked_at is None:
                 row.revoked_at = _now()
                 session.commit()
+
+
+def _save_built_in_client(session: Session, client_id: str) -> None:
+    """Requests, tokens and the history refer to a stored client."""
+    client = built_in_agent_client(client_id, MCP_SCOPES)
+    if client is None or session.get(OAuthClient, client_id) is not None:
+        return
+    try:
+        with session.begin_nested():
+            session.add(
+                OAuthClient(client_id=client_id, client_metadata=client.model_dump(mode="json"))
+            )
+    except IntegrityError:
+        # Another request saved it at the same moment.
+        pass
 
 
 class OAuthConnectedAppService:

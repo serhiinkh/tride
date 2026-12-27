@@ -197,6 +197,13 @@ class Settings(BaseSettings):
     # exposes internal job endpoints and does not mount browser/API/MCP routes.
     internal_jobs_only: bool = False
 
+    # Agent service mode. The app serves only MCP and the OAuth routes that agents call
+    # themselves, so this service can be public while the rest stays behind a login.
+    agents_only: bool = False
+    # Any agent may register itself. Without it, agents use a built-in client ID
+    # (api/auth/agent_clients.py).
+    mcp_open_registration: bool = True
+
     # Remote Docling parse service. Required for ingestion. Local dev points to
     # Docker Compose; cloud points to the private parse Cloud Run service.
     parse_service_url: str = ""

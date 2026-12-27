@@ -12,7 +12,10 @@
 # Network protection layers (in order of how requests are blocked):
 #  0. Cloud Armor at the LB limits sign-in attempts per IP address.
 #  1. IAP at the LB — only Google identities in iap_allowed_members
-#     reach Cloud Run at all. Stops 99% of scanner cost.
+#     reach the web app and the API. Agents cannot pass IAP, so the
+#     agents service is public. It has only MCP and the OAuth routes that
+#     agents call themselves, and every MCP request needs a Tride token.
+#     People approve an agent in the browser, behind IAP.
 #  2. Internal ingress on worker / inference / embed — only callers
 #     inside the project's network can hit them.
 #  3. IAM roles/run.invoker on inference + embed — only api-sa and
@@ -23,6 +26,7 @@ locals {
   api_name       = "api"
   worker_name    = "worker"
   web_name       = "web"
+  agents_name    = "agents"
   inference_name = "inference"
   embed_name     = "embed"
   parse_name     = "parse"
@@ -491,22 +495,24 @@ locals {
   )
 
   shared_env = merge(local.model_env, {
-    MAX_FILE_BYTES                     = "52428800"
-    QUEUE_BACKEND                      = "pubsub"
-    GCS_BUCKET                         = module.files_bucket.name
-    PUBSUB_PROJECT                     = var.project_id
-    PUBSUB_TOPIC                       = module.pubsub.topic_name
-    GCP_PROJECT_ID                     = var.project_id
-    WEB_BASE_URL                       = "https://${local.effective_app_domain}"
-    API_BASE_URL                       = "https://${local.effective_app_domain}"
-    CLOUD_SQL_CONNECTION_NAME          = module.cloud_sql.connection_name
-    DATABASE_NAME                      = local.active_database_name
-    DATABASE_POOL_SIZE                 = "3"
-    DATABASE_MAX_OVERFLOW              = "2"
-    DATABASE_POOL_RECYCLE_SECONDS      = "3300"
-    LOG_FORMAT                         = "json"
-    LOG_LEVEL                          = "INFO"
-    JWT_COOKIE_SECURE                  = "true"
+    MAX_FILE_BYTES                = "52428800"
+    QUEUE_BACKEND                 = "pubsub"
+    GCS_BUCKET                    = module.files_bucket.name
+    PUBSUB_PROJECT                = var.project_id
+    PUBSUB_TOPIC                  = module.pubsub.topic_name
+    GCP_PROJECT_ID                = var.project_id
+    WEB_BASE_URL                  = "https://${local.effective_app_domain}"
+    API_BASE_URL                  = "https://${local.effective_app_domain}"
+    CLOUD_SQL_CONNECTION_NAME     = module.cloud_sql.connection_name
+    DATABASE_NAME                 = local.active_database_name
+    DATABASE_POOL_SIZE            = "3"
+    DATABASE_MAX_OVERFLOW         = "2"
+    DATABASE_POOL_RECYCLE_SECONDS = "3300"
+    LOG_FORMAT                    = "json"
+    LOG_LEVEL                     = "INFO"
+    JWT_COOKIE_SECURE             = "true"
+    # Agents use a built-in client ID. /register is also a page of the web app.
+    MCP_OPEN_REGISTRATION              = "false"
     GOOGLE_DRIVE_CLIENT_ID             = var.google_drive_client_id
     GOOGLE_DRIVE_SYNC_INTERVAL_MINUTES = tostring(var.google_drive_sync_interval_minutes)
     # Pins the first admin to a specific email during the open-register
@@ -650,6 +656,39 @@ module "api" {
     module.secret_connector_token,
     module.secret_google_drive_client_secret,
     module.secret_jwt,
+  ]
+}
+
+# agents: MCP for coding agents, the only service that strangers can reach.
+# Google's caller check is off, because agents send a Tride token in the
+# Authorization header. Reachable only through the load balancer.
+module "agents" {
+  source                = "../../modules/cloud-run-service"
+  project_id            = var.project_id
+  region                = var.region
+  name                  = local.agents_name
+  image                 = local.api_image
+  service_account_email = module.iam.api_sa_email
+  ingress               = "INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER"
+  invoker_iam_disabled  = true
+  cpu                   = "1"
+  memory                = "1Gi"
+  concurrency           = 40
+  max_instances         = 4
+  vpc_network           = google_compute_network.private.name
+  vpc_subnetwork        = google_compute_subnetwork.serverless.name
+
+  env = merge(local.shared_env, {
+    AGENTS_ONLY   = "true"
+    DATABASE_USER = trimsuffix(module.iam.api_sa_email, ".gserviceaccount.com")
+  })
+  # Without the secret that signs browser sessions.
+  secret_env = local.shared_secret_env
+
+  depends_on = [
+    module.cloud_sql,
+    module.secret_connector_token,
+    module.secret_google_drive_client_secret,
   ]
 }
 
@@ -882,13 +921,24 @@ resource "google_compute_region_network_endpoint_group" "web_neg" {
   depends_on = [module.web]
 }
 
-# Limits password guessing. On this load balancer type Cloud Armor runs before
+resource "google_compute_region_network_endpoint_group" "agents_neg" {
+  project               = var.project_id
+  name                  = "agents-neg"
+  region                = var.region
+  network_endpoint_type = "SERVERLESS"
+  cloud_run {
+    service = local.agents_name
+  }
+  depends_on = [module.agents]
+}
+
+# Limits password guessing and requests to the public agent routes. On this load balancer type Cloud Armor runs before
 # IAP, so refused requests reach neither IAP nor Cloud Run. The count is per IP
 # address, so people behind one office address share it.
 resource "google_compute_security_policy" "api" {
   project     = var.project_id
   name        = "tride-api"
-  description = "Limits sign-in attempts to the Tride API."
+  description = "Limits sign-in attempts and agent requests to the Tride API."
 
   rule {
     priority    = 1000
@@ -909,6 +959,52 @@ resource "google_compute_security_policy" "api" {
 
       rate_limit_threshold {
         count        = 10
+        interval_sec = 60
+      }
+    }
+  }
+
+  rule {
+    priority    = 1100
+    action      = "throttle"
+    description = "At most 60 agent token requests a minute per IP address"
+
+    match {
+      expr {
+        expression = "request.path.lower().urlDecode().matches('^/(token|revoke)/?$')"
+      }
+    }
+
+    rate_limit_options {
+      conform_action = "allow"
+      exceed_action  = "deny(429)"
+      enforce_on_key = "IP"
+
+      rate_limit_threshold {
+        count        = 60
+        interval_sec = 60
+      }
+    }
+  }
+
+  rule {
+    priority    = 1200
+    action      = "throttle"
+    description = "At most 600 agent requests a minute per IP address"
+
+    match {
+      expr {
+        expression = "request.path.lower().urlDecode().matches('^/(mcp|[.]well-known)(/.*)?$')"
+      }
+    }
+
+    rate_limit_options {
+      conform_action = "allow"
+      exceed_action  = "deny(429)"
+      enforce_on_key = "IP"
+
+      rate_limit_threshold {
+        count        = 600
         interval_sec = 60
       }
     }
@@ -966,6 +1062,18 @@ resource "google_compute_backend_service" "web_backend" {
   }
 }
 
+# No IAP here: agents have no browser. See the agents service.
+resource "google_compute_backend_service" "agents_backend" {
+  project               = var.project_id
+  name                  = "agents-backend"
+  protocol              = "HTTP"
+  load_balancing_scheme = "EXTERNAL_MANAGED"
+  security_policy       = google_compute_security_policy.api.id
+  backend {
+    group = google_compute_region_network_endpoint_group.agents_neg.id
+  }
+}
+
 resource "google_compute_url_map" "lb" {
   project         = var.project_id
   name            = "tride-lb"
@@ -981,9 +1089,17 @@ resource "google_compute_url_map" "lb" {
     default_service = google_compute_backend_service.web_backend.id
 
     # API paths go to api; everything else falls through to the SPA.
+    # /authorize starts the approval of an agent in the browser, so it stays
+    # behind IAP.
     path_rule {
-      paths   = ["/v1/*", "/healthz"]
+      paths   = ["/v1/*", "/healthz", "/authorize"]
       service = google_compute_backend_service.api_backend.id
+    }
+
+    # The only public paths. Keep /register out: it is a page of the web app.
+    path_rule {
+      paths   = ["/mcp", "/token", "/revoke", "/.well-known/*"]
+      service = google_compute_backend_service.agents_backend.id
     }
   }
 }
