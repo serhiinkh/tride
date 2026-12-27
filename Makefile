@@ -109,7 +109,7 @@ install:
 install-gcp: install gcp
 
 gcp:
-	python3 scripts/setup_gcp.py
+	@uv run --quiet --frozen --only-group setup python scripts/setup_gcp.py
 
 skills:
 	npx -y skills experimental_install

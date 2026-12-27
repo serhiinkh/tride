@@ -111,7 +111,7 @@ It asks a few questions with numbered choices, writes the Terraform settings and
 
 1. Project and billing. It can create a project.
 2. Region
-3. Size, with an estimated price for each choice
+3. Size, with a comparison of what each choice gives and costs
 4. Address
 5. Google sign-in client, with links to the pages where you create it
 6. People who may open Tride, and the admin
@@ -120,6 +120,9 @@ It asks a few questions with numbered choices, writes the Terraform settings and
 
 Then it shows what Terraform would create. Nothing that costs money starts before you say yes.
 If existing resources would be deleted or replaced, it lists them and asks separately.
+
+While it works, it shows the current step, the progress and the time. The full output is in
+`infra/terraform/environments/dev/setup.log`.
 
 Run `make gcp` again to change an answer or to continue after a problem. Finished steps and
 your own changes in `terraform.tfvars` are kept. The settings file holds secrets, so it stays

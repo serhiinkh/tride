@@ -8,7 +8,13 @@ members = [
 ]
 
 [dependency-groups]
+# Only for `make gcp`.
+setup = [
+    "questionary>=2.1.1",
+    "rich>=15.0.0",
+]
 dev = [
+    { include-group = "setup" },
     "docling-core[chunking]>=2.110.0",
     "pytest>=9.2.0",
     "httpx>=0.29.0",

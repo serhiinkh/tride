@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Guided Google Cloud setup: asks, writes the Terraform settings, shows the plan, applies it.
 
 Run it again at any time. Saved answers are the defaults, and finished steps are kept.
@@ -6,19 +5,27 @@ Run it again at any time. Saved answers are the defaults, and finished steps are
 
 from __future__ import annotations
 
-import getpass
 import json
 import re
 import subprocess
 import sys
-from collections import Counter
+from collections import Counter, deque
 from pathlib import Path
+
+import questionary
+from rich.box import SIMPLE_HEAVY
+from rich.console import Console
+from rich.markup import escape
+from rich.panel import Panel
+from rich.progress import BarColumn, Progress, SpinnerColumn, TextColumn, TimeElapsedColumn
+from rich.table import Table
 
 ROOT = Path(__file__).resolve().parents[1]
 ENV_DIR = ROOT / "infra" / "terraform" / "environments" / "dev"
 BACKEND_FILE = ENV_DIR / "backend.hcl"
 TFVARS_FILE = ENV_DIR / "terraform.tfvars"
 PLAN_FILE = ENV_DIR / "setup.tfplan"
+LOG_FILE = ENV_DIR / "setup.log"
 # Answers of an unfinished run, including client secrets. Gitignored, owner only.
 CACHE_FILE = ENV_DIR / ".setup_gcp_cache.json"
 
@@ -33,15 +40,39 @@ REGIONS = [
     ("us-central1", "Iowa, US"),
 ]
 
-# Name, settings, estimated USD a month without use (US list prices, model use excluded).
+# Estimated USD a month without use: US list prices, 730 hours, model use excluded.
+DISK_PRICE = 3
+ENTRY_PRICE = 25  # Load balancer and request limits.
+
 SIZES = [
-    ("Trial", {"database_tier": "db-g1-small", "database_high_availability": False}, 55),
-    ("Team", {"database_tier": "db-custom-2-8192", "database_high_availability": False}, 130),
-    (
-        "Team with a standby database",
-        {"database_tier": "db-custom-2-8192", "database_high_availability": True},
-        235,
-    ),
+    {
+        "name": "Trial",
+        "settings": {"database_tier": "db-g1-small", "database_high_availability": False},
+        "database_price": 26,
+        "best_for": "Trying Tride for a short time",
+        "machine": "Shared CPU, 1.7 GB memory",
+        "outage": "Offline until Google repairs it or you restore a backup",
+        "promise": "None",
+    },
+    {
+        "name": "Team",
+        "settings": {"database_tier": "db-custom-2-8192", "database_high_availability": False},
+        "database_price": 101,
+        "best_for": "Daily work of a team",
+        "machine": "2 own CPUs, 8 GB memory",
+        "outage": "Offline until Google repairs it or you restore a backup",
+        "promise": "None",
+    },
+    {
+        "name": "Team with a standby",
+        "settings": {"database_tier": "db-custom-2-8192", "database_high_availability": True},
+        "database_price": 202,
+        "disk_price": 7,
+        "best_for": "Teams that cannot wait for a repair",
+        "machine": "2 own CPUs, 8 GB memory, twice",
+        "outage": "The standby takes over in about a minute",
+        "promise": "Covered by Google's agreement",
+    },
 ]
 
 OPENAI_DEFAULTS = {
@@ -63,12 +94,21 @@ REQUIRED = (
 
 
 def main() -> int:
-    print("Tride on Google Cloud")
-    print("Nothing that costs money is created before you see the list and say yes.")
-    print("Press Enter to take the answer in [brackets].")
+    console.print(
+        Panel(
+            "Answer a few questions, check the plan, and Tride is set up for you.\n"
+            "Nothing that costs money is created before you say yes.\n"
+            "Ctrl+C stops at any time. Your answers are saved.",
+            title="Tride on Google Cloud",
+            title_align="left",
+            expand=False,
+        )
+    )
 
     answers = load_existing()
-    check_login()
+    with console.status("Checking the tools and your login"):
+        missing = missing_logins()
+    log_in(missing)
     if all(answers.get(key) for key in REQUIRED):
         print(f"\nSaved settings: {answers['project_id']} in {answers['region']}")
         if choose("What now?", ["Continue with the saved settings", "Change the settings"], 0) == 1:
@@ -111,7 +151,6 @@ def ask_everything(answers: dict) -> None:
     save_cache(answers)
 
     title(3, "Size")
-    print("Estimated price a month without use. Model use is extra.")
     answers.update(ask_size(answers))
     save_cache(answers)
 
@@ -139,7 +178,8 @@ def ask_everything(answers: dict) -> None:
 
 
 def ask_project(saved: str) -> str:
-    listed = capture(["gcloud", "projects", "list", "--format=json(projectId,name)"])
+    with console.status("Loading your projects"):
+        listed = capture(["gcloud", "projects", "list", "--format=json(projectId,name)"])
     projects = [(p["projectId"], p.get("name", "")) for p in json.loads(listed or "[]")]
     ids = [project_id for project_id, _ in projects]
     options = [f"{project_id} ({name})" for project_id, name in projects]
@@ -161,9 +201,9 @@ def ask_project(saved: str) -> str:
 
 def ensure_project(project_id: str) -> None:
     """Every paid service needs billing. Without it, Terraform fails halfway."""
-    enabled = capture(
-        ["gcloud", "billing", "projects", "describe", project_id, "--format=value(billingEnabled)"]
-    )
+    describe = ["gcloud", "billing", "projects", "describe", project_id]
+    with console.status("Checking billing"):
+        enabled = capture([*describe, "--format=value(billingEnabled)"])
     if enabled is None:
         raise SystemExit(f"Cannot open the project {project_id} with this Google account.")
     if enabled == "True":
@@ -206,18 +246,47 @@ def ask_region(saved: str) -> str:
     return region
 
 
+def monthly_price(size: dict) -> int:
+    """Rounded to 5, because it is only an estimate."""
+    exact = size["database_price"] + size.get("disk_price", DISK_PRICE) + ENTRY_PRICE
+    return 5 * round(exact / 5)
+
+
+def size_table() -> Table:
+    table = Table(title="Compare the sizes", title_justify="left", box=SIMPLE_HEAVY)
+    table.add_column("")
+    for size in SIZES:
+        table.add_column(size["name"], overflow="fold")
+    rows = [
+        ("Best for", [size["best_for"] for size in SIZES]),
+        ("Database", [size["machine"] for size in SIZES]),
+        ("If its zone fails", [size["outage"] for size in SIZES]),
+        ("Uptime agreement", [size["promise"] for size in SIZES]),
+        ("Database price", [f"{size['database_price']} USD" for size in SIZES]),
+        ("Disk, 20 GB", [f"{size.get('disk_price', DISK_PRICE)} USD" for size in SIZES]),
+        ("Load balancer, limits", [f"{ENTRY_PRICE} USD"] * len(SIZES)),
+        ("Total a month", [f"[bold]about {monthly_price(size)} USD[/]" for size in SIZES]),
+    ]
+    for name, cells in rows:
+        table.add_row(f"[bold]{name}[/]", *cells)
+    return table
+
+
 def ask_size(answers: dict) -> dict:
-    options = [f"{name}, about {price} USD" for name, _, price in SIZES]
-    current = {key: answers.get(key) for key in SIZES[0][1]}
-    saved = next((i for i, size in enumerate(SIZES) if size[1] == current), None)
+    console.print(size_table())
+    note("The same in every size: daily backups kept for 7 days, restore to any moment in")
+    note("that time, and a disk that grows by itself. You can change the size later.")
+    note("Not included: model use, stored files, and servers while they answer requests.")
+    note("`make pause` stops the database. Then about 30 USD a month remain.")
+    options = [f"{size['name']}, about {monthly_price(size)} USD a month" for size in SIZES]
+    current = {key: answers.get(key) for key in SIZES[0]["settings"]}
+    saved = next((i for i, size in enumerate(SIZES) if size["settings"] == current), None)
     custom = bool(answers.get("database_tier")) and saved is None
     if custom:
         options.append(f"Keep {answers['database_tier']}")
     picked = choose("Size", options, len(SIZES) if custom else (1 if saved is None else saved))
-    size = dict(SIZES[picked][1]) if picked < len(SIZES) else {}
-    if picked == 0:
-        print("Google gives no uptime promise for this small database.")
-    print("\nProtection stops `terraform destroy` from deleting the database and files.")
+    size = dict(SIZES[picked]["settings"]) if picked < len(SIZES) else {}
+    note("Protection stops `terraform destroy` from deleting the database and files.")
     size["deletion_protection"] = yes_no(
         "Protect the data?", default=bool(answers.get("deletion_protection", picked != 0))
     )
@@ -226,8 +295,8 @@ def ask_size(answers: dict) -> dict:
 
 def ask_domain(saved: str) -> str:
     while True:
-        value = prompt("Domain (- for none)" if saved else "Domain", saved)
-        if value in ("", "-"):
+        value = prompt("Domain", saved)
+        if not value:
             return ""
         if re.fullmatch(r"([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}", value):
             return value
@@ -255,7 +324,7 @@ def ask_iap_client(answers: dict) -> None:
     print("\n  3. Add this under Authorized redirect URIs of the client, and save:")
     print(f"     https://iap.googleapis.com/v1/oauth/clientIds/{client_id}:handleRedirect\n")
     answers["iap_oauth_client_secret"] = secret(
-        "Client secret (hidden while you type)", str(answers.get("iap_oauth_client_secret", ""))
+        "Client secret", str(answers.get("iap_oauth_client_secret", ""))
     )
 
 
@@ -303,7 +372,7 @@ def ask_drive(answers: dict) -> None:
         "Drive client ID", str(answers.get("google_drive_client_id", ""))
     )
     answers["google_drive_client_secret"] = secret(
-        "Drive client secret (hidden while you type)",
+        "Drive client secret",
         str(answers.get("google_drive_client_secret", "")),
     )
 
@@ -351,7 +420,7 @@ def ask_model(answers: dict) -> None:
         )
     )
     answers["cloud_openai_api_key"] = secret(
-        "API key (hidden while you type)", str(answers.get("cloud_openai_api_key", ""))
+        "API key", str(answers.get("cloud_openai_api_key", ""))
     )
     print("Separate services for chat and embeddings: see terraform.tfvars.example.")
 
@@ -439,27 +508,33 @@ def _unescape(value: str) -> str:
 # --- Cloud ---
 
 
-def check_login() -> None:
+LOGINS = {
+    "Google Cloud": ["auth", "login"],
+    "Terraform": ["auth", "application-default", "login"],
+}
+
+
+def missing_logins() -> list[str]:
     for tool, url in (
         ("gcloud", "https://cloud.google.com/sdk/docs/install"),
         ("terraform", "https://developer.hashicorp.com/terraform/install"),
     ):
         if capture([tool, "version"]) is None:
             raise SystemExit(f"{tool} is missing or does not work. Install it: {url}")
-    for name, check, login in (
-        ("Google Cloud", ["auth", "print-access-token"], ["auth", "login"]),
-        (
-            "Terraform",
-            ["auth", "application-default", "print-access-token"],
-            ["auth", "application-default", "login"],
-        ),
-    ):
-        if capture(["gcloud", *check]) is not None:
-            continue
-        print(f"\nThe {name} login is missing or expired.")
+    # Every login has a matching command that prints its token.
+    return [
+        name
+        for name, login in LOGINS.items()
+        if capture(["gcloud", *login[:-1], "print-access-token"]) is None
+    ]
+
+
+def log_in(names: list[str]) -> None:
+    for name in names:
+        print(f"The {name} login is missing or expired.")
         if not yes_no("Open the browser to sign in?", default=True):
             raise SystemExit("Stopped. Sign in first.")
-        run(["gcloud", *login], check=True)
+        run(["gcloud", *LOGINS[name]], check=True)
 
 
 def ensure_bootstrap_apis(project_id: str) -> None:
@@ -509,6 +584,7 @@ def build_command(app: str, project_id: str, region: str) -> list[str]:
 
 def run_deploy(project_id: str, region: str, answers: dict) -> bool:
     """Plan, ask once, then create everything. Stops at the first step that fails."""
+    write_private(LOG_FILE, "")
     init = ["terraform", "init", "-input=false", "-backend-config=backend.hcl", "-reconfigure"]
     if not Step("Prepare Terraform", init, cwd=ENV_DIR).run():
         return False
@@ -516,24 +592,26 @@ def run_deploy(project_id: str, region: str, answers: dict) -> bool:
     if plan is None:
         return False
     price = estimate(answers)
-    print(f"\nEstimated price without use: {price}. Model use and larger storage are extra.")
-    print("Prices are US list prices. Your region can differ.")
+    console.print(f"\nEstimated price without use: [bold]{price}[/]")
+    note(
+        "Model use and larger storage are extra. Prices are US list prices, your region can differ."
+    )
     if plan["delete"]:
         print(f"\nWARNING: {len(plan['delete'])} existing resources would be deleted or replaced:")
         for address in plan["delete"]:
             print(f"  {address}")
-        if input("Type delete to allow this: ").strip() != "delete":
+        if prompt("Type delete to allow this", "") != "delete":
             return False
     elif not yes_no("Create this now? It starts to cost money", default=False):
         return False
 
-    apply = ["terraform", "apply", "-input=false", "-auto-approve"]
+    apply = ["terraform", "apply", "-input=false", "-auto-approve", "-json"]
     steps = [
         Step("Create the image registry", [*apply, "-target=module.artifact_registry"], cwd=ENV_DIR)
     ]
     for app, minutes in (("api", "5 to 10"), ("web", "2 to 5"), ("parse", "10 to 15")):
         if image_exists(app, project_id, region):
-            print(f"\nThe {app} image already exists, so it is not built again.")
+            note(f"The {app} image already exists, so it is not built again.")
             continue
         label = f"Build the {app} image ({minutes} minutes)"
         steps.append(Step(label, build_command(app, project_id, region), cwd=ROOT))
@@ -545,25 +623,37 @@ def run_deploy(project_id: str, region: str, answers: dict) -> bool:
             + ["--region", region, "--wait", "--project", project_id],
         ),
     ]
-    if not all(step.run() for step in steps):
-        return False
+    note(
+        f"\nThis takes 30 to 60 minutes. Keep this window open. Full log: {LOG_FILE.relative_to(ROOT)}"
+    )
+    for number, step in enumerate(steps, 1):
+        step.label = f"{number} of {len(steps)}  {step.label}"
+        if not step.run():
+            return False
     print_address(bool(answers.get("app_domain")))
     return True
 
 
 def show_plan() -> dict | None:
     """What Terraform would change. The plan file holds secrets, so it is deleted."""
-    print("\n=== Check what would be created ===")
     try:
         # Owner-only before Terraform writes to it.
         write_private(PLAN_FILE, "")
         command = ["terraform", "plan", "-input=false", "-no-color", f"-out={PLAN_FILE.name}"]
-        result = subprocess.run(command, cwd=ENV_DIR, check=False, capture_output=True, text=True)
-        if result.returncode != 0:
-            print(result.stderr)
-            print("!! Terraform could not make a plan.")
-            return None
-        shown = capture(["terraform", "show", "-json", PLAN_FILE.name], cwd=ENV_DIR)
+        with console.status("Checking what would be created. This takes a minute."):
+            result = subprocess.run(
+                command,
+                cwd=ENV_DIR,
+                check=False,
+                capture_output=True,
+                text=True,
+                stdin=subprocess.DEVNULL,
+            )
+            if result.returncode != 0:
+                warn(result.stderr)
+                warn("Terraform could not make a plan.")
+                return None
+            shown = capture(["terraform", "show", "-json", PLAN_FILE.name], cwd=ENV_DIR)
     finally:
         PLAN_FILE.unlink(missing_ok=True)
     if shown is None:
@@ -584,15 +674,21 @@ def show_plan() -> dict | None:
         "google_cloud_run_v2_service": "Services (Cloud Run)",
         "google_storage_bucket": "File storage",
     }
-    print(f"New: {sum(created.values())}, changed: {len(updated)}, deleted: {len(deleted)}")
+    table = Table(title="What Terraform would do", title_justify="left")
+    table.add_column("Count", justify="right")
+    table.add_column("What")
     for kind, name in paid.items():
         if created[kind]:
-            print(f"  {created[kind]} x {name}")
+            table.add_row(str(created[kind]), name)
     free = sum(count for kind, count in created.items() if kind not in paid)
     if free:
-        print(f"  {free} x networks, permissions, secrets and other settings")
+        table.add_row(str(free), "Networks, permissions, secrets and other settings")
     for address in updated:
-        print(f"  changed: {address}")
+        table.add_row("", f"changed: {escape(address)}")
+    table.caption = (
+        f"New: {sum(created.values())}, changed: {len(updated)}, deleted: {len(deleted)}"
+    )
+    console.print(table)
     return {"create": created, "update": updated, "delete": deleted}
 
 
@@ -640,9 +736,11 @@ def print_summary(answers: dict) -> None:
         ("Model", model),
         ("Price without use", estimate(answers)),
     ]
-    print("\n=== Your setup ===")
+    table = Table.grid(padding=(0, 3))
     for name, value in rows:
-        print(f"  {name:<18} {value}")
+        table.add_row(f"[bold]{name}[/]", escape(str(value)))
+    console.print()
+    console.print(Panel(table, title="Your setup", title_align="left", expand=False))
 
 
 def estimate(answers: dict) -> str:
@@ -650,32 +748,115 @@ def estimate(answers: dict) -> str:
         return "unknown, because GPU servers cost much more"
     tier = answers.get("database_tier", "db-custom-2-8192")
     standby = bool(answers.get("database_high_availability", False))
-    for _, settings, price in SIZES:
-        if settings == {"database_tier": tier, "database_high_availability": standby}:
-            return f"about {price} USD a month"
+    for size in SIZES:
+        if size["settings"] == {"database_tier": tier, "database_high_availability": standby}:
+            return f"about {monthly_price(size)} USD a month"
     return "unknown for this database size"
 
 
 # --- Terminal ---
 
 
+console = Console(highlight=False)
+
+
 class Step:
+    """A long command, shown as one line with its latest output and the time."""
+
     def __init__(self, label: str, command: list[str], *, cwd: Path | None = None) -> None:
         self.label = label
         self.command = command
         self.cwd = cwd
 
     def run(self) -> bool:
-        print(f"\n=== {self.label} ===")
-        if subprocess.run(self.command, cwd=self.cwd, check=False).returncode == 0:
+        errors: list[str] = []
+        recent: deque[str] = deque(maxlen=15)
+        planned: set[str] = set()
+        done: set[str] = set()
+        columns = (
+            SpinnerColumn(),
+            TextColumn("[bold]{task.description}[/]"),
+            BarColumn(bar_width=20),
+            TimeElapsedColumn(),
+            TextColumn("{task.fields[detail]}", style="dim"),
+        )
+        with Progress(*columns, console=console, transient=True) as progress:
+            task = progress.add_task(escape(self.label), total=None, detail="")
+            with LOG_FILE.open("a", encoding="utf-8") as log:
+                log.write(f"\n=== {self.label}\n+ {' '.join(self.command)}\n")
+                process = subprocess.Popen(
+                    self.command,
+                    cwd=self.cwd,
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    text=True,
+                    errors="replace",
+                )
+                assert process.stdout is not None
+                try:
+                    for line in process.stdout:
+                        log.write(line)
+                        log.flush()
+                        event = terraform_event(line)
+                        detail = str(event.get("@message", "")) if event else line.strip()
+                        if not detail:
+                            continue
+                        recent.append(detail)
+                        address = event.get("change", event.get("hook", {})).get("resource", {})
+                        if event.get("type") == "planned_change":
+                            planned.add(address.get("addr", ""))
+                        elif event.get("type") == "apply_complete":
+                            done.add(address.get("addr", ""))
+                        elif event.get("type") == "diagnostic" and event["@level"] == "error":
+                            errors.append(f"{detail}\n{event['diagnostic'].get('detail', '')}")
+                        # One line at any window width.
+                        room = max(10, console.width - len(self.label) - 40)
+                        progress.update(
+                            task,
+                            detail=escape(detail[:room]),
+                            total=len(planned) or None,
+                            completed=len(done),
+                        )
+                    code = process.wait()
+                except KeyboardInterrupt:
+                    # The command got Ctrl+C too. Terraform needs time to save its state.
+                    progress.update(task, detail="Stopping safely. Please wait.")
+                    process.wait()
+                    raise
+            seconds = int(progress.tasks[0].elapsed or 0)
+        if code == 0:
+            console.print(
+                f"[green]✓[/] {escape(self.label)}  [dim]{seconds // 60}:{seconds % 60:02}[/]"
+            )
             return True
-        print(f"\n!! Failed: {self.label}")
-        print("   " + " ".join(self.command))
+        console.print(f"[red]✗ Failed: {escape(self.label)}[/]")
+        warn("\n".join(errors or recent))
+        note(f"Full log: {LOG_FILE.relative_to(ROOT)}")
         return False
 
 
+def terraform_event(line: str) -> dict:
+    """An event of `terraform apply -json`, or empty for any other output."""
+    if not line.startswith("{"):
+        return {}
+    try:
+        event = json.loads(line)
+    except ValueError:
+        return {}
+    return event if isinstance(event, dict) and "@message" in event else {}
+
+
+def note(text: str) -> None:
+    console.print(escape(text), style="dim")
+
+
+def warn(text: str) -> None:
+    console.print(escape(text), style="red")
+
+
 def run(command: list[str], *, check: bool = False) -> bool:
-    print("+ " + " ".join(command))
+    note("+ " + " ".join(command))
     result = subprocess.run(command, check=False)
     if check and result.returncode != 0:
         raise SystemExit(result.returncode)
@@ -699,56 +880,49 @@ def capture(command: list[str], *, cwd: Path | None = None) -> str | None:
 
 
 def title(number: int, name: str) -> None:
-    print(f"\n--- {number} of 8: {name} ---")
+    console.print()
+    console.rule(f"[bold]{number} of 8  {name}[/]", align="left")
 
 
 def choose(label: str, options: list[str], default: int) -> int:
-    print()
-    for number, option in enumerate(options, 1):
-        print(f"  {number}. {option}")
-    while True:
-        value = input(f"{label} [{default + 1}]: ").strip()
-        if not value:
-            return default
-        if value.isdecimal() and 1 <= int(value) <= len(options):
-            return int(value) - 1
-        print(f"Enter a number from 1 to {len(options)}.")
+    """Arrow keys or the number, then Enter."""
+    choices = [questionary.Choice(option, value=i) for i, option in enumerate(options)]
+    many = len(options) > 9
+    return questionary.select(
+        label,
+        choices=choices,
+        default=choices[default],
+        use_shortcuts=not many,
+        instruction="(arrow keys, then Enter)" if many else "(arrow keys or number, then Enter)",
+    ).unsafe_ask()
 
 
 def prompt(label: str, default: str) -> str:
-    suffix = f" [{default}]" if default else ""
-    return input(f"{label}{suffix}: ").strip() or default
+    return questionary.text(f"{label}:", default=default).unsafe_ask().strip()
 
 
 def prompt_required(label: str, default: str = "") -> str:
-    while True:
-        if value := prompt(label, default):
-            return value
-        print("An answer is required.")
+    return ask_valid(label, default, r".+", "An answer is required.")
 
 
 def ask_valid(label: str, default: str, pattern: str, hint: str) -> str:
-    while True:
-        value = prompt_required(label, default)
-        if re.fullmatch(pattern, value):
-            return value
-        print(hint)
+    def check(value: str) -> bool | str:
+        return bool(re.fullmatch(pattern, value.strip())) or hint
+
+    return questionary.text(f"{label}:", default=default, validate=check).unsafe_ask().strip()
 
 
 def secret(label: str, current: str) -> str:
-    while True:
-        suffix = " [Enter to keep]" if current else ""
-        if value := getpass.getpass(f"{label}{suffix}: ").strip() or current:
-            return value
-        print("An answer is required.")
+    def check(value: str) -> bool | str:
+        return bool(value.strip() or current) or "An answer is required."
+
+    suffix = ", Enter keeps the saved one" if current else ""
+    typed = questionary.password(f"{label}{suffix}:", validate=check).unsafe_ask()
+    return typed.strip() or current
 
 
 def yes_no(label: str, *, default: bool) -> bool:
-    while True:
-        value = input(f"{label} [{'Y/n' if default else 'y/N'}]: ").strip().lower()
-        if value in {"", "y", "yes", "n", "no"}:
-            return default if not value else value.startswith("y")
-        print("Answer yes or no.")
+    return questionary.confirm(label, default=default).unsafe_ask()
 
 
 if __name__ == "__main__":
