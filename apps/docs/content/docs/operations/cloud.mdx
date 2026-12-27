@@ -35,6 +35,35 @@ so flipping `use_private_inference` between modes is non-destructive — see
 A within-mode embedding model change that alters the dimension is still
 destructive and requires a manual schema reset.
 
+## Region and EU Data
+
+`region` decides where the services, database, files, backups, and embeddings are. The
+language model needs a wider area, which Tride picks from the region:
+
+| `region` | Gemini language model runs in |
+| --- | --- |
+| `europe-*`, for example `europe-west4` | `eu` |
+| `us-*` | `us` |
+| Any other | `global`, which can be any country |
+
+Set `cloud_gemini_llm_location` to choose it yourself. Choose the region before the first
+deployment, because moving a database later means copying its data. The load balancer and
+Google sign-in are global services. A region alone does not make a setup compliant with the
+GDPR, so check the contract and the other requirements too.
+
+## Database
+
+The default database has 2 vCPUs and 8 GB of memory. It keeps daily backups for seven days
+and can be restored to any moment in that time. Storage starts at 20 GB and grows by itself.
+
+| Setting | Default | Use |
+| --- | --- | --- |
+| `database_tier` | `db-custom-2-8192` | `db-g1-small` is cheaper, for a short trial only |
+| `database_high_availability` | `false` | `true` keeps a standby and doubles the instance price |
+| `deletion_protection` | `true` | Set to `false` and apply before you remove the setup |
+
+File storage has no backup of its own.
+
 ## One-Time Prerequisites
 
 1. Pick a domain. For development, leave `app_domain` empty and Terraform uses
@@ -207,7 +236,7 @@ Run revisions.
 After the API image is live, run:
 
 ```bash
-gcloud run jobs execute migrate --region us-central1 --wait
+gcloud run jobs execute migrate --region <your-region> --wait
 ```
 
 Then read the app URL:

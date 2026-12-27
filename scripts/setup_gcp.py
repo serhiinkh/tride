@@ -18,6 +18,9 @@ TFVARS_FILE = ENV_DIR / "terraform.tfvars"
 CACHE_FILE = ENV_DIR / ".setup_gcp_cache.json"
 
 
+DEFAULT_GEMINI_LLM_MODEL = "gemini-4-hydrogen"
+
+
 def main() -> int:
     print("Tride GCP setup")
     print("This writes ignored local Terraform files for infra/terraform/environments/dev.")
@@ -30,6 +33,8 @@ def main() -> int:
         print()
 
     project_id = prompt_required("GCP project ID", existing.get("project_id", ""))
+    print("The region holds the database, files and backups. A region in the EU, for example")
+    print("europe-west4, also keeps Gemini requests in the EU.")
     region = prompt("Region", existing.get("region") or "us-central1")
     app_domain = prompt(
         "App domain (leave empty for tride-<lb-ip>.nip.io)",
@@ -530,10 +535,15 @@ def write_tfvars(
     TFVARS_FILE.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+def current_llm_model(saved: str) -> str:
+    """The saved model, unless it is an old default that Google has retired."""
+    return DEFAULT_GEMINI_LLM_MODEL if saved in ("", "gemini-2.5-flash") else saved
+
+
 def collect_model_config(existing: dict, cloud_model_provider: str) -> dict:
     config = {
         "cloud_model_provider": cloud_model_provider,
-        "cloud_gemini_llm_model": existing.get("cloud_gemini_llm_model", "gemini-2.5-flash"),
+        "cloud_gemini_llm_model": current_llm_model(existing.get("cloud_gemini_llm_model", "")),
         "cloud_gemini_embed_model": existing.get(
             "cloud_gemini_embed_model", "gemini-embedding-001"
         ),

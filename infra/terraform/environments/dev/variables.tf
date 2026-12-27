@@ -3,7 +3,7 @@ variable "project_id" {
 }
 
 variable "paused" {
-  description = "When true, stops Cloud SQL (data preserved, storage still billed). Saves ~$10-15/mo. Toggle with: terraform apply -var paused=true"
+  description = "When true, stops Cloud SQL (data preserved, storage still billed). Saves most of the idle cost. Toggle with: terraform apply -var paused=true"
   type        = bool
   default     = false
 }
@@ -15,8 +15,27 @@ variable "parse_image_tag" {
 }
 
 variable "region" {
-  type    = string
-  default = "us-central1"
+  description = "Region for the services, database, files and embeddings. Pick one in the EU, for example europe-west4, to keep them there."
+  type        = string
+  default     = "us-central1"
+}
+
+variable "database_tier" {
+  description = "Cloud SQL machine type. The default has 2 vCPUs and 8 GB. Shared-core types such as db-g1-small are only for short trials."
+  type        = string
+  default     = "db-custom-2-8192"
+}
+
+variable "database_high_availability" {
+  description = "Keep a standby database in a second zone. Doubles the price of the instance."
+  type        = bool
+  default     = false
+}
+
+variable "deletion_protection" {
+  description = "Refuse to delete the database, and the file bucket while it holds files. Set to false and apply before terraform destroy."
+  type        = bool
+  default     = true
 }
 
 variable "env" {
@@ -252,7 +271,17 @@ variable "cloud_model_provider" {
 variable "cloud_gemini_llm_model" {
   description = "Gemini LLM model used by cloud Vertex AI deployments."
   type        = string
-  default     = "gemini-2.5-flash"
+  default     = "gemini-4-hydrogen"
+}
+
+variable "cloud_gemini_llm_location" {
+  description = <<-EOT
+    Where Vertex AI runs the Gemini language model: "eu", "us" or "global".
+    Empty picks it from region: europe-* uses "eu", us-* uses "us", and any
+    other region uses "global", which can process requests in any country.
+  EOT
+  type        = string
+  default     = ""
 }
 
 variable "cloud_gemini_embed_model" {
