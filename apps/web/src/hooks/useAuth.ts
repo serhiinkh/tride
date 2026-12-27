@@ -102,7 +102,7 @@ export function useLogout() {
     mutationFn: api.auth.logout,
     onSuccess: () => {
       qc.clear();
-      navigate("/login", { replace: true });
+      navigate("/login?signed_out=1", { replace: true });
     },
   });
 }

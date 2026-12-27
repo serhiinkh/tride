@@ -62,7 +62,7 @@ def local_keys(monkeypatch):
     )
     monkeypatch.setattr(
         oidc,
-        "_jwks_client",
+        "jwks_client",
         lambda uri: SimpleNamespace(
             get_signing_key_from_jwt=lambda token: SimpleNamespace(key=KEY.public_key())
         ),
@@ -570,6 +570,7 @@ def test_password_routes_are_refused_when_a_provider_is_configured(monkeypatch) 
     import api.routers.auth as password_routes
 
     monkeypatch.setattr(password_routes, "enabled_providers", lambda: [GOOGLE])
+    monkeypatch.setattr(password_routes, "password_sign_in_enabled", lambda: False)
     app = FastAPI()
     app.include_router(password_routes.router)
     app.dependency_overrides[get_auth_service] = lambda: SimpleNamespace()
@@ -593,7 +594,7 @@ def test_resend_invite_is_refused_when_a_provider_is_configured(monkeypatch) -> 
     from api.auth.membership import MemberContext, Role
     from engine.dto import UserDTO
 
-    monkeypatch.setattr(members_routes, "enabled_providers", lambda: [GOOGLE])
+    monkeypatch.setattr(members_routes, "password_sign_in_enabled", lambda: False)
     admin = MemberContext(
         user=UserDTO(
             id=uuid4(),

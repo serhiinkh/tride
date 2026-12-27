@@ -601,8 +601,8 @@ def ask_people(answers: dict) -> None:
         print("Use emails, domain:NAME or group:EMAIL.")
     answers["iap_allowed_members"] = members
     explain(
-        "The admin registers first and can invite new people. Only this email can become the "
-        "first admin."
+        "The admin signs in first, creates projects and can invite new people. Only this email "
+        "can become the first admin."
     )
     answers["bootstrap_admin_email"] = ask_valid(
         "Admin email",
@@ -1045,8 +1045,8 @@ def print_address(own_domain: bool) -> None:
 
 
 def print_post_deploy(admin_email: str) -> None:
-    print(f"\nOpen the address and register as {admin_email or 'the first person'}.")
-    print("That account becomes the admin.")
+    print(f"\nOpen the address and sign in with Google as {admin_email or 'the first person'}.")
+    print("That account becomes the admin. No separate password is needed.")
     print("New code later: make deploy. Stop the database to save money: make pause.")
 
 

@@ -7,6 +7,7 @@
 - `GET /v1/auth/oidc/{provider}/callback` verifies the ID token, signs the user
   in with the normal session cookie and redirects into the app. Failures
   redirect to `/login?error=<code>`.
+- `GET /v1/auth/iap` signs in with the account that IAP already checked (decision D-089).
 """
 
 from __future__ import annotations
@@ -16,12 +17,14 @@ import secrets
 from datetime import timedelta
 from urllib.parse import quote
 
-from fastapi import APIRouter, Cookie, Depends, Query, Response
+from fastapi import APIRouter, Cookie, Depends, Header, Query, Response
 from fastapi.responses import RedirectResponse
 
 from api.auth.cookie import set_session_cookie
+from api.auth.iap import IAP_HEADER, verify_iap_token
 from api.auth.oidc import (
     OIDCError,
+    VerifiedIdentity,
     authorization_url,
     enabled_providers,
     exchange_code,
@@ -45,7 +48,8 @@ _FLOW_TTL = timedelta(minutes=10)
 
 @router.get("/providers", response_model=list[SignInProviderOut])
 def list_providers() -> list[SignInProviderOut]:
-    return [
+    iap = [SignInProviderOut(id="iap", label="Google", start_url="/v1/auth/iap")]
+    return (iap if get_settings().iap_project_number.strip() else []) + [
         SignInProviderOut(id=p.id, label=p.label, start_url=f"/v1/auth/oidc/{p.id}/start")
         for p in enabled_providers()
     ]
@@ -116,6 +120,24 @@ def callback(
         log.warning("sign-in failed: provider=%s error=%s", provider.id, e)
         return _to_login(e.code)
 
+    return _sign_in(auth, identity, next_path=str(flow.get("next", "/")))
+
+
+@router.get("/iap", include_in_schema=False)
+def sign_in_with_iap(
+    next: str = Query(default="/"),
+    token: str | None = Header(default=None, alias=IAP_HEADER),
+    auth: AuthService = Depends(get_auth_service),
+) -> Response:
+    try:
+        identity = verify_iap_token(token)
+    except OIDCError as e:
+        log.warning("sign-in failed: provider=iap error=%s", e)
+        return _to_login(e.code)
+    return _sign_in(auth, identity, next_path=next)
+
+
+def _sign_in(auth: AuthService, identity: VerifiedIdentity, *, next_path: str) -> Response:
     try:
         _, session_token = auth.sign_in_with_identity(
             provider=identity.provider,
@@ -125,12 +147,12 @@ def callback(
             name=identity.name,
         )
     except NotInvitedError:
-        log.info("sign-in refused, not invited: provider=%s", provider.id)
+        log.info("sign-in refused, not invited: provider=%s", identity.provider)
         return _to_login("not_invited")
     except IdentityConflictError:
         return _to_login("identity_conflict")
 
-    response = RedirectResponse(safe_next(str(flow.get("next", "/"))), status_code=302)
+    response = RedirectResponse(safe_next(next_path), status_code=302)
     response.delete_cookie(FLOW_COOKIE, path=FLOW_COOKIE_PATH)
     set_session_cookie(response, session_token)
     return response

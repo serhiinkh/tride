@@ -311,9 +311,10 @@ Then read the app URL:
 terraform -chdir=infra/terraform/environments/dev output app_url
 ```
 
-Open the app URL and register the first admin user. If
-`bootstrap_admin_email` is set, only that email can claim the first admin
-account. Only identities in the IAP allow-list can reach the app.
+Open the app URL and sign in with Google. The first person becomes the admin, and
+`bootstrap_admin_email` limits this to one email. No Tride password is needed. Only
+identities in the IAP allow-list can reach the app, and everybody except the first admin
+also needs an [invitation](/operations/sign-in#invite-people-in-google-cloud).
 
 ## Agent Access
 

@@ -5,16 +5,19 @@ description: Configure Google or Microsoft sign-in and understand how invitation
 
 # Sign-In and Invitations
 
-Tride signs people in one of two ways, depending on configuration:
+Tride signs people in one of three ways, depending on configuration:
 
 - **Identity provider.** Google and Microsoft Entra ID over OpenID Connect.
   When at least one provider is configured, the login page shows only
   **Continue with Google** or **Continue with Microsoft**. Password sign-in,
   password registration and activation links are turned off.
+- **Google Cloud (IAP).** The [cloud setup](/operations/cloud) already asks for a Google
+  account before anybody reaches Tride. Tride checks Google's signature and signs the
+  same person in, without a second page or a password.
 - **Password.** Used only when no provider is configured, for example local
   development or a private install.
 
-Signing in with a provider never creates an account by itself. The verified
+Signing in with a provider or through IAP never creates an account by itself. The verified
 email must belong to an existing user or a pending invitation. The one
 exception is a fresh install, described below.
 
@@ -25,12 +28,23 @@ users becomes the admin. In cloud, set `BOOTSTRAP_ADMIN_EMAIL` so only that
 email can claim the admin account. Without a provider, the first user
 registers with a password instead.
 
+## Invite People in Google Cloud
+
+A person needs two things: access to the address and an account in Tride.
+
+1. Run `make gcp`, choose **Change these settings** and add their email under **People**.
+2. Invite the same email to a project in Tride. There is no link to send. They open the
+   address and sign in with Google.
+
+A person who is only on the first list sees that there is no account for them yet.
+
 ## Recovery
 
 If the provider stops working, for example because its OAuth client was
 deleted:
 
-1. Remove the `OIDC_*` values and restart the API. Password sign-in comes back.
+1. Remove the `OIDC_*` values and restart the API. Password sign-in comes back. In Google
+   Cloud, remove `IAP_PROJECT_NUMBER` from the `api` service instead. IAP itself stays on.
 2. If the admin joined through the provider, they have no password. Set one
    from a machine with database access:
 
