@@ -36,6 +36,8 @@ from api.services.file_service import FileConflictError
 from engine.models import (
     Chat,
     ChatMessage,
+    ConnectedSource,
+    ConnectedSourceItem,
     DocumentMetadata,
     File,
     FileNote,
@@ -69,6 +71,7 @@ def env(monkeypatch, tmp_path):
     for model in (
         User, Project, OAuthClient, Store, Folder, File, StoreFile,
         DocumentMetadata, SuggestedUpdate, FileNote, ProjectChange, Chat, ChatMessage,
+        ConnectedSource, ConnectedSourceItem,
     ):  # fmt: skip
         model.__table__.create(engine)
     storage = LocalDiskStorage(str(tmp_path))

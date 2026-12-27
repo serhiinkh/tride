@@ -1,6 +1,6 @@
 """Notes on files that Tride cannot edit. SQLite stands in for the parts without vectors."""
 
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -8,6 +8,7 @@ import pytest
 
 import api.services.file_note_service as file_note_service
 import engine.services.ingestion_service as ingestion_service
+from api.mcp_server import _format_origin, _normalise_origin
 from api.routers.projects.file_out import file_out
 from api.services import (
     FileNoteNotFoundError,
@@ -23,7 +24,7 @@ from api.services.file_service import (
 from api.services.search_service import SearchService
 from api.vectors import Hit
 from engine.file_notes import MAX_FIELD_CHARS, note_text
-from engine.models import FileNote, StoreFile, SuggestedUpdate
+from engine.models import DocumentMetadata, FileNote, StoreFile, SuggestedUpdate
 from engine.services import IngestionService
 from tests.unit.test_change_history import _patch, _upload, call_tool, env  # noqa: F401
 
@@ -377,3 +378,35 @@ def test_files_carry_their_number_of_notes(env, queue):  # noqa: F811
 
     assert counts == {noted.id: 2, plain.id: 0}
     assert file_out(env.files.get(env.project, noted.id)).note_count == 2
+
+
+def test_results_show_when_a_file_applies_but_not_when_it_was_uploaded(env):  # noqa: F811
+    policy, plain = _pdf(env), _pdf(env, "other.pdf")
+    env.session.add(
+        DocumentMetadata(
+            file_id=policy.id,
+            project_id=env.project,
+            effective_at=datetime(2027, 2, 1, tzinfo=timezone.utc),
+            effective_precision="day",
+        )
+    )
+    env.session.commit()
+
+    origins = env.files.list_file_origins(env.project, [policy.id, plain.id])
+
+    assert origins[policy.id].dates == "valid from 2027-02-01"
+    assert _format_origin(_normalise_origin(origins[policy.id])) == (
+        "/contract.pdf (direct_upload, valid from 2027-02-01)"
+    )
+    assert origins[plain.id].dates is None
+
+    env.files.replace(
+        project_id=env.project,
+        file_id=plain.id,
+        filename="other.pdf",
+        mime_type="application/pdf",
+        data=b"%PDF-1.4 new",
+        actor=env.alex,
+    )
+    changed = env.files.list_file_origins(env.project, [plain.id])[plain.id].dates
+    assert changed.startswith("last changed 20")

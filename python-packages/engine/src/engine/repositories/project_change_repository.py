@@ -145,6 +145,23 @@ class ProjectChangeRepository:
             .limit(1)
         ).scalar_one_or_none()
 
+    def last_content_changes(self, project_id: UUID, file_ids: list[UUID]) -> dict[UUID, datetime]:
+        """When the content of each file last changed. The upload itself is not a change."""
+        if not file_ids:
+            return {}
+        rows = self._s.execute(
+            select(ProjectChange.file_id, func.max(ProjectChange.created_at))
+            .where(
+                ProjectChange.project_id == project_id,
+                ProjectChange.file_id.in_(file_ids),
+                ProjectChange.before_sha256.is_not(None),
+                ProjectChange.after_sha256.is_not(None),
+                ProjectChange.before_sha256 != ProjectChange.after_sha256,
+            )
+            .group_by(ProjectChange.file_id)
+        )
+        return {file_id: changed_at for file_id, changed_at in rows}
+
     def latest_version(self, project_id: UUID, file_id: UUID) -> ProjectChange | None:
         """The newest change of this file that has saved content."""
         return self._s.execute(

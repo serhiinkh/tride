@@ -201,6 +201,7 @@ def test_origins_never_include_files_of_another_project():
     other = row(uuid4(), folder_path="/", source_type="direct_upload", source_provider=None)
     service = FileService.__new__(FileService)
     service._files = SimpleNamespace(find_many_by_ids=lambda ids: [mine, drive, other])
+    service.list_file_dates = lambda project_id, ids: {}
 
     origins = service.list_file_origins(PROJECT_ID, [mine.id, drive.id, other.id])
 

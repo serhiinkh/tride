@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { checkFor, highlightQuote, isCitationCode, markQuote, numberedClusters, plainExcerpt, splitCitationText, uniqueCitationRefs, withoutCitations } from "../src/lib/citations.ts";
+import { checkFor, highlightQuote, isCitationCode, markQuote, numberedClusters, plainExcerpt, readableDates, splitCitationText, uniqueCitationRefs, withoutCitations } from "../src/lib/citations.ts";
 
 const citations = [
   { file_id: "orion", page_no: 1, chunk_id: "owner" },
@@ -94,4 +94,9 @@ test("an answer is copied without its source numbers", () => {
 test("a small preview shows Markdown as plain lines", () => {
   const text = "## Prices\n\n| Plan | Price |\n| - | - |\n| Team | 20 USD |\n\n- **Tax:** not included";
   assert.equal(plainExcerpt(text), "Prices\nPlan · Price\nTeam · 20 USD\n- Tax: not included");
+});
+
+test("file dates are written for people", () => {
+  assert.equal(readableDates("dated 2026-12, valid from 2027-02-01"), "Dated December 2026, valid from 1 February 2027");
+  assert.equal(readableDates("dated 2026"), "Dated 2026");
 });

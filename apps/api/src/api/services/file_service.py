@@ -19,6 +19,7 @@ from api.dto import ChunkPreviewDTO, FileDTO, StoreFileDTO
 from api.folder_paths import display_path_for_folder_id
 from engine.config import get_settings
 from engine.document_tags import normalize_tags
+from engine.document_dates import describe_dates
 from engine.file_notes import ordered_chunk_texts
 from engine.models import File, StoreFile, SuggestedUpdate
 from engine.names import has_control_chars, single_line
@@ -26,6 +27,7 @@ from engine.queues import get_queue
 from engine.repositories import (
     ChunkRepository,
     DocumentMetadataRepository,
+    ConnectedSourceItemRepository,
     FileNoteRepository,
     FileRepository,
     FolderRepository,
@@ -173,6 +175,7 @@ class FileOrigin:
     folder_path: str
     source_type: str
     source_provider: str | None
+    dates: str | None = None
 
 
 @dataclass(frozen=True)
@@ -855,16 +858,41 @@ class FileService:
         """Where passages come from, for many files at once. Files of another project are
         left out."""
         rows = self._files.find_many_by_ids(list(set(file_ids)))
+        dates = self.list_file_dates(project_id, file_ids)
         return {
             row.id: FileOrigin(
                 filename=row.filename,
                 folder_path=self._file_display_path(row),
                 source_type=row.source_type,
                 source_provider=row.source_provider,
+                dates=dates.get(row.id),
             )
             for row in rows
             if row.project_id == project_id
         }
+
+    def list_file_dates(self, project_id: UUID, file_ids: list[UUID]) -> dict[UUID, str]:
+        """What is known about the age of each file. Files without a date are left out."""
+        ids = list(set(file_ids))
+        documents = {
+            row.file_id: row for row in self._document_metadata.list_by_file_ids(project_id, ids)
+        }
+        # A synced file changed when its source says so, not when Tride fetched it.
+        changed = self._changes_repo.last_content_changes(project_id, ids)
+        changed |= ConnectedSourceItemRepository(self._session).modified_at_by_files(ids)
+        found: dict[UUID, str] = {}
+        for file_id in ids:
+            row = documents.get(file_id)
+            dates = describe_dates(
+                event_at=row.event_at if row else None,
+                event_precision=row.event_precision if row else None,
+                effective_at=row.effective_at if row else None,
+                effective_precision=row.effective_precision if row else None,
+                changed_at=changed.get(file_id),
+            )
+            if dates:
+                found[file_id] = dates
+        return found
 
     def _file_display_path(self, file_row: File) -> str:
         source_type = getattr(file_row, "source_type", "direct_upload")

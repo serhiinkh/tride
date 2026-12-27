@@ -494,6 +494,8 @@ export type Citation = {
   filename: string;
   folder_path: string;
   page_no: number | null;
+  /** Such as "dated 2026-12, valid from 2027-02-01". Missing on older answers. */
+  dates?: string | null;
   content: string;
   score: number;
   /** Missing until the answer was checked. */

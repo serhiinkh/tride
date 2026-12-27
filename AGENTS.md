@@ -334,6 +334,9 @@ default engine is two nodes: `orchestrator` → `synthesizer`.
   can be wrong, so a filtered chat search says so and searches everything when it finds nothing.
   Document dates keep a precision (`year`, `month` or `day`, see `engine/document_dates.py`).
   Show them with `format_date`, never as a day the document did not give.
+  Search results, MCP tools and chat sources carry `describe_dates`, and their prompts state
+  `DATE_RULE`. Dates are a hint for the reader. Never rank or hide results by them, and never
+  show the upload day, which would make an old document look new.
 - **Document text in prompts** goes through `document_block`, with one `new_block_id` per prompt, and the prompt states
   `DOCUMENT_RULE` (`engine/document_text.py`). Use both for any new prompt that contains
   text from files. This only lowers the risk of prompt injection, so keep limits on
