@@ -316,6 +316,7 @@ def test_another_project_keeps_the_settings_of_the_first(cloud: Cloud) -> None:
 def test_every_size_shows_its_price_and_differences(cloud: Cloud, capsys) -> None:
     cloud.run([*FIRST_RUN, "n"])
     output = capsys.readouterr().out
+    assert "…" not in output  # The table fits in a window of 80 characters.
     for size in cloud.script.SIZES:
         assert f"{size['database_price']} USD" in output
     assert [cloud.script.monthly_price(size) for size in cloud.script.SIZES] == [55, 130, 235]

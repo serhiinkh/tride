@@ -14,7 +14,7 @@ from collections import Counter, deque
 from pathlib import Path
 
 import questionary
-from rich.box import SIMPLE_HEAVY
+from rich.box import SIMPLE_HEAD, SIMPLE_HEAVY
 from rich.console import Console
 from rich.markup import escape
 from rich.panel import Panel
@@ -50,31 +50,36 @@ SIZES = [
         "name": "Trial",
         "settings": {"database_tier": "db-g1-small", "database_high_availability": False},
         "database_price": 26,
-        "best_for": "Trying Tride for a short time",
-        "machine": "Shared CPU, 1.7 GB memory",
-        "outage": "Offline until Google repairs it or you restore a backup",
-        "promise": "None",
+        "best_for": "A short trial",
+        "processor": "Shared",
+        "memory": "1.7 GB",
+        "outage": "Waits for repair",
+        "promise": "No",
     },
     {
         "name": "Team",
         "settings": {"database_tier": "db-custom-2-8192", "database_high_availability": False},
         "database_price": 101,
-        "best_for": "Daily work of a team",
-        "machine": "2 own CPUs, 8 GB memory",
-        "outage": "Offline until Google repairs it or you restore a backup",
-        "promise": "None",
+        "best_for": "Daily team work",
+        "processor": "2 cores",
+        "memory": "8 GB",
+        "outage": "Waits for repair",
+        "promise": "No",
     },
     {
-        "name": "Team with a standby",
+        "name": "Team + standby",
         "settings": {"database_tier": "db-custom-2-8192", "database_high_availability": True},
         "database_price": 202,
         "disk_price": 7,
-        "best_for": "Teams that cannot wait for a repair",
-        "machine": "2 own CPUs, 8 GB memory, twice",
-        "outage": "The standby takes over in about a minute",
-        "promise": "Covered by Google's agreement",
+        "best_for": "Fast recovery",
+        "processor": "2 cores, twice",
+        "memory": "8 GB, twice",
+        "outage": "Back in 1 minute",
+        "promise": "Yes",
     },
 ]
+
+RECOMMENDED_SIZE = "Team"
 
 OPENAI_DEFAULTS = {
     "cloud_openai_base_url": "https://api.openai.com/v1",
@@ -413,22 +418,38 @@ def monthly_price(size: dict) -> int:
 
 
 def size_table() -> Table:
-    table = Table(title="Compare the sizes", title_justify="left", box=SIMPLE_HEAVY)
-    table.add_column("")
+    # Every cell fits on one line in a window of 80 characters.
+    table = Table(box=SIMPLE_HEAD, pad_edge=False, padding=(0, 3, 0, 0))
+    table.add_column("", no_wrap=True)
     for size in SIZES:
-        table.add_column(size["name"], overflow="fold")
-    rows = [
-        ("Best for", [size["best_for"] for size in SIZES]),
-        ("Database", [size["machine"] for size in SIZES]),
-        ("If its zone fails", [size["outage"] for size in SIZES]),
-        ("Uptime agreement", [size["promise"] for size in SIZES]),
-        ("Database price", [f"{size['database_price']} USD" for size in SIZES]),
-        ("Disk, 20 GB", [f"{size.get('disk_price', DISK_PRICE)} USD" for size in SIZES]),
-        ("Load balancer, limits", [f"{ENTRY_PRICE} USD"] * len(SIZES)),
-        ("Total a month", [f"[bold]about {monthly_price(size)} USD[/]" for size in SIZES]),
+        if size["name"] == RECOMMENDED_SIZE:
+            table.add_column(f"{size['name']}\nrecommended", style="cyan", no_wrap=True)
+        else:
+            table.add_column(size["name"], no_wrap=True)
+    groups = [
+        [("[bold]Best for[/]", [size["best_for"] for size in SIZES])],
+        [
+            (
+                "[bold]Price a month[/]",
+                [f"[bold]about {monthly_price(size)} USD[/]" for size in SIZES],
+            ),
+            ("  Database", [f"{size['database_price']} USD" for size in SIZES]),
+            ("  Disk, 20 GB", [f"{size.get('disk_price', DISK_PRICE)} USD" for size in SIZES]),
+            ("  Load balancer", [f"{ENTRY_PRICE} USD"] * len(SIZES)),
+        ],
+        [
+            ("[bold]Processor[/]", [size["processor"] for size in SIZES]),
+            ("[bold]Memory[/]", [size["memory"] for size in SIZES]),
+        ],
+        [
+            ("[bold]If a zone fails[/]", [size["outage"] for size in SIZES]),
+            ("[bold]Uptime promise[/]", [size["promise"] for size in SIZES]),
+        ],
     ]
-    for name, cells in rows:
-        table.add_row(f"[bold]{name}[/]", *cells)
+    for group in groups:
+        for name, cells in group:
+            table.add_row(name, *cells)
+        table.add_section()
     return table
 
 
@@ -441,6 +462,9 @@ def ask_size(answers: dict) -> dict:
     explain(
         "",
         {
+            "If a zone fails": "A zone is one Google data center area. Without a standby, Tride "
+            "is offline until Google repairs it or you restore a backup.",
+            "Uptime promise": "Whether Google promises a certain uptime for the database.",
             "In every size": "Daily backups kept for 7 days, restore to any moment in that "
             "time, and a disk that grows by itself.",
             "Costs extra": "Model use, stored files, and servers while they answer requests.",
