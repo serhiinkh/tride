@@ -9,8 +9,8 @@ and the history shows who changed what and when. Your team and its agents work
 from the same knowledge instead of rediscovering it in separate tools.
 
 Tride can run on your own computer or server, or in your own Google Cloud project. With
-self-hosted open-source models it can be fully private, so your documents never leave
-your infrastructure.
+self-hosted open-source models it can be fully private: your documents never leave your
+infrastructure, and once installed, Tride can work without internet access.
 
 ## What It Does
 
