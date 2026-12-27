@@ -101,21 +101,29 @@ Terraform cannot create the IAP or Google Drive OAuth clients. Treat both as
 manual pre-steps. Terraform consumes their IDs/secrets, stores secrets in
 Secret Manager, and wires Cloud Run environment variables.
 
-The guided setup captures these values:
+## Guided Setup
 
 ```bash
 make gcp
 ```
 
-On a fresh clone, use:
+It asks a few questions with numbered choices, writes the Terraform settings and applies them:
 
-```bash
-make install-gcp
-```
+1. Project and billing. It can create a project.
+2. Region
+3. Size, with an estimated price for each choice
+4. Address
+5. Google sign-in client, with links to the pages where you create it
+6. People who may open Tride, and the admin
+7. Google Drive, optional
+8. Model
 
-The setup writes ignored local Terraform files and can pin which email may
-claim the first admin account. The first admin still registers through the web
-app after the deployment is live.
+Then it shows what Terraform would create. Nothing that costs money starts before you say yes.
+If existing resources would be deleted or replaced, it lists them and asks separately.
+
+Run `make gcp` again to change an answer or to continue after a problem. Finished steps and
+your own changes in `terraform.tfvars` are kept. The settings file holds secrets, so it stays
+on your computer and is not in Git.
 
 ## Custom Cloud Model
 
@@ -129,7 +137,7 @@ Use the guided setup:
 make gcp
 ```
 
-When prompted for the cloud model provider, choose `openai_compat`.
+In the Model step, choose the service with an OpenAI-compatible API.
 
 Manual `terraform.tfvars` example:
 
