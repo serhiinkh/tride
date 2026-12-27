@@ -15,6 +15,7 @@ monolithic agent used."""
 from __future__ import annotations
 
 import logging
+from datetime import datetime, timezone
 from urllib.parse import urlparse
 from typing import Any
 from uuid import uuid4
@@ -26,6 +27,7 @@ from api.agents.graph.chat_model import get_synthesizer_chat_model
 from api.agents.graph.citations import collect_citations
 from api.agents.graph.state import AgentState
 from api.agents.graph.stream_content import answer_text, gemini_summary
+from engine.document_dates import DATE_RULE
 from engine.document_text import DOCUMENT_RULE, document_block, new_block_id
 from engine.dto import ToolEventDTO
 from engine.providers.cancellation import cancellable_stream, check_cancelled
@@ -98,6 +100,7 @@ _SYSTEM_PROMPT = (
     "answer with the note and cite it. Say briefly that the file itself still has the "
     "old text. When notes disagree with each other, answer with the newest and say that an "
     "older note differs.\n"
+    f"- {DATE_RULE}\n"
     "- Changes suggested earlier are listed under 'Suggested updates' when they were "
     "looked up. Discuss them from that list, without [N]. Only the user can apply or "
     "dismiss them, with the buttons below your answer.\n"
@@ -297,14 +300,14 @@ def _build_user_prompt(state: AgentState) -> str:
     if state.research_notes:
         blocks.append(f"Research notes (guidance, not evidence): {state.research_notes}")
         blocks.append("")
+    blocks.append(f"Today: {datetime.now(timezone.utc):%Y-%m-%d}")
     blocks.append("Evidence gathered by research:")
     blocks.append("")
 
     total_chars = 0
     for index, citation in enumerate(collect_citations(state.evidence), start=1):
         body = _truncate(citation.content)
-        page = f" p.{citation.page_no}" if citation.page_no is not None else ""
-        line = f"[{index}] {document_block(f'{citation.filename}{page}: {body}', block_id)}"
+        line = f"[{index}] {document_block(f'{citation.heading}: {body}', block_id)}"
         if total_chars + len(line) > _MAX_EVIDENCE_CHARS:
             blocks.append("(remaining evidence omitted to keep prompt bounded)")
             break

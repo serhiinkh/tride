@@ -7,6 +7,7 @@ import { SideDrawer } from "@/components/SideDrawer";
 import { Button } from "@/components/ui/button";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { type Citation, type CitationCheck } from "@/lib/api";
+import { readableDates } from "@/lib/citations";
 
 type Props = {
   projectId: string;
@@ -83,6 +84,7 @@ function SourceContent({ projectId, citation, index, truncated = false, check, o
           </Link>
         </h2>
         {citation.page_no != null && <p className="text-xs text-muted-foreground">Page {citation.page_no}</p>}
+        {citation.dates && <p className="text-xs text-muted-foreground">{readableDates(citation.dates)}</p>}
       </header>
       <div ref={passage} className="scrollbar-thin min-h-0 flex-1 overflow-y-auto overscroll-contain p-4">
         {check?.supported === false && (

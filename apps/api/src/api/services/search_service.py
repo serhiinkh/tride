@@ -5,12 +5,14 @@ from __future__ import annotations
 import json
 import logging
 from dataclasses import dataclass, replace
+from datetime import datetime, timezone
 from typing import Any
 from uuid import UUID
 
 from sqlalchemy.orm import Session
 
 from api.vectors import Hit, get_vector_store
+from engine.document_dates import DATE_RULE
 from engine.document_text import DOCUMENT_RULE, document_block, new_block_id
 from engine.file_notes import ordered_chunk_texts
 from engine.providers import get_embedding_provider, get_llm_provider
@@ -43,7 +45,7 @@ _SYSTEM_PROMPT = (
     "You answer questions strictly from the provided context. "
     "Cite sources inline using bracketed numbers like [1], [2] that match "
     "the numbered context blocks. If the context does not contain the answer, "
-    "say so plainly. " + DOCUMENT_RULE
+    "say so plainly. " + DATE_RULE + " " + DOCUMENT_RULE
 )
 
 
@@ -356,7 +358,8 @@ class SearchService:
         blocks = "\n\n".join(
             f"[{i}] {document_block(c, block_id)}" for i, c in enumerate(contents, start=1)
         )
-        user_prompt = f"Context:\n{blocks}\n\nQuestion: {query}"
+        today = f"{datetime.now(timezone.utc):%Y-%m-%d}"
+        user_prompt = f"Context:\n{blocks}\n\nToday: {today}\nQuestion: {query}"
         with usage_context(project_id, "search.answer"):
             text = self._llm.generate(_SYSTEM_PROMPT, user_prompt)
         prompt = PromptDebugDTO(system=_SYSTEM_PROMPT, user=user_prompt) if include_prompt else None

@@ -25,10 +25,18 @@ class CitationDTO(BaseModel):
     filename: str
     folder_path: str = "/"
     page_no: int | None
+    # From `describe_dates`, as they were when the answer was written.
+    dates: str | None = None
     content: str
     score: float
     # None until the answer was checked.
     checks: list[CitationCheckDTO] | None = None
+
+    @property
+    def heading(self) -> str:
+        """How prompts introduce this passage."""
+        page = f" p.{self.page_no}" if self.page_no is not None else ""
+        return f"{self.filename}{page}{f' ({self.dates})' if self.dates else ''}"
 
 
 class ToolResultItemDTO(BaseModel):

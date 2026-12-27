@@ -3,6 +3,7 @@ import { type PointerEvent, type ReactNode, useEffect, useRef, useState } from "
 
 import { DocumentText } from "@/components/DocumentText";
 import type { Citation, CitationCheck } from "@/lib/api";
+import { readableDates } from "@/lib/citations";
 
 const OPEN_DELAY_MS = 300;
 /** Long enough to move the mouse from the badge into the card. */
@@ -76,12 +77,15 @@ function CitedText({ citation, check }: { citation: Citation; check?: CitationCh
 
   return (
     <>
-      <p className="shrink-0 border-b px-4 py-2.5 text-sm font-medium [overflow-wrap:anywhere]">
-        {citation.filename}
-        {citation.page_no != null && (
-          <span className="font-normal text-muted-foreground"> · Page {citation.page_no}</span>
-        )}
-      </p>
+      <div className="shrink-0 border-b px-4 py-2.5 text-sm">
+        <p className="font-medium [overflow-wrap:anywhere]">
+          {citation.filename}
+          {citation.page_no != null && (
+            <span className="font-normal text-muted-foreground"> · Page {citation.page_no}</span>
+          )}
+        </p>
+        {citation.dates && <p className="text-xs text-muted-foreground">{readableDates(citation.dates)}</p>}
+      </div>
       <div ref={scroller} className="scrollbar-thin max-h-80 min-h-0 overflow-y-auto overscroll-contain px-4 py-3">
         {check?.supported === false && (
           <p className="mb-3 text-sm">

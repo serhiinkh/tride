@@ -179,6 +179,18 @@ class ConnectedSourceItemRepository:
             )
         ).scalar_one_or_none()
 
+    def modified_at_by_files(self, file_ids: list[UUID]) -> dict[UUID, datetime]:
+        """When the source last changed each file. Files without that date are left out."""
+        if not file_ids:
+            return {}
+        rows = self._s.execute(
+            select(ConnectedSourceItem.file_id, ConnectedSourceItem.external_modified_at).where(
+                ConnectedSourceItem.file_id.in_(file_ids),
+                ConnectedSourceItem.external_modified_at.is_not(None),
+            )
+        )
+        return {file_id: modified_at for file_id, modified_at in rows}
+
     def get_by_file_id(self, file_id: UUID) -> ConnectedSourceItem | None:
         return self._s.execute(
             select(ConnectedSourceItem).where(ConnectedSourceItem.file_id == file_id)

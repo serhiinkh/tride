@@ -1,8 +1,10 @@
 """Document dates are kept and shown only as exactly as the document gives them."""
 
+from datetime import datetime, timezone
+
 import pytest
 
-from engine.document_dates import format_date, parse_date
+from engine.document_dates import describe_dates, format_date, parse_date
 from engine.services.summarization_service import _SYSTEM_PROMPT, _parse_response
 
 
@@ -51,3 +53,18 @@ def test_label_response_keeps_precision():
 
 def test_labeling_prompt_dates_a_log_by_its_latest_entry():
     assert "month of the latest entry" in _SYSTEM_PROMPT
+
+
+def test_a_date_from_the_document_wins_over_the_day_the_file_changed():
+    march = datetime(2026, 3, 1, tzinfo=timezone.utc)
+    changed = datetime(2026, 12, 20, 9, 30, tzinfo=timezone.utc)
+
+    assert (
+        describe_dates(event_at=march, event_precision="month", changed_at=changed)
+        == "dated 2026-03"
+    )
+    assert describe_dates(changed_at=changed) == "last changed 2026-12-20"
+    # One date for both is said once.
+    both = {"event_at": march, "event_precision": "day", "effective_at": march}
+    assert describe_dates(**both, effective_precision="day") == "dated 2026-03-01"
+    assert describe_dates() is None

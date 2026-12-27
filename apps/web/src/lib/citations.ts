@@ -158,3 +158,14 @@ export function plainExcerpt(text: string): string {
     .join("\n")
     .replace(/\*\*(.+?)\*\*/g, "$1");
 }
+
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+/** The dates of a file for people: "Dated December 2026, valid from 1 February 2027". */
+export function readableDates(dates: string): string {
+  const text = dates.replace(/(\d{4})-(\d{2})(?:-(\d{2}))?/g, (match, year, month, day) => {
+    const name = MONTHS[Number(month) - 1];
+    return name ? [day && Number(day), name, year].filter(Boolean).join(" ") : match;
+  });
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}

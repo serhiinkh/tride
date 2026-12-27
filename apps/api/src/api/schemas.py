@@ -238,6 +238,7 @@ class CitationOut(BaseModel):
     filename: str
     folder_path: str = "/"
     page_no: int | None
+    dates: str | None = None
     content: str
     score: float
     checks: list[CitationCheckOut] | None = None

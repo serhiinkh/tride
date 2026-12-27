@@ -44,6 +44,7 @@ from api.agents.edit_tools import (
 )
 from api.agents.graph.tool_results import build_tool_result, file_chunk_hits
 from api.folder_paths import display_path_for_folder_id
+from api.services.file_service import FileService
 from engine.providers.cancellation import check_cancelled
 from engine.dto import CitationDTO, ToolEventDTO
 from engine.repositories import FileRepository, FolderRepository, StoreRepository  # noqa: F401
@@ -163,6 +164,9 @@ def build_citations(session: Session, hits: list) -> list[CitationDTO]:
         folder_display_paths = {
             folder.id: display_path_for_folder_id(folder.id, by_folder_id) for folder in folders
         }
+    dates = (
+        FileService(session).list_file_dates(file_rows[0].project_id, file_ids) if file_rows else {}
+    )
     out: list[CitationDTO] = []
     for h in hits:
         f = files.get(h.file_id)
@@ -174,6 +178,7 @@ def build_citations(session: Session, hits: list) -> list[CitationDTO]:
                 filename=f.filename if f else "",
                 folder_path=_file_display_path(f, folder_display_paths),
                 page_no=h.page_no,
+                dates=dates.get(h.file_id),
                 content=h.content,
                 score=h.score,
             )

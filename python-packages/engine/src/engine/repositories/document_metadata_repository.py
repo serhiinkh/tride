@@ -97,6 +97,18 @@ class DocumentMetadataRepository:
         )
         return {row.file_id: (row.document_kind, row.topics) for row in rows}
 
+    def list_by_file_ids(self, project_id: UUID, file_ids: list[UUID]) -> list[DocumentMetadata]:
+        if not file_ids:
+            return []
+        return list(
+            self._s.scalars(
+                select(DocumentMetadata).where(
+                    DocumentMetadata.project_id == project_id,
+                    DocumentMetadata.file_id.in_(file_ids),
+                )
+            )
+        )
+
     def tag_vocabulary(self, project_id: UUID, limit: int = 100) -> list[str]:
         topics = select(func.jsonb_array_elements_text(DocumentMetadata.topics).label("tag")).where(
             DocumentMetadata.project_id == project_id

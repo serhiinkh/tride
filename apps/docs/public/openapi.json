@@ -695,6 +695,17 @@
             "title": "Content",
             "type": "string"
           },
+          "dates": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dates"
+          },
           "file_id": {
             "format": "uuid",
             "title": "File Id",
