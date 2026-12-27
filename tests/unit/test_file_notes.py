@@ -1,5 +1,6 @@
 """Notes on files that Tride cannot edit. SQLite stands in for the parts without vectors."""
 
+from datetime import timedelta
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -195,6 +196,22 @@ def test_long_notes_are_shortened_for_agents(env, queue) -> None:  # noqa: F811
     assert len(text) < MAX_FIELD_CHARS + 500
 
 
+def test_contradicting_notes_say_which_one_is_newest(env, queue) -> None:  # noqa: F811
+    file = _pdf(env)
+    for days in (50, 70):
+        _apply(env, _suggest(env, file, patch=f"+The notice period is {days} days."))
+    old, _ = env.session.query(FileNote).order_by(FileNote.created_at).all()
+    old.created_at -= timedelta(minutes=1)
+    env.session.commit()
+
+    newest, older = FileNoteService(env.session).texts(env.project, [file.id])[file.id]
+
+    assert "70 days" in newest and "note 1 of 2 on this file, the newest" in newest
+    assert "50 days" in older and "note 2 of 2 on this file, an older one" in older
+    # Agents recognise a note by how it starts.
+    assert older.startswith("Note added to contract.pdf on ")
+
+
 # --- Search ---
 
 
@@ -228,11 +245,25 @@ def test_a_result_brings_the_notes_of_its_file() -> None:
     assert found[1].file_id == hits[0].file_id
 
 
+def test_search_says_which_note_is_newest_also_for_a_found_one() -> None:
+    a = uuid4()
+    found = _hit(a, 2)
+    old = _chunk(a, id=found.chunk_id, content="Note\n50 dollars")
+    new = _chunk(a, content="Note\n70 dollars")
+
+    hits = _with_notes([_hit(a, 3), found], [old, new])
+    text, first, attached = hits
+
+    assert text.content == "text"
+    assert "note 1 of 2" in first.content and "70 dollars" in first.content
+    assert "note 2 of 2" in attached.content and "50 dollars" in attached.content
+
+
 def test_a_note_that_was_found_is_not_repeated() -> None:
     a = uuid4()
     hits = [_hit(a, 3), _hit(a, 2)]
 
-    assert _with_notes(hits, [_chunk(a, id=hits[1].chunk_id)]) == hits
+    assert _with_notes(hits, [_chunk(a, id=hits[1].chunk_id, content="text")]) == hits
     assert _with_notes([], []) == []
 
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 from uuid import UUID
 
@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from api.vectors import Hit, get_vector_store
 from engine.document_text import DOCUMENT_RULE, document_block, new_block_id
+from engine.file_notes import ordered_chunk_texts
 from engine.providers import get_embedding_provider, get_llm_provider
 from engine.providers.usage_context import usage_context
 from engine.repositories import ChunkRepository, StoreRepository
@@ -170,6 +171,11 @@ class SearchService:
         found = {hit.chunk_id for hit in hits}
         notes: dict[UUID, list[Hit]] = {}
         saved = self._chunks.list_notes([hit.store_file_id for hit in hits]) if hits else []
+        texts = ordered_chunk_texts(saved)
+        hits = [
+            replace(hit, content=texts[hit.chunk_id]) if hit.chunk_id in texts else hit
+            for hit in hits
+        ]
         for chunk in reversed(saved):
             if chunk.id in found:
                 continue
@@ -183,7 +189,7 @@ class SearchService:
                     store_file_id=first.store_file_id,
                     store_id=first.store_id,
                     file_id=first.file_id,
-                    content=chunk.content,
+                    content=texts[chunk.id],
                     page_no=None,
                     score=first.score,
                     vector_rank=None,

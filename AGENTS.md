@@ -159,6 +159,8 @@ Key invariants:
   `SearchService` adds the notes of every file it returns, and the MCP file tools show them.
   A new version of the file removes all its notes (`remove_outdated_notes`), from Drive sync
   and from `FileService.replace`, which is only for uploaded files Tride cannot edit.
+  Notes can contradict each other, so every place that shows them says which one is the
+  newest (`with_order`). It is added on reading, never saved.
   Never mix notes into the file's extracted text or its summary. The wording is in
   `engine/file_notes.py`.
 - A new version of an open suggestion names it (`replaces_id`, kept in `citations`).
