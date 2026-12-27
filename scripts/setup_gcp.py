@@ -974,12 +974,15 @@ def plan_and_apply(project_id: str, region: str, answers: dict, *, is_running: b
         note(f"It installs the code of this folder: {code_version()}.")
     if blocked_by_data(plan):
         return False
-    price = estimate(answers)
-    console.print(f"\nGoogle Cloud infrastructure: [bold]{price}[/]")
-    note(
-        "An estimate from US list prices. Google bills it to your project, together with model use. "
-        "You can stop the database with `make pause` or remove everything at any time."
-    )
+    # An update costs the same as before, unless it changes the database.
+    database = "google_sql_database_instance"
+    if not is_running or any(database in address for address in plan["update"]):
+        price = estimate(answers)
+        console.print(f"\nGoogle Cloud infrastructure: [bold]{price}[/]")
+        note(
+            "An estimate from US list prices. Google bills it to your project, together with model use. "
+            "You can stop the database with `make pause` or remove everything at any time."
+        )
     if plan["delete"]:
         warn(f"\n{len(plan['delete'])} existing resources would be deleted or replaced:")
         for address in plan["delete"]:

@@ -410,7 +410,8 @@ def test_new_code_reaches_a_running_setup_after_the_database(cloud: Cloud, capsy
     assert cloud.called(f"_TAG={tag}")
     for name in ("api", "agents", "worker"):
         assert cloud.called(f"services update {name} --image=") and cloud.called(f"/api:{tag}")
-    assert "New version for: api, agents, worker, parse, web" in capsys.readouterr().out
+    output = capsys.readouterr().out
+    assert "New version for: api, agents, worker, parse, web" in output
 
 
 def test_nothing_is_built_or_switched_without_new_code(cloud: Cloud) -> None:
@@ -443,3 +444,19 @@ def test_the_tag_changes_only_with_the_code_of_that_app(cloud: Cloud) -> None:
         (cloud.repo / path).write_text("changed")
     after = {app: cloud.script.source_tag(app) for app in cloud.script.IMAGE_SOURCES}
     assert {app for app in tags if tags[app] != after[app]} == {"web"}
+
+
+@pytest.mark.parametrize(("resource", "shown"), [("database", True), ("service", False)])
+def test_an_update_shows_the_price_only_if_the_database_changes(
+    cloud: Cloud, capsys, resource: str, shown: bool
+) -> None:
+    cloud.run([*FIRST_RUN, "n"])
+    assert "Google Cloud infrastructure:" in capsys.readouterr().out
+    change = {**(CREATE_DATABASE if resource == "database" else SERVICE)}
+    change["change"] = {"actions": ["update"]}
+    rules = [
+        *running(cloud.tfvars.read_text()),
+        ("terraform show", 0, json.dumps({"resource_changes": [change]})),
+    ]
+    cloud.run(["", "", "n"], *rules)
+    assert ("Google Cloud infrastructure:" in capsys.readouterr().out) is shown
