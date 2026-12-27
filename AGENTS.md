@@ -200,6 +200,8 @@ lazily. Keep these rules when changing it:
   contain scripts.
 - The PDF frame needs `frame-src blob:` in `apps/web/nginx.conf`. The dev server sends no
   such headers, so check preview changes against a build served with them.
+- Summaries are short Markdown and come from document text. Show them with `AssistantMarkdown`
+  (`variant="summary"`), which never loads images.
 - A file shows its `document_kind` once and its topics as tags. The free-form
   `store_files.label` is only for chat filters and the dashboard.
 

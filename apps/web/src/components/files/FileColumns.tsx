@@ -1,5 +1,6 @@
 import { Fragment, type ReactNode } from "react";
 
+import { AssistantMarkdown } from "@/components/chat/AssistantMarkdown";
 import { FileNotes } from "@/components/files/FileNotes";
 import { FileProcessingFeedback } from "@/components/files/FileProcessingFeedback";
 import { FileSuggestions } from "@/components/files/FileSuggestions";
@@ -54,7 +55,9 @@ function FileAbout({ projectId, file }: { projectId: string; file: ProjectFile }
       {attachment?.summary && (
         <div>
           <h2 className="font-semibold">Summary</h2>
-          <p className="mt-1 break-words leading-relaxed">{attachment.summary}</p>
+          <div className="mt-1">
+            <AssistantMarkdown content={attachment.summary} citations={[]} variant="summary" />
+          </div>
         </div>
       )}
       <dl className="grid grid-cols-[4rem_minmax(0,1fr)] gap-x-3 gap-y-1.5">

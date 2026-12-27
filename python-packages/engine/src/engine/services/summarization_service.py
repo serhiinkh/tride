@@ -1,7 +1,7 @@
 """Per-document summary + label generation.
 
-Stage 3 of ingestion (after parse + embed). Produces a one-paragraph
-summary and a short categorical label for each StoreFile, persisted on the
+Stage 3 of ingestion (after parse + embed). Produces a short
+Markdown summary and a short categorical label for each StoreFile, persisted on the
 row itself. Idempotent — `summarize_store_file` is a no-op if `summary` is
 already populated. Triggered by the worker (`summarize_job`) when the
 final embed batch flips status to `completed`, and by the one-time
@@ -71,13 +71,15 @@ LABEL_TAXONOMY = [
 _SYSTEM_PROMPT = (
     "You are a librarian for an engineering team's knowledge base. For each "
     "document you receive, produce a JSON object with generic document metadata.\n\n"
-    "summary: 3-4 sentences extracting the key SUBJECT and concrete FACTS "
-    "from the document — the system/topic it's about, who it's for, and "
-    "3-5 specific things it says (named technologies, roles, processes, "
-    "decisions, numbers). Write directly about the subject, NOT about the "
-    "document. Avoid meta phrases like 'this document discusses', 'this "
-    "doc covers', 'topics include'. A good summary reads like a Wikipedia "
-    "lead paragraph, not a table of contents.\n\n"
+    "summary: Markdown that a person can scan. Start with one or two sentences on "
+    "the key SUBJECT and who it is for. Then leave an empty line and give 2-5 bullet "
+    "points with concrete FACTS (named technologies, roles, processes, decisions, "
+    "numbers). Each point is one short sentence that starts with a bold name of one "
+    "to three words, like '- **Notice period:** 30 days for both sides.' When the "
+    "document has little content, write only the sentences. No headings, tables, "
+    "links or images. Write directly about the subject, NOT about the document. "
+    "Avoid meta phrases like 'this document discusses', 'this doc covers', "
+    "'topics include'.\n\n"
     "label: one short categorical label (under 4 words) that groups this "
     "doc with siblings of the same KIND. Be discriminating — if you have "
     "ten architecture documents, splitting them into 'Architecture Spec', "
@@ -286,8 +288,8 @@ def _build_prompt(
         "---\n\n"
         "Now produce a JSON object describing the document above. The "
         "object MUST have EXACTLY these keys (no others):\n"
-        '  - "summary": a 3-4 sentence string describing the subject and '
-        "its key facts.\n"
+        '  - "summary": a Markdown string with one or two sentences about the '
+        "subject, then 2-5 bullet points with its key facts.\n"
         '  - "label": a short categorical label (under 4 words), in sentence case.\n'
         f'  - "document_kind": one of {", ".join(DOCUMENT_KINDS)}, {UNKNOWN_KIND}.\n'
         '  - "artifact_role": a generic role string.\n'
@@ -304,10 +306,10 @@ def _build_prompt(
         "same envelope describing the document.\n\n"
         "Example of a valid response (note the only keys are "
         "the requested metadata keys):\n"
-        '{"summary": "Q3 budget review covering departmental spend across '
-        "engineering, sales, and marketing. Highlights overruns in cloud "
-        "infrastructure ($120K) and underspend in marketing campaigns. "
-        'Includes the proposed Q4 reallocation.", '
+        '{"summary": "Q3 budget review of the spend in engineering, sales and '
+        "marketing.\\n\\n- **Overspent:** Cloud infrastructure is $120K over budget.\\n"
+        "- **Underspent:** Marketing campaigns cost less than planned.\\n"
+        '- **Q4 plan:** A reallocation between departments is proposed.", '
         '"label": "Budget report", '
         '"document_kind": "report", '
         '"artifact_role": "review", '
@@ -352,7 +354,8 @@ def _parse_response(raw: str, *, existing_tags: list[str] | None = None) -> Summ
         raise ValueError(f"no JSON object found in model output: {text[:120]!r}")
     text = match.group(0)
 
-    data: dict[str, Any] = json.loads(text)
+    # A summary has several lines, and models sometimes write the line breaks as they are.
+    data: dict[str, Any] = json.loads(text, strict=False)
     summary = str(data.get("summary", "")).strip()
     label = str(data.get("label", "")).strip()[:64]  # column is VARCHAR(64)
     if not summary or not label:
