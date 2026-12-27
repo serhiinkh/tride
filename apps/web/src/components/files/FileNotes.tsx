@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { HelpTooltip } from "@/components/HelpTooltip";
 import { ReasonDialog } from "@/components/files/ReasonDialog";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -34,12 +35,12 @@ export function FileNotes({ projectId, fileId }: { projectId: string; fileId: st
 
   return (
     <Card className="p-0 text-sm">
-      <div className="px-4 pt-4">
+      <div className="mt-4 flex h-5 items-center gap-1 px-4">
         <h2 className="font-semibold">Notes</h2>
-        <p className="mt-1 text-xs text-muted-foreground">
-          Agents and chat read these notes together with the file. They are removed when the file
-          changes.
-        </p>
+        <HelpTooltip
+          label="About notes"
+          text="Notes correct or add to this file. Chat and agents always see them with it. A new version of the file removes its notes."
+        />
       </div>
       <ul className="divide-y">
         {notes.data.map((note) => (

@@ -15,10 +15,11 @@ import {
   useSuggestedUpdatePreview,
 } from "@/hooks/useSuggestedUpdates";
 import type { SuggestedUpdateRef } from "@/lib/api";
-import { readOnlyMessage } from "@/lib/fileEditing";
+import { isEditableDirectUpload } from "@/lib/fileEditing";
 
 /** A file change the chat prepared or looked up. The file changes only when the person applies it
- *  here or on the Suggestions page, and both show the same state. */
+ *  here or on the Suggestions page, and both show the same state. The answer above explains the
+ *  change, so the card only has the diff and the decision. */
 export function FileProposalCard({
   projectId,
   proposal,
@@ -37,7 +38,7 @@ export function FileProposalCard({
 
   const item = update.data;
   const file = useFile(projectId, item ? proposal.file_id : undefined);
-  const readOnly = readOnlyMessage(file.data);
+  const readOnly = !!file.data && !isEditableDirectUpload(file.data);
   const preview = useSuggestedUpdatePreview(projectId, showDiff ? item : undefined);
   const conflict = preview.data?.state === "conflict";
   const overwriteSha256 = conflict && preview.data?.after != null ? preview.data.sha256 : null;
@@ -68,15 +69,6 @@ export function FileProposalCard({
       },
     });
 
-  const onDone = () =>
-    setStatus.mutate(
-      { suggestedUpdateId: proposal.suggested_update_id, status: "resolved" },
-      {
-        onError: (error) =>
-          toast.error("Could not close the change", { description: error.detail() }),
-      },
-    );
-
   const onDismiss = (reason?: string) =>
     setStatus.mutate(
       { suggestedUpdateId: proposal.suggested_update_id, status: "dismissed", reason },
@@ -103,9 +95,7 @@ export function FileProposalCard({
                 {proposal.filename}
               </Link>
             )}
-            {` · ${proposal.lines_added} added, ${proposal.lines_removed} removed`}
           </p>
-          {readOnly && !state && <p className="mt-1 text-xs text-muted-foreground">{readOnly}</p>}
         </div>
         {state ? (
           <span className="text-sm text-muted-foreground">{state}</span>
@@ -129,11 +119,6 @@ export function FileProposalCard({
             <Button size="sm" variant="outline" disabled={!item || isBusy} onClick={() => (conflict ? onDismiss() : setDismissing(true))}>
               {conflict ? "Keep current text" : "Dismiss"}
             </Button>
-            {readOnly && (
-              <Button size="sm" variant="outline" disabled={!item || isBusy} onClick={onDone}>
-                Mark as done
-              </Button>
-            )}
             {conflict && !overwriteSha256 ? null : (
               <Button
                 size="sm"

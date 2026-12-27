@@ -55,6 +55,8 @@ class FileProposalDTO(SuggestedUpdateRefDTO):
     """A file change prepared in this answer."""
 
     patch: str
+    # The file cannot be edited, so applying adds a note.
+    as_note: bool = False
 
 
 class FileDraftDTO(BaseModel):

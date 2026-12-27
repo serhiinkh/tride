@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from api.dto import FileNoteDTO
 from api.services.file_service import FileNotFoundError
 from api.text_patch import changed_text
-from engine.file_notes import note_text
+from engine.file_notes import note_text, with_order
 from engine.models import FileNote, SuggestedUpdate
 from engine.queues import get_queue
 from engine.repositories import FileNoteRepository, FileRepository, ProjectChangeRepository
@@ -134,4 +134,4 @@ class FileNoteService:
             texts.setdefault(note.file_id, []).append(
                 note_text(note, filename=file.filename, file_sha256=file.sha256)
             )
-        return texts
+        return {file_id: with_order(newest_first) for file_id, newest_first in texts.items()}

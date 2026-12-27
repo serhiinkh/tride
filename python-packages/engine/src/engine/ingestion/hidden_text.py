@@ -1,6 +1,6 @@
 """Bring text into a Docling document that its chunker would skip.
 
-Docling keeps pictures and speaker notes in the document, but the chunker only
+Docling keeps pictures, speaker notes and sheet names in the document, but the chunker only
 reads the main text. Without this step their content is lost without a trace.
 """
 
@@ -31,7 +31,25 @@ PICTURE_SECONDS = 240.0
 def add_hidden_text(doc: DoclingDocument, *, speaker_notes: bool) -> None:
     if speaker_notes:
         _add_speaker_notes(doc)
+    _add_sheet_names(doc)
     _add_picture_text(doc)
+
+
+def _add_sheet_names(doc: DoclingDocument) -> None:
+    """A title above each sheet, which the chunker repeats in every chunk of the sheet."""
+    sheets = [
+        group
+        for group in doc.groups
+        if group.label == GroupLabel.SHEET
+        and group.content_layer == ContentLayer.BODY
+        and group.children
+    ]
+    if len(sheets) == 1 and sheets[0].name == "Sheet1":
+        return
+    for sheet in sheets:
+        doc.insert_heading(
+            sibling=sheet.children[0].resolve(doc), text=f"Sheet: {sheet.name}", after=False
+        )
 
 
 def _add_speaker_notes(doc: DoclingDocument) -> None:

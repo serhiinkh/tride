@@ -19,6 +19,7 @@ from api.dto import ChunkPreviewDTO, FileDTO, StoreFileDTO
 from api.folder_paths import display_path_for_folder_id
 from engine.config import get_settings
 from engine.document_tags import normalize_tags
+from engine.file_notes import ordered_chunk_texts
 from engine.models import File, StoreFile, SuggestedUpdate
 from engine.names import has_control_chars, single_line
 from engine.queues import get_queue
@@ -792,7 +793,10 @@ class FileService:
         rows = self._chunks.list_by_file(
             project_id, file_id, store_id, limit, offset, active_only=active_only
         )
-        return [ChunkPreviewDTO.model_validate(r) for r in rows]
+        with_notes = [row.store_file_id for row in rows if row.file_note_id]
+        texts = ordered_chunk_texts(self._chunks.list_notes(with_notes)) if with_notes else {}
+        previews = [ChunkPreviewDTO.model_validate(r) for r in rows]
+        return [p.model_copy(update={"content": texts.get(p.id, p.content)}) for p in previews]
 
     def get_chunk_context(
         self,
