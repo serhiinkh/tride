@@ -122,10 +122,16 @@ Then it shows what Terraform would create and the estimated Google Cloud cost. I
 While it works, it shows the current step, the progress and the time. The full output is in
 `infra/terraform/environments/dev/setup.log`.
 
-### Change or continue a setup
+### Update, change or continue a setup
 
-Run `make gcp` again to change an answer or to continue after a problem. It protects a setup
-that already runs:
+Run `make gcp` again to install a new version of Tride, to change an answer or to continue
+after a problem.
+
+For a new version, get the new code first, for example with `git pull`. The setup compares it
+with the version that runs, builds only the images that changed, updates the database and then
+switches the services. It installs the code of your folder, so check the branch it shows.
+
+It protects a setup that already runs:
 
 - It starts from the settings of the running setup, also on another computer. A private copy
   is kept in the Terraform state bucket, which already holds the same secrets.

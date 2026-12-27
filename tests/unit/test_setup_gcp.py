@@ -250,11 +250,12 @@ def test_a_later_plan_cannot_delete_more_than_approved(cloud: Cloud, capsys) -> 
     assert script.ApplyStep("Apply", {SERVICE["address"]}).run() is True
 
 
-def running(settings: str) -> list[tuple[str, int, str]]:
+def running(settings: str, images: str = "") -> list[tuple[str, int, str]]:
     folder = "gs://my-project-terraform-state/dev/"
     return [
         ("storage ls", 0, f"{folder}default.tfstate\n{folder}settings.tfvars"),
         ("storage cat", 0, settings),
+        ("run services list", 0, images),
     ]
 
 
@@ -382,3 +383,63 @@ def test_new_project_is_created_with_billing(cloud: Cloud) -> None:
     assert not cloud.called("Bad_ID")
     assert cloud.called("link new-project --billing-account=A-B")
     assert cloud.settings["project_id"] == "new-project"
+
+
+def test_new_code_reaches_a_running_setup_after_the_database(cloud: Cloud, capsys) -> None:
+    cloud.run([*FIRST_RUN, "n"])
+    old = "\n".join(f"{name}\told-image" for name in ("api", "agents", "worker", "web", "parse"))
+    rules = [
+        *running(cloud.tfvars.read_text(), old),
+        ("run jobs list", 0, "migrate\told-image"),
+        ("terraform show", 0, json.dumps({"resource_changes": []})),
+    ]
+    assert cloud.run(["", "", "y"], *rules) == 0
+    order = [
+        "builds submit --config=apps/api/",
+        "builds submit --config=apps/web/",
+        "builds submit --config=apps/parse/",
+        "terraform apply",
+        "jobs update migrate --image=",
+        "jobs execute migrate",
+        "services update api --image=",
+        "services update web --image=",
+    ]
+    positions = [max(i for i, call in enumerate(cloud.calls) if part in call) for part in order]
+    assert positions == sorted(positions)
+    tag = cloud.script.source_tag("api")
+    assert cloud.called(f"_TAG={tag}")
+    for name in ("api", "agents", "worker"):
+        assert cloud.called(f"services update {name} --image=") and cloud.called(f"/api:{tag}")
+    assert "New version for: api, agents, worker, parse, web" in capsys.readouterr().out
+
+
+def test_nothing_is_built_or_switched_without_new_code(cloud: Cloud) -> None:
+    cloud.run([*FIRST_RUN, "n"])
+    script_tags = {}
+    for name, app in cloud.script.SERVICE_IMAGES.items():
+        tag = cloud.script.source_tag(app)
+        script_tags[name] = cloud.script.image_name(app, tag, "my-project", "europe-west1")
+    images = "\n".join(f"{name}\t{image}" for name, image in script_tags.items())
+    rules = [*running(cloud.tfvars.read_text(), images), ("images describe", 0, "")]
+    assert cloud.run(["", "", "y"], *rules) == 0
+    assert not cloud.called("builds submit")
+    assert not cloud.called("services update")
+    assert cloud.called("jobs execute migrate")
+
+
+def test_an_unknown_running_version_stops_the_setup(cloud: Cloud) -> None:
+    cloud.run([*FIRST_RUN, "n"])
+    rules = [("run services list", 1, "ERROR"), *running(cloud.tfvars.read_text())]
+    with pytest.raises(SystemExit, match="Nothing was changed"):
+        cloud.run(["", ""], *rules)
+    assert not cloud.called("terraform apply")
+
+
+def test_the_tag_changes_only_with_the_code_of_that_app(cloud: Cloud) -> None:
+    cloud.run([*FIRST_RUN, "n"])
+    tags = {app: cloud.script.source_tag(app) for app in cloud.script.IMAGE_SOURCES}
+    for path in ("apps/web/src/App.tsx", "apps/web/dist/app.js", "apps/api/src/__pycache__/a.pyc"):
+        (cloud.repo / path).parent.mkdir(parents=True, exist_ok=True)
+        (cloud.repo / path).write_text("changed")
+    after = {app: cloud.script.source_tag(app) for app in cloud.script.IMAGE_SOURCES}
+    assert {app for app in tags if tags[app] != after[app]} == {"web"}
