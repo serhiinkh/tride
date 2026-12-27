@@ -15,7 +15,7 @@ variable "parse_image_tag" {
 }
 
 variable "region" {
-  description = "Region for the services, database, files and embeddings. Pick one in the EU, for example europe-west4, to keep them there."
+  description = "Region for the services, database, files and embeddings. Pick one in the EU, for example europe-west1, to keep them there."
   type        = string
   default     = "us-central1"
 }

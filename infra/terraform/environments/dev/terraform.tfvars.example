@@ -1,5 +1,5 @@
 project_id     = "your-gcp-project-id"
-region         = "us-central1" # for example europe-west4 to keep data and model requests in the EU
+region         = "us-central1" # for example europe-west1 to keep data and model requests in the EU
 # Database size, about 100 USD a month. Use "db-g1-small" only for a short trial.
 database_tier              = "db-custom-2-8192"
 database_high_availability = false # true keeps a standby and doubles the instance price

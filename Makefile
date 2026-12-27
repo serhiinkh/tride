@@ -10,8 +10,9 @@ TRIDE_ADMIN_PASSWORD ?= local-dev-admin-password
 GIT_SHA       := $(shell git rev-parse --short HEAD)
 DEFAULT_DEPLOY_TAG := $(GIT_SHA)-$(shell date -u +%Y%m%d%H%M%S)
 DEPLOY_TAG   ?= $(DEFAULT_DEPLOY_TAG)
-GCP_REGION    := us-central1
 TF_ENV_DIR    := infra/terraform/environments/dev
+# The deployment that Terraform manages. Images must go to the same project and region.
+tfvar = $(shell sed -nE 's/^$(1)[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' $(TF_ENV_DIR)/terraform.tfvars 2>/dev/null)
 
 # Auto-load .env so targets that cd into a subdir still see DATABASE_URL etc.
 # This is the SINGLE source of truth for ports — see docs/PORTS.md. To switch
@@ -21,9 +22,11 @@ include .env
 export
 endif
 
-# GCP_PROJECT is the canonical variable name used in all make targets.
-# .env exposes it as GCP_PROJECT_ID; we alias it here so both names work.
-GCP_PROJECT ?= $(GCP_PROJECT_ID)
+# Without Terraform settings, the project comes from GCP_PROJECT_ID in .env.
+GCP_PROJECT ?= $(or $(call tfvar,project_id),$(GCP_PROJECT_ID))
+GCP_REGION  ?= $(or $(call tfvar,region),us-central1)
+# Builds run in the region too, and the uploaded source code stays there.
+CLOUD_BUILD  = gcloud builds submit --region=$(GCP_REGION) --default-buckets-behavior=regional-user-owned-bucket
 # Matches Terraform's var.env. Drives the models-bucket name passed to
 # the inference Cloud Build (<project>-<env>-models).
 GCP_ENV     ?= dev
@@ -194,36 +197,36 @@ lint:
 
 push:
 	@echo "Building and pushing api/web images with tag $(DEPLOY_TAG)..."
-	gcloud builds submit \
+	$(CLOUD_BUILD) \
 	  --config=apps/api/cloudbuild.yaml \
-	  --substitutions=_TAG=$(DEPLOY_TAG) \
+	  --substitutions=_REGION=$(GCP_REGION),_TAG=$(DEPLOY_TAG) \
 	  --project=$(GCP_PROJECT) .
-	gcloud builds submit \
+	$(CLOUD_BUILD) \
 	  --config=apps/web/cloudbuild.yaml \
-	  --substitutions=_TAG=$(DEPLOY_TAG),_DOCS_URL=$(DOCS_URL) \
+	  --substitutions=_REGION=$(GCP_REGION),_TAG=$(DEPLOY_TAG),_DOCS_URL=$(DOCS_URL) \
 	  --project=$(GCP_PROJECT) .
 
 ## Parse image changes rarely and is large enough to keep out of normal deploys.
 ## Run separately so normal `make push` stays fast.
 push-parse:
 	@echo "Building and pushing parse image with tag $(DEPLOY_TAG)..."
-	gcloud builds submit \
+	$(CLOUD_BUILD) \
 	  --config=apps/parse/cloudbuild.yaml \
-	  --substitutions=_TAG=$(DEPLOY_TAG) \
+	  --substitutions=_REGION=$(GCP_REGION),_TAG=$(DEPLOY_TAG) \
 	  --project=$(GCP_PROJECT) .
 
 push-inference:
 	@echo "Building and pushing inference image with tag $(DEPLOY_TAG) (model $(INFERENCE_MODEL_REPO))..."
-	gcloud builds submit \
+	$(CLOUD_BUILD) \
 	  --config=apps/inference/cloudbuild.yaml \
-	  --substitutions=_TAG=$(DEPLOY_TAG),_MODEL_REPO=$(INFERENCE_MODEL_REPO),_ENV=$(GCP_ENV) \
+	  --substitutions=_REGION=$(GCP_REGION),_TAG=$(DEPLOY_TAG),_MODEL_REPO=$(INFERENCE_MODEL_REPO),_ENV=$(GCP_ENV) \
 	  --project=$(GCP_PROJECT) .
 
 push-embed:
 	@echo "Building and pushing embed image with tag $(DEPLOY_TAG)..."
-	gcloud builds submit \
+	$(CLOUD_BUILD) \
 	  --config=apps/embed/cloudbuild.yaml \
-	  --substitutions=_TAG=$(DEPLOY_TAG) \
+	  --substitutions=_REGION=$(GCP_REGION),_TAG=$(DEPLOY_TAG) \
 	  --project=$(GCP_PROJECT) .
 
 ## First private-inference infrastructure apply expects inference:latest and
@@ -231,13 +234,13 @@ push-embed:
 ## use deploy-inference/deploy-embed for immutable timestamped rollouts.
 push-private-inference:
 	@echo "Building and pushing private inference images with tag latest (model $(INFERENCE_MODEL_REPO))..."
-	gcloud builds submit \
+	$(CLOUD_BUILD) \
 	  --config=apps/inference/cloudbuild.yaml \
-	  --substitutions=_TAG=latest,_MODEL_REPO=$(INFERENCE_MODEL_REPO),_ENV=$(GCP_ENV) \
+	  --substitutions=_REGION=$(GCP_REGION),_TAG=latest,_MODEL_REPO=$(INFERENCE_MODEL_REPO),_ENV=$(GCP_ENV) \
 	  --project=$(GCP_PROJECT) .
-	gcloud builds submit \
+	$(CLOUD_BUILD) \
 	  --config=apps/embed/cloudbuild.yaml \
-	  --substitutions=_TAG=latest \
+	  --substitutions=_REGION=$(GCP_REGION),_TAG=latest \
 	  --project=$(GCP_PROJECT) .
 
 ## Default cloud deploy. Build all deployable images from the current checkout
@@ -245,17 +248,17 @@ push-private-inference:
 ## app deployment; it owns infrastructure/config shape.
 deploy:
 	@echo "Deploying api/web/parse with tag $(DEPLOY_TAG)"
-	gcloud builds submit \
+	$(CLOUD_BUILD) \
 	  --config=apps/api/cloudbuild.yaml \
-	  --substitutions=_TAG=$(DEPLOY_TAG) \
+	  --substitutions=_REGION=$(GCP_REGION),_TAG=$(DEPLOY_TAG) \
 	  --project=$(GCP_PROJECT) .
-	gcloud builds submit \
+	$(CLOUD_BUILD) \
 	  --config=apps/web/cloudbuild.yaml \
-	  --substitutions=_TAG=$(DEPLOY_TAG),_DOCS_URL=$(DOCS_URL) \
+	  --substitutions=_REGION=$(GCP_REGION),_TAG=$(DEPLOY_TAG),_DOCS_URL=$(DOCS_URL) \
 	  --project=$(GCP_PROJECT) .
-	gcloud builds submit \
+	$(CLOUD_BUILD) \
 	  --config=apps/parse/cloudbuild.yaml \
-	  --substitutions=_TAG=$(DEPLOY_TAG) \
+	  --substitutions=_REGION=$(GCP_REGION),_TAG=$(DEPLOY_TAG) \
 	  --project=$(GCP_PROJECT) .
 	gcloud run services update api \
 	  --image=$(API_IMAGE) \
@@ -286,9 +289,9 @@ deploy-all: deploy
 
 deploy-api:
 	@echo "Deploying api/agents/worker with tag $(DEPLOY_TAG)"
-	gcloud builds submit \
+	$(CLOUD_BUILD) \
 	  --config=apps/api/cloudbuild.yaml \
-	  --substitutions=_TAG=$(DEPLOY_TAG) \
+	  --substitutions=_REGION=$(GCP_REGION),_TAG=$(DEPLOY_TAG) \
 	  --project=$(GCP_PROJECT) .
 	gcloud run services update api \
 	  --image=$(API_IMAGE) \
@@ -309,9 +312,9 @@ deploy-api:
 
 deploy-web:
 	@echo "Deploying web with tag $(DEPLOY_TAG)"
-	gcloud builds submit \
+	$(CLOUD_BUILD) \
 	  --config=apps/web/cloudbuild.yaml \
-	  --substitutions=_TAG=$(DEPLOY_TAG),_DOCS_URL=$(DOCS_URL) \
+	  --substitutions=_REGION=$(GCP_REGION),_TAG=$(DEPLOY_TAG),_DOCS_URL=$(DOCS_URL) \
 	  --project=$(GCP_PROJECT) .
 	gcloud run services update web \
 	  --image=$(WEB_IMAGE) \
@@ -322,9 +325,9 @@ deploy-web:
 ## api/web do not get unnecessary new revisions.
 deploy-parse:
 	@echo "Deploying parse with tag $(DEPLOY_TAG)"
-	gcloud builds submit \
+	$(CLOUD_BUILD) \
 	  --config=apps/parse/cloudbuild.yaml \
-	  --substitutions=_TAG=$(DEPLOY_TAG) \
+	  --substitutions=_REGION=$(GCP_REGION),_TAG=$(DEPLOY_TAG) \
 	  --project=$(GCP_PROJECT) .
 	gcloud run services update parse \
 	  --image=$(PARSE_IMAGE) \
@@ -333,9 +336,9 @@ deploy-parse:
 
 deploy-inference:
 	@echo "Deploying inference with tag $(DEPLOY_TAG) (model $(INFERENCE_MODEL_REPO))"
-	gcloud builds submit \
+	$(CLOUD_BUILD) \
 	  --config=apps/inference/cloudbuild.yaml \
-	  --substitutions=_TAG=$(DEPLOY_TAG),_MODEL_REPO=$(INFERENCE_MODEL_REPO),_ENV=$(GCP_ENV) \
+	  --substitutions=_REGION=$(GCP_REGION),_TAG=$(DEPLOY_TAG),_MODEL_REPO=$(INFERENCE_MODEL_REPO),_ENV=$(GCP_ENV) \
 	  --project=$(GCP_PROJECT) .
 	gcloud run services update inference \
 	  --image=$(INFERENCE_IMAGE) \
@@ -344,9 +347,9 @@ deploy-inference:
 
 deploy-embed:
 	@echo "Deploying embed with tag $(DEPLOY_TAG)"
-	gcloud builds submit \
+	$(CLOUD_BUILD) \
 	  --config=apps/embed/cloudbuild.yaml \
-	  --substitutions=_TAG=$(DEPLOY_TAG) \
+	  --substitutions=_REGION=$(GCP_REGION),_TAG=$(DEPLOY_TAG) \
 	  --project=$(GCP_PROJECT) .
 	gcloud run services update embed \
 	  --image=$(EMBED_IMAGE) \
