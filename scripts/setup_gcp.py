@@ -512,7 +512,7 @@ def ask_options(answers: dict) -> None:
     checked = {**used, "protect": bool(answers.get("deletion_protection", True))}
     picked = set(
         questionary.checkbox(
-            "Which options?",
+            "Which options? You can select several with Space.",
             choices=[
                 questionary.Choice(text, value=name, checked=checked[name])
                 for name, text in names.items()
