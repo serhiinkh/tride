@@ -45,7 +45,7 @@ class Settings(BaseSettings):
     llm_provider: Literal["gemini", "openai_compat"] = "gemini"
     gemini_api_key: str = ""
     gemini_embed_model: str = "gemini-embedding-001"
-    gemini_llm_model: str = "gemini-2.5-flash"
+    gemini_llm_model: str = "gemini-4-hydrogen"
     # Routes each chat message before research with a Gemini decision model.
     # Needs the Gemini Developer API with an API key and no gateway. Other
     # setups, and "off", research every message.
@@ -55,6 +55,9 @@ class Settings(BaseSettings):
     chat_thinking_level: Literal["", "low", "medium", "high"] = "low"
     vertex_ai_project: str = ""
     vertex_ai_location: str = "us-central1"
+    # Gemini 4 has no single-region endpoints, while the embedding model has only
+    # those. Empty picks "eu", "us" or "global" from vertex_ai_location.
+    vertex_ai_llm_location: str = ""
 
     # Optional OpenAI-compatible gateway, for ALL generation and embedding calls.
     # Model IDs are gateway aliases, independent of the direct-provider settings.

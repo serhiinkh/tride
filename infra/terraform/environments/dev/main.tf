@@ -149,7 +149,7 @@ module "files_bucket" {
   reader_sa_emails = [
     module.iam.parse_sa_email,
   ]
-  force_destroy = true # dev only
+  force_destroy = !var.deletion_protection
 
   depends_on = [google_project_service.apis]
 }
@@ -184,11 +184,14 @@ module "models_bucket" {
 }
 
 module "cloud_sql" {
-  source            = "../../modules/cloud-sql-postgres"
-  project_id        = var.project_id
-  region            = var.region
-  private_network   = google_compute_network.private.id
-  activation_policy = var.paused ? "NEVER" : "ALWAYS"
+  source              = "../../modules/cloud-sql-postgres"
+  project_id          = var.project_id
+  region              = var.region
+  private_network     = google_compute_network.private.id
+  activation_policy   = var.paused ? "NEVER" : "ALWAYS"
+  tier                = var.database_tier
+  availability_type   = var.database_high_availability ? "REGIONAL" : "ZONAL"
+  deletion_protection = var.deletion_protection
   # Default Gemini-mode database. The pgvector column width is fixed at
   # first migrate, so we keep one DB per embedding dimension instead of
   # dropping/recreating the schema each time someone toggles the model
@@ -470,7 +473,9 @@ locals {
     GEMINI_EMBED_MODEL = var.cloud_gemini_embed_model
     VERTEX_AI_PROJECT  = var.project_id
     VERTEX_AI_LOCATION = var.region
-    EMBEDDING_DIM      = "768"
+    # The embedding model needs a single region, Gemini 4 a multi-region.
+    VERTEX_AI_LLM_LOCATION = var.cloud_gemini_llm_location
+    EMBEDDING_DIM          = "768"
   }
 
   model_secret_env = merge(

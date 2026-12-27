@@ -14,9 +14,23 @@ resource "google_sql_database_instance" "this" {
     tier              = var.tier
     edition           = var.edition
     activation_policy = var.activation_policy
-    availability_type = "ZONAL"
+    availability_type = var.availability_type
     disk_size         = 20
     disk_autoresize   = true
+
+    # Daily backups for seven days, and recovery to any moment in between. They
+    # stay in the region of the database, so EU data stays in the EU.
+    backup_configuration {
+      enabled                        = true
+      point_in_time_recovery_enabled = true
+      transaction_log_retention_days = 7
+      location                       = var.region
+      start_time                     = "03:00"
+
+      backup_retention_settings {
+        retained_backups = 7
+      }
+    }
 
     database_flags {
       name  = "cloudsql.iam_authentication"

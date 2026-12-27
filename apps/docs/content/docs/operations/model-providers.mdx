@@ -126,7 +126,7 @@ To flip provider modes:
 make apply-infra
 
 # 2. If the target DB has not been migrated yet, populate its schema once:
-gcloud run jobs execute migrate --region=us-central1 --project=<your-project> --wait
+gcloud run jobs execute migrate --region=<your-region> --project=<your-project> --wait
 ```
 
 The inactive database is preserved untouched, so switching back later is
