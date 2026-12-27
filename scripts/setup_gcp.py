@@ -35,10 +35,10 @@ RETIRED_MODELS = {"gemini-2.5-flash"}
 BILLING_LIMIT_URL = "https://support.google.com/code/contact/billing_quota_increase"
 
 REGIONS = [
-    ("europe-west1", "Belgium, EU"),
-    ("europe-west4", "Netherlands, EU"),
-    ("europe-west3", "Frankfurt, EU"),
-    ("us-central1", "Iowa, US"),
+    ("europe-west1", "EU, Belgium"),
+    ("europe-west4", "EU, Netherlands"),
+    ("europe-west3", "EU, Germany"),
+    ("us-central1", "US, Iowa"),
 ]
 
 # Estimated USD a month without use: US list prices, 730 hours, model use excluded.
@@ -108,10 +108,13 @@ def main() -> int:
         Panel(
             "Answer a few questions, check the plan, and Tride is set up for you.\n"
             "Nothing that costs money is created before you say yes.\n"
-            "Ctrl+C stops at any time. Your answers are saved.",
+            "\n"
+            "[bold]Arrow keys[/]  move in a list      [bold]Space[/]   turns an option on or off\n"
+            "[bold]Enter[/]       confirms            [bold]Ctrl+C[/]  stops and keeps your answers",
             title="Tride on Google Cloud",
             title_align="left",
             expand=False,
+            padding=(1, 2),
         )
     )
 
@@ -280,11 +283,26 @@ def ask_everything(answers: dict, before: dict, *, is_running: bool) -> None:
 
     title(2, "Region")
     if is_running:
-        print(f"{answers['region']}. It cannot change, because the data would not move with it.")
-        print("For another region, set up a new project.")
+        explain(
+            f"Tride runs in {answers['region']}. The region of a running setup cannot change, "
+            "because the data would not move with it. For another region, set up a new project."
+        )
     else:
-        print("The database, files, backups and logs stay in this region.")
-        print("With an EU region, Gemini also runs in the EU.")
+        explain(
+            "The region is the place where Google runs Tride and stores your data.",
+            {
+                "Stays there": "The database with all document text, uploaded files, backups, "
+                "passwords and keys, and logs of the last 30 days.",
+                "Gemini": "Answers questions and reads documents in a wider area: in the EU for "
+                "an EU region, in the US for a US region. For any other region it can be "
+                "anywhere in the world.",
+                "Worldwide": "The load balancer and Google sign-in. Requests pass through them "
+                "on the way to your region.",
+                "How to choose": "Take an EU region if you store personal data of people in the "
+                "EU. Otherwise take the one closest to your team, because it answers faster.",
+                "Later": "The region cannot change after the setup.",
+            },
+        )
         answers["region"] = ask_region(str(answers.get("region", "")))
     save_cache(answers)
 
@@ -310,18 +328,26 @@ def ask_everything(answers: dict, before: dict, *, is_running: bool) -> None:
 
 
 def ask_project(saved: str) -> str:
+    explain(
+        "A Google Cloud project holds everything that Tride creates, and gets its own bill.",
+        {
+            "Best choice": "A project only for Tride. Then you see its cost separately, and "
+            "nothing else is affected.",
+            "Billing": "The project needs a billing account. The next step helps to connect one.",
+        },
+    )
     with console.status("Loading your projects"):
         listed = capture(["gcloud", "projects", "list", "--format=json(projectId,name)"])
     projects = [(p["projectId"], p.get("name", "")) for p in json.loads(listed or "[]")]
     ids = [project_id for project_id, _ in projects]
     options = [f"{project_id} ({name})" for project_id, name in projects]
     default = ids.index(saved) if saved in ids else len(options)
-    picked = choose("Project", [*options, "Create a new project"], default)
+    picked = choose("Which project?", [*options, "Create a new project"], default)
     if picked < len(ids):
         project_id = ids[picked]
     else:
         project_id = ask_valid(
-            "ID for the new project. It cannot be changed later",
+            "ID of the new project (it cannot change later)",
             "" if saved in ids else saved,
             r"[a-z][a-z0-9-]{4,28}[a-z0-9]",
             "Use 6 to 30 lowercase letters, digits and dashes. Start with a letter.",
@@ -348,9 +374,9 @@ def ensure_project(project_id: str) -> None:
         raise SystemExit(
             "No open billing account. Create one: https://console.cloud.google.com/billing"
         )
-    print("This project has no billing yet.")
+    explain("This project has no billing account yet. Connecting one costs nothing.")
     names = [account["displayName"] for account in accounts]
-    picked = choose("Billing account to connect", [*names, "Stop"], 0)
+    picked = choose("Which billing account?", [*names, "Stop"], 0)
     if picked == len(accounts):
         raise SystemExit("Stopped. Nothing was connected.")
     account_id = accounts[picked]["name"].split("/")[-1]
@@ -365,13 +391,15 @@ def ensure_project(project_id: str) -> None:
 
 def ask_region(saved: str) -> str:
     names = [region for region, _ in REGIONS]
-    options = [f"{region} ({place})" for region, place in REGIONS]
+    options = [f"{place:<16} {region}" for region, place in REGIONS]
     default = names.index(saved) if saved in names else (len(names) if saved else 0)
-    picked = choose("Region", [*options, "Another region"], default)
+    picked = choose("Where should Tride run?", [*options, "Another region"], default)
     region = (
         names[picked]
         if picked < len(names)
-        else ask_valid("Region", saved, r"[a-z]+-[a-z]+\d+", "Use a name like europe-west1.")
+        else ask_valid(
+            "Name of the region", saved, r"[a-z]+-[a-z]+\d+", "Use a name like europe-west1."
+        )
     )
     if saved and region != saved:
         note(f"Changed from {saved}.")
@@ -405,18 +433,31 @@ def size_table() -> Table:
 
 
 def ask_size(answers: dict) -> dict:
+    explain(
+        "The database is the largest part of the price. It stores the text of all documents "
+        "and answers every search."
+    )
     console.print(size_table())
-    note("The same in every size: daily backups kept for 7 days, restore to any moment in")
-    note("that time, and a disk that grows by itself. You can change the size later.")
-    note("Not included: model use, stored files, and servers while they answer requests.")
-    note("`make pause` stops the database. Then about 30 USD a month remain.")
+    explain(
+        "",
+        {
+            "In every size": "Daily backups kept for 7 days, restore to any moment in that "
+            "time, and a disk that grows by itself.",
+            "Costs extra": "Model use, stored files, and servers while they answer requests.",
+            "Save money": "`make pause` stops the database when nobody uses Tride. Then about "
+            "30 USD a month remain.",
+            "Later": "You can change the size. The database restarts, so Tride is offline for a short time.",
+        },
+    )
     options = [f"{size['name']}, about {monthly_price(size)} USD a month" for size in SIZES]
     current = {key: answers.get(key) for key in SIZES[0]["settings"]}
     saved = next((i for i, size in enumerate(SIZES) if size["settings"] == current), None)
     custom = bool(answers.get("database_tier")) and saved is None
     if custom:
         options.append(f"Keep {answers['database_tier']}")
-    picked = choose("Size", options, len(SIZES) if custom else (1 if saved is None else saved))
+    picked = choose(
+        "Which size?", options, len(SIZES) if custom else (1 if saved is None else saved)
+    )
     size = dict(SIZES[picked]["settings"]) if picked < len(SIZES) else {}
     return size
 
@@ -424,10 +465,21 @@ def ask_size(answers: dict) -> dict:
 def ask_options(answers: dict) -> None:
     """Optional parts. Removing one that is in use needs a second answer."""
     names = {
-        "protect": "Protect the database and files from being deleted",
-        "domain": "Use your own domain (without it: a free address like tride-1-2-3-4.nip.io)",
-        "drive": "Connect Google Drive",
+        "protect": "Data protection",
+        "domain": "Own domain",
+        "drive": "Google Drive",
     }
+    explain(
+        "Turn on what you need. You can change this later.",
+        {
+            names["protect"]: "Terraform refuses to delete the database and the files. "
+            "Recommended for everything except a short trial.",
+            names["domain"]: "An address like tride.example.com. You add one DNS record at the "
+            "end. Without it, Tride gets a free address like tride-1-2-3-4.nip.io.",
+            names["drive"]: "Members can connect Drive folders, and Tride keeps them up to date. "
+            "It needs a second login client from the Google console.",
+        },
+    )
     lost = {
         "protect": "`terraform destroy` could then delete all documents.",
         "domain": "The current address and all links to it stop working.",
@@ -441,24 +493,23 @@ def ask_options(answers: dict) -> None:
     checked = {**used, "protect": bool(answers.get("deletion_protection", True))}
     picked = set(
         questionary.checkbox(
-            "Options",
+            "Which options?",
             choices=[
                 questionary.Choice(text, value=name, checked=checked[name])
                 for name, text in names.items()
             ],
-            instruction="(space to select, Enter to continue)",
+            instruction=GAP,
         ).unsafe_ask()
     )
     for name in names:
         if used[name] and name not in picked:
-            warn(f"{names[name]}: {lost[name]}")
-            if not yes_no("Turn it off?", default=False):
+            warn(f"\n{names[name]} is in use. {lost[name]}")
+            if not yes_no(f"Turn off {names[name]}?", default=False):
                 picked.add(name)
     answers["deletion_protection"] = "protect" in picked
     if "domain" in picked:
-        print("You add a DNS record for the domain at the end.")
         answers["app_domain"] = ask_valid(
-            "Domain",
+            "Your domain",
             str(answers.get("app_domain", "")),
             r"([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}",
             "Enter only the name, like tride.example.com.",
@@ -474,14 +525,18 @@ def ask_options(answers: dict) -> None:
 def ask_iap_client(answers: dict) -> None:
     project_id = answers["project_id"]
     base = "https://console.cloud.google.com/auth"
-    print("Only people you allow can open Tride. Google needs a login client for this,")
-    print("and it can only be made by hand:")
-    print(f"  1. Name the app and choose the audience: {base}/branding?project={project_id}")
-    print("     Internal is for your organization only. With External, also add")
-    print(f"     each person as a test user: {base}/audience?project={project_id}")
-    print(f"  2. Create a client of type Web application: {base}/clients?project={project_id}")
-    print("If the project is missing in the console, check the Google account or reload.")
-    print()
+    explain(
+        "Google checks who may open Tride in the browser. For this it needs a "
+        "login client, which Google only lets you create by hand. It takes about three minutes."
+    )
+    print("1. Name the app, for example Tride, and choose who can use it:")
+    print(f"   {base}/branding?project={project_id}\n")
+    print("   Internal: only people of your Google organization.")
+    print("   External: any Google account that you allow. Add each person as a test user:")
+    print(f"   {base}/audience?project={project_id}\n")
+    print("2. Create a client. Choose the type Web application:")
+    print(f"   {base}/clients?project={project_id}\n")
+    note("Project not found? Check which Google account the browser uses, or reload the page.")
     client_id = ask_valid(
         "Client ID",
         str(answers.get("iap_oauth_client_id", "")),
@@ -489,8 +544,9 @@ def ask_iap_client(answers: dict) -> None:
         "It ends with .apps.googleusercontent.com.",
     )
     answers["iap_oauth_client_id"] = client_id
-    print("\n  3. Add this under Authorized redirect URIs of the client, and save:")
-    print(f"     https://iap.googleapis.com/v1/oauth/clientIds/{client_id}:handleRedirect\n")
+    print("\n3. Open the client, add this under Authorized redirect URIs, and save:")
+    print(f"   https://iap.googleapis.com/v1/oauth/clientIds/{client_id}:handleRedirect\n")
+    note("The secret stays on this computer and in your project. You do not see it while typing.")
     answers["iap_oauth_client_secret"] = secret(
         "Client secret", str(answers.get("iap_oauth_client_secret", ""))
     )
@@ -498,16 +554,33 @@ def ask_iap_client(answers: dict) -> None:
 
 def ask_people(answers: dict) -> None:
     me = capture(["gcloud", "config", "get-value", "account"]) or ""
-    print("Emails or whole domains that may open Tride, separated by commas.")
-    print("For example: anna@example.com, domain:example.com, group:team@example.com")
+    explain(
+        "Only these people can open Tride in the browser. Separate them with commas.",
+        {
+            "One person": "anna@example.com",
+            "A Google group": "group:team@example.com",
+            "A whole company": "domain:example.com",
+            "Projects": "This list only opens the door. Inside Tride, people see only the "
+            "projects that they are invited to.",
+            "Agents": "Codex, Claude Code and others connect directly, but only after one of "
+            "these people approved them in the browser.",
+        },
+    )
     default = ", ".join(answers.get("iap_allowed_members") or [me])
     while True:
-        members = [to_member(item) for item in prompt("People", default).split(",") if item.strip()]
+        members = [
+            to_member(item)
+            for item in prompt("Who may open Tride?", default).split(",")
+            if item.strip()
+        ]
         if members and all(members):
             break
         print("Use emails, domain:NAME or group:EMAIL.")
     answers["iap_allowed_members"] = members
-    print("\nThe admin registers first. Nobody else can take that place.")
+    explain(
+        "The admin registers first and can invite new people. Only this email can become the "
+        "first admin."
+    )
     answers["bootstrap_admin_email"] = ask_valid(
         "Admin email",
         str(answers.get("bootstrap_admin_email") or me),
@@ -527,11 +600,15 @@ def to_member(text: str) -> str:
 
 
 def ask_drive(answers: dict) -> None:
-    print("Create a second client of type Web application for Drive, with this redirect URI:")
     domain = answers.get("app_domain") or "YOUR_ADDRESS"
-    print(f"  https://{domain}/v1/connectors/google-drive/callback")
+    explain(
+        "Google Drive needs its own login client. Create a second one of the type Web "
+        "application, with this redirect URI:"
+    )
+    print(f"https://{domain}/v1/connectors/google-drive/callback")
+    print(f"https://console.cloud.google.com/auth/clients?project={answers['project_id']}")
     if domain == "YOUR_ADDRESS":
-        print("The address is shown at the end. Add the redirect URI then.")
+        note("You see the address at the end. Add the redirect URI then.")
     answers["google_drive_client_id"] = prompt_required(
         "Drive client ID", str(answers.get("google_drive_client_id", ""))
     )
@@ -549,12 +626,23 @@ def ask_model(answers: dict, running: dict) -> None:
     if answers.get("use_private_inference"):
         print("Keeping the private model servers from your settings.")
         return
+    explain(
+        "The model reads your documents and writes the answers in the web chat. Agents such as "
+        "Codex or Claude Code use their own model and get the search results from Tride.",
+        {
+            "Gemini": "Runs in your Google Cloud project, in the area of your region. No API key, "
+            "and it is on the same bill.",
+            "Another service": "OpenAI, OpenRouter, or your own server, for example with vLLM or "
+            "Ollama. It needs an address and an API key, and gets the text of your documents.",
+            "Later": "Changing the service means that all documents are prepared for search again.",
+        },
+    )
     providers = ["gemini", "openai_compat"]
     current = answers.get("cloud_model_provider", "gemini")
     picked = choose(
-        "Model",
+        "Which model service?",
         [
-            f"Gemini on Google Cloud ({gemini}), no API key needed",
+            f"Gemini ({gemini})",
             "Another service with an OpenAI-compatible API",
         ],
         providers.index(current) if current in providers else 0,
@@ -571,9 +659,7 @@ def ask_model(answers: dict, running: dict) -> None:
     for key, value in OPENAI_DEFAULTS.items():
         answers.setdefault(key, value)
     if str(answers["region"]).startswith("europe-"):
-        print(
-            "Document text goes to this service. Check where it runs if data must stay in the EU."
-        )
+        warn("Document text leaves the EU if this service runs elsewhere. Check where it runs.")
     for key, label in (
         ("cloud_openai_base_url", "Base URL"),
         ("cloud_openai_llm_model", "Language model"),
@@ -974,6 +1060,10 @@ def estimate(answers: dict) -> str:
 
 
 console = Console(highlight=False)
+# Longer lines are hard to read.
+TEXT_WIDTH = 90
+# An empty line between a question and its list, in place of the hint about keys.
+GAP = "\n"
 
 
 class Step:
@@ -1083,6 +1173,21 @@ def terraform_event(line: str) -> dict:
     return event if isinstance(event, dict) and "@message" in event else {}
 
 
+def explain(text: str, facts: dict[str, str] | None = None) -> None:
+    """What a step is about, with room around it."""
+    if text:
+        console.print(escape(f"\n{text}"), width=min(TEXT_WIDTH, console.width))
+    if facts:
+        table = Table.grid(padding=(0, 3, 1, 0))
+        table.add_column(style="bold", no_wrap=True)
+        table.add_column(overflow="fold")
+        for name, fact in facts.items():
+            table.add_row(name, escape(fact))
+        console.print()
+        console.print(table, width=min(TEXT_WIDTH, console.width))
+    console.print()
+
+
 def note(text: str) -> None:
     console.print(escape(text), style="dim")
 
@@ -1116,25 +1221,25 @@ def capture(command: list[str], *, cwd: Path | None = None) -> str | None:
 
 
 def title(number: int, name: str) -> None:
-    console.print()
+    console.print("\n")
     console.rule(f"[bold]{number} of 7  {name}[/]", align="left")
 
 
 def choose(label: str, options: list[str], default: int) -> int:
-    """Arrow keys or the number, then Enter."""
+    """Arrow keys or the number, then Enter. The first screen explains the keys."""
     choices = [questionary.Choice(option, value=i) for i, option in enumerate(options)]
-    many = len(options) > 9
     return questionary.select(
         label,
         choices=choices,
         default=choices[default],
-        use_shortcuts=not many,
-        instruction="(arrow keys, then Enter)" if many else "(arrow keys or number, then Enter)",
+        use_shortcuts=len(options) <= 9,
+        instruction=GAP,
     ).unsafe_ask()
 
 
 def prompt(label: str, default: str) -> str:
-    return questionary.text(f"{label}:", default=default).unsafe_ask().strip()
+    end = "" if label.endswith("?") else ":"
+    return questionary.text(f"{label}{end}", default=default).unsafe_ask().strip()
 
 
 def prompt_required(label: str, default: str = "") -> str:
