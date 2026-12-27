@@ -5,6 +5,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
+from mcp.server.transport_security import TransportSecuritySettings
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.settings import (
     AuthSettings,
@@ -103,7 +104,7 @@ def create_mcp_app() -> Starlette:
             issuer_url=api_base,
             resource_server_url=f"{api_base}/mcp",
             client_registration_options=ClientRegistrationOptions(
-                enabled=True,
+                enabled=settings.mcp_open_registration,
                 valid_scopes=MCP_SCOPES,
                 default_scopes=MCP_SCOPES,
             ),
@@ -1005,7 +1006,14 @@ def create_mcp_app() -> Starlette:
         result["summary"] = "\n".join([*notes, result["diff"] or "No text differences."])
         return _tool_result(result)
 
-    app = mcp.streamable_http_app(stateless_http=True)
+    app = mcp.streamable_http_app(
+        stateless_http=True,
+        # The library accepts only localhost by default. That protects a server on
+        # someone's computer from web pages. Elsewhere it would refuse every agent.
+        transport_security=None
+        if settings.runs_locally()
+        else TransportSecuritySettings(enable_dns_rebinding_protection=False),
+    )
     _add_supported_scope_metadata_route(app, api_base)
     return app
 

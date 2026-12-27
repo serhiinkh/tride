@@ -7,9 +7,10 @@ description: Connect agent clients to Tride with MCP.
 
 Tride exposes project knowledge through MCP so agent clients can search, inspect context, create suggested updates, and apply user-confirmed updates when authorized.
 
-The endpoint is Streamable HTTP at `/mcp` and is protected by OAuth. MCP clients
-dynamically register, open a browser consent flow, and receive access to exactly
-one project selected during consent.
+The endpoint is Streamable HTTP at `/mcp` and is protected by OAuth. An MCP client
+opens a browser consent flow and receives access to exactly one project selected
+during consent. On a local install, clients register themselves. A cloud deployment
+turns this off, so clients use a [built-in client ID](#cloud-deployment).
 
 ## Connect an MCP Client
 
@@ -41,6 +42,25 @@ claude mcp add --transport http tride http://localhost:18000/mcp
 ```
 
 Then run `/mcp` in Claude Code and authenticate in the browser.
+
+## Cloud Deployment
+
+Use the address of your deployment and the client ID of your agent:
+
+```bash
+codex mcp add tride --url https://YOUR_APP_DOMAIN/mcp --oauth-client-id tride-codex
+codex mcp login tride --scopes search:read,files:read
+```
+
+```bash
+claude mcp add --transport http --client-id tride-claude-code tride https://YOUR_APP_DOMAIN/mcp
+```
+
+Use `tride-agent` for any other agent that runs on your computer and accepts a client ID.
+
+A client ID is not a secret and gives no access. The approval opens in your browser,
+where you pass the company login and sign in to Tride. Tride sends it only to an
+address on your own computer. Agents that run on a website cannot use these IDs.
 
 ## Recommended Use
 

@@ -18,6 +18,11 @@ output "api_url" {
   value       = module.api.uri
 }
 
+output "mcp_url" {
+  description = "Address for agents."
+  value       = "https://${local.effective_app_domain}/mcp"
+}
+
 output "worker_url" {
   description = "Cloud Run service URL for the worker (internal only)."
   value       = module.worker.uri

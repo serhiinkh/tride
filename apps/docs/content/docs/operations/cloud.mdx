@@ -8,7 +8,8 @@ description: Operate Tride in Google Cloud.
 Cloud deployment uses Terraform for infrastructure and Make targets for image rollouts.
 
 The dev stack deploys to one GCP project behind a Google-managed HTTPS load
-balancer with IAP. API and web are reachable through the load balancer; worker
+balancer with IAP. API and web are reachable through it. Agents use a separate
+[public service](#agent-access) that needs a Tride token. Worker
 and parse are private Cloud Run services.
 
 ## Deployment Modes
@@ -249,6 +250,30 @@ Open the app URL and register the first admin user. If
 `bootstrap_admin_email` is set, only that email can claim the first admin
 account. Only identities in the IAP allow-list can reach the app.
 
+## Agent Access
+
+Agents such as Codex and Claude Code have no browser, so they cannot pass IAP. Terraform
+runs a separate `agents` service for them. The load balancer sends these paths to it
+without IAP:
+
+| Path | Purpose |
+| --- | --- |
+| `/mcp` | The project tools. Every request needs a Tride token |
+| `/token`, `/revoke` | Get, renew and end a token |
+| `/.well-known/*` | Tell the agent where to sign in |
+
+Everything else stays behind IAP, including `/authorize` and the page where a person
+approves an agent. A token works for one project, and Tride checks on every request that
+the person is still a member.
+
+- **Registration is closed.** Agents use a [built-in client ID](/agents/mcp#cloud-deployment).
+- **Requests are limited** per IP address: 600 a minute for `/mcp` and `/.well-known`,
+  60 a minute for `/token` and `/revoke`. People in one office can share an address.
+- **Remove people in Tride too.** Taking someone off the IAP list does not stop their
+  agents. Remove them from their projects as well.
+
+`terraform output mcp_url` prints the address for agents.
+
 ## Sign-in Attempt Limit
 
 A Cloud Armor rule on the load balancer allows about 10 password sign-in,
@@ -272,7 +297,7 @@ add a similar limit in your own proxy for `POST` requests to `/v1/auth/login`,
 | Cloud Scheduler connected-source sync trigger | Yes |
 | Secret Manager values | Yes |
 | Artifact Registry repositories | Yes |
-| API, worker, parse, and web Cloud Run services | Yes |
+| API, agents, worker, parse, and web Cloud Run services | Yes |
 | External HTTPS load balancer, managed cert, and IAP | Yes |
 | Cloud Armor limit on sign-in attempts | Yes |
 | Service accounts and IAM bindings | Yes |

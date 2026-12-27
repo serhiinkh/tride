@@ -5,6 +5,8 @@ resource "google_cloud_run_v2_service" "this" {
   ingress             = var.ingress
   deletion_protection = false
 
+  invoker_iam_disabled = var.invoker_iam_disabled
+
   template {
     service_account                  = var.service_account_email
     timeout                          = "${var.timeout_seconds}s"

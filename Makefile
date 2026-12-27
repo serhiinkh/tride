@@ -87,7 +87,7 @@ help:
 	@echo "  make typecheck  pnpm turbo typecheck"
 	@echo "  make lint       ruff check + ruff format --check"
 	@echo "  make deploy     Build api+web+parse images tagged $(DEPLOY_TAG), then update Cloud Run"
-	@echo "  make deploy-api Build api image tagged $(DEPLOY_TAG), then update api+worker"
+	@echo "  make deploy-api Build api image tagged $(DEPLOY_TAG), then update api+agents+worker"
 	@echo "  make deploy-web Build web image tagged $(DEPLOY_TAG), then update web"
 	@echo "  make deploy-parse Build parse image tagged $(DEPLOY_TAG), then update parse"
 	@echo "  make deploy-inference Build inference image tagged $(DEPLOY_TAG), then update inference"
@@ -261,6 +261,10 @@ deploy:
 	  --image=$(API_IMAGE) \
 	  --region=$(GCP_REGION) \
 	  --project=$(GCP_PROJECT)
+	gcloud run services update agents \
+	  --image=$(API_IMAGE) \
+	  --region=$(GCP_REGION) \
+	  --project=$(GCP_PROJECT)
 	gcloud run services update worker \
 	  --image=$(API_IMAGE) \
 	  --region=$(GCP_REGION) \
@@ -281,12 +285,16 @@ deploy:
 deploy-all: deploy
 
 deploy-api:
-	@echo "Deploying api/worker with tag $(DEPLOY_TAG)"
+	@echo "Deploying api/agents/worker with tag $(DEPLOY_TAG)"
 	gcloud builds submit \
 	  --config=apps/api/cloudbuild.yaml \
 	  --substitutions=_TAG=$(DEPLOY_TAG) \
 	  --project=$(GCP_PROJECT) .
 	gcloud run services update api \
+	  --image=$(API_IMAGE) \
+	  --region=$(GCP_REGION) \
+	  --project=$(GCP_PROJECT)
+	gcloud run services update agents \
 	  --image=$(API_IMAGE) \
 	  --region=$(GCP_REGION) \
 	  --project=$(GCP_PROJECT)

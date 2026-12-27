@@ -34,8 +34,8 @@ from engine.services import check_embedding_setup
 configure_logging()
 
 settings = get_settings()
-# The job receiver signs nobody in, so it has no session secret.
-settings.require_secrets(sessions=not settings.internal_jobs_only)
+# The job receiver and the agent service sign nobody in, so they have no session secret.
+settings.require_secrets(sessions=not (settings.internal_jobs_only or settings.agents_only))
 
 
 def create_app() -> FastAPI:
@@ -81,6 +81,13 @@ def create_app() -> FastAPI:
 
     if settings.internal_jobs_only:
         app.include_router(internal.router)
+    elif settings.agents_only:
+        mcp_app = mcp_server.create_mcp_app()
+        # It opens in a browser, so it belongs to the service behind the login.
+        mcp_app.router.routes[:] = [
+            route for route in mcp_app.router.routes if getattr(route, "path", None) != "/authorize"
+        ]
+        app.mount("/", mcp_app)
     else:
         app.include_router(auth.router)
         app.include_router(auth_oidc.router)
