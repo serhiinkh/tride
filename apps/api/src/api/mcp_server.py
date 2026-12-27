@@ -155,8 +155,9 @@ def create_mcp_app() -> Starlette:
         `case_sensitive=True`. `file_id` limits it to one file. `limit` is the number of
         lines returned, at most 200. The first line of the reply always counts all of them.
         Lines are grouped by file and chunk. Pass a (file_id, chunk_id) to `context` to
-        read around a match. Long lines are shortened around the match, marked with `…`.
-        A phrase that wraps onto the next line is not found, so prefer short patterns.
+        read around a match. A long line is shortened to its start and the part around
+        the match, with `…` where text is left out. A phrase that wraps onto the next line
+        is not found, so prefer short patterns.
         The reply also counts files that could not be searched, for example because they
         are still being processed.
         """

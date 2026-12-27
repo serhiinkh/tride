@@ -20,6 +20,7 @@ def _row(file_id, chunk_id, line="a line", total=3, position=1):
         file_id=file_id,
         chunk_id=chunk_id,
         page_no=None,
+        beginning=line[:60],
         excerpt=line,
         position=position,
         length=len(line),
@@ -107,8 +108,21 @@ def test_patterns_are_translated_for_postgres():
     assert _literal("search(a.b)* c_d") == r"search\(a\.b\)\* c_d"
 
 
-def test_long_lines_are_marked_where_they_were_cut():
-    assert _shorten("short", 1, 5) == "short"
-    assert _shorten("x" * 300, 1, 900) == "x" * 300 + "…"
-    assert _shorten("x" * 300, 500, 900) == "…" + "x" * 300 + "…"
-    assert _shorten("x" * 300, 701, 900) == "…" + "x" * 300
+def test_long_lines_keep_their_start_and_are_marked_where_they_were_cut():
+    line = "User_10 (UX Designer), 2025-07-06 12:01: " + "".join(
+        chr(97 + i % 26) for i in range(859)
+    )
+    start = line[:60]
+
+    def shorten(position):
+        first = max(position - 100, 1) - 1
+        return _shorten(start, line[first : first + 300], position, len(line))
+
+    assert _shorten("short", "short", 1, 5) == "short"
+    assert shorten(1) == line[:300] + "…"
+    # Nothing is left out or repeated when both parts touch or overlap.
+    assert shorten(130) == line[:329] + "…"
+    assert shorten(161) == line[:360] + "…"
+    assert shorten(162) == start + " … " + line[61:361] + "…"
+    assert shorten(500) == start + " … " + line[399:699] + "…"
+    assert shorten(890) == start + " … " + line[789:]

@@ -45,6 +45,7 @@ _MATCHES = text(
                greatest(regexp_instr(line, :pattern, 1, 1, 0, :flags) - :before, 1),
                :width
            ) AS excerpt,
+           left(line, :beginning) AS beginning,
            (SELECT count(*) FROM matches) AS total,
            (SELECT count(DISTINCT file_id) FROM matches) AS total_files
     FROM matches
@@ -72,6 +73,7 @@ class TextMatchRepository:
         limit: int,
         before: int,
         width: int,
+        beginning: int,
     ) -> list[Row]:
         return list(
             self._s.execute(
@@ -85,6 +87,7 @@ class TextMatchRepository:
                     "limit": limit,
                     "before": before,
                     "width": width,
+                    "beginning": beginning,
                 },
             )
         )
