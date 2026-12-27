@@ -40,7 +40,9 @@ locals {
   predicted_inference_url = "https://${local.inference_name}-${data.google_project.this.number}.${var.region}.run.app"
   predicted_embed_url     = "https://${local.embed_name}-${data.google_project.this.number}.${var.region}.run.app"
   nip_io_domain           = "tride-${replace(google_compute_global_address.lb_ip.address, ".", "-")}.nip.io"
-  effective_app_domain    = var.app_domain != "" ? var.app_domain : local.nip_io_domain
+  # Only in Europe, because a change replaces the secrets of an existing deployment.
+  secret_location      = startswith(var.region, "europe-") ? var.region : ""
+  effective_app_domain = var.app_domain != "" ? var.app_domain : local.nip_io_domain
 
   # GCS prefix the inference container reads weights from. Derived from
   # the HF repo so var.inference_model_repo is the single source of truth
@@ -66,6 +68,7 @@ resource "google_project_service" "apis" {
     "servicenetworking.googleapis.com",
     "aiplatform.googleapis.com", # Vertex AI Gemini via service accounts
     "iam.googleapis.com",
+    "logging.googleapis.com",
     "iamcredentials.googleapis.com",
     "compute.googleapis.com", # LB
     "iap.googleapis.com",     # IAP
@@ -279,6 +282,7 @@ resource "random_password" "connector_token_secret" {
 module "secret_jwt" {
   source       = "../../modules/secret-manager"
   project_id   = var.project_id
+  location     = local.secret_location
   secret_id    = "jwt-secret"
   secret_value = var.jwt_secret != "" ? var.jwt_secret : random_password.jwt_secret.result
   accessor_sa_emails = [
@@ -291,6 +295,7 @@ module "secret_jwt" {
 module "secret_connector_token" {
   source       = "../../modules/secret-manager"
   project_id   = var.project_id
+  location     = local.secret_location
   secret_id    = "connector-token-secret"
   secret_value = var.connector_token_secret != "" ? var.connector_token_secret : random_password.connector_token_secret.result
   accessor_sa_emails = [
@@ -304,6 +309,7 @@ module "secret_connector_token" {
 module "secret_google_drive_client_secret" {
   source       = "../../modules/secret-manager"
   project_id   = var.project_id
+  location     = local.secret_location
   secret_id    = "google-drive-client-secret"
   secret_value = var.google_drive_client_secret != "" ? var.google_drive_client_secret : "unused"
   accessor_sa_emails = [
@@ -318,6 +324,7 @@ module "secret_openai_api_key" {
   count        = !var.use_private_inference && var.cloud_model_provider == "openai_compat" && var.cloud_openai_api_key != "" ? 1 : 0
   source       = "../../modules/secret-manager"
   project_id   = var.project_id
+  location     = local.secret_location
   secret_id    = "openai-api-key"
   secret_value = var.cloud_openai_api_key
   accessor_sa_emails = [
@@ -332,6 +339,7 @@ module "secret_openai_llm_api_key" {
   count        = !var.use_private_inference && var.cloud_model_provider == "openai_compat" && var.cloud_openai_llm_api_key != "" ? 1 : 0
   source       = "../../modules/secret-manager"
   project_id   = var.project_id
+  location     = local.secret_location
   secret_id    = "openai-llm-api-key"
   secret_value = var.cloud_openai_llm_api_key
   accessor_sa_emails = [
@@ -346,6 +354,7 @@ module "secret_openai_embed_api_key" {
   count        = !var.use_private_inference && var.cloud_model_provider == "openai_compat" && var.cloud_openai_embed_api_key != "" ? 1 : 0
   source       = "../../modules/secret-manager"
   project_id   = var.project_id
+  location     = local.secret_location
   secret_id    = "openai-embed-api-key"
   secret_value = var.cloud_openai_embed_api_key
   accessor_sa_emails = [
@@ -356,9 +365,32 @@ module "secret_openai_embed_api_key" {
   depends_on = [google_project_service.apis]
 }
 
+# Google keeps the logs of a project in a "global" location by default.
+resource "google_logging_project_bucket_config" "regional" {
+  project        = var.project_id
+  location       = var.region
+  bucket_id      = "tride-logs"
+  retention_days = 30
+
+  depends_on = [google_project_service.apis]
+}
+
+# Terraform takes over the existing _Default sink. The filter is Google's own.
+# Administrator audit logs stay in the _Required bucket, which cannot be moved.
+resource "google_logging_project_sink" "default" {
+  project                = var.project_id
+  name                   = "_Default"
+  destination            = "logging.googleapis.com/${google_logging_project_bucket_config.regional.id}"
+  unique_writer_identity = true
+  filter                 = <<-EOT
+    NOT LOG_ID("cloudaudit.googleapis.com/activity") AND NOT LOG_ID("externalaudit.googleapis.com/activity") AND NOT LOG_ID("cloudaudit.googleapis.com/system_event") AND NOT LOG_ID("externalaudit.googleapis.com/system_event") AND NOT LOG_ID("cloudaudit.googleapis.com/access_transparency") AND NOT LOG_ID("externalaudit.googleapis.com/access_transparency")
+  EOT
+}
+
 module "pubsub" {
   source             = "../../modules/pubsub"
   project_id         = var.project_id
+  storage_regions    = [var.region]
   push_endpoint      = "${local.predicted_worker_url}/_internal/jobs"
   push_oidc_audience = local.predicted_worker_url
   pusher_sa_email    = module.iam.pubsub_pusher_sa_email

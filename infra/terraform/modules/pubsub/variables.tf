@@ -7,6 +7,12 @@ variable "topic_name" {
   default = "tride-jobs"
 }
 
+variable "storage_regions" {
+  description = "Regions that may store messages. Empty allows any region."
+  type        = list(string)
+  default     = []
+}
+
 variable "subscription_name" {
   type    = string
   default = "tride-jobs-worker"

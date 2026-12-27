@@ -3,7 +3,19 @@ resource "google_secret_manager_secret" "this" {
   secret_id = var.secret_id
 
   replication {
-    auto {}
+    # Automatic replication may store the secret anywhere in the world.
+    dynamic "auto" {
+      for_each = var.location == "" ? [1] : []
+      content {}
+    }
+    dynamic "user_managed" {
+      for_each = var.location != "" ? [1] : []
+      content {
+        replicas {
+          location = var.location
+        }
+      }
+    }
   }
 }
 

@@ -34,7 +34,7 @@ def main() -> int:
 
     project_id = prompt_required("GCP project ID", existing.get("project_id", ""))
     print("The region holds the database, files and backups. A region in the EU, for example")
-    print("europe-west4, also keeps Gemini requests in the EU.")
+    print("europe-west1, also keeps Gemini requests in the EU.")
     region = prompt("Region", existing.get("region") or "us-central1")
     app_domain = prompt(
         "App domain (leave empty for tride-<lb-ip>.nip.io)",
@@ -161,8 +161,8 @@ def main() -> int:
         print("  cd infra/terraform/environments/dev")
         print("  terraform init -backend-config=backend.hcl")
         print("  terraform apply -target=module.artifact_registry")
-        print(f"  gcloud builds submit --config=apps/api/cloudbuild.yaml --project {project_id} .")
-        print(f"  gcloud builds submit --config=apps/web/cloudbuild.yaml --project {project_id} .")
+        for app in ("api", "web", "parse"):
+            print("  " + " ".join(build_command(app, project_id, region)))
         print("  terraform apply -var=image_tag=latest -var=web_image_tag=latest")
         print(f"  gcloud run jobs execute migrate --region {region} --wait")
         print_post_deploy(admin_email)
@@ -179,6 +179,22 @@ def print_post_deploy(admin_email: str) -> None:
         print("  Open the app and register; the first IAP-admitted")
         print("  visitor to register becomes the admin.")
     print("=" * 64)
+
+
+def build_command(app: str, project_id: str, region: str) -> list[str]:
+    """The build, its uploaded source code and the image all stay in the region."""
+    return [
+        "gcloud",
+        "builds",
+        "submit",
+        f"--config=apps/{app}/cloudbuild.yaml",
+        f"--region={region}",
+        "--default-buckets-behavior=regional-user-owned-bucket",
+        f"--substitutions=_REGION={region}",
+        "--project",
+        project_id,
+        ".",
+    ]
 
 
 def run_deploy(project_id: str, region: str) -> bool:
@@ -202,29 +218,18 @@ def run_deploy(project_id: str, region: str) -> bool:
         ),
         Step(
             "build api image (~5-10 min)",
-            [
-                "gcloud",
-                "builds",
-                "submit",
-                "--config=apps/api/cloudbuild.yaml",
-                "--project",
-                project_id,
-                ".",
-            ],
+            build_command("api", project_id, region),
             cwd=ROOT,
             confirm=True,
         ),
         Step(
             "build web image (~2-5 min)",
-            [
-                "gcloud",
-                "builds",
-                "submit",
-                "--config=apps/web/cloudbuild.yaml",
-                "--project",
-                project_id,
-                ".",
-            ],
+            build_command("web", project_id, region),
+            cwd=ROOT,
+        ),
+        Step(
+            "build parse image (~10-15 min)",
+            build_command("parse", project_id, region),
             cwd=ROOT,
         ),
         Step(

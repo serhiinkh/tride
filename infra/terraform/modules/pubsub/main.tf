@@ -1,6 +1,13 @@
 resource "google_pubsub_topic" "this" {
   project = var.project_id
   name    = var.topic_name
+
+  dynamic "message_storage_policy" {
+    for_each = length(var.storage_regions) > 0 ? [1] : []
+    content {
+      allowed_persistence_regions = var.storage_regions
+    }
+  }
 }
 
 resource "google_pubsub_topic_iam_member" "publishers" {

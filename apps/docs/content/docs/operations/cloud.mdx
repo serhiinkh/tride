@@ -43,14 +43,35 @@ language model needs a wider area, which Tride picks from the region:
 
 | `region` | Gemini language model runs in |
 | --- | --- |
-| `europe-*`, for example `europe-west4` | `eu` |
+| `europe-*`, for example `europe-west1` | `eu` |
 | `us-*` | `us` |
 | Any other | `global`, which can be any country |
 
 Set `cloud_gemini_llm_location` to choose it yourself. Choose the region before the first
-deployment, because moving a database later means copying its data. The load balancer and
-Google sign-in are global services. A region alone does not make a setup compliant with the
-GDPR, so check the contract and the other requirements too.
+deployment, because moving a database later means copying its data.
+
+With a `europe-*` region:
+
+| Data | Where |
+| --- | --- |
+| Database, backups, files, embeddings, document processing | The region |
+| Secrets, job queue, application logs (30 days), image builds | The region |
+| Gemini language model | Several regions in the EU |
+| Load balancer and Google sign-in | Global. Requests are decrypted at a Google location near the user |
+| Google's administrator audit logs | Global. They name who changed the cloud setup, not document content |
+
+Google may keep model requests that its safety checks flag as possible abuse, for up to
+90 days in the same area. Customers with a Google Cloud Master Agreement are exempt. See
+[abuse monitoring](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/learn/abuse-monitoring).
+
+The region covers where data is, not everything the GDPR asks for. The organization that runs
+Tride still needs to:
+
+- Review Google's [Cloud Data Processing Addendum](https://cloud.google.com/terms/data-processing-addendum).
+- Have a legal basis, tell people how their data is used, and record the processing.
+- Answer requests to see or delete personal data. Deleted data stays in database backups for
+  up to seven days.
+- Check other services that it connects, such as Google Drive or an external model provider.
 
 ## Database
 
