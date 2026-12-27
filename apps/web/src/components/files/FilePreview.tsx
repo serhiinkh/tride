@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { useExtractedText, useFileUrl } from "@/hooks/useFilePreview";
 import type { ProjectFile } from "@/lib/api";
-import { fileExtension, filePreview, separateBlocks } from "@/lib/filePreview";
+import { filePreview } from "@/lib/filePreview";
 import { processingAttachment } from "@/lib/fileProcessing";
 
 const HEIGHT = "h-[70dvh] lg:h-[calc(100dvh-8rem)]";
@@ -89,11 +89,9 @@ function ExtractedText({ file, version }: { file: ProjectFile; version: string }
     );
   }
   const content = text.data?.pages.map((page) => page.content).join("") ?? "";
-  // Markdown files from Drive arrive as they were written.
-  const isMarkdown = fileExtension(file.filename) === ".md";
   return (
     <Card className="min-w-0 p-4 sm:p-6">
-      <DocumentText filename={file.filename} content={isMarkdown ? content : separateBlocks(content)} />
+      <DocumentText filename={file.filename} content={content} />
       {text.hasNextPage && (
         <Button
           variant="outline"

@@ -119,7 +119,7 @@ export function Composer({
                 submit();
               }
             }}
-            placeholder="Ask anything about this project's files…"
+            placeholder="Ask about your files"
             rows={1}
             // pb-12 reserves room for the absolutely-positioned controls
             // so text never sits underneath them.

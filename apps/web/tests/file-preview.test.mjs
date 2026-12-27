@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { documentKindLabel, filePreview, isPlainTextFile, separateBlocks } from "../src/lib/filePreview.ts";
+import { markQuote } from "../src/lib/citations.ts";
 
 test("only PDFs and images reach the browser as files", () => {
   assert.deepEqual(filePreview("Price list.PDF"), { kind: "pdf", mimeType: "application/pdf" });
@@ -29,4 +30,10 @@ test("extracted lines stay separate, while lists, tables and code stay whole", (
   );
   assert.equal(separateBlocks("a\n\nb"), "a\n\nb");
   assert.equal(separateBlocks("```\nx\ny\n```"), "```\nx\ny\n```");
+});
+
+test("a marked quote does not change how lines are separated", () => {
+  const text = "Prices\n- Team: 20 USD\n- Enterprise: 70 USD";
+  const separated = separateBlocks(markQuote(text, "- Enterprise: 70 USD"));
+  assert.equal(separated.replace(/[\u2983\u2984]/g, ""), separateBlocks(text));
 });

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { type UIEvent, useEffect, useRef } from "react";
 
 import { ChatFailure } from "@/components/chat/ChatFailure";
 import { MessageBubble, StreamingBubble } from "@/components/chat/MessageBubble";
@@ -51,16 +51,35 @@ export function MessageList({
   onEditMessage,
 }: Props) {
   const bottomRef = useRef<HTMLDivElement>(null);
+  // Follow the end of the chat only while the person is there. Only scrolling up lets go,
+  // because a smooth scroll down also passes through places that are not the end.
+  const following = useRef(true);
+  const lastTop = useRef(0);
+  const wasStreaming = useRef(false);
+  const chatId = messages[0]?.chat_id;
+  useEffect(() => {
+    following.current = true;
+  }, [chatId]);
+
+  const onScroll = (event: UIEvent<HTMLDivElement>) => {
+    const { scrollTop, scrollHeight, clientHeight } = event.currentTarget;
+    if (scrollHeight - scrollTop - clientHeight < 48) following.current = true;
+    else if (scrollTop < lastTop.current) following.current = false;
+    lastTop.current = scrollTop;
+  };
 
   // Auto-scroll on new messages, when streaming starts/stops, and as
   // chunks arrive so the user follows the tail. Token-rate scrolls are
   // cheap since `behavior: 'auto'` skips the smooth animation.
   useEffect(() => {
+    if (isStreaming && !wasStreaming.current) following.current = true;
+    wasStreaming.current = isStreaming;
+    if (!following.current) return;
     bottomRef.current?.scrollIntoView({
       behavior: isStreaming ? "auto" : "smooth",
       block: "end",
     });
-  }, [messages.length, isStreaming, streamingChunks.length, failure]);
+  }, [chatId, messages.length, isStreaming, streamingChunks.length, failure]);
 
   if (!messages.length && !isStreaming && !failure) {
     return (
@@ -74,7 +93,7 @@ export function MessageList({
   }
 
   return (
-    <div className="scrollbar-thin flex-1 overflow-y-auto px-6 py-4">
+    <div onScroll={onScroll} className="scrollbar-thin flex-1 overflow-y-auto px-6 py-4">
       <div className="mx-auto flex max-w-prose flex-col gap-4">
         {messages.map((m) => (
           <MessageBubble

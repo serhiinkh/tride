@@ -2,6 +2,7 @@ import { Pencil } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { AssistantMarkdown } from "@/components/chat/AssistantMarkdown";
+import { CopyAnswer } from "@/components/chat/CopyAnswer";
 import { FileDraftCard } from "@/components/chat/FileDraftCard";
 import { FileProposalCard } from "@/components/chat/FileProposalCard";
 import {
@@ -10,6 +11,7 @@ import {
 } from "@/components/chat/ToolCallStrip";
 import { Button } from "@/components/ui/button";
 import { type ChatMessage, type Citation } from "@/lib/api";
+import { withoutCitations } from "@/lib/citations";
 import { suggestedChanges } from "@/lib/suggestedChanges";
 
 type Props = {
@@ -68,6 +70,9 @@ export function MessageBubble({ projectId, message, onCiteClick, onSourceClick, 
           citations={citations}
           onCiteClick={onCiteClick}
         />
+        {message.content.trim() && (
+          <CopyAnswer text={withoutCitations(message.content, citations.length)} />
+        )}
         {(message.tool_events ?? []).map(({ id, result }) =>
           result?.draft ? (
             <FileDraftCard
