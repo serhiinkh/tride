@@ -991,7 +991,8 @@ resource "google_compute_security_policy" "api" {
     match {
       expr {
         # Decoded and lowercased so an encoded path cannot skip the rule.
-        expression = "request.method == 'POST' && request.path.lower().urlDecode().matches('^/v1/auth/(login|register|activate)/?$')"
+        # Cloud Armor refuses capture groups, so every group starts with ?:.
+        expression = "request.method == 'POST' && request.path.lower().urlDecode().matches('^/v1/auth/(?:login|register|activate)/?$')"
       }
     }
 
@@ -1014,7 +1015,7 @@ resource "google_compute_security_policy" "api" {
 
     match {
       expr {
-        expression = "request.path.lower().urlDecode().matches('^/(token|revoke)/?$')"
+        expression = "request.path.lower().urlDecode().matches('^/(?:token|revoke)/?$')"
       }
     }
 
@@ -1037,7 +1038,7 @@ resource "google_compute_security_policy" "api" {
 
     match {
       expr {
-        expression = "request.path.lower().urlDecode().matches('^/(mcp|[.]well-known)(/.*)?$')"
+        expression = "request.path.lower().urlDecode().matches('^/(?:mcp|[.]well-known)(?:/.*)?$')"
       }
     }
 
