@@ -422,10 +422,7 @@ def size_table() -> Table:
     table = Table(box=SIMPLE_HEAD, pad_edge=False, padding=(0, 3, 0, 0))
     table.add_column("", no_wrap=True)
     for size in SIZES:
-        if size["name"] == RECOMMENDED_SIZE:
-            table.add_column(f"{size['name']}\nrecommended", style="cyan", no_wrap=True)
-        else:
-            table.add_column(size["name"], no_wrap=True)
+        table.add_column(size["name"], no_wrap=True)
     groups = [
         [("[bold]Best for[/]", [size["best_for"] for size in SIZES])],
         [
@@ -475,7 +472,11 @@ def ask_size(answers: dict) -> dict:
             "Later": "You can change the size. The database restarts, so Tride is offline for a short time.",
         },
     )
-    options = [f"{size['name']}, about {monthly_price(size)} USD a month" for size in SIZES]
+    options = [
+        f"{size['name']}, about {monthly_price(size)} USD a month"
+        + (" (recommended)" if size["name"] == RECOMMENDED_SIZE else "")
+        for size in SIZES
+    ]
     current = {key: answers.get(key) for key in SIZES[0]["settings"]}
     saved = next((i for i, size in enumerate(SIZES) if size["settings"] == current), None)
     custom = bool(answers.get("database_tier")) and saved is None
