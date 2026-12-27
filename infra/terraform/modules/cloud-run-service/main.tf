@@ -120,10 +120,9 @@ resource "google_cloud_run_v2_service" "this" {
 
   lifecycle {
     ignore_changes = [
-      # Cloud Run v2 normalizes zero-valued scaling fields such as
-      # min_instance_count/manual_instance_count and otherwise creates
-      # perpetual no-op diffs after apply.
-      template[0].scaling[0],
+      # Only names the tool that made the last change. gcloud sets it on every update.
+      client,
+      client_version,
       # Image rollout is handled by Make/gcloud deploy targets. Terraform owns
       # service shape (IAM, env, VPC, scaling), not per-build revisions.
       template[0].containers[0].image,
