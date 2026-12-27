@@ -181,7 +181,12 @@ def main() -> int:
     CACHE_FILE.unlink(missing_ok=True)
     print_summary(answers)
     print(f"\nSaved in {TFVARS_FILE.relative_to(ROOT)}")
-    if not yes_no("Prepare the project and show what would be created?", default=True):
+    explain(
+        "Next, Terraform makes a plan. This turns on Google services and creates a small storage "
+        "bucket for its records, which costs almost nothing. Then you see the full list and the "
+        "price, and decide if it is created."
+    )
+    if not yes_no("Show the plan?", default=True):
         print("Stopped. Run `make gcp` to continue.")
         return 0
 
@@ -582,10 +587,6 @@ def ask_people(answers: dict) -> None:
             "One person": "anna@example.com",
             "A Google group": "group:team@example.com",
             "A whole company": "domain:example.com",
-            "Projects": "This list only opens the door. Inside Tride, people see only the "
-            "projects that they are invited to.",
-            "Agents": "Codex, Claude Code and others connect directly, but only after one of "
-            "these people approved them in the browser.",
         },
     )
     default = ", ".join(answers.get("iap_allowed_members") or [me])
