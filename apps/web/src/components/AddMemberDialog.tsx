@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useSignInProviders } from "@/hooks/useAuth";
 import { useAddMember } from "@/hooks/useMembers";
 import { ApiError } from "@/lib/api";
 
@@ -31,6 +32,10 @@ type Props = {
 
 export function AddMemberDialog({ projectId, open, onOpenChange }: Props) {
   const addMember = useAddMember(projectId);
+  // Links exist only where people sign in with a password.
+  const providers = useSignInProviders().data ?? [];
+  const labels = providers.map((provider) => provider.label).join(" or ");
+  const behindIap = providers.some((provider) => provider.id === "iap");
   // When the backend returns a fresh activation URL (newly-created pending
   // user), we hand off to a sticky modal instead of a toast — admins were
   // missing the link when it auto-dismissed.
@@ -51,7 +56,8 @@ export function AddMemberDialog({ projectId, open, onOpenChange }: Props) {
         } else if (member.is_pending) {
           // Invited for provider sign-in: no link to hand over.
           toast.success(`Invited ${member.email}`, {
-            description: "They join by signing in to Tride with this email.",
+            description: "Tride does not send an email. Send them the address of Tride.",
+            duration: 10_000,
           });
         } else {
           toast.success(`Added ${member.email} to the project`);
@@ -88,9 +94,15 @@ export function AddMemberDialog({ projectId, open, onOpenChange }: Props) {
         <DialogHeader>
           <DialogTitle>Invite to project</DialogTitle>
           <DialogDescription>
-            If they don't have a Tride account yet, we'll create one and give
-            you an activation link to share.
+            {labels
+              ? `They join by signing in with ${labels}, using this email. Tride does not send an email, so tell them the address.`
+              : "People without a Tride account get an activation link that you can share."}
           </DialogDescription>
+          {behindIap && (
+            <DialogDescription>
+              Their email must also be allowed to open Tride. Ask the person who set it up.
+            </DialogDescription>
+          )}
         </DialogHeader>
 
         <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
@@ -115,7 +127,7 @@ export function AddMemberDialog({ projectId, open, onOpenChange }: Props) {
               Cancel
             </Button>
             <Button type="submit" disabled={addMember.isPending}>
-              {addMember.isPending ? "Creating invite link…" : "Create invite link"}
+              {addMember.isPending ? "Inviting…" : "Invite"}
             </Button>
           </DialogFooter>
         </form>
