@@ -451,25 +451,17 @@ def size_table() -> Table:
 
 
 def ask_size(answers: dict) -> dict:
-    explain(
-        "The database is the largest part of the price. It stores the text of all documents "
-        "and answers every search."
-    )
+    explain("The database stores your documents and is the largest part of the price.")
     console.print(size_table())
     explain(
         "",
         {
-            "HA": "High availability. A second database in another zone is always ready and "
-            "takes over by itself.",
-            "If a zone fails": "A zone is one Google data center area. Without HA, Tride is "
-            "offline until Google repairs it or you restore a backup.",
-            "Uptime promise": "Whether Google promises a certain uptime for the database.",
-            "In every size": "Daily backups kept for 7 days, restore to any moment in that "
-            "time, and a disk that grows by itself.",
-            "Costs extra": "Model use, stored files, and servers while they answer requests.",
-            "Save money": "`make pause` stops the database when nobody uses Tride. Then about "
-            "30 USD a month remain.",
-            "Later": "You can change the size. The database restarts, so Tride is offline for a short time.",
+            "HA": "High availability: a second database takes over if one fails.",
+            "Zone": "One Google data center area.",
+            "Backups": "Daily, kept for 7 days, in every size.",
+            "Costs extra": "Model use, stored files and server time.",
+            "Save money": "`make pause` stops the database: about 30 USD a month.",
+            "Later": "You can change the size, with a short restart.",
         },
     )
     options = [
