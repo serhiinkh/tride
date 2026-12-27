@@ -18,7 +18,7 @@ from api.services.file_text_service import (
     FileTextService,
     FileTextUnavailableError,
 )
-from api.services.grep_service import GrepPatternError, GrepResult, GrepService
+from api.services.grep_service import GrepMatches, GrepPatternError, GrepResult, GrepService
 from api.services.file_service import (
     ChunkNotFoundError,
     DefaultStoreMissingError,
@@ -101,6 +101,7 @@ __all__ = [
     "FileNameTakenError",
     "FileNotFoundError",
     "FileOrigin",
+    "GrepMatches",
     "GrepPatternError",
     "GrepResult",
     "FileTextPart",

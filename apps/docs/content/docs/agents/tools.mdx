@@ -25,7 +25,9 @@ The MCP server exposes project-scoped tools.
 `grep`
 : Finds every line that contains an exact text or matches a pattern, across all files,
   and says how many there are. Use it for names, IDs, and settings, or to check that
-  something is not mentioned. It needs no model request.
+  something is not mentioned. `filename` limits it to files whose name contains a text. With `list_matches` it lists each different match with the
+  number of files instead, for example to see which ticket numbers or versions exist.
+  It needs no model request.
 
 `context`
 : Expands around a chunk returned by `search` or `grep`.

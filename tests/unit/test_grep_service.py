@@ -44,6 +44,7 @@ def grep(monkeypatch):
     service._matches = SimpleNamespace(
         limit_time=lambda ms: calls.append(("limit", ms)),
         find=find,
+        find_different=find,
         count_files_without_text=lambda **_: 1,
     )
     return SimpleNamespace(service=service, calls=calls, answer=answer)
@@ -100,6 +101,22 @@ def test_other_database_errors_are_not_hidden(grep):
     grep.answer.error = DBAPIError("", {}, SimpleNamespace(sqlstate="08006"))
     with pytest.raises(DBAPIError):
         grep.service.grep(project_id=uuid4(), pattern="x")
+
+
+def test_different_matches_keep_their_counts_and_the_same_limits(grep):
+    grep.answer.rows = [SimpleNamespace(value="Harbor", files=10, matches=91, total=7)]
+    found = grep.service.different_matches(project_id=uuid4(), pattern=r"\bin (\w+)", limit=10_000)
+
+    assert [(m.text, m.files, m.matches) for m in found.matches] == [("Harbor", 10, 91)]
+    assert (found.total, found.files_without_text) == (7, 1)
+    assert grep.calls[-1]["limit"] == MAX_MATCHES
+    assert grep.calls[-1]["pattern"] == r"\yin (\w+)"
+
+    with pytest.raises(GrepPatternError):
+        grep.service.different_matches(project_id=uuid4(), pattern=" ")
+
+    grep.answer.rows = []
+    assert grep.service.different_matches(project_id=uuid4(), pattern="x").total == 0
 
 
 def test_patterns_are_translated_for_postgres():
