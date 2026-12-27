@@ -1,184 +1,856 @@
-#!/usr/bin/env python3
+"""Guided Google Cloud setup: asks, writes the Terraform settings, shows the plan, applies it.
+
+Run it again at any time. It starts from the settings of the running setup, shows every
+change before it is saved, and never deletes the database, the files or the generated keys.
+"""
+
 from __future__ import annotations
 
-import getpass
 import json
 import re
 import subprocess
 import sys
+from collections import Counter, deque
 from pathlib import Path
 
+import questionary
+from rich.box import SIMPLE_HEAD, SIMPLE_HEAVY
+from rich.console import Console
+from rich.markup import escape
+from rich.panel import Panel
+from rich.progress import BarColumn, Progress, SpinnerColumn, TextColumn, TimeElapsedColumn
+from rich.table import Table
 
 ROOT = Path(__file__).resolve().parents[1]
 ENV_DIR = ROOT / "infra" / "terraform" / "environments" / "dev"
 BACKEND_FILE = ENV_DIR / "backend.hcl"
 TFVARS_FILE = ENV_DIR / "terraform.tfvars"
-# Non-secret answers cached after each section so an aborted run still
-# remembers project_id/region/etc. on the next run. Gitignored.
+PLAN_FILE = ENV_DIR / "setup.tfplan"
+LOG_FILE = ENV_DIR / "setup.log"
+# Answers of an unfinished run, including client secrets. Gitignored, owner only.
 CACHE_FILE = ENV_DIR / ".setup_gcp_cache.json"
 
-
 DEFAULT_GEMINI_LLM_MODEL = "gemini-4-hydrogen"
+RETIRED_MODELS = {"gemini-2.5-flash"}
+BILLING_LIMIT_URL = "https://support.google.com/code/contact/billing_quota_increase"
+
+REGIONS = [
+    ("europe-west1", "EU, Belgium"),
+    ("europe-west4", "EU, Netherlands"),
+    ("europe-west3", "EU, Germany"),
+    ("us-central1", "US, Iowa"),
+]
+
+# Estimated USD a month without use: US list prices, 730 hours, model use excluded.
+DISK_PRICE = 3
+ENTRY_PRICE = 25  # Load balancer and request limits.
+
+SIZES = [
+    {
+        "name": "Trial",
+        "settings": {"database_tier": "db-g1-small", "database_high_availability": False},
+        "database_price": 26,
+        "best_for": "A short trial",
+        "processor": "Shared",
+        "memory": "1.7 GB",
+        "outage": "Waits for repair",
+        "promise": "No",
+    },
+    {
+        "name": "Team",
+        "settings": {"database_tier": "db-custom-2-8192", "database_high_availability": False},
+        "database_price": 101,
+        "best_for": "Daily team work",
+        "processor": "2 cores",
+        "memory": "8 GB",
+        "outage": "Waits for repair",
+        "promise": "No",
+    },
+    {
+        "name": "Team + HA",
+        "settings": {"database_tier": "db-custom-2-8192", "database_high_availability": True},
+        "database_price": 202,
+        "disk_price": 7,
+        "best_for": "Fast recovery",
+        "processor": "2 cores, twice",
+        "memory": "8 GB, twice",
+        "outage": "Back in 1 minute",
+        "promise": "Yes",
+    },
+]
+
+RECOMMENDED_SIZE = "Team"
+
+OPENAI_DEFAULTS = {
+    "cloud_openai_base_url": "https://api.openai.com/v1",
+    "cloud_openai_llm_model": "gpt-4o-mini",
+    "cloud_openai_embed_model": "text-embedding-3-small",
+    "cloud_openai_embedding_dim": 1536,
+    "cloud_openai_llm_auth_mode": "static",
+    "cloud_openai_embed_auth_mode": "static",
+}
+
+# Replaced when a domain or a secret changes. The new one is created first and no data is lost.
+REPLACEABLE_TYPES = {
+    "google_compute_managed_ssl_certificate",
+    "google_secret_manager_secret_version",
+}
+# Losing one of these loses data or the access to it, so this script never deletes them.
+KEPT_TYPES = {
+    "google_sql_database_instance",
+    "google_sql_database",
+    "google_storage_bucket",
+    "random_password",
+}
+SECRET_SETTINGS = re.compile(r"secret|api_key")
+
+REQUIRED = (
+    "project_id",
+    "region",
+    "iap_oauth_client_id",
+    "iap_oauth_client_secret",
+    "iap_allowed_members",
+)
 
 
 def main() -> int:
-    print("Tride GCP setup")
-    print("This writes ignored local Terraform files for infra/terraform/environments/dev.")
-    print()
-
-    existing = load_existing()
-    if existing:
-        print("Found answers from a prior run -- shown as defaults in [brackets].")
-        print("Press Enter to keep each one.")
-        print()
-
-    project_id = prompt_required("GCP project ID", existing.get("project_id", ""))
-    print("The region holds the database, files and backups. A region in the EU, for example")
-    print("europe-west1, also keeps Gemini requests in the EU.")
-    region = prompt("Region", existing.get("region") or "us-central1")
-    app_domain = prompt(
-        "App domain (leave empty for tride-<lb-ip>.nip.io)",
-        existing.get("app_domain", ""),
+    console.print(
+        Panel(
+            "Answer a few questions, check the plan, and Tride is set up for you.\n"
+            "You see the plan and the Google Cloud cost before you decide.\n"
+            "\n"
+            "[bold]Arrow keys[/]  move in a list      [bold]Space[/]   turns an option on or off\n"
+            "[bold]Enter[/]       confirms            [bold]Ctrl+C[/]  stops and keeps your answers",
+            title="Tride on Google Cloud",
+            title_align="left",
+            expand=False,
+            padding=(1, 2),
+        )
     )
-    # Persist immediately so an abort during the IAP steps below doesn't lose these.
-    existing.update(project_id=project_id, region=region, app_domain=app_domain)
-    save_cache(existing)
 
-    print()
-    print_iap_instructions(project_id)
-    print()
-    iap_client_id = prompt_required("IAP OAuth client ID", existing.get("iap_oauth_client_id", ""))
-    print()
-    print("Now add this Authorized redirect URI to the client, then Save")
-    print("(this is the exact URI for the client ID you just entered):")
-    print(f"  https://iap.googleapis.com/v1/oauth/clientIds/{iap_client_id}:handleRedirect")
-    print()
-    iap_client_secret = secret_or_keep(
-        "IAP OAuth client secret", existing.get("iap_oauth_client_secret", "")
-    )
-    existing.update(iap_oauth_client_id=iap_client_id, iap_oauth_client_secret=iap_client_secret)
-    save_cache(existing)
-    cached_members = existing.get("iap_allowed_members") or []
-    if cached_members:
-        default_member = ""
+    with console.status("Checking the tools and your login"):
+        missing = missing_logins()
+    log_in(missing)
+
+    saved, unfinished = load_saved(), load_unfinished()
+    choice = "ask"
+    if is_complete(saved):
+        console.print(f"\nSaved settings: [bold]{saved['project_id']}[/] in {saved['region']}")
+        options = {
+            "continue": "Continue with these settings",
+            "change": "Change these settings",
+            "other": "Set up another project",
+        }
+        choice = list(options)[choose("What now?", list(options.values()), 0)]
+    if choice == "other":
+        if unfinished.get("project_id") == saved["project_id"]:
+            unfinished = {}
+        saved = {}
+    if choice in ("continue", "change"):
+        project_id = str(saved["project_id"])
+        ensure_project(project_id)
+        if choice == "continue" or unfinished.get("project_id") != project_id:
+            unfinished = {}
     else:
-        iap_access_email = prompt(
-            "Your Google email for IAP access", existing.get("iap_access_email", "")
-        )
-        if iap_access_email:
-            existing["iap_access_email"] = iap_access_email
-            save_cache(existing)
-        default_member = infer_member_from_email(iap_access_email)
-    iap_members = prompt_list(
-        "IAP allowed members",
-        default=cached_members or ([default_member] if default_member else []),
-        example="user:you@example.com, group:team@example.com, domain:example.com",
-    )
-    existing.update(iap_allowed_members=iap_members)
-    save_cache(existing)
+        title(1, "Project")
+        project_id = ask_project(str(unfinished.get("project_id", "")))
+        # Sign-in clients and people belong to one project.
+        if unfinished.get("project_id") != project_id:
+            unfinished = {}
+    answers = {**saved, **unfinished, "project_id": project_id}
 
-    print()
-    print("Bootstrap admin email")
-    print("The first IAP-admitted visitor whose email matches this becomes")
-    print("the admin (by registering once through the app). Leave empty to")
-    print("let any IAP visitor claim it (only safe with a narrow IAP list).")
-    admin_email = prompt("Admin email", existing.get("bootstrap_admin_email", ""))
-    existing.update(bootstrap_admin_email=admin_email)
-    save_cache(existing)
-
-    print()
-    drive_enabled = yes_no(
-        "Configure Google Drive connector now?",
-        default=bool(existing.get("google_drive_client_id")),
-    )
-    drive_client_id = ""
-    drive_client_secret = ""
-    if drive_enabled:
-        print("Use a separate Web OAuth client for the Drive connector.")
-        print("Add the redirect URI https://<app domain>/v1/connectors/google-drive/callback.")
-        drive_client_id = prompt_required(
-            "Google Drive OAuth client ID", existing.get("google_drive_client_id", "")
-        )
-        drive_client_secret = secret_or_keep(
-            "Google Drive OAuth client secret", existing.get("google_drive_client_secret", "")
-        )
-    existing.update(
-        google_drive_client_id=drive_client_id,
-        google_drive_client_secret=drive_client_secret,
-    )
-    save_cache(existing)
-
-    print()
-    print("Cloud model provider")
-    print("Use Vertex AI Gemini by default, or point Tride at an")
-    print("OpenAI-compatible endpoint such as OpenAI, OpenRouter, Together,")
-    print("Groq, vLLM, Ollama, or a private gateway.")
-    cloud_model_provider = prompt_choice(
-        "Cloud model provider",
-        existing.get("cloud_model_provider", "gemini"),
-        ["gemini", "openai_compat"],
-    )
-    model_config = collect_model_config(existing, cloud_model_provider)
-    existing.update(model_config)
-    save_cache(existing)
+    running = find_running(project_id)
+    before = saved
+    if running is not None:
+        answers, before = start_from_running(answers, saved, running)
+    if choice != "continue":
+        ask_everything(answers, before, is_running=running is not None)
+    if before:
+        changes = changed_settings(before, answers)
+        if changes:
+            show_changes(before, answers, changes)
+            if not yes_no("Save these changes?", default=True):
+                CACHE_FILE.unlink(missing_ok=True)
+                print("Stopped. Nothing was changed.")
+                return 0
+        else:
+            note("\nNo settings changed.")
 
     write_backend(project_id)
-    write_tfvars(
-        project_id=project_id,
-        region=region,
-        app_domain=app_domain,
-        iap_client_id=iap_client_id,
-        iap_client_secret=iap_client_secret,
-        iap_members=iap_members,
-        admin_email=admin_email,
-        drive_client_id=drive_client_id,
-        drive_client_secret=drive_client_secret,
-        model_config=model_config,
+    write_tfvars(answers)
+    CACHE_FILE.unlink(missing_ok=True)
+    print_summary(answers)
+    print(f"\nSaved in {TFVARS_FILE.relative_to(ROOT)}")
+    explain(
+        "Next, Terraform makes a plan. This turns on Google services and creates a small storage "
+        "bucket for its records, which costs almost nothing. Then you see the full list and the "
+        "Google Cloud cost, and decide if it is created."
     )
+    if not yes_no("Show the plan?", default=True):
+        print("Stopped. Run `make gcp` to continue.")
+        return 0
 
-    print()
     ensure_bootstrap_apis(project_id)
-    print()
-    ensure_state_bucket(project_id, region)
-
-    print()
-    print("Wrote:")
-    print(f"  {BACKEND_FILE.relative_to(ROOT)}")
-    print(f"  {TFVARS_FILE.relative_to(ROOT)}")
-
-    print()
-    if yes_no("Run the deployment now (terraform + image builds + migrate)?", default=True):
-        if not run_deploy(project_id, region):
-            print()
-            print("Deployment stopped before completing. Re-run this script to")
-            print("resume -- your answers are cached and idempotent steps will")
-            print("skip past anything already done.")
-            return 1
-        print_post_deploy(admin_email)
-    else:
-        print()
-        print("Skipped. To run later:")
-        print("  cd infra/terraform/environments/dev")
-        print("  terraform init -backend-config=backend.hcl")
-        print("  terraform apply -target=module.artifact_registry")
-        for app in ("api", "web", "parse"):
-            print("  " + " ".join(build_command(app, project_id, region)))
-        print("  terraform apply -var=image_tag=latest -var=web_image_tag=latest")
-        print(f"  gcloud run jobs execute migrate --region {region} --wait")
-        print_post_deploy(admin_email)
+    ensure_state_bucket(project_id, str(answers["region"]))
+    if not run_deploy(project_id, str(answers["region"]), answers, is_running=running is not None):
+        print("\nNot finished. Run `make gcp` to continue. Finished steps are kept.")
+        return 1
+    print_post_deploy(str(answers.get("bootstrap_admin_email", "")))
     return 0
 
 
-def print_post_deploy(admin_email: str) -> None:
-    print()
-    print("=" * 64)
-    if admin_email:
-        print(f"  Open the app and register as {admin_email}")
-        print("  to claim the first admin account.")
+# --- A setup that already runs ---
+
+
+def find_running(project_id: str) -> dict | None:
+    """The settings of a setup in this project, or None if there is none yet.
+
+    An unclear answer stops the script: a running setup must never look like a new one.
+    """
+    folder = f"{state_bucket(project_id)}/dev/"
+    with console.status("Looking for an existing setup"):
+        listed = subprocess.run(
+            ["gcloud", "storage", "ls", folder],
+            check=False,
+            capture_output=True,
+            text=True,
+            stdin=subprocess.DEVNULL,
+        )
+        if listed.returncode != 0:
+            if re.search(r"404|not found|matched no objects", listed.stderr, re.I):
+                return None
+            warn(listed.stderr)
+            raise SystemExit("Cannot check if Tride already runs in this project. Nothing changed.")
+        if f"{folder}default.tfstate" not in listed.stdout:
+            return None
+        if f"{folder}settings.tfvars" not in listed.stdout:
+            settings = {}
+        else:
+            text = capture(["gcloud", "storage", "cat", f"{folder}settings.tfvars"])
+            if text is None:
+                raise SystemExit("Cannot read the settings of the running setup. Nothing changed.")
+            settings = parse_tfvars(text)
+        if not settings.get("region"):
+            place = capture(
+                ["gcloud", "storage", "buckets", "describe", state_bucket(project_id)]
+                + ["--format=value(location)"]
+            )
+            if not place:
+                raise SystemExit("Cannot find the region of the running setup. Nothing changed.")
+            settings["region"] = place.lower()
+    return settings
+
+
+def start_from_running(answers: dict, saved: dict, running: dict) -> tuple[dict, dict]:
+    """The answers to start with, and the settings to compare them with."""
+    project_id = answers["project_id"]
+    console.print(f"\n[bold]Tride already runs in {project_id}.[/]")
+    if not is_complete(running):
+        warn("It has no saved copy of its settings. Check every answer before you apply it.")
+        return {**answers, **running}, {**saved, **running}
+    differences = changed_settings(running, saved) if is_complete(saved) else []
+    if differences:
+        print("The settings on this computer are different:")
+        show_changes(running, saved, differences)
+        if choose("Which settings?", ["The running setup", "This computer"], 0) == 1:
+            return {**answers, "region": running["region"]}, running
     else:
-        print("  Open the app and register; the first IAP-admitted")
-        print("  visitor to register becomes the admin.")
-    print("=" * 64)
+        note("Its settings are loaded.")
+    return {**answers, **running} if not saved else {**saved, **running}, running
+
+
+def changed_settings(before: dict, after: dict) -> list[str]:
+    """Names with another value. An empty value and a missing one are the same."""
+    names = list(dict.fromkeys([*before, *after]))
+    return [
+        name
+        for name in names
+        if before.get(name) != after.get(name) and (before.get(name) or after.get(name))
+    ]
+
+
+def show_changes(before: dict, after: dict, names: list[str]) -> None:
+    def shown(name: str, value: object) -> str:
+        if value in (None, "", []):
+            return "[dim]empty[/]"
+        return "hidden" if SECRET_SETTINGS.search(name) else escape(str(value))
+
+    table = Table(title="Changed settings", title_justify="left", box=SIMPLE_HEAVY)
+    for column in ("Setting", "Before", "After"):
+        table.add_column(column, overflow="fold")
+    for name in names:
+        after_text = shown(name, after.get(name))
+        if SECRET_SETTINGS.search(name) and before.get(name) and after.get(name):
+            after_text = "hidden, a new value"
+        table.add_row(name, shown(name, before.get(name)), after_text)
+    console.print(table)
+
+
+def is_complete(settings: dict) -> bool:
+    return all(settings.get(key) for key in REQUIRED)
+
+
+# --- Questions ---
+
+
+def ask_everything(answers: dict, before: dict, *, is_running: bool) -> None:
+    save_cache(answers)
+
+    title(2, "Region")
+    if is_running:
+        explain(
+            f"Tride runs in {answers['region']}. The region of a running setup cannot change, "
+            "because the data would not move with it. For another region, set up a new project."
+        )
+    else:
+        explain(
+            "The region is the place where Google runs Tride and stores your data.",
+            {
+                "Stays there": "The database with all document text, uploaded files, backups, "
+                "passwords and keys, and logs of the last 30 days.",
+                "Gemini": "Answers questions and reads documents in a wider area: in the EU for "
+                "an EU region, in the US for a US region. For any other region it can be "
+                "anywhere in the world.",
+                "Worldwide": "The load balancer and Google sign-in. Requests pass through them "
+                "on the way to your region.",
+                "How to choose": "Take an EU region if you store personal data of people in the "
+                "EU. Otherwise take the one closest to your team, because it answers faster.",
+                "Later": "The region cannot change after the setup.",
+            },
+        )
+        answers["region"] = ask_region(str(answers.get("region", "")))
+    save_cache(answers)
+
+    title(3, "Size")
+    answers.update(ask_size(answers))
+    save_cache(answers)
+
+    title(4, "Options")
+    ask_options(answers)
+    save_cache(answers)
+
+    title(5, "Google sign-in (IAP)")
+    ask_iap_client(answers)
+    save_cache(answers)
+
+    title(6, "People")
+    ask_people(answers)
+    save_cache(answers)
+
+    title(7, "Model")
+    ask_model(answers, before if is_running else {})
+    save_cache(answers)
+
+
+def ask_project(saved: str) -> str:
+    explain(
+        "A Google Cloud project holds everything that Tride creates, and gets its own bill.",
+        {
+            "Best choice": "A project only for Tride. Then you see its cost separately, and "
+            "nothing else is affected.",
+            "Billing": "The project needs a billing account. The next step helps to connect one.",
+        },
+    )
+    with console.status("Loading your projects"):
+        listed = capture(["gcloud", "projects", "list", "--format=json(projectId,name)"])
+    projects = [(p["projectId"], p.get("name", "")) for p in json.loads(listed or "[]")]
+    ids = [project_id for project_id, _ in projects]
+    options = [f"{project_id} ({name})" for project_id, name in projects]
+    default = ids.index(saved) if saved in ids else len(options)
+    picked = choose("Which project?", [*options, "Create a new project"], default)
+    if picked < len(ids):
+        project_id = ids[picked]
+    else:
+        project_id = ask_valid(
+            "ID of the new project (it cannot change later)",
+            "" if saved in ids else saved,
+            r"[a-z][a-z0-9-]{4,28}[a-z0-9]",
+            "Use 6 to 30 lowercase letters, digits and dashes. Start with a letter.",
+        )
+        run(["gcloud", "projects", "create", project_id, "--name=Tride"], check=True)
+    ensure_project(project_id)
+    return project_id
+
+
+def ensure_project(project_id: str) -> None:
+    """Every paid service needs billing. Without it, Terraform fails halfway."""
+    describe = ["gcloud", "billing", "projects", "describe", project_id]
+    with console.status("Checking billing"):
+        enabled = capture([*describe, "--format=value(billingEnabled)"])
+    if enabled is None:
+        raise SystemExit(f"Cannot open the project {project_id} with this Google account.")
+    if enabled == "True":
+        return
+    listed = capture(
+        ["gcloud", "billing", "accounts", "list", "--filter=open=true", "--format=json"]
+    )
+    accounts = json.loads(listed or "[]")
+    if not accounts:
+        raise SystemExit(
+            "No open billing account. Create one: https://console.cloud.google.com/billing"
+        )
+    explain("This project has no billing account yet. Connecting one costs nothing.")
+    names = [account["displayName"] for account in accounts]
+    picked = choose("Which billing account?", [*names, "Stop"], 0)
+    if picked == len(accounts):
+        raise SystemExit("Stopped. Nothing was connected.")
+    account_id = accounts[picked]["name"].split("/")[-1]
+    if not run(
+        ["gcloud", "billing", "projects", "link", project_id, f"--billing-account={account_id}"]
+    ):
+        raise SystemExit(
+            "Billing was not connected. If the message above mentions a quota, this billing account\n"
+            f"has too many projects. Disconnect one or ask for more: {BILLING_LIMIT_URL}"
+        )
+
+
+def ask_region(saved: str) -> str:
+    names = [region for region, _ in REGIONS]
+    options = [f"{place:<16} {region}" for region, place in REGIONS]
+    default = names.index(saved) if saved in names else (len(names) if saved else 0)
+    picked = choose("Where should Tride run?", [*options, "Another region"], default)
+    region = (
+        names[picked]
+        if picked < len(names)
+        else ask_valid(
+            "Name of the region", saved, r"[a-z]+-[a-z]+\d+", "Use a name like europe-west1."
+        )
+    )
+    if saved and region != saved:
+        note(f"Changed from {saved}.")
+    return region
+
+
+def monthly_price(size: dict) -> int:
+    """Rounded to 5, because it is only an estimate."""
+    exact = size["database_price"] + size.get("disk_price", DISK_PRICE) + ENTRY_PRICE
+    return 5 * round(exact / 5)
+
+
+def size_table() -> Table:
+    # Every cell fits on one line in a window of 80 characters.
+    table = Table(box=SIMPLE_HEAD, pad_edge=False, padding=(0, 3, 0, 0))
+    table.add_column("", no_wrap=True)
+    for size in SIZES:
+        table.add_column(size["name"], no_wrap=True)
+    groups = [
+        [("[bold]Best for[/]", [size["best_for"] for size in SIZES])],
+        [
+            (
+                "[bold]Price a month[/]",
+                [f"[bold]about {monthly_price(size)} USD[/]" for size in SIZES],
+            ),
+            ("  Database", [f"{size['database_price']} USD" for size in SIZES]),
+            ("  Disk, 20 GB", [f"{size.get('disk_price', DISK_PRICE)} USD" for size in SIZES]),
+            ("  Load balancer", [f"{ENTRY_PRICE} USD"] * len(SIZES)),
+        ],
+        [
+            ("[bold]Processor[/]", [size["processor"] for size in SIZES]),
+            ("[bold]Memory[/]", [size["memory"] for size in SIZES]),
+        ],
+        [
+            ("[bold]If a zone fails[/]", [size["outage"] for size in SIZES]),
+            ("[bold]Uptime promise[/]", [size["promise"] for size in SIZES]),
+        ],
+    ]
+    for group in groups:
+        for name, cells in group:
+            table.add_row(name, *cells)
+        table.add_section()
+    return table
+
+
+def ask_size(answers: dict) -> dict:
+    explain("The database stores your documents and is the largest part of the price.")
+    console.print(size_table())
+    explain(
+        "",
+        {
+            "HA": "High availability: a second database takes over if one fails.",
+            "Zone": "One Google data center area.",
+            "Backups": "Daily, kept for 7 days, in every size.",
+            "Costs extra": "Model use, stored files and server time.",
+            "Save money": "`make pause` stops the database: about 30 USD a month.",
+            "Later": "You can change the size, with a short restart.",
+        },
+    )
+    options = [
+        f"{size['name']}, about {monthly_price(size)} USD a month"
+        + (" (recommended)" if size["name"] == RECOMMENDED_SIZE else "")
+        for size in SIZES
+    ]
+    current = {key: answers.get(key) for key in SIZES[0]["settings"]}
+    saved = next((i for i, size in enumerate(SIZES) if size["settings"] == current), None)
+    custom = bool(answers.get("database_tier")) and saved is None
+    if custom:
+        options.append(f"Keep {answers['database_tier']}")
+    picked = choose(
+        "Which size?", options, len(SIZES) if custom else (1 if saved is None else saved)
+    )
+    size = dict(SIZES[picked]["settings"]) if picked < len(SIZES) else {}
+    return size
+
+
+def ask_options(answers: dict) -> None:
+    """Optional parts. Removing one that is in use needs a second answer."""
+    names = {
+        "domain": "Own domain",
+        "drive": "Google Drive",
+    }
+    explain(
+        "Some protections are part of every setup. The rest is your choice, now or later.",
+        {
+            "Always on": "Google sign-in (IAP), data protection, daily backups and request "
+            "limits for agents.",
+            names["domain"]: "An address like tride.example.com. You add one DNS record at the "
+            "end. Without it, Tride gets a free address like tride-1-2-3-4.nip.io.",
+            names["drive"]: "Members can connect Drive folders, and Tride keeps them up to date. "
+            "It needs a second login client from the Google console.",
+        },
+    )
+    lost = {
+        "domain": "The current address and all links to it stop working.",
+        "drive": "Its saved login is removed, and connected folders stop syncing.",
+    }
+    used = {
+        "domain": bool(answers.get("app_domain")),
+        "drive": bool(answers.get("google_drive_client_id")),
+    }
+    picked = set(
+        questionary.checkbox(
+            "Which options? You can select several with Space.",
+            choices=[
+                questionary.Choice(text, value=name, checked=used[name])
+                for name, text in names.items()
+            ],
+            instruction=GAP,
+        ).unsafe_ask()
+    )
+    for name in names:
+        if used[name] and name not in picked:
+            warn(f"\n{names[name]} is in use. {lost[name]}")
+            if not yes_no(f"Turn off {names[name]}?", default=False):
+                picked.add(name)
+    # Not a question. Only somebody who removes the whole setup turns it off, by hand.
+    answers["deletion_protection"] = True
+    if "domain" in picked:
+        answers["app_domain"] = ask_valid(
+            "Your domain",
+            str(answers.get("app_domain", "")),
+            r"([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}",
+            "Enter only the name, like tride.example.com.",
+        )
+    else:
+        answers["app_domain"] = ""
+    if "drive" in picked:
+        ask_drive(answers)
+    else:
+        answers.update(google_drive_client_id="", google_drive_client_secret="")
+
+
+def ask_iap_client(answers: dict) -> None:
+    project_id = answers["project_id"]
+    base = "https://console.cloud.google.com/auth"
+    explain(
+        "Identity-Aware Proxy (IAP) is Google's check in front of Tride. Only people you allow "
+        "get through to it in the browser. It needs a "
+        "login client, which Google only lets you create by hand. It takes about three minutes."
+    )
+    print("1. Name the app, for example Tride, and choose who can use it:")
+    print(f"   {base}/branding?project={project_id}\n")
+    print("   Internal: only people of your Google organization.")
+    print("   External: any Google account that you allow. Add each person as a test user:")
+    print(f"   {base}/audience?project={project_id}\n")
+    print("2. Create a client. Choose the type Web application:")
+    print(f"   {base}/clients?project={project_id}\n")
+    note("Project not found? Check which Google account the browser uses, or reload the page.")
+    client_id = ask_valid(
+        "Client ID",
+        str(answers.get("iap_oauth_client_id", "")),
+        r"[\w-]+\.apps\.googleusercontent\.com",
+        "It ends with .apps.googleusercontent.com.",
+    )
+    answers["iap_oauth_client_id"] = client_id
+    print("\n3. Open the client, add this under Authorized redirect URIs, and save:")
+    print(f"   https://iap.googleapis.com/v1/oauth/clientIds/{client_id}:handleRedirect\n")
+    note("The secret stays on this computer and in your project. You do not see it while typing.")
+    answers["iap_oauth_client_secret"] = secret(
+        "Client secret", str(answers.get("iap_oauth_client_secret", ""))
+    )
+
+
+def ask_people(answers: dict) -> None:
+    me = capture(["gcloud", "config", "get-value", "account"]) or ""
+    explain(
+        "Only these people can open Tride in the browser. Separate them with commas.",
+        {
+            "One person": "anna@example.com",
+            "A Google group": "group:team@example.com",
+            "A whole company": "domain:example.com",
+        },
+    )
+    default = ", ".join(answers.get("iap_allowed_members") or [me])
+    while True:
+        members = [
+            to_member(item)
+            for item in prompt("Who may open Tride?", default).split(",")
+            if item.strip()
+        ]
+        if members and all(members):
+            break
+        print("Use emails, domain:NAME or group:EMAIL.")
+    answers["iap_allowed_members"] = members
+    explain(
+        "The admin registers first and can invite new people. Only this email can become the "
+        "first admin."
+    )
+    answers["bootstrap_admin_email"] = ask_valid(
+        "Admin email",
+        str(answers.get("bootstrap_admin_email") or me),
+        r"[^@\s\"]+@[^@\s\"]+\.[^@\s\"]+",
+        "Enter an email address.",
+    )
+
+
+def to_member(text: str) -> str:
+    """An IAM member, or an empty string if the text is not one."""
+    text = text.strip()
+    if re.fullmatch(r"(user|group|serviceAccount):[^@\s\"]+@[^@\s\"]+", text):
+        return text
+    if re.fullmatch(r"domain:[\w.-]+\.\w+", text):
+        return text
+    return f"user:{text}" if re.fullmatch(r"[^@:\s\"]+@[^@\s\"]+\.[^@\s\"]+", text) else ""
+
+
+def ask_drive(answers: dict) -> None:
+    domain = answers.get("app_domain") or "YOUR_ADDRESS"
+    explain(
+        "Google Drive needs its own login client. Create a second one of the type Web "
+        "application, with this redirect URI:"
+    )
+    print(f"https://{domain}/v1/connectors/google-drive/callback")
+    print(f"https://console.cloud.google.com/auth/clients?project={answers['project_id']}")
+    if domain == "YOUR_ADDRESS":
+        note("You see the address at the end. Add the redirect URI then.")
+    answers["google_drive_client_id"] = prompt_required(
+        "Drive client ID", str(answers.get("google_drive_client_id", ""))
+    )
+    answers["google_drive_client_secret"] = secret(
+        "Drive client secret",
+        str(answers.get("google_drive_client_secret", "")),
+    )
+
+
+def ask_model(answers: dict, running: dict) -> None:
+    # Without a saved name, Terraform uses its own default.
+    if answers.get("cloud_gemini_llm_model") in RETIRED_MODELS:
+        answers["cloud_gemini_llm_model"] = DEFAULT_GEMINI_LLM_MODEL
+    gemini = answers.get("cloud_gemini_llm_model") or DEFAULT_GEMINI_LLM_MODEL
+    if answers.get("use_private_inference"):
+        print("Keeping the private model servers from your settings.")
+        return
+    explain(
+        "The model reads your documents and writes the answers in the web chat. Agents such as "
+        "Codex or Claude Code use their own model and get the search results from Tride.",
+        {
+            "Gemini": "Runs in your Google Cloud project, in the area of your region. No API key, "
+            "and it is on the same bill.",
+            "Another service": "OpenAI, OpenRouter, or your own server, for example with vLLM or "
+            "Ollama. It needs an address and an API key, and gets the text of your documents.",
+            "Later": "Changing the service means that all documents are prepared for search again.",
+        },
+    )
+    providers = ["gemini", "openai_compat"]
+    current = answers.get("cloud_model_provider", "gemini")
+    picked = choose(
+        "Which model service?",
+        [
+            f"Gemini ({gemini})",
+            "Another service with an OpenAI-compatible API",
+        ],
+        providers.index(current) if current in providers else 0,
+    )
+    if running and providers[picked] != running.get("cloud_model_provider", "gemini"):
+        warn("The documents were prepared for search with the current service. Tride does not")
+        warn("start with another one until its documents are prepared again.")
+        if not yes_no("Change it anyway?", default=False):
+            picked = providers.index(current)
+    if providers[picked] != current:
+        answers["cloud_model_provider"] = providers[picked]
+    if picked == 0:
+        return
+    for key, value in OPENAI_DEFAULTS.items():
+        answers.setdefault(key, value)
+    if str(answers["region"]).startswith("europe-"):
+        warn("Document text leaves the EU if this service runs elsewhere. Check where it runs.")
+    for key, label in (
+        ("cloud_openai_base_url", "Base URL"),
+        ("cloud_openai_llm_model", "Language model"),
+        ("cloud_openai_embed_model", "Embedding model"),
+    ):
+        answers[key] = prompt_required(label, str(answers[key]))
+    answers["cloud_openai_embedding_dim"] = int(
+        ask_valid(
+            "Embedding size",
+            str(answers["cloud_openai_embedding_dim"]),
+            r"[1-9]\d*",
+            "Enter a whole number.",
+        )
+    )
+    answers["cloud_openai_api_key"] = secret(
+        "API key", str(answers.get("cloud_openai_api_key", ""))
+    )
+    print("Separate services for chat and embeddings: see terraform.tfvars.example.")
+
+
+# --- Saving ---
+
+
+def load_saved() -> dict:
+    return parse_tfvars(TFVARS_FILE.read_text(encoding="utf-8")) if TFVARS_FILE.exists() else {}
+
+
+def load_unfinished() -> dict:
+    """Answers of a stopped run. Older versions of this script left the file behind."""
+    if not CACHE_FILE.exists() or (
+        TFVARS_FILE.exists() and CACHE_FILE.stat().st_mtime < TFVARS_FILE.stat().st_mtime
+    ):
+        return {}
+    try:
+        cached = json.loads(CACHE_FILE.read_text(encoding="utf-8"))
+    except (ValueError, OSError):
+        return {}
+    return cached if isinstance(cached, dict) else {}
+
+
+def parse_tfvars(text: str) -> dict:
+    values: dict = {}
+    for key, raw in re.findall(r"^(\w+)\s*=\s*(.+)$", text, flags=re.MULTILINE):
+        raw = raw.strip()
+        if raw.startswith("["):
+            values[key] = [_unescape(item) for item in re.findall(r'"((?:[^"\\]|\\.)*)"', raw)]
+        elif match := re.match(r'"((?:[^"\\]|\\.)*)"', raw):
+            values[key] = _unescape(match.group(1))
+        elif match := re.match(r"(true|false)\b", raw):
+            values[key] = match.group(1) == "true"
+        elif match := re.match(r"-?\d+", raw):
+            values[key] = int(match.group())
+    return values
+
+
+def write_tfvars(answers: dict) -> None:
+    """Every known setting is kept, also those that this script does not ask about."""
+    known = set(
+        re.findall(
+            r'^variable "(\w+)"', (ENV_DIR / "variables.tf").read_text(encoding="utf-8"), re.M
+        )
+    )
+    previous = load_saved().get("project_id")
+    if previous and previous != answers["project_id"]:
+        # Terraform reads only terraform.tfvars, so this file waits for its project.
+        aside = ENV_DIR / f"{previous}.tfvars"
+        TFVARS_FILE.replace(aside)
+        note(f"The settings of {previous} are kept in {aside.name}.")
+    lines = ["# Written by `make gcp`. Your own changes are kept."]
+    lines += [f"{key} = {hcl(value)}" for key, value in answers.items() if key in known]
+    write_private(TFVARS_FILE, "\n".join(lines) + "\n")
+
+
+def write_backend(project_id: str) -> None:
+    bucket = state_bucket(project_id).removeprefix("gs://")
+    BACKEND_FILE.write_text(f'bucket = "{bucket}"\nprefix = "dev"\n', encoding="utf-8")
+
+
+def state_bucket(project_id: str) -> str:
+    return f"gs://{project_id}-terraform-state"
+
+
+def save_cache(answers: dict) -> None:
+    write_private(CACHE_FILE, json.dumps(answers, indent=2) + "\n")
+
+
+def write_private(path: Path, text: str) -> None:
+    """These files hold secrets, so only the owner may read them, from the first byte."""
+    path.touch(mode=0o600)
+    path.chmod(0o600)
+    path.write_text(text, encoding="utf-8")
+
+
+def hcl(value: object) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, list):
+        return "[" + ", ".join(hcl(item) for item in value) + "]"
+    text = str(value).replace("\\", "\\\\").replace('"', '\\"')
+    return '"' + text.replace("${", "$${").replace("%{", "%%{") + '"'
+
+
+def _unescape(value: str) -> str:
+    value = value.replace("$${", "${").replace("%%{", "%{")
+    return re.sub(r"\\(.)", r"\1", value)
+
+
+# --- Cloud ---
+
+
+LOGINS = {
+    "Google Cloud": ["auth", "login"],
+    "Terraform": ["auth", "application-default", "login"],
+}
+
+
+def missing_logins() -> list[str]:
+    for tool, url in (
+        ("gcloud", "https://cloud.google.com/sdk/docs/install"),
+        ("terraform", "https://developer.hashicorp.com/terraform/install"),
+    ):
+        if capture([tool, "version"]) is None:
+            raise SystemExit(f"{tool} is missing or does not work. Install it: {url}")
+    # Every login has a matching command that prints its token.
+    return [
+        name
+        for name, login in LOGINS.items()
+        if capture(["gcloud", *login[:-1], "print-access-token"]) is None
+    ]
+
+
+def log_in(names: list[str]) -> None:
+    for name in names:
+        print(f"The {name} login is missing or expired.")
+        if not yes_no("Open the browser to sign in?", default=True):
+            raise SystemExit("Stopped. Sign in first.")
+        run(["gcloud", *LOGINS[name]], check=True)
+
+
+def ensure_bootstrap_apis(project_id: str) -> None:
+    """Terraform needs these before it can turn on the others."""
+    services = ["cloudresourcemanager", "serviceusage", "iam", "storage"]
+    names = [f"{service}.googleapis.com" for service in services]
+    run(["gcloud", "services", "enable", *names, "--project", project_id], check=True)
+
+
+def ensure_state_bucket(project_id: str, region: str) -> None:
+    bucket = state_bucket(project_id)
+    if capture(["gcloud", "storage", "buckets", "describe", bucket]) is None:
+        run(
+            [
+                "gcloud",
+                "storage",
+                "buckets",
+                "create",
+                bucket,
+                "--project",
+                project_id,
+                "--location",
+                region,
+                "--uniform-bucket-level-access",
+                "--public-access-prevention",
+            ],
+            check=True,
+        )
+    run(["gcloud", "storage", "buckets", "update", bucket, "--versioning"], check=True)
 
 
 def build_command(app: str, project_id: str, region: str) -> list[str]:
@@ -197,520 +869,440 @@ def build_command(app: str, project_id: str, region: str) -> list[str]:
     ]
 
 
-def run_deploy(project_id: str, region: str) -> bool:
-    """Walk through the post-config deploy steps. Returns False on first failure."""
-    steps = [
+def run_deploy(project_id: str, region: str, answers: dict, *, is_running: bool) -> bool:
+    """Plan, ask once, then create everything. Stops at the first step that fails."""
+    write_private(LOG_FILE, "")
+    init = ["terraform", "init", "-input=false", "-backend-config=backend.hcl", "-reconfigure"]
+    if not Step("Prepare Terraform", init, cwd=ENV_DIR).run():
+        return False
+    try:
+        return plan_and_apply(project_id, region, answers, is_running=is_running)
+    finally:
+        # The plan holds secrets.
+        PLAN_FILE.unlink(missing_ok=True)
+
+
+def plan_and_apply(project_id: str, region: str, answers: dict, *, is_running: bool) -> bool:
+    with console.status("Checking what would be created. This takes a minute."):
+        plan = make_plan()
+    if plan is None:
+        return False
+    show_plan(plan)
+    if blocked_by_data(plan):
+        return False
+    price = estimate(answers)
+    console.print(f"\nGoogle Cloud infrastructure: [bold]{price}[/]")
+    note(
+        "An estimate from US list prices. Google bills it to your project, together with model use. "
+        "You can stop the database with `make pause` or remove everything at any time."
+    )
+    if plan["delete"]:
+        warn(f"\n{len(plan['delete'])} existing resources would be deleted or replaced:")
+        for address in plan["delete"]:
+            warn(f"  {address}")
+        if prompt("Type delete to allow this", "") != "delete":
+            return False
+    elif not yes_no(
+        "Apply these changes to the running setup?"
+        if is_running
+        else "Create this in your Google Cloud project?",
+        default=False,
+    ):
+        return False
+
+    # Another computer needs these settings too. The bucket is private and already holds
+    # the same secrets in the Terraform state.
+    copy = f"{state_bucket(project_id)}/dev/settings.tfvars"
+    if capture(["gcloud", "storage", "cp", str(TFVARS_FILE), copy]) is None:
+        warn("Could not save a copy of the settings in the project. Nothing was changed.")
+        return False
+    approved = set(plan["delete"])
+    steps: list[Step] = [
+        ApplyStep("Create the image registry", approved, ["-target=module.artifact_registry"])
+    ]
+    for app, minutes in (("api", "5 to 10"), ("web", "2 to 5"), ("parse", "10 to 15")):
+        if image_exists(app, project_id, region):
+            note(f"The {app} image already exists, so it is not built again.")
+            continue
+        label = f"Build the {app} image ({minutes} minutes)"
+        steps.append(Step(label, build_command(app, project_id, region), cwd=ROOT))
+    steps += [
+        ApplyStep("Create everything else (15 to 20 minutes)", approved),
         Step(
-            "terraform init",
-            ["terraform", "init", "-input=false", "-backend-config=backend.hcl", "-reconfigure"],
-            cwd=ENV_DIR,
-        ),
-        Step(
-            "terraform apply (artifact registry)",
-            [
-                "terraform",
-                "apply",
-                "-input=false",
-                "-auto-approve",
-                "-target=module.artifact_registry",
-            ],
-            cwd=ENV_DIR,
-        ),
-        Step(
-            "build api image (~5-10 min)",
-            build_command("api", project_id, region),
-            cwd=ROOT,
-            confirm=True,
-        ),
-        Step(
-            "build web image (~2-5 min)",
-            build_command("web", project_id, region),
-            cwd=ROOT,
-        ),
-        Step(
-            "build parse image (~10-15 min)",
-            build_command("parse", project_id, region),
-            cwd=ROOT,
-        ),
-        Step(
-            "terraform apply (full stack)",
-            [
-                "terraform",
-                "apply",
-                "-input=false",
-                "-auto-approve",
-                "-var=image_tag=latest",
-                "-var=web_image_tag=latest",
-            ],
-            cwd=ENV_DIR,
-        ),
-        Step(
-            "execute migrate job",
-            [
-                "gcloud",
-                "run",
-                "jobs",
-                "execute",
-                "migrate",
-                "--region",
-                region,
-                "--wait",
-                "--project",
-                project_id,
-            ],
+            "Prepare the database",
+            ["gcloud", "run", "jobs", "execute", "migrate"]
+            + ["--region", region, "--wait", "--project", project_id],
         ),
     ]
-    for step in steps:
-        if step.confirm and not yes_no(f"Run step: {step.label}?", default=True):
-            print(f"Skipped {step.label}; subsequent steps may fail without it.")
-            return False
+    note(
+        f"\nThe first time takes 30 to 60 minutes. Keep this window open. Full log: {LOG_FILE.relative_to(ROOT)}"
+    )
+    for number, step in enumerate(steps, 1):
+        step.label = f"{number} of {len(steps)}  {step.label}"
         if not step.run():
             return False
-    # Surface the final app URL so the user knows where to register.
-    print()
-    print("+ terraform output -raw app_url")
-    url = subprocess.run(
-        ["terraform", "output", "-raw", "app_url"],
+    print_address(bool(answers.get("app_domain")))
+    return True
+
+
+def make_plan(options: list[str] | None = None) -> dict | None:
+    """Writes the plan file and returns what it would change."""
+    # Owner-only before Terraform writes to it.
+    write_private(PLAN_FILE, "")
+    command = ["terraform", "plan", "-input=false", "-no-color", f"-out={PLAN_FILE.name}"]
+    result = subprocess.run(
+        [*command, *(options or [])],
         cwd=ENV_DIR,
         check=False,
         capture_output=True,
         text=True,
+        stdin=subprocess.DEVNULL,
     )
-    if url.returncode == 0 and url.stdout.strip():
-        print(f"App URL: {url.stdout.strip()}")
-        print("(Managed SSL cert provisioning can take 10-30 minutes on first apply.)")
+    if result.returncode != 0:
+        warn(result.stderr)
+        warn("Terraform could not make a plan.")
+        return None
+    shown = capture(["terraform", "show", "-json", PLAN_FILE.name], cwd=ENV_DIR)
+    if shown is None:
+        warn("Terraform could not show the plan.")
+        return None
+    changes = [
+        change
+        for change in json.loads(shown).get("resource_changes", [])
+        if change.get("mode") == "managed"
+    ]
+    created = Counter(c["type"] for c in changes if c["change"]["actions"] == ["create"])
+    replaced = [
+        c["address"]
+        for c in changes
+        if c["change"]["actions"] == ["create", "delete"] and c["type"] in REPLACEABLE_TYPES
+    ]
+    updated = [c["address"] for c in changes if c["change"]["actions"] == ["update"]] + replaced
+    deleted = [
+        c["address"]
+        for c in changes
+        if "delete" in c["change"]["actions"] and c["address"] not in replaced
+    ]
+    lost = [
+        c["address"]
+        for c in changes
+        if "delete" in c["change"]["actions"] and c["type"] in KEPT_TYPES
+    ]
+    return {"create": created, "update": updated, "delete": deleted, "data": lost}
+
+
+def blocked_by_data(plan: dict) -> bool:
+    if not plan["data"]:
+        return False
+    warn("\nStopped. This would delete or replace a part that holds your data:")
+    for address in plan["data"]:
+        warn(f"  {address}")
+    print("This script never does that. Nothing was changed in the cloud.")
     return True
 
 
+def show_plan(plan: dict) -> None:
+    created, updated, deleted = plan["create"], plan["update"], plan["delete"]
+    paid = {
+        "google_sql_database_instance": "PostgreSQL database",
+        "google_compute_global_forwarding_rule": "Load balancer addresses",
+        "google_compute_security_policy": "Request limits (Cloud Armor)",
+        "google_cloud_run_v2_service": "Services (Cloud Run)",
+        "google_storage_bucket": "File storage",
+    }
+    table = Table(title="What Terraform would do", title_justify="left")
+    table.add_column("Count", justify="right")
+    table.add_column("What")
+    for kind, name in paid.items():
+        if created[kind]:
+            table.add_row(str(created[kind]), name)
+    free = sum(count for kind, count in created.items() if kind not in paid)
+    if free:
+        table.add_row(str(free), "Networks, permissions, secrets and other settings")
+    for address in updated:
+        table.add_row("", f"changed: {escape(address)}")
+    table.caption = (
+        f"New: {sum(created.values())}, changed: {len(updated)}, deleted: {len(deleted)}"
+    )
+    console.print(table)
+
+
+def image_exists(app: str, project_id: str, region: str) -> bool:
+    image = f"{region}-docker.pkg.dev/{project_id}/tride/{app}:latest"
+    command = ["gcloud", "artifacts", "docker", "images", "describe", image]
+    return capture([*command, "--project", project_id]) is not None
+
+
+def print_address(own_domain: bool) -> None:
+    url = capture(["terraform", "output", "-raw", "app_url"], cwd=ENV_DIR)
+    if url:
+        print(f"\nAddress: {url}")
+        print(f"For agents: {url}/mcp")
+    address = capture(["terraform", "output", "-raw", "lb_ip"], cwd=ENV_DIR)
+    if own_domain and address:
+        print(f"Add a DNS record of type A for your domain with the value {address}.")
+    print("The certificate can take up to an hour. Until then the browser shows an error.")
+
+
+def print_post_deploy(admin_email: str) -> None:
+    print(f"\nOpen the address and register as {admin_email or 'the first person'}.")
+    print("That account becomes the admin.")
+    print("New code later: make deploy. Stop the database to save money: make pause.")
+
+
+def print_summary(answers: dict) -> None:
+    model = (
+        "private model servers"
+        if answers.get("use_private_inference")
+        else answers.get("cloud_openai_llm_model")
+        if answers.get("cloud_model_provider") == "openai_compat"
+        else answers.get("cloud_gemini_llm_model") or DEFAULT_GEMINI_LLM_MODEL
+    )
+    rows = [
+        ("Project", answers["project_id"]),
+        ("Region", answers["region"]),
+        ("Database", answers.get("database_tier", "db-custom-2-8192")),
+        ("HA", "yes" if answers.get("database_high_availability") else "no"),
+        ("Google sign-in", "on (IAP)"),
+        ("Data protected", "yes" if answers.get("deletion_protection", True) else "no"),
+        ("Address", answers.get("app_domain") or "free nip.io address"),
+        ("People", ", ".join(answers["iap_allowed_members"])),
+        ("Admin", answers.get("bootstrap_admin_email") or "first person"),
+        ("Google Drive", "yes" if answers.get("google_drive_client_id") else "no"),
+        ("Model", model),
+        ("Google Cloud cost", estimate(answers)),
+    ]
+    table = Table.grid(padding=(0, 3))
+    for name, value in rows:
+        table.add_row(f"[bold]{name}[/]", escape(str(value)))
+    console.print()
+    console.print(Panel(table, title="Your setup", title_align="left", expand=False))
+
+
+def estimate(answers: dict) -> str:
+    if answers.get("use_private_inference"):
+        return "unknown, because GPU servers cost much more"
+    tier = answers.get("database_tier", "db-custom-2-8192")
+    standby = bool(answers.get("database_high_availability", False))
+    for size in SIZES:
+        if size["settings"] == {"database_tier": tier, "database_high_availability": standby}:
+            return f"about {monthly_price(size)} USD a month"
+    return "unknown for this database size"
+
+
+# --- Terminal ---
+
+
+console = Console(highlight=False)
+# Longer lines are hard to read.
+TEXT_WIDTH = 90
+# An empty line between a question and its list, in place of the hint about keys.
+GAP = "\n"
+
+
 class Step:
-    def __init__(
-        self,
-        label: str,
-        command: list[str],
-        *,
-        cwd: Path | None = None,
-        confirm: bool = False,
-    ) -> None:
+    """A long command, shown as one line with its latest output and the time."""
+
+    def __init__(self, label: str, command: list[str], *, cwd: Path | None = None) -> None:
         self.label = label
         self.command = command
         self.cwd = cwd
-        self.confirm = confirm
+        self.total: int | None = None
 
     def run(self) -> bool:
-        print()
-        print(f"=== {self.label} ===")
-        print("+ " + " ".join(self.command))
-        result = subprocess.run(self.command, cwd=self.cwd, check=False)
-        if result.returncode != 0:
-            print()
-            print(f"!! Step failed (exit {result.returncode}): {self.label}")
-            return False
-        return True
-
-
-def prompt(label: str, default: str) -> str:
-    suffix = f" [{default}]" if default else ""
-    value = input(f"{label}{suffix}: ").strip()
-    return value if value else default
-
-
-def prompt_required(label: str, default: str = "") -> str:
-    suffix = f" [{default}]" if default else ""
-    while True:
-        value = input(f"{label}{suffix}: ").strip()
-        if value:
-            return value
-        if default:
-            return default
-        print("Value is required.")
-
-
-def prompt_choice(label: str, default: str, choices: list[str]) -> str:
-    choices_text = "|".join(choices)
-    while True:
-        value = prompt(f"{label} ({choices_text})", default)
-        if value in choices:
-            return value
-        print(f"Choose one of: {', '.join(choices)}")
-
-
-def prompt_int(label: str, default: int) -> int:
-    while True:
-        raw = prompt(label, str(default))
-        try:
-            value = int(raw)
-        except ValueError:
-            print("Enter a whole number.")
-            continue
-        if value > 0:
-            return value
-        print("Value must be greater than zero.")
-
-
-def secret_required(label: str) -> str:
-    while True:
-        value = getpass.getpass(f"{label}: ").strip()
-        if value:
-            return value
-        print("Value is required.")
-
-
-def secret_or_keep(label: str, current: str) -> str:
-    """Prompt for a secret, but allow keeping the existing value on re-run."""
-    if not current:
-        return secret_required(label)
-    value = getpass.getpass(f"{label} [Enter to keep existing]: ").strip()
-    return value or current
-
-
-def secret_optional_or_keep(label: str, current: str) -> str:
-    if current:
-        value = getpass.getpass(f"{label} [Enter to keep existing]: ").strip()
-        return value or current
-    return getpass.getpass(f"{label} [optional]: ").strip()
-
-
-def yes_no(label: str, *, default: bool) -> bool:
-    suffix = "Y/n" if default else "y/N"
-    while True:
-        value = input(f"{label} [{suffix}]: ").strip().lower()
-        if not value:
-            return default
-        if value in {"y", "yes"}:
+        errors: list[str] = []
+        recent: deque[str] = deque(maxlen=15)
+        done: set[str] = set()
+        columns = (
+            SpinnerColumn(),
+            TextColumn("[bold]{task.description}[/]"),
+            BarColumn(bar_width=20),
+            TimeElapsedColumn(),
+            TextColumn("{task.fields[detail]}", style="dim"),
+        )
+        with Progress(*columns, console=console, transient=True) as progress:
+            task = progress.add_task(escape(self.label), total=None, detail="")
+            with LOG_FILE.open("a", encoding="utf-8") as log:
+                log.write(f"\n=== {self.label}\n+ {' '.join(self.command)}\n")
+                process = subprocess.Popen(
+                    self.command,
+                    cwd=self.cwd,
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    text=True,
+                    errors="replace",
+                )
+                assert process.stdout is not None
+                try:
+                    for line in process.stdout:
+                        log.write(line)
+                        log.flush()
+                        event = terraform_event(line)
+                        detail = str(event.get("@message", "")) if event else line.strip()
+                        if not detail:
+                            continue
+                        recent.append(detail)
+                        address = event.get("hook", {}).get("resource", {})
+                        if event.get("type") == "apply_complete":
+                            done.add(address.get("addr", ""))
+                        elif event.get("type") == "diagnostic" and event["@level"] == "error":
+                            errors.append(f"{detail}\n{event['diagnostic'].get('detail', '')}")
+                        # One line at any window width.
+                        room = max(10, console.width - len(self.label) - 40)
+                        progress.update(
+                            task,
+                            detail=escape(detail[:room]),
+                            total=self.total,
+                            completed=len(done),
+                        )
+                    code = process.wait()
+                except KeyboardInterrupt:
+                    # The command got Ctrl+C too. Terraform needs time to save its state.
+                    progress.update(task, detail="Stopping safely. Please wait.")
+                    process.wait()
+                    raise
+            seconds = int(progress.tasks[0].elapsed or 0)
+        if code == 0:
+            console.print(
+                f"[green]✓[/] {escape(self.label)}  [dim]{seconds // 60}:{seconds % 60:02}[/]"
+            )
             return True
-        if value in {"n", "no"}:
+        console.print(f"[red]✗ Failed: {escape(self.label)}[/]")
+        warn("\n".join(errors or recent))
+        note(f"Full log: {LOG_FILE.relative_to(ROOT)}")
+        return False
+
+
+class ApplyStep(Step):
+    """Applies a fresh plan, and only if it deletes nothing that was not approved."""
+
+    def __init__(self, label: str, approved: set[str], options: list[str] | None = None) -> None:
+        command = ["terraform", "apply", "-input=false", "-json", PLAN_FILE.name]
+        super().__init__(label, command, cwd=ENV_DIR)
+        self.approved = approved
+        self.options = options
+
+    def run(self) -> bool:
+        with console.status(escape(self.label)):
+            plan = make_plan(self.options)
+        if plan is None or blocked_by_data(plan):
             return False
-        print("Answer yes or no.")
+        if surprise := set(plan["delete"]) - self.approved:
+            warn("Stopped. Something changed since you approved the list. This would be deleted:")
+            warn("\n".join(sorted(surprise)))
+            return False
+        self.total = sum(plan["create"].values()) + len(plan["update"]) or None
+        return super().run()
 
 
-def prompt_list(label: str, *, default: list[str], example: str) -> list[str]:
-    default_text = ", ".join(default)
-    while True:
-        suffix = f" [{default_text}]" if default_text else f" ({example})"
-        raw = input(f"{label}{suffix}: ").strip()
-        values = [item.strip() for item in (raw or default_text).split(",") if item.strip()]
-        if values:
-            return values
-        print("At least one member is required.")
-
-
-def print_iap_instructions(project_id: str) -> None:
-    consent_url = f"https://console.cloud.google.com/auth/overview/create?project={project_id}"
-    creds_url = f"https://console.cloud.google.com/auth/clients?project={project_id}"
-    bar = "-" * 64
-    print("IAP OAuth client (required)")
-    print(bar)
-    print("IAP needs a dedicated 'Web application' OAuth client. The IAP")
-    print("OAuth Admin API was deprecated in July 2025, so Terraform cannot")
-    print("create it -- make it by hand once:")
-    print()
-    print("  1. (Optional) Configure the Google Auth Platform branding /")
-    print("     consent screen. SKIP this step if the project already has it.")
-    print("     Otherwise open the wizard, fill App name + User support email")
-    print("     + the other required fields, agree to the policy, and click")
-    print("     Create:")
-    print(f"       {consent_url}")
-    print()
-    print("  2. Create the OAuth client (Clients tab of Google Auth Platform):")
-    print(f"       {creds_url}")
-    print("     - Create client -> Application type: Web application")
-    print("       (name it e.g. 'Tride IAP')")
-    print("     - Create, then copy the Client ID and Client secret.")
-    print("       You'll paste both at the prompts below.")
-    print()
-    print("  3. After you enter the Client ID below, this prompt prints the")
-    print("     exact Authorized redirect URI to add back to the client.")
-    print(bar)
-
-
-def infer_member_from_email(email: str) -> str:
-    if not email:
-        return ""
-    if re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
-        return f"user:{email}"
-    return email
-
-
-def load_existing() -> dict:
-    """Prefill defaults from a prior run.
-
-    A completed run writes terraform.tfvars (incl. secrets); an aborted run
-    still leaves the non-secret cache. Cache is the base, tfvars overrides it.
-    """
-    values: dict = {}
-    if CACHE_FILE.exists():
-        try:
-            cached = json.loads(CACHE_FILE.read_text(encoding="utf-8"))
-            if isinstance(cached, dict):
-                values.update(cached)
-        except (ValueError, OSError):
-            pass
-    if TFVARS_FILE.exists():
-        text = TFVARS_FILE.read_text(encoding="utf-8")
-        for key, raw in re.findall(r"^(\w+)\s*=\s*(.+)$", text, flags=re.MULTILINE):
-            raw = raw.strip()
-            if raw.startswith("["):
-                values[key] = [_unescape(item) for item in re.findall(r'"((?:[^"\\]|\\.)*)"', raw)]
-            elif raw in {"true", "false"}:
-                values[key] = raw == "true"
-            elif re.match(r"^-?\d+$", raw):
-                values[key] = int(raw)
-            else:
-                match = re.match(r'"((?:[^"\\]|\\.)*)"', raw)
-                if match:
-                    values[key] = _unescape(match.group(1))
-    return values
-
-
-def save_cache(answers: dict) -> None:
-    """Persist answers (incl. IAP/Drive client secrets) so re-runs can prefill them.
-
-    Same on-disk exposure as the gitignored terraform.tfvars these values end up
-    in; the file is locked to the owner. The admin password is never placed in
-    ``answers``, so it is not cached here.
-    """
+def terraform_event(line: str) -> dict:
+    """An event of `terraform apply -json`, or empty for any other output."""
+    if not line.startswith("{"):
+        return {}
     try:
-        CACHE_FILE.write_text(json.dumps(answers, indent=2) + "\n", encoding="utf-8")
-        CACHE_FILE.chmod(0o600)
-    except OSError:
-        pass
+        event = json.loads(line)
+    except ValueError:
+        return {}
+    return event if isinstance(event, dict) and "@message" in event else {}
 
 
-def _unescape(value: str) -> str:
-    return value.replace('\\"', '"').replace("\\\\", "\\")
+def explain(text: str, facts: dict[str, str] | None = None) -> None:
+    """What a step is about, with room around it."""
+    if text:
+        console.print(escape(f"\n{text}"), width=min(TEXT_WIDTH, console.width))
+    if facts:
+        table = Table.grid(padding=(0, 3, 1, 0))
+        table.add_column(style="bold", no_wrap=True)
+        table.add_column(overflow="fold")
+        for name, fact in facts.items():
+            table.add_row(name, escape(fact))
+        console.print()
+        console.print(table, width=min(TEXT_WIDTH, console.width))
+    console.print()
 
 
-def write_backend(project_id: str) -> None:
-    BACKEND_FILE.write_text(
-        f'bucket = "{project_id}-terraform-state"\nprefix = "dev"\n',
-        encoding="utf-8",
-    )
+def note(text: str) -> None:
+    console.print(escape(text), style="dim")
 
 
-def write_tfvars(
-    *,
-    project_id: str,
-    region: str,
-    app_domain: str,
-    iap_client_id: str,
-    iap_client_secret: str,
-    iap_members: list[str],
-    admin_email: str,
-    drive_client_id: str,
-    drive_client_secret: str,
-    model_config: dict,
-) -> None:
-    lines = [
-        f"project_id = {hcl_string(project_id)}",
-        f"region     = {hcl_string(region)}",
-        f"app_domain = {hcl_string(app_domain)}",
-        "",
-        f"iap_oauth_client_id     = {hcl_string(iap_client_id)}",
-        f"iap_oauth_client_secret = {hcl_string(iap_client_secret)}",
-        f"iap_allowed_members     = {hcl_list(iap_members)}",
-        "",
-        f"bootstrap_admin_email = {hcl_string(admin_email)}",
-        "",
-        f"google_drive_client_id      = {hcl_string(drive_client_id)}",
-        f"google_drive_client_secret  = {hcl_string(drive_client_secret)}",
-        "",
-        'jwt_secret             = ""',
-        'connector_token_secret = ""',
-        "",
-        f"cloud_model_provider = {hcl_string(model_config['cloud_model_provider'])}",
-        f"cloud_gemini_llm_model   = {hcl_string(model_config['cloud_gemini_llm_model'])}",
-        f"cloud_gemini_embed_model = {hcl_string(model_config['cloud_gemini_embed_model'])}",
-        "",
-        f"cloud_openai_base_url      = {hcl_string(model_config['cloud_openai_base_url'])}",
-        f"cloud_openai_api_key       = {hcl_string(model_config['cloud_openai_api_key'])}",
-        f"cloud_openai_llm_model     = {hcl_string(model_config['cloud_openai_llm_model'])}",
-        f"cloud_openai_embed_model   = {hcl_string(model_config['cloud_openai_embed_model'])}",
-        f"cloud_openai_embedding_dim = {model_config['cloud_openai_embedding_dim']}",
-        f"cloud_openai_llm_base_url    = {hcl_string(model_config['cloud_openai_llm_base_url'])}",
-        f"cloud_openai_llm_api_key     = {hcl_string(model_config['cloud_openai_llm_api_key'])}",
-        f"cloud_openai_embed_base_url  = {hcl_string(model_config['cloud_openai_embed_base_url'])}",
-        f"cloud_openai_embed_api_key   = {hcl_string(model_config['cloud_openai_embed_api_key'])}",
-        f"cloud_openai_llm_auth_mode   = {hcl_string(model_config['cloud_openai_llm_auth_mode'])}",
-        f"cloud_openai_embed_auth_mode = {hcl_string(model_config['cloud_openai_embed_auth_mode'])}",
-        "",
-        "use_private_inference = false",
-        'inference_image_tag   = "latest"',
-        'embed_image_tag       = "latest"',
-    ]
-    TFVARS_FILE.write_text("\n".join(lines) + "\n", encoding="utf-8")
-
-
-def current_llm_model(saved: str) -> str:
-    """The saved model, unless it is an old default that Google has retired."""
-    return DEFAULT_GEMINI_LLM_MODEL if saved in ("", "gemini-2.5-flash") else saved
-
-
-def collect_model_config(existing: dict, cloud_model_provider: str) -> dict:
-    config = {
-        "cloud_model_provider": cloud_model_provider,
-        "cloud_gemini_llm_model": current_llm_model(existing.get("cloud_gemini_llm_model", "")),
-        "cloud_gemini_embed_model": existing.get(
-            "cloud_gemini_embed_model", "gemini-embedding-001"
-        ),
-        "cloud_openai_base_url": existing.get("cloud_openai_base_url", "https://api.openai.com/v1"),
-        "cloud_openai_api_key": existing.get("cloud_openai_api_key", ""),
-        "cloud_openai_llm_model": existing.get("cloud_openai_llm_model", "gpt-4o-mini"),
-        "cloud_openai_embed_model": existing.get(
-            "cloud_openai_embed_model", "text-embedding-3-small"
-        ),
-        "cloud_openai_embedding_dim": existing.get("cloud_openai_embedding_dim", 1536),
-        "cloud_openai_llm_base_url": existing.get("cloud_openai_llm_base_url", ""),
-        "cloud_openai_llm_api_key": existing.get("cloud_openai_llm_api_key", ""),
-        "cloud_openai_embed_base_url": existing.get("cloud_openai_embed_base_url", ""),
-        "cloud_openai_embed_api_key": existing.get("cloud_openai_embed_api_key", ""),
-        "cloud_openai_llm_auth_mode": existing.get("cloud_openai_llm_auth_mode", "static"),
-        "cloud_openai_embed_auth_mode": existing.get("cloud_openai_embed_auth_mode", "static"),
-    }
-
-    if cloud_model_provider == "gemini":
-        config["cloud_gemini_llm_model"] = prompt(
-            "Cloud Gemini LLM model", config["cloud_gemini_llm_model"]
-        )
-        config["cloud_gemini_embed_model"] = prompt(
-            "Cloud Gemini embedding model", config["cloud_gemini_embed_model"]
-        )
-        return config
-
-    config["cloud_openai_base_url"] = prompt_required(
-        "OpenAI-compatible base URL", config["cloud_openai_base_url"]
-    )
-    config["cloud_openai_api_key"] = secret_optional_or_keep(
-        "OpenAI-compatible API key", config["cloud_openai_api_key"]
-    )
-    config["cloud_openai_llm_model"] = prompt_required(
-        "LLM model", config["cloud_openai_llm_model"]
-    )
-    config["cloud_openai_embed_model"] = prompt_required(
-        "Embedding model", config["cloud_openai_embed_model"]
-    )
-    config["cloud_openai_embedding_dim"] = prompt_int(
-        "Embedding dimension", int(config["cloud_openai_embedding_dim"])
-    )
-    config["cloud_openai_llm_auth_mode"] = prompt_choice(
-        "LLM auth mode",
-        config["cloud_openai_llm_auth_mode"],
-        ["static", "oidc_gcp"],
-    )
-    config["cloud_openai_embed_auth_mode"] = prompt_choice(
-        "Embedding auth mode",
-        config["cloud_openai_embed_auth_mode"],
-        ["static", "oidc_gcp"],
-    )
-
-    separate_endpoints = yes_no(
-        "Use separate LLM and embedding endpoints?",
-        default=bool(
-            config["cloud_openai_llm_base_url"]
-            or config["cloud_openai_embed_base_url"]
-            or config["cloud_openai_llm_api_key"]
-            or config["cloud_openai_embed_api_key"]
-        ),
-    )
-    if separate_endpoints:
-        config["cloud_openai_llm_base_url"] = prompt(
-            "LLM base URL (empty = shared)", config["cloud_openai_llm_base_url"]
-        )
-        config["cloud_openai_llm_api_key"] = secret_optional_or_keep(
-            "LLM API key", config["cloud_openai_llm_api_key"]
-        )
-        config["cloud_openai_embed_base_url"] = prompt(
-            "Embedding base URL (empty = shared)", config["cloud_openai_embed_base_url"]
-        )
-        config["cloud_openai_embed_api_key"] = secret_optional_or_keep(
-            "Embedding API key", config["cloud_openai_embed_api_key"]
-        )
-    else:
-        config["cloud_openai_llm_base_url"] = ""
-        config["cloud_openai_llm_api_key"] = ""
-        config["cloud_openai_embed_base_url"] = ""
-        config["cloud_openai_embed_api_key"] = ""
-
-    return config
-
-
-def hcl_string(value: str) -> str:
-    return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
-
-
-def hcl_list(values: list[str]) -> str:
-    return "[" + ", ".join(hcl_string(value) for value in values) + "]"
-
-
-def ensure_bootstrap_apis(project_id: str) -> None:
-    """Enable the meta-APIs Terraform itself needs to manage other services.
-
-    Without these enabled up front, `google_project_service` (which is how
-    Terraform turns on the rest) fails with SERVICE_DISABLED on a fresh project.
-    """
-    print("Enabling bootstrap APIs (cloudresourcemanager, serviceusage, iam)...")
-    run(
-        [
-            "gcloud",
-            "services",
-            "enable",
-            "cloudresourcemanager.googleapis.com",
-            "serviceusage.googleapis.com",
-            "iam.googleapis.com",
-            "--project",
-            project_id,
-        ],
-        check=True,
-    )
-
-
-def ensure_state_bucket(project_id: str, region: str) -> None:
-    bucket = f"gs://{project_id}-terraform-state"
-    commands = [
-        ["gcloud", "services", "enable", "storage.googleapis.com", "--project", project_id],
-        [
-            "gcloud",
-            "storage",
-            "buckets",
-            "describe",
-            bucket,
-            "--project",
-            project_id,
-        ],
-    ]
-    if not run(commands[0]):
-        return
-    if run(commands[1]):
-        print(f"State bucket already exists: {bucket}")
-    else:
-        run(
-            [
-                "gcloud",
-                "storage",
-                "buckets",
-                "create",
-                bucket,
-                "--project",
-                project_id,
-                "--location",
-                region,
-                "--uniform-bucket-level-access",
-            ],
-            check=True,
-        )
-    run(["gcloud", "storage", "buckets", "update", bucket, "--versioning"], check=True)
+def warn(text: str) -> None:
+    console.print(escape(text), style="red")
 
 
 def run(command: list[str], *, check: bool = False) -> bool:
-    print("+ " + " ".join(command))
+    note("+ " + " ".join(command))
     result = subprocess.run(command, check=False)
     if check and result.returncode != 0:
         raise SystemExit(result.returncode)
     return result.returncode == 0
 
 
+def capture(command: list[str], *, cwd: Path | None = None) -> str | None:
+    """The output, or None if the command failed or does not exist."""
+    try:
+        result = subprocess.run(
+            command,
+            cwd=cwd,
+            check=False,
+            capture_output=True,
+            text=True,
+            stdin=subprocess.DEVNULL,
+        )
+    except OSError:
+        return None
+    return result.stdout.strip() if result.returncode == 0 else None
+
+
+def title(number: int, name: str) -> None:
+    console.print("\n")
+    console.rule(f"[bold]{number} of 7  {name}[/]", align="left")
+
+
+def choose(label: str, options: list[str], default: int) -> int:
+    """Arrow keys or the number, then Enter. The first screen explains the keys."""
+    choices = [questionary.Choice(option, value=i) for i, option in enumerate(options)]
+    return questionary.select(
+        label,
+        choices=choices,
+        default=choices[default],
+        use_shortcuts=len(options) <= 9,
+        instruction=GAP,
+    ).unsafe_ask()
+
+
+def prompt(label: str, default: str) -> str:
+    end = "" if label.endswith("?") else ":"
+    return questionary.text(f"{label}{end}", default=default).unsafe_ask().strip()
+
+
+def prompt_required(label: str, default: str = "") -> str:
+    return ask_valid(label, default, r".+", "An answer is required.")
+
+
+def ask_valid(label: str, default: str, pattern: str, hint: str) -> str:
+    def check(value: str) -> bool | str:
+        return bool(re.fullmatch(pattern, value.strip())) or hint
+
+    return questionary.text(f"{label}:", default=default, validate=check).unsafe_ask().strip()
+
+
+def secret(label: str, current: str) -> str:
+    def check(value: str) -> bool | str:
+        return bool(value.strip() or current) or "An answer is required."
+
+    suffix = ", Enter keeps the saved one" if current else ""
+    typed = questionary.password(f"{label}{suffix}:", validate=check).unsafe_ask()
+    return typed.strip() or current
+
+
+def yes_no(label: str, *, default: bool) -> bool:
+    return questionary.confirm(label, default=default).unsafe_ask()
+
+
 if __name__ == "__main__":
     try:
         raise SystemExit(main())
-    except KeyboardInterrupt:
-        print("\nCanceled.", file=sys.stderr)
+    except (KeyboardInterrupt, EOFError):
+        print("\nStopped. Your answers are saved. Run `make gcp` to continue.", file=sys.stderr)
         raise SystemExit(130)

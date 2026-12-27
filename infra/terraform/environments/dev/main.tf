@@ -930,9 +930,15 @@ resource "google_compute_global_address" "lb_ip" {
 
 resource "google_compute_managed_ssl_certificate" "cert" {
   project = var.project_id
-  name    = "tride-cert"
+  # A certificate in use cannot be deleted. With its own name for each domain, a new one
+  # is created and connected before the old one is removed.
+  name = "tride-cert-${substr(sha256(local.effective_app_domain), 0, 8)}"
   managed {
     domains = [local.effective_app_domain]
+  }
+
+  lifecycle {
+    create_before_destroy = true
   }
 }
 

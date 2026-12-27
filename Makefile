@@ -109,7 +109,7 @@ install:
 install-gcp: install gcp
 
 gcp:
-	python3 scripts/setup_gcp.py
+	@uv run --quiet --frozen --only-group setup python scripts/setup_gcp.py
 
 skills:
 	npx -y skills experimental_install
@@ -360,7 +360,7 @@ apply-infra:
 	cd $(TF_ENV_DIR) && terraform init -input=false && terraform apply
 
 apply-infra-auto:
-	cd $(TF_ENV_DIR) && terraform init -input=false && terraform apply -auto-approve
+	cd $(TF_ENV_DIR) && terraform init -input=false && terraform apply
 
 ## Stop Cloud SQL + disable worker always-on CPU. Data is preserved; storage still billed.
 pause:

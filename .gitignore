@@ -54,8 +54,10 @@ libvirt.tfstate
 *.tfvars
 !*.tfvars.example
 infra/terraform/environments/*/backend.hcl
-# setup_gcp.py local answer cache (non-secret, but environment-specific)
+# setup_gcp.py: answers of an unfinished run and the plan, both with secrets
 infra/terraform/environments/*/.setup_gcp_cache.json
+*.tfplan
+infra/terraform/environments/*/setup.log
 
 # OS specific
 .DS_Store

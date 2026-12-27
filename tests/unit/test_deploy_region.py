@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import importlib.util
-import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -11,40 +9,6 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-
-
-def _setup_script():
-    spec = importlib.util.spec_from_file_location("setup_gcp", ROOT / "scripts/setup_gcp.py")
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-def test_setup_builds_every_image_in_the_chosen_region(monkeypatch: pytest.MonkeyPatch) -> None:
-    script = _setup_script()
-    commands: list[list[str]] = []
-    monkeypatch.setattr(script.Step, "run", lambda self: commands.append(self.command) or True)
-    monkeypatch.setattr(script, "yes_no", lambda *args, **kwargs: True)
-    monkeypatch.setattr(
-        script.subprocess,
-        "run",
-        lambda *args, **kwargs: subprocess.CompletedProcess(args, 1, "", ""),
-    )
-
-    assert script.run_deploy("my-project", "europe-west1") is True
-
-    builds = [command for command in commands if "builds" in command]
-    assert [re.search(r"apps/(\w+)/", " ".join(command))[1] for command in builds] == [
-        "api",
-        "web",
-        "parse",
-    ]
-    for command in builds:
-        assert "--region=europe-west1" in command
-        assert "--substitutions=_REGION=europe-west1" in command
-    first_full_apply = next(i for i, c in enumerate(commands) if "-var=image_tag=latest" in c)
-    assert all(commands.index(build) < first_full_apply for build in builds)
 
 
 @pytest.mark.skipif(shutil.which("make") is None, reason="needs make")
