@@ -39,7 +39,7 @@ export function FileNotes({ projectId, fileId }: { projectId: string; fileId: st
         <h2 className="font-semibold">Notes</h2>
         <HelpTooltip
           label="About notes"
-          text="Agents and chat read these notes together with the file. They are removed when the file changes."
+          text="Notes correct or add to this file. Chat and agents always see them with it. A new version of the file removes its notes."
         />
       </div>
       <ul className="divide-y">
