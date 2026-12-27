@@ -8,6 +8,7 @@ import anyio
 import pytest
 
 from api import mcp_server
+from api.services.grep_service import GrepMatch, GrepMatches
 from api.services import FileOrigin, FileService, FileTextPart
 
 PROJECT_ID = uuid4()
@@ -237,6 +238,7 @@ def test_grep_names_each_file_once_and_says_when_lines_are_left_out(call, monkey
     assert data is None
     assert text == (
         '7 matching lines in 2 files for "CHAT_ENGINE". Showing the first 1. '
+        "list_matches=true shows what matched across all files. "
         "1 files have no searchable text.\n"
         f"/Meetings/notes.md (direct_upload) file={file_id}\n"
         f"  chunk={chunk_id} page=4\n"
@@ -253,6 +255,39 @@ def test_grep_names_each_file_once_and_says_when_lines_are_left_out(call, monkey
     _, text = call.run("grep", pattern="x")
     assert text.count("Correct text: x") == 1
     assert "chunk=" not in text
+
+
+def test_grep_can_list_each_different_match_with_its_counts(call, monkeypatch):
+    found = GrepMatches(
+        matches=[GrepMatch("Harbor", 10, 91), GrepMatch("Orion", 9, 45)],
+        total=30,
+        files_without_text=0,
+    )
+    asked = []
+
+    class Grep:
+        def __init__(self, session):
+            pass
+
+        def different_matches(self, **kwargs):
+            asked.append(kwargs)
+            return found
+
+    monkeypatch.setattr(mcp_server, "GrepService", Grep)
+    data, text = call.run("grep", pattern="in (.+)", list_matches=True, limit=2, filename="agent")
+
+    assert (asked[0]["project_id"], asked[0]["limit"]) == (PROJECT_ID, 2)
+    assert asked[0]["filename"] == "agent"
+    assert data is None
+    assert text == (
+        '30 different matches for "in (.+)". Showing the 2 in the most files.\n'
+        "  files=10 matches=91: Harbor\n"
+        "  files=9 matches=45: Orion"
+    )
+
+    found.matches, found.total = [], 0
+    _, text = call.run("grep", pattern="x", list_matches=True)
+    assert text == 'Nothing matches "x".'
 
 
 def test_read_file_names_the_file_and_says_how_to_read_on(call, monkeypatch):

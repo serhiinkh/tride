@@ -11,8 +11,7 @@ from engine.models import File, StoreFile
 # PostgreSQL does all the matching, so `statement_timeout` also stops a slow pattern.
 # A chunk repeats the titles and column names of the chunk before it at its start.
 # `copied` is the number of those lines, so that a title counts as one match.
-_MATCHES = text(
-    r"""
+_MATCHED_LINES = r"""
     WITH hits AS MATERIALIZED (
         SELECT c.id, c.store_file_id, c.ordinal, c.page_no, c.content, sf.file_id, f.filename
         FROM chunks c
@@ -21,6 +20,7 @@ _MATCHES = text(
         WHERE c.project_id = :project_id
           AND f.archived_at IS NULL
           AND (CAST(:file_id AS uuid) IS NULL OR f.id = CAST(:file_id AS uuid))
+          AND strpos(lower(f.filename), lower(:filename)) > 0
           AND regexp_like(c.content, :pattern, :flags)
     ),
     matches AS MATERIALIZED (
@@ -37,6 +37,11 @@ _MATCHES = text(
         ) AS start
         WHERE regexp_like(l.line, :pattern, :flags) AND l.number > start.copied
     )
+"""
+
+_LINES = text(
+    _MATCHED_LINES
+    + r"""
     SELECT id AS chunk_id, file_id, page_no,
            regexp_instr(line, :pattern, 1, 1, 0, :flags) AS position,
            length(line) AS length,
@@ -50,6 +55,33 @@ _MATCHES = text(
            (SELECT count(DISTINCT file_id) FROM matches) AS total_files
     FROM matches
     ORDER BY filename, file_id, ordinal, number
+    LIMIT :limit
+    """
+)
+
+# A pattern with parentheses gives what they matched, otherwise the whole match.
+_DIFFERENT_MATCHES = text(
+    _MATCHED_LINES
+    + r"""
+    , found AS (
+        SELECT m.file_id, part.value
+        FROM matches m
+        CROSS JOIN LATERAL regexp_matches(m.line, :pattern, :flags || 'g') AS r(parts)
+        CROSS JOIN LATERAL (
+            SELECT btrim(p.value) AS value
+            FROM unnest(r.parts) WITH ORDINALITY AS p(value, number)
+            WHERE btrim(p.value) <> ''
+            ORDER BY p.number
+            LIMIT 1
+        ) AS part
+    )
+    SELECT left(mode() WITHIN GROUP (ORDER BY value), :width) AS value,
+           count(DISTINCT file_id) AS files,
+           count(*) AS matches,
+           count(*) OVER () AS total
+    FROM found
+    GROUP BY CASE WHEN :ignore_case THEN lower(value) ELSE value END
+    ORDER BY files DESC, matches DESC, value
     LIMIT :limit
     """
 )
@@ -70,6 +102,7 @@ class TextMatchRepository:
         pattern: str,
         case_sensitive: bool,
         file_id: UUID | None,
+        filename: str,
         limit: int,
         before: int,
         width: int,
@@ -77,13 +110,14 @@ class TextMatchRepository:
     ) -> list[Row]:
         return list(
             self._s.execute(
-                _MATCHES,
+                _LINES,
                 {
                     "project_id": project_id,
                     "pattern": pattern,
                     # n: `^`, `$` and `.` work on single lines.
                     "flags": "n" if case_sensitive else "ni",
                     "file_id": file_id,
+                    "filename": filename,
                     "limit": limit,
                     "before": before,
                     "width": width,
@@ -92,7 +126,36 @@ class TextMatchRepository:
             )
         )
 
-    def count_files_without_text(self, *, project_id: UUID, file_id: UUID | None) -> int:
+    def find_different(
+        self,
+        *,
+        project_id: UUID,
+        pattern: str,
+        case_sensitive: bool,
+        file_id: UUID | None,
+        filename: str,
+        limit: int,
+        width: int,
+    ) -> list[Row]:
+        return list(
+            self._s.execute(
+                _DIFFERENT_MATCHES,
+                {
+                    "project_id": project_id,
+                    "pattern": pattern,
+                    "flags": "n" if case_sensitive else "ni",
+                    "ignore_case": not case_sensitive,
+                    "file_id": file_id,
+                    "filename": filename,
+                    "limit": limit,
+                    "width": width,
+                },
+            )
+        )
+
+    def count_files_without_text(
+        self, *, project_id: UUID, file_id: UUID | None, filename: str
+    ) -> int:
         """Active files that are still being processed, failed, or were never attached."""
         ready = select(StoreFile.file_id).where(
             StoreFile.project_id == project_id, StoreFile.status == "completed"
@@ -104,4 +167,6 @@ class TextMatchRepository:
         )
         if file_id is not None:
             query = query.where(File.id == file_id)
+        if filename:
+            query = query.where(func.strpos(func.lower(File.filename), filename.lower()) > 0)
         return int(self._s.execute(query).scalar_one())

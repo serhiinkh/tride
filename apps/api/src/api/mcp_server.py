@@ -38,6 +38,7 @@ from api.services import (
     FileTextUnavailableError,
     FileTooLargeError,
     GrepPatternError,
+    GrepMatches,
     GrepResult,
     GrepService,
     KnowledgeReviewProjectNotFoundError,
@@ -143,7 +144,9 @@ def create_mcp_app() -> Starlette:
         literal: bool = False,
         case_sensitive: bool = False,
         file_id: str | None = None,
+        filename: str = "",
         limit: int = 50,
+        list_matches: bool = False,
     ) -> CallToolResult:
         """Find every line that matches a regular expression in the text of the project's files.
 
@@ -152,12 +155,20 @@ def create_mcp_app() -> Starlette:
         at all. For questions, or when the wording may differ, use `search`.
 
         `literal=True` treats the pattern as plain text. Matching ignores case unless
-        `case_sensitive=True`. `file_id` limits it to one file. `limit` is the number of
+        `case_sensitive=True`. `file_id` limits it to one file, `filename` to files
+        whose name contains this text. `limit` is the number of
         lines returned, at most 200. The first line of the reply always counts all of them.
         Lines are grouped by file and chunk. Pass a (file_id, chunk_id) to `context` to
         read around a match. A long line is shortened to its start and the part around
         the match, with `…` where text is left out. A phrase that wraps onto the next line
         is not found, so prefer short patterns.
+
+        `list_matches=True` returns no lines, but each different text the pattern matched,
+        with the number of files and matches. Use it to learn which names, IDs or versions
+        exist across all files, or in how many files each one appears. Then grep for the ones
+        you need. Put parentheses around the part you want, for example `project ([A-Z]\\w+)`
+        with `case_sensitive=True`.
+
         The reply also counts files that could not be searched, for example because they
         are still being processed.
         """
@@ -165,12 +176,24 @@ def create_mcp_app() -> Starlette:
         requested_file_id = _parse_uuid(file_id, "file_id") if file_id else None
         try:
             with get_sessionmaker()() as session:
+                if list_matches:
+                    different = GrepService(session).different_matches(
+                        project_id=project_id,
+                        pattern=pattern,
+                        literal=literal,
+                        case_sensitive=case_sensitive,
+                        file_id=requested_file_id,
+                        filename=filename,
+                        limit=limit,
+                    )
+                    return _text_result(_format_matches(pattern, different))
                 found = GrepService(session).grep(
                     project_id=project_id,
                     pattern=pattern,
                     literal=literal,
                     case_sensitive=case_sensitive,
                     file_id=requested_file_id,
+                    filename=filename,
                     limit=limit,
                 )
                 origins = FileService(session).list_file_origins(
@@ -1217,7 +1240,10 @@ def _format_grep(
         else f'No line matches "{pattern}".'
     ]
     if found.shown < found.total_matches:
-        summary.append(f"Showing the first {found.shown}.")
+        summary.append(
+            f"Showing the first {found.shown}. "
+            "list_matches=true shows what matched across all files."
+        )
     if found.files_without_text:
         summary.append(f"{found.files_without_text} files have no searchable text.")
     lines = [" ".join(summary)]
@@ -1236,6 +1262,23 @@ def _format_grep(
             lines.append("  note on this file")
             lines.extend(f"    {line}" for line in note.split("\n"))
     return "\n".join(lines)
+
+
+def _format_matches(pattern: str, found: GrepMatches) -> str:
+    """The counts come first, so a document cannot imitate them."""
+    summary = [
+        f'{found.total} different matches for "{pattern}".'
+        if found.total
+        else f'Nothing matches "{pattern}".'
+    ]
+    if len(found.matches) < found.total:
+        summary.append(f"Showing the {len(found.matches)} in the most files.")
+    if found.files_without_text:
+        summary.append(f"{found.files_without_text} files have no searchable text.")
+    return "\n".join(
+        [" ".join(summary)]
+        + [f"  files={m.files} matches={m.matches}: {m.text}" for m in found.matches]
+    )
 
 
 def _format_hits(query: str, hits: list[JsonObject]) -> str:
