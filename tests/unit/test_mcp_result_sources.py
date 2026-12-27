@@ -280,7 +280,9 @@ def test_grep_can_list_each_different_match_with_its_counts(call, monkeypatch):
     assert asked[0]["filename"] == "agent"
     assert data is None
     assert text == (
-        '30 different matches for "in (.+)". Showing the 2 in the most files.\n'
+        '30 different matches for "in (.+)". Showing the 2 in the most files. '
+        "The counts are for this pattern only. To count a name however it is written, "
+        "list again with just the names.\n"
         "  files=10 matches=91: Harbor\n"
         "  files=9 matches=45: Orion"
     )

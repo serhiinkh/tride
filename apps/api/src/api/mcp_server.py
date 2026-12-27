@@ -1273,6 +1273,11 @@ def _format_matches(pattern: str, found: GrepMatches) -> str:
     ]
     if len(found.matches) < found.total:
         summary.append(f"Showing the {len(found.matches)} in the most files.")
+    if found.total:
+        summary.append(
+            "The counts are for this pattern only. To count a name however it is written, "
+            "list again with just the names."
+        )
     if found.files_without_text:
         summary.append(f"{found.files_without_text} files have no searchable text.")
     return "\n".join(
