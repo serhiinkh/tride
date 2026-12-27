@@ -324,7 +324,7 @@ def ask_everything(answers: dict, before: dict, *, is_running: bool) -> None:
     ask_options(answers)
     save_cache(answers)
 
-    title(5, "Google sign-in")
+    title(5, "Google sign-in (IAP)")
     ask_iap_client(answers)
     save_cache(answers)
 
@@ -493,8 +493,10 @@ def ask_options(answers: dict) -> None:
         "drive": "Google Drive",
     }
     explain(
-        "Both are optional. Press Enter to skip them, and turn them on later if you need them.",
+        "Some protections are part of every setup. The rest is your choice, now or later.",
         {
+            "Always on": "Google sign-in (IAP), data protection, daily backups and request "
+            "limits for agents.",
             names["domain"]: "An address like tride.example.com. You add one DNS record at the "
             "end. Without it, Tride gets a free address like tride-1-2-3-4.nip.io.",
             names["drive"]: "Members can connect Drive folders, and Tride keeps them up to date. "
@@ -545,7 +547,8 @@ def ask_iap_client(answers: dict) -> None:
     project_id = answers["project_id"]
     base = "https://console.cloud.google.com/auth"
     explain(
-        "Google checks who may open Tride in the browser. For this it needs a "
+        "Identity-Aware Proxy (IAP) is Google's check in front of Tride. Only people you allow "
+        "get through to it in the browser. It needs a "
         "login client, which Google only lets you create by hand. It takes about three minutes."
     )
     print("1. Name the app, for example Tride, and choose who can use it:")
@@ -1058,6 +1061,7 @@ def print_summary(answers: dict) -> None:
         ("Region", answers["region"]),
         ("Database", answers.get("database_tier", "db-custom-2-8192")),
         ("HA", "yes" if answers.get("database_high_availability") else "no"),
+        ("Google sign-in", "on (IAP)"),
         ("Data protected", "yes" if answers.get("deletion_protection", True) else "no"),
         ("Address", answers.get("app_domain") or "free nip.io address"),
         ("People", ", ".join(answers["iap_allowed_members"])),
