@@ -144,3 +144,17 @@ export function withoutCitations(content: string, sourceCount: number): string {
     return !isLink && isCitationCode(marker, sourceCount) ? "" : match;
   });
 }
+
+/** Markdown as plain lines, for small previews that cannot show tables or headings. */
+export function plainExcerpt(text: string): string {
+  return text
+    .split("\n")
+    .filter((line) => line.trim() && !/^[\s|:-]+$/.test(line))
+    .map((line) =>
+      line.trim().startsWith("|")
+        ? line.trim().replace(/^\||\|$/g, "").split("|").map((cell) => cell.trim()).filter(Boolean).join(" · ")
+        : line.replace(/^#{1,6}\s+/, ""),
+    )
+    .join("\n")
+    .replace(/\*\*(.+?)\*\*/g, "$1");
+}

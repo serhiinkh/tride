@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { checkFor, highlightQuote, isCitationCode, markQuote, numberedClusters, splitCitationText, uniqueCitationRefs, withoutCitations } from "../src/lib/citations.ts";
+import { checkFor, highlightQuote, isCitationCode, markQuote, numberedClusters, plainExcerpt, splitCitationText, uniqueCitationRefs, withoutCitations } from "../src/lib/citations.ts";
 
 const citations = [
   { file_id: "orion", page_no: 1, chunk_id: "owner" },
@@ -89,4 +89,9 @@ test("an answer is copied without its source numbers", () => {
   for (const text of ["Room [9] is free", "See [1](https://example.com)", "Use `items[1]`", "```\na [1]\n```"]) {
     assert.equal(copy(text), text);
   }
+});
+
+test("a small preview shows Markdown as plain lines", () => {
+  const text = "## Prices\n\n| Plan | Price |\n| - | - |\n| Team | 20 USD |\n\n- **Tax:** not included";
+  assert.equal(plainExcerpt(text), "Prices\nPlan · Price\nTeam · 20 USD\n- Tax: not included");
 });
