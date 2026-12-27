@@ -1464,6 +1464,11 @@
             "title": "Mime Type",
             "type": "string"
           },
+          "note_count": {
+            "default": 0,
+            "title": "Note Count",
+            "type": "integer"
+          },
           "project_id": {
             "format": "uuid",
             "title": "Project Id",

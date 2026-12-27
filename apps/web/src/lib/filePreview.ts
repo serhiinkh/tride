@@ -41,8 +41,11 @@ export function documentKindLabel(kind: string | null | undefined): string | nul
 /** Tride extracts one line per paragraph, list item or table row, without empty lines
  *  between them. Markdown would join such lines, so separate them. */
 export function separateBlocks(text: string): string {
-  const kind = (line: string) =>
-    line.startsWith("|") ? "table" : /^\s*([-*+]|\d+[.)])\s/.test(line) ? "list" : "text";
+  const kind = (marked: string) => {
+    // Without the marks that `markQuote` puts around a quote.
+    const line = marked.replace(/[\u2983\u2984]/g, "");
+    return line.startsWith("|") ? "table" : /^\s*([-*+]|\d+[.)])\s/.test(line) ? "list" : "text";
+  };
   const lines = text.split("\n");
   let inCode = false;
   return lines

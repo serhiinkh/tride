@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { checkFor, highlightQuote, isCitationCode, markQuote, numberedClusters, splitCitationText, uniqueCitationRefs } from "../src/lib/citations.ts";
+import { checkFor, highlightQuote, isCitationCode, markQuote, numberedClusters, plainExcerpt, splitCitationText, uniqueCitationRefs, withoutCitations } from "../src/lib/citations.ts";
 
 const citations = [
   { file_id: "orion", page_no: 1, chunk_id: "owner" },
@@ -79,4 +79,19 @@ test("a quote is marked across formatting, and the brackets never show", () => {
     text("Intro. "), el("strong", [mark("Budget:")]), mark(" 640 EUR."),
     el("a", [mark("x.y")], { href: "https://x.y" }), text(" Next"),
   ]);
+});
+
+test("an answer is copied without its source numbers", () => {
+  const copy = (text) => withoutCitations(text, 2);
+  assert.equal(copy("It costs 70 USD [1]. Tax is extra [1][2], see `[2]`."), "It costs 70 USD. Tax is extra, see.");
+  assert.equal(copy("- **Yes** [1, 2]\n- No"), "- **Yes**\n- No");
+  // Text, a link and code that only look like source numbers.
+  for (const text of ["Room [9] is free", "See [1](https://example.com)", "Use `items[1]`", "```\na [1]\n```"]) {
+    assert.equal(copy(text), text);
+  }
+});
+
+test("a small preview shows Markdown as plain lines", () => {
+  const text = "## Prices\n\n| Plan | Price |\n| - | - |\n| Team | 20 USD |\n\n- **Tax:** not included";
+  assert.equal(plainExcerpt(text), "Prices\nPlan · Price\nTeam · 20 USD\n- Tax: not included");
 });

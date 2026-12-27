@@ -15,8 +15,8 @@ from urllib.parse import quote
 
 from api.auth.membership import MemberContext, Role, require_project_member
 from api.dependencies import get_file_service, get_file_text_service
+from api.routers.projects.file_out import file_out
 from api.schemas import (
-    AttachmentOut,
     ChunkOut,
     EditableTextOut,
     EditableTextUpdate,
@@ -84,7 +84,7 @@ async def upload_file(
         raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, "project default store missing")
     except FolderNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "folder not found")
-    return _file_dto_to_out(dto)
+    return file_out(dto)
 
 
 @router.get("", response_model=list[FileOut])
@@ -98,8 +98,7 @@ def list_files(
     chat citation lookup + global search). Pass ``folder_id`` to scope to a
     specific folder, or ``root_only=true`` to return only files at the root."""
     return [
-        _file_dto_to_out(d)
-        for d in files.list(member.project_id, folder_id=folder_id, root_only=root_only)
+        file_out(d) for d in files.list(member.project_id, folder_id=folder_id, root_only=root_only)
     ]
 
 
@@ -110,7 +109,7 @@ def get_file(
     files: FileService = Depends(get_file_service),
 ) -> FileOut:
     try:
-        return _file_dto_to_out(files.get(member.project_id, file_id))
+        return file_out(files.get(member.project_id, file_id))
     except FileNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "file not found")
 
@@ -123,7 +122,7 @@ def update_file_attributes(
     files: FileService = Depends(get_file_service),
 ) -> FileOut:
     try:
-        return _file_dto_to_out(
+        return file_out(
             files.update_attributes(
                 project_id=member.project_id, file_id=file_id, attributes=body.attributes
             )
@@ -140,7 +139,7 @@ def retry_file_processing(
 ) -> FileOut:
     """Retry failed processing without uploading the source file again."""
     try:
-        return _file_dto_to_out(files.retry_processing(member.project_id, file_id))
+        return file_out(files.retry_processing(member.project_id, file_id))
     except FileNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "file not found")
     except FileConflictError as exc:
@@ -157,7 +156,7 @@ def update_file_metadata(
     files: FileService = Depends(get_file_service),
 ) -> FileOut:
     try:
-        return _file_dto_to_out(
+        return file_out(
             files.update_metadata(
                 project_id=member.project_id,
                 file_id=file_id,
@@ -187,9 +186,7 @@ def archive_file(
     files: FileService = Depends(get_file_service),
 ) -> FileOut:
     try:
-        return _file_dto_to_out(
-            files.archive(member.project_id, file_id, actor=Actor.web(member.user.id))
-        )
+        return file_out(files.archive(member.project_id, file_id, actor=Actor.web(member.user.id)))
     except FileNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "file not found")
 
@@ -201,9 +198,7 @@ def restore_file(
     files: FileService = Depends(get_file_service),
 ) -> FileOut:
     try:
-        return _file_dto_to_out(
-            files.restore(member.project_id, file_id, actor=Actor.web(member.user.id))
-        )
+        return file_out(files.restore(member.project_id, file_id, actor=Actor.web(member.user.id)))
     except FileNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "file not found")
 
@@ -253,7 +248,7 @@ def update_file_text(
     files: FileService = Depends(get_file_service),
 ) -> FileOut:
     try:
-        return _file_dto_to_out(
+        return file_out(
             files.update_editable_text(
                 project_id=member.project_id,
                 file_id=file_id,
@@ -290,7 +285,7 @@ async def replace_file(
     PDF. Notes on the file are removed."""
     data = await file.read()
     try:
-        return _file_dto_to_out(
+        return file_out(
             files.replace(
                 project_id=member.project_id,
                 file_id=file_id,
@@ -413,41 +408,3 @@ def _parse_json(raw: str | None) -> dict | None:
     if not isinstance(parsed, dict):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "expected JSON object")
     return parsed
-
-
-def _file_dto_to_out(dto) -> FileOut:
-    return FileOut(
-        id=dto.id,
-        project_id=dto.project_id,
-        folder_id=dto.folder_id,
-        folder_path=dto.folder_path,
-        folder_display_path=dto.folder_display_path,
-        filename=dto.filename,
-        mime_type=dto.mime_type,
-        byte_size=dto.byte_size,
-        sha256=dto.sha256,
-        source_type=dto.source_type,
-        source_provider=dto.source_provider,
-        external_id=dto.external_id,
-        created_at=dto.created_at,
-        archived_at=dto.archived_at,
-        tags=dto.tags,
-        document_kind=dto.document_kind,
-        attachments=[
-            AttachmentOut(
-                id=a.id,
-                store_id=a.store_id,
-                status=a.status,
-                attributes=a.attributes,
-                chunking_strategy=a.chunking_strategy,
-                pending_chunk_count=a.pending_chunk_count,
-                error=a.error,
-                summary=a.summary,
-                label=a.label,
-                summary_error=a.summary_error,
-                created_at=a.created_at,
-                completed_at=a.completed_at,
-            )
-            for a in dto.attachments
-        ],
-    )

@@ -1,7 +1,7 @@
 from collections.abc import Iterable
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from engine.models import FileNote
@@ -28,6 +28,18 @@ class FileNoteRepository:
 
     def delete(self, note: FileNote) -> None:
         self._s.delete(note)
+
+    def count_by_files(self, project_id: UUID, file_ids: Iterable[UUID]) -> dict[UUID, int]:
+        """Files without notes are left out."""
+        ids = list(set(file_ids))
+        if not ids:
+            return {}
+        rows = self._s.execute(
+            select(FileNote.file_id, func.count())
+            .where(FileNote.project_id == project_id, FileNote.file_id.in_(ids))
+            .group_by(FileNote.file_id)
+        )
+        return {file_id: count for file_id, count in rows}
 
     def list_by_files(self, project_id: UUID, file_ids: Iterable[UUID]) -> list[FileNote]:
         """Newest first."""

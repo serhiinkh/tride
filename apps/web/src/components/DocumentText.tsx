@@ -2,7 +2,8 @@ import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 import { highlightQuote, markQuote } from "@/lib/citations";
-import { isPlainTextFile } from "@/lib/filePreview";
+import { fileExtension, isPlainTextFile, separateBlocks } from "@/lib/filePreview";
+import { cn } from "@/lib/utils";
 
 /** Text of a document that anyone may have written. It never runs, loads or embeds
  *  anything: HTML stays text, and images are only named. */
@@ -10,15 +11,18 @@ export function DocumentText({
   filename,
   content,
   quote,
+  size = "sm",
 }: {
   filename: string;
   content: string;
   quote?: string | null;
+  /** "base" matches the text of a chat answer. */
+  size?: "sm" | "base";
 }) {
   if (isPlainTextFile(filename)) {
     const start = quote ? content.indexOf(quote) : -1;
     return (
-      <p className="whitespace-pre-wrap text-sm leading-7 [overflow-wrap:anywhere]">
+      <p className={cn("whitespace-pre-wrap leading-7 [overflow-wrap:anywhere]", size === "base" ? "text-base" : "text-sm")}>
         {quote && start >= 0 ? (
           <>
             {content.slice(0, start)}
@@ -31,10 +35,13 @@ export function DocumentText({
       </p>
     );
   }
+  // Everything but Markdown is text Tride extracted, with one line per block.
+  const isMarkdown = [".md", ".markdown"].includes(fileExtension(filename));
+  const marked = markQuote(content, quote);
   return (
-    <div className="prose prose-sm max-w-none text-foreground [overflow-wrap:anywhere] prose-headings:mb-2 prose-headings:mt-5 prose-headings:text-base prose-headings:font-semibold prose-headings:text-foreground prose-p:my-3 prose-p:leading-7 prose-a:text-primary prose-blockquote:text-muted-foreground prose-strong:text-foreground prose-code:text-foreground prose-code:before:hidden prose-code:after:hidden prose-pre:overflow-x-auto prose-pre:bg-muted prose-pre:text-foreground prose-ul:my-3 prose-ol:my-3 prose-li:my-1 prose-th:text-foreground [&>:first-child]:mt-0 [&>:last-child]:mb-0">
+    <div className={cn(size === "base" ? "prose-base" : "prose-sm", "prose max-w-none text-foreground [overflow-wrap:anywhere] prose-headings:mb-2 prose-headings:mt-5 prose-headings:text-base prose-headings:font-semibold prose-headings:text-foreground prose-p:my-3 prose-p:leading-7 prose-a:text-primary prose-blockquote:text-muted-foreground prose-strong:text-foreground prose-code:text-foreground prose-code:before:hidden prose-code:after:hidden prose-pre:overflow-x-auto prose-pre:bg-muted prose-pre:text-foreground prose-ul:my-3 prose-ol:my-3 prose-li:my-1 prose-th:text-foreground [&>:first-child]:mt-0 [&>:last-child]:mb-0")}>
       <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[highlightQuote]} components={COMPONENTS}>
-        {markQuote(content, quote)}
+        {isMarkdown ? marked : separateBlocks(marked)}
       </ReactMarkdown>
     </div>
   );

@@ -132,3 +132,29 @@ export function isCitationCode(text: string, sourceCount: number): boolean {
     cluster.refs.every((n) => n <= sourceCount)
   );
 }
+
+const CITED_RE = new RegExp(`[ \\t]*(\`\`\`[\\s\\S]*?(?:\`\`\`|$)|\`[^\`\\n]*\`|${CLUSTER})`, "g");
+
+/** An answer without its source numbers, for use outside the chat, where they mean nothing. */
+export function withoutCitations(content: string, sourceCount: number): string {
+  return content.replace(CITED_RE, (match, part: string, offset: number) => {
+    // `[1](…)` is a link. A number without a source, and code such as `items[1]`, is text.
+    const isLink = content[offset + match.length] === "(";
+    const marker = part.startsWith("`") ? part.slice(1, -1) : part;
+    return !isLink && isCitationCode(marker, sourceCount) ? "" : match;
+  });
+}
+
+/** Markdown as plain lines, for small previews that cannot show tables or headings. */
+export function plainExcerpt(text: string): string {
+  return text
+    .split("\n")
+    .filter((line) => line.trim() && !/^[\s|:-]+$/.test(line))
+    .map((line) =>
+      line.trim().startsWith("|")
+        ? line.trim().replace(/^\||\|$/g, "").split("|").map((cell) => cell.trim()).filter(Boolean).join(" · ")
+        : line.replace(/^#{1,6}\s+/, ""),
+    )
+    .join("\n")
+    .replace(/\*\*(.+?)\*\*/g, "$1");
+}

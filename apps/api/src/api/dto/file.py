@@ -31,3 +31,4 @@ class FileDTO(BaseModel):
     attachments: list[StoreFileDTO] = []
     tags: list[str] = Field(default_factory=list)
     document_kind: str | None = None
+    note_count: int = 0

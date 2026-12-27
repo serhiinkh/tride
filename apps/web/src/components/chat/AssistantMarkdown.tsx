@@ -3,13 +3,14 @@ import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 import { MarkdownPre } from "@/components/chat/MarkdownPre";
-import { type Citation } from "@/lib/api";
+import { SourceCard } from "@/components/chat/SourceCard";
+import { type Citation, type CitationCheck } from "@/lib/api";
 import { checkFor, isCitationCode, numberedClusters, splitCitationText, uniqueCitationRefs } from "@/lib/citations";
 import { cn } from "@/lib/utils";
 
 type Props = {
   content: string;
-  variant?: "answer" | "activity";
+  variant?: "answer" | "activity" | "summary";
   /** Citations referenced via inline `[N]` markers in the content. Pass
    *  an empty array to disable badge promotion (used while streaming
    *  before the citation snapshot lands, and for non-citation prose
@@ -82,8 +83,8 @@ const COMPONENTS: Components = {
 };
 
 /**
- * Markdown body used for assistant messages, the streaming bubble, and
- * the agent's thought pills. Renders standard markdown via remark-gfm
+ * Markdown body used for assistant messages, the streaming bubble, file
+ * summaries, and the agent's thought pills. Renders standard markdown via remark-gfm
  * and replaces inline `[N]` citation markers with small numbered
  * badges. Within any one bracket-cluster (e.g. `[1] [2] [3]`) we dedupe
  * by `chunk_id` so every distinct passage keeps its clickable number.
@@ -104,6 +105,8 @@ export function AssistantMarkdown({ content, citations, onCiteClick, variant = "
       "prose max-w-none prose-li:my-0.5 prose-pre:my-2 prose-pre:bg-muted prose-pre:text-foreground prose-code:before:hidden prose-code:after:hidden [&>:first-child]:mt-0 last:[&>:last-child]:mb-0",
       variant === "activity"
         ? "prose-sm text-[13px] leading-5 text-muted-foreground prose-p:my-1.5 prose-ul:my-1.5 prose-ol:my-1.5 prose-headings:mb-1 prose-headings:mt-3 prose-headings:text-[13px] prose-headings:font-medium prose-headings:leading-5 prose-headings:text-muted-foreground prose-strong:font-medium prose-strong:text-muted-foreground prose-em:text-muted-foreground prose-code:text-muted-foreground prose-blockquote:text-muted-foreground"
+        : variant === "summary"
+          ? "prose-sm break-words text-sm leading-relaxed text-foreground prose-p:my-2 prose-ul:my-2 prose-ul:pl-4 prose-li:my-1 prose-li:pl-0 prose-strong:font-medium prose-strong:text-foreground prose-a:text-foreground prose-headings:my-2 prose-headings:text-sm prose-headings:text-foreground"
         : "prose-base px-1 py-1 text-foreground prose-p:my-2 prose-ul:my-2 prose-ol:my-2 prose-headings:my-2 prose-a:text-foreground prose-strong:text-foreground prose-headings:text-foreground prose-em:text-foreground prose-code:text-foreground prose-blockquote:text-foreground",
     )}>
       <CitationContext.Provider value={cited}>
@@ -132,7 +135,7 @@ function splitCitations(
             key={n}
             n={n}
             citation={citations[n - 1]}
-            unconfirmed={checkFor(citations[n - 1], part.marker)?.supported === false}
+            check={checkFor(citations[n - 1], part.marker)}
             onClick={() => onCiteClick?.(n - 1, part.marker)}
           />
         ))}
@@ -144,34 +147,36 @@ function splitCitations(
 function CitationBadge({
   n,
   citation,
-  unconfirmed,
+  check,
   onClick,
 }: {
   n: number;
   citation: Citation;
-  unconfirmed: boolean;
+  check?: CitationCheck;
   onClick: () => void;
 }) {
+  const unconfirmed = check?.supported === false;
   const source =
     citation.page_no != null
       ? `${citation.filename} · p.${citation.page_no}`
       : citation.filename;
-  const tooltip = unconfirmed ? `${source} · Not confirmed` : source;
+  const name = unconfirmed ? `${source} · Not confirmed` : source;
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      title={tooltip}
-      aria-label={`Source ${n}: ${tooltip}`}
-      className={cn(
-        "inline-flex h-4 min-w-[1rem] items-center justify-center rounded px-1 text-[10px] font-medium leading-none transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
-        unconfirmed
-          ? "border border-dashed border-amber-600 text-amber-700 hover:bg-amber-500/20 dark:border-amber-400 dark:text-amber-300"
-          : "bg-primary/15 text-primary hover:bg-primary/30",
-      )}
-    >
-      {n}
-      {unconfirmed && <span aria-hidden="true">?</span>}
-    </button>
+    <SourceCard citation={citation} check={check}>
+      <button
+        type="button"
+        onClick={onClick}
+        aria-label={`Source ${n}: ${name}`}
+        className={cn(
+          "inline-flex h-4 min-w-[1rem] items-center justify-center rounded px-1 text-[10px] font-medium leading-none transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
+          unconfirmed
+            ? "border border-dashed border-amber-600 text-amber-700 hover:bg-amber-500/20 dark:border-amber-400 dark:text-amber-300"
+            : "bg-primary/15 text-primary hover:bg-primary/30",
+        )}
+      >
+        {n}
+        {unconfirmed && <span aria-hidden="true">?</span>}
+      </button>
+    </SourceCard>
   );
 }

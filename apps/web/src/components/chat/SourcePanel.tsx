@@ -1,5 +1,6 @@
 import { Download, X } from "lucide-react";
 import { useEffect, useRef } from "react";
+import { Link } from "react-router-dom";
 
 import { DocumentText } from "@/components/DocumentText";
 import { SideDrawer } from "@/components/SideDrawer";
@@ -72,7 +73,15 @@ function SourceContent({ projectId, citation, index, truncated = false, check, o
             <X aria-hidden="true" className="size-4" />
           </Button>
         </div>
-        <h2 className="text-sm font-semibold leading-6 [overflow-wrap:anywhere]">{citation.filename}</h2>
+        <h2 className="text-sm font-semibold leading-6 [overflow-wrap:anywhere]">
+          <Link
+            to={`/projects/${projectId}/files/${citation.file_id}`}
+            title="Open file"
+            className="underline-offset-4 hover:underline"
+          >
+            {citation.filename}
+          </Link>
+        </h2>
         {citation.page_no != null && <p className="text-xs text-muted-foreground">Page {citation.page_no}</p>}
       </header>
       <div ref={passage} className="scrollbar-thin min-h-0 flex-1 overflow-y-auto overscroll-contain p-4">

@@ -31,6 +31,7 @@ def test_connector_file_display_path_uses_synced_source_path() -> None:
             archived_at=None,
         ),
         [],
+        0,
     )
 
     assert dto.folder_path == "/Drive Root/Research"
@@ -61,6 +62,7 @@ def test_root_direct_upload_still_displays_project_root() -> None:
             archived_at=None,
         ),
         [],
+        0,
     )
 
     assert dto.folder_display_path == "/"

@@ -67,3 +67,9 @@ def test_labeling_prompt_offers_every_kind() -> None:
     prompt = _build_prompt(filename="a.md", folder_path="/", chunks=["text"])
     for kind in DOCUMENT_KINDS:
         assert kind in _SYSTEM_PROMPT and kind in prompt, kind
+
+
+def test_a_markdown_summary_may_contain_real_line_breaks():
+    raw = '{"summary": "Prices.\n\n- **Team:** 20 USD.\\n- **Tax:** Extra.", "label": "Prices"}'
+
+    assert _parse_response(raw).summary == "Prices.\n\n- **Team:** 20 USD.\n- **Tax:** Extra."

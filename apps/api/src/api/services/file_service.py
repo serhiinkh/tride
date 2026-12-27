@@ -197,6 +197,7 @@ class FileService:
         self._changes_repo = ProjectChangeRepository(session)
         self._folder_display_cache: dict[UUID, dict[UUID, str]] = {}
         self._document_metadata = DocumentMetadataRepository(session)
+        self._notes = FileNoteRepository(session)
         self._labels: dict[UUID, tuple[str | None, list[str]]] = {}
 
     def retry_processing(self, project_id: UUID, file_id: UUID) -> FileDTO:
@@ -426,7 +427,8 @@ class FileService:
         for f in files:
             for sf in self._store_files.list_by_file(project_id, f.id):
                 attachments_by_file[f.id].append(sf)
-        return [self._to_dto(f, attachments_by_file[f.id]) for f in files]
+        notes = self._notes.count_by_files(project_id, [f.id for f in files])
+        return [self._to_dto(f, attachments_by_file[f.id], notes.get(f.id, 0)) for f in files]
 
     def get(self, project_id: UUID, file_id: UUID) -> FileDTO:
         row = self._files.get(project_id, file_id)
@@ -703,7 +705,7 @@ class FileService:
                 after_sha256=sha,
                 reason=reason,
             ),
-            *remove_outdated_notes(FileNoteRepository(self._session), row),
+            *remove_outdated_notes(self._notes, row),
         )
         # Last, so a database error leaves the current content untouched.
         self._storage.put(row.storage_key, data, mime_type)
@@ -815,7 +817,12 @@ class FileService:
             raise ChunkNotFoundError(str(chunk_id))
         return [ChunkPreviewDTO.model_validate(r) for r in rows]
 
-    def _to_dto(self, file_row: File, attachments: list[StoreFile]) -> FileDTO:
+    def _to_dto(
+        self, file_row: File, attachments: list[StoreFile], note_count: int | None = None
+    ) -> FileDTO:
+        if note_count is None:
+            counts = self._notes.count_by_files(file_row.project_id, [file_row.id])
+            note_count = counts.get(file_row.id, 0)
         if file_row.id not in self._labels:
             found = self._document_metadata.kinds_and_topics(file_row.project_id, [file_row.id])
             self._labels[file_row.id] = found.get(file_row.id, (None, []))
@@ -841,6 +848,7 @@ class FileService:
             attachments=[StoreFileDTO.model_validate(a) for a in attachments],
             tags=normalize_tags(topics),
             document_kind=document_kind,
+            note_count=note_count,
         )
 
     def list_file_origins(self, project_id: UUID, file_ids: list[UUID]) -> dict[UUID, FileOrigin]:

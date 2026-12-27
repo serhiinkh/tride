@@ -1,3 +1,4 @@
+import { plainExcerpt } from "@/lib/citations";
 import { Badge } from "@/components/ui/badge";
 
 type Props = {
@@ -12,7 +13,7 @@ export function LabelChip({ label, summary }: Props) {
     <Badge
       variant="default"
       className="min-w-0 max-w-full bg-muted text-muted-foreground hover:bg-muted"
-      title={summary ? `${label}\n${summary}` : label}
+      title={summary ? `${label}\n${plainExcerpt(summary)}` : label}
     >
       <span className="truncate">{label}</span>
     </Badge>
