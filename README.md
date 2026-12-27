@@ -8,8 +8,9 @@ Answers cite their sources. Agents can suggest changes to existing documents,
 and the history shows who changed what and when. Your team and its agents work
 from the same knowledge instead of rediscovering it in separate tools.
 
-Tride can run locally or in your own Google Cloud project, with private storage and
-optional self-hosted models.
+Tride can run on your own computer or server, or in your own Google Cloud project. With
+self-hosted open-source models it can be fully private, so your documents never leave
+your infrastructure.
 
 ## What It Does
 
@@ -24,8 +25,8 @@ optional self-hosted models.
   PDFs, the correction is added as a note.
 - **Helps fix outdated documents.** When an agent sees that documents disagree, or you
   correct something, it can suggest an update for you to approve.
-- **Runs where you want.** Use your laptop or your own Google Cloud project, with
-  Gemini, an OpenAI-compatible provider, or self-hosted models.
+- **Runs where you want.** Use your laptop, your own server, or your own Google Cloud
+  project, with Gemini, an OpenAI-compatible provider, or self-hosted open-source models.
 
 ## Design Choices
 
