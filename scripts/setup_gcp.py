@@ -489,15 +489,12 @@ def ask_size(answers: dict) -> dict:
 def ask_options(answers: dict) -> None:
     """Optional parts. Removing one that is in use needs a second answer."""
     names = {
-        "protect": "Data protection",
         "domain": "Own domain",
         "drive": "Google Drive",
     }
     explain(
-        "Turn on what you need. You can change this later.",
+        "Both are optional. Press Enter to skip them, and turn them on later if you need them.",
         {
-            names["protect"]: "Terraform refuses to delete the database and the files. "
-            "Recommended for everything except a short trial.",
             names["domain"]: "An address like tride.example.com. You add one DNS record at the "
             "end. Without it, Tride gets a free address like tride-1-2-3-4.nip.io.",
             names["drive"]: "Members can connect Drive folders, and Tride keeps them up to date. "
@@ -505,21 +502,18 @@ def ask_options(answers: dict) -> None:
         },
     )
     lost = {
-        "protect": "`terraform destroy` could then delete all documents.",
         "domain": "The current address and all links to it stop working.",
         "drive": "Its saved login is removed, and connected folders stop syncing.",
     }
     used = {
-        "protect": bool(answers.get("deletion_protection", False)),
         "domain": bool(answers.get("app_domain")),
         "drive": bool(answers.get("google_drive_client_id")),
     }
-    checked = {**used, "protect": bool(answers.get("deletion_protection", True))}
     picked = set(
         questionary.checkbox(
             "Which options? You can select several with Space.",
             choices=[
-                questionary.Choice(text, value=name, checked=checked[name])
+                questionary.Choice(text, value=name, checked=used[name])
                 for name, text in names.items()
             ],
             instruction=GAP,
@@ -530,7 +524,8 @@ def ask_options(answers: dict) -> None:
             warn(f"\n{names[name]} is in use. {lost[name]}")
             if not yes_no(f"Turn off {names[name]}?", default=False):
                 picked.add(name)
-    answers["deletion_protection"] = "protect" in picked
+    # Not a question. Only somebody who removes the whole setup turns it off, by hand.
+    answers["deletion_protection"] = True
     if "domain" in picked:
         answers["app_domain"] = ask_valid(
             "Your domain",

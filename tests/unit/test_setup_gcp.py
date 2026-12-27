@@ -34,7 +34,7 @@ FIRST_RUN = [
     "1",  # the only project
     "",  # Belgium
     "",  # Team
-    "",  # protect the data, free address, no Drive
+    "",  # free address, no Drive
     CLIENT_ID,
     SECRET,
     "",  # me
@@ -193,6 +193,7 @@ def test_running_again_keeps_settings_that_are_not_asked(cloud: Cloud) -> None:
     assert cloud.settings["database_tier"] == "db-custom-8-32768"
     assert cloud.settings["cloud_gemini_llm_location"] == "eu"
     assert cloud.settings["iap_oauth_client_id"] == CLIENT_ID
+    assert cloud.settings["deletion_protection"] is True
 
 
 def test_continue_skips_the_questions_and_finished_images(cloud: Cloud) -> None:
@@ -284,7 +285,7 @@ def test_new_computer_starts_from_the_running_setup(cloud: Cloud, capsys) -> Non
 
 
 def test_turning_off_parts_in_use_needs_a_second_answer(cloud: Cloud, capsys) -> None:
-    drive_off = f"{DOWN}{DOWN}{SPACE}"
+    drive_off = f"{DOWN}{SPACE}"
     typed = ["1", "", drive_off, *[""] * 10, "n"]
     cloud.run(typed, *running(RUNNING))
     assert cloud.settings["google_drive_client_id"] == "drive-id"
@@ -292,7 +293,7 @@ def test_turning_off_parts_in_use_needs_a_second_answer(cloud: Cloud, capsys) ->
 
 
 def test_changes_are_listed_without_secrets_and_can_be_refused(cloud: Cloud, capsys) -> None:
-    drive_off = f"{DOWN}{DOWN}{SPACE}"
+    drive_off = f"{DOWN}{SPACE}"
     typed = ["1", "", drive_off, "y", "", "", "", "", "", "", "n"]
     with pytest.raises(FileNotFoundError):  # No settings were written.
         cloud.run(typed, *running(RUNNING))

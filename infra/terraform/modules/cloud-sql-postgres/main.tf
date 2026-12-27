@@ -18,6 +18,9 @@ resource "google_sql_database_instance" "this" {
     disk_size         = 20
     disk_autoresize   = true
 
+    # The setting above only stops Terraform. This one also stops the console and gcloud.
+    deletion_protection_enabled = var.deletion_protection
+
     # Daily backups for seven days, and recovery to any moment in between. They
     # stay in the region of the database, so EU data stays in the EU.
     backup_configuration {
