@@ -16,7 +16,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { TRIDE_FILE_DRAG_TYPE } from "@/lib/dragTypes";
-import { fileTags } from "@/lib/fileTags";
+import { documentKindLabel } from "@/lib/filePreview";
 import { cn } from "@/lib/utils";
 import type { ProjectFile } from "@/lib/api";
 import { formatBytes, formatRelative } from "@/lib/utils";
@@ -59,6 +59,7 @@ export function FileRow({
   // For UI-3 we always have exactly one attachment per file (the default-store
   // ingestion). Multi-store-per-project will surface a list later.
   const attachment = file.attachments[0];
+  const kind = documentKindLabel(file.document_kind);
 
   const interactive = Boolean(onRowClick);
   const directUpload = file.source_type === "direct_upload";
@@ -103,7 +104,13 @@ export function FileRow({
         <div className="min-w-0 flex-1">
           <FileNameLink projectId={projectId} file={file} />
           <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-            <FileTags tags={fileTags(file)} summary={attachment?.summary} />
+            <FileTags tags={file.tags ?? []} summary={attachment?.summary} />
+            {kind && (
+              <>
+                <span>{kind}</span>
+                <span aria-hidden="true">·</span>
+              </>
+            )}
             <span>{formatBytes(file.byte_size)}</span>
             <span aria-hidden="true">·</span>
             <span>Added {formatRelative(file.created_at)}</span>

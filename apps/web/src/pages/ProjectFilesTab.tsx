@@ -65,7 +65,7 @@ import { useFolders } from "@/hooks/useFolders";
 import { useProject } from "@/hooks/useProjects";
 import { useRowSelection } from "@/hooks/useRowSelection";
 import { uploadDropped } from "@/lib/folderUpload";
-import { fileTags } from "@/lib/fileTags";
+import { documentKindLabel } from "@/lib/filePreview";
 import { cn, formatBytes, formatRelative } from "@/lib/utils";
 import {
   type ConnectedSource,
@@ -1022,7 +1022,13 @@ function ConnectedFileRow({
       <div className="min-w-0 flex-1">
         <FileNameLink projectId={projectId} file={file} />
         <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-          <FileTags tags={fileTags(file)} summary={attachment?.summary} />
+          <FileTags tags={file.tags ?? []} summary={attachment?.summary} />
+          {documentKindLabel(file.document_kind) && (
+            <>
+              <span>{documentKindLabel(file.document_kind)}</span>
+              <span aria-hidden="true">·</span>
+            </>
+          )}
           <span>{formatBytes(file.byte_size)}</span>
           <span aria-hidden="true">·</span>
           <span>{ignored ? "Ignored file" : `Synced ${formatRelative(file.created_at)}`}</span>

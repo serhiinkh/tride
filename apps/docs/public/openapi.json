@@ -1197,6 +1197,31 @@
         "title": "EditableTextUpdate",
         "type": "object"
       },
+      "ExtractedTextOut": {
+        "properties": {
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "next_offset": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Offset"
+          }
+        },
+        "required": [
+          "content",
+          "next_offset"
+        ],
+        "title": "ExtractedTextOut",
+        "type": "object"
+      },
       "FileAttributesUpdate": {
         "properties": {
           "attributes": {
@@ -1381,6 +1406,17 @@
             "format": "date-time",
             "title": "Created At",
             "type": "string"
+          },
+          "document_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Kind"
           },
           "external_id": {
             "anyOf": [
@@ -6817,6 +6853,70 @@
           }
         },
         "summary": "Download File",
+        "tags": [
+          "files"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/files/{file_id}/extracted-text": {
+      "get": {
+        "description": "The text Tride reads from any file, in parts. Notes are not part of it.",
+        "operationId": "get_extracted_text_v1_projects__project_id__files__file_id__extracted_text_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "file_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "File Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExtractedTextOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Extracted Text",
         "tags": [
           "files"
         ]

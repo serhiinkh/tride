@@ -3,8 +3,8 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useBlocker } from "react-router-dom";
 import { toast } from "sonner";
 
+import { FileColumns } from "@/components/files/FileColumns";
 import { FileHistoryDialog } from "@/components/files/FileHistoryDialog";
-import { FileSuggestionsLink } from "@/components/files/FileSuggestionsLink";
 import type { MarkdownEditorHandle } from "@/components/files/MarkdownEditor";
 import type { TextEditorProps } from "@/components/files/TextEditor";
 import { Badge } from "@/components/ui/badge";
@@ -170,7 +170,6 @@ export function SimpleTextFileEditor({ projectId, file, onBack }: Props) {
             </div>
           </div>
           <div className="flex flex-1 flex-wrap items-center justify-end gap-2">
-            <FileSuggestionsLink projectId={projectId} fileId={file.id} className="mr-2" />
             {isDirty && (
               <Button
                 type="button"
@@ -188,10 +187,10 @@ export function SimpleTextFileEditor({ projectId, file, onBack }: Props) {
             {isMarkdown && (
               <Tabs value={view} onValueChange={switchView}>
                 <TabsList aria-label="Editor view" className="h-8">
-                  <TabsTrigger value="formatted" className="py-0.5">
+                  <TabsTrigger value="formatted" className="py-1 text-xs">
                     Formatted
                   </TabsTrigger>
-                  <TabsTrigger value="markdown" className="py-0.5">
+                  <TabsTrigger value="markdown" className="py-1 text-xs">
                     Markdown
                   </TabsTrigger>
                 </TabsList>
@@ -209,44 +208,46 @@ export function SimpleTextFileEditor({ projectId, file, onBack }: Props) {
           </div>
         </div>
 
-        {text.isLoading ? (
-          <LoadingFile />
-        ) : text.isError ? (
-          <Card className="border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">
-            {text.error.detail()}
-          </Card>
-        ) : formatted ? (
-          // `loadCount` is 0 until the text is in state.
-          loadCount > 0 && (
-            <Suspense fallback={<LoadingFile />}>
-              <MarkdownEditor
-                key={loadCount}
-                ref={editor}
-                initialMarkdown={content}
-                label={file.filename}
-                onChange={setContent}
-                onError={formattingFailed}
-              />
-            </Suspense>
-          )
-        ) : (
-          loadCount > 0 && (
-            <Suspense fallback={<LoadingFile />}>
-              <TextEditor
-                key={loadCount}
-                initialText={content}
-                label={file.filename}
-                isMarkdown={isMarkdown}
-                onChange={(value) =>
-                  // The editor drops Windows line endings, which would change every line.
-                  setContent(
-                    savedContent.includes("\r\n") ? value.replaceAll("\n", "\r\n") : value,
-                  )
-                }
-              />
-            </Suspense>
-          )
-        )}
+        <FileColumns projectId={projectId} file={file}>
+          {text.isLoading ? (
+            <LoadingFile />
+          ) : text.isError ? (
+            <Card className="border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">
+              {text.error.detail()}
+            </Card>
+          ) : formatted ? (
+            // `loadCount` is 0 until the text is in state.
+            loadCount > 0 && (
+              <Suspense fallback={<LoadingFile />}>
+                <MarkdownEditor
+                  key={loadCount}
+                  ref={editor}
+                  initialMarkdown={content}
+                  label={file.filename}
+                  onChange={setContent}
+                  onError={formattingFailed}
+                />
+              </Suspense>
+            )
+          ) : (
+            loadCount > 0 && (
+              <Suspense fallback={<LoadingFile />}>
+                <TextEditor
+                  key={loadCount}
+                  initialText={content}
+                  label={file.filename}
+                  isMarkdown={isMarkdown}
+                  onChange={(value) =>
+                    // The editor drops Windows line endings, which would change every line.
+                    setContent(
+                      savedContent.includes("\r\n") ? value.replaceAll("\n", "\r\n") : value,
+                    )
+                  }
+                />
+              </Suspense>
+            )
+          )}
+        </FileColumns>
       </section>
 
       {historyOpen && (

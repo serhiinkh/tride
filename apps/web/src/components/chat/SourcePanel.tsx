@@ -1,13 +1,11 @@
 import { Download, X } from "lucide-react";
 import { useEffect, useRef } from "react";
-import ReactMarkdown, { type Components } from "react-markdown";
-import remarkGfm from "remark-gfm";
 
+import { DocumentText } from "@/components/DocumentText";
 import { SideDrawer } from "@/components/SideDrawer";
 import { Button } from "@/components/ui/button";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { type Citation, type CitationCheck } from "@/lib/api";
-import { highlightQuote, markQuote } from "@/lib/citations";
 
 type Props = {
   projectId: string;
@@ -87,56 +85,8 @@ function SourceContent({ projectId, citation, index, truncated = false, check, o
         <h3 className="mb-3 text-xs font-medium text-muted-foreground">
           {truncated ? "Cited text, shortened" : "Cited text"}
         </h3>
-        <Passage filename={citation.filename} content={citation.content} quote={quote} />
+        <DocumentText filename={citation.filename} content={citation.content} quote={quote} />
       </div>
     </div>
   );
 }
-
-/** Plain text files keep their own line breaks. Everything else is parsed as Markdown. */
-function Passage({ filename, content, quote }: { filename: string; content: string; quote?: string | null }) {
-  if (filename.toLowerCase().endsWith(".txt")) {
-    const start = quote ? content.indexOf(quote) : -1;
-    return (
-      <p className="whitespace-pre-wrap text-sm leading-7 [overflow-wrap:anywhere]">
-        {quote && start >= 0 ? (
-          <>
-            {content.slice(0, start)}
-            <mark className={MARK}>{quote}</mark>
-            {content.slice(start + quote.length)}
-          </>
-        ) : (
-          content
-        )}
-      </p>
-    );
-  }
-  return (
-    <div className="prose prose-sm max-w-none text-foreground [overflow-wrap:anywhere] prose-headings:mb-2 prose-headings:mt-5 prose-headings:text-base prose-headings:font-semibold prose-headings:text-foreground prose-p:my-3 prose-p:leading-7 prose-a:text-primary prose-blockquote:text-muted-foreground prose-strong:text-foreground prose-code:text-foreground prose-code:before:hidden prose-code:after:hidden prose-pre:overflow-x-auto prose-pre:bg-muted prose-pre:text-foreground prose-ul:my-3 prose-ol:my-3 prose-li:my-1 prose-th:text-foreground [&>:first-child]:mt-0 [&>:last-child]:mb-0">
-      <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[highlightQuote]} components={COMPONENTS}>
-        {markQuote(content, quote)}
-      </ReactMarkdown>
-    </div>
-  );
-}
-
-const MARK = "rounded-sm bg-amber-200/70 px-0.5 text-inherit dark:bg-amber-400/25";
-
-const COMPONENTS: Components = {
-  mark: ({ children }) => <mark className={MARK}>{children}</mark>,
-  table: ({ children }) => (
-    <div className="my-3 overflow-x-auto rounded-md border border-border [overflow-wrap:normal]">
-      <table className="!my-0 min-w-full text-xs [&_td]:px-3 [&_td]:py-2 [&_th]:bg-muted [&_th]:px-3 [&_th]:py-2 [&_th]:!text-xs">
-        {children}
-      </table>
-    </div>
-  ),
-  // Passages are document text: never load images from them, and keep the chat URL
-  // out of anything a link opens.
-  img: ({ alt }) => (alt ? <span>[image: {alt}]</span> : null),
-  a: ({ children, href }) => (
-    <a href={href} target="_blank" rel="noopener noreferrer nofollow" referrerPolicy="no-referrer">
-      {children}
-    </a>
-  ),
-};

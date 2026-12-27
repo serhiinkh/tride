@@ -14,12 +14,13 @@ from fastapi.responses import Response
 from urllib.parse import quote
 
 from api.auth.membership import MemberContext, Role, require_project_member
-from api.dependencies import get_file_service
+from api.dependencies import get_file_service, get_file_text_service
 from api.schemas import (
     AttachmentOut,
     ChunkOut,
     EditableTextOut,
     EditableTextUpdate,
+    ExtractedTextOut,
     FileAttributesUpdate,
     FileMetadataUpdate,
     FileOut,
@@ -34,6 +35,8 @@ from api.services import (
     FileNameInvalidError,
     FileNotFoundError,
     FileService,
+    FileTextService,
+    FileTextUnavailableError,
     FileTooLargeError,
     UnsupportedFileTypeError,
 )
@@ -225,6 +228,23 @@ def get_file_text(
     return EditableTextOut(content=content, sha256=sha256)
 
 
+@router.get("/{file_id}/extracted-text", response_model=ExtractedTextOut)
+def get_extracted_text(
+    file_id: UUID,
+    offset: int = Query(default=0, ge=0),
+    member: MemberContext = Depends(require_project_member()),
+    texts: FileTextService = Depends(get_file_text_service),
+) -> ExtractedTextOut:
+    """The text Tride reads from any file, in parts. Notes are not part of it."""
+    try:
+        part = texts.read(member.project_id, file_id, offset=offset, active_only=False)
+    except FileNotFoundError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "file not found")
+    except FileTextUnavailableError:
+        raise HTTPException(status.HTTP_409_CONFLICT, "this file has no text at this position")
+    return ExtractedTextOut(content=part.content, next_offset=part.next_offset)
+
+
 @router.put("/{file_id}/text", response_model=FileOut)
 def update_file_text(
     file_id: UUID,
@@ -412,6 +432,7 @@ def _file_dto_to_out(dto) -> FileOut:
         created_at=dto.created_at,
         archived_at=dto.archived_at,
         tags=dto.tags,
+        document_kind=dto.document_kind,
         attachments=[
             AttachmentOut(
                 id=a.id,

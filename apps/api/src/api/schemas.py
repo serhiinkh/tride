@@ -381,6 +381,7 @@ class FileOut(BaseModel):
     archived_at: datetime | None = None
     attachments: list[AttachmentOut]
     tags: list[str] = Field(default_factory=list)
+    document_kind: str | None = None
 
 
 class FileAttributesUpdate(BaseModel):
@@ -390,6 +391,11 @@ class FileAttributesUpdate(BaseModel):
 class FileMetadataUpdate(BaseModel):
     filename: str | None = Field(default=None, min_length=1, max_length=512)
     folder_id: UUID | None = None
+
+
+class ExtractedTextOut(BaseModel):
+    content: str
+    next_offset: int | None
 
 
 class EditableTextOut(BaseModel):

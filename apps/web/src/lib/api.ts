@@ -128,8 +128,10 @@ export type Attachment = {
 };
 
 export type ProjectFile = {
-  /** Automatic category and topic tags. Optional for older API versions. */
+  /** Automatic topics. Optional for older API versions. */
   tags?: string[];
+  /** Such as "meeting_notes". Null or "unknown" when Tride could not tell. */
+  document_kind?: string | null;
   id: string;
   project_id: string;
   folder_id: string | null;
@@ -145,6 +147,11 @@ export type ProjectFile = {
   created_at: string;
   archived_at: string | null;
   attachments: Attachment[];
+};
+
+export type ExtractedText = {
+  content: string;
+  next_offset: number | null;
 };
 
 export type EditableText = {
@@ -644,6 +651,14 @@ export const api = {
     },
     get: (projectId: string, fileId: string): Promise<ProjectFile> =>
       apiFetch(`/v1/projects/${projectId}/files/${fileId}`),
+    content: async (projectId: string, fileId: string): Promise<Blob> => {
+      const path = `/v1/projects/${projectId}/files/${fileId}/download`;
+      const res = await fetch(path, { credentials: "include" });
+      if (!res.ok) throw new ApiError(res.status, await res.json().catch(() => null));
+      return res.blob();
+    },
+    extractedText: (projectId: string, fileId: string, offset: number): Promise<ExtractedText> =>
+      apiFetch(`/v1/projects/${projectId}/files/${fileId}/extracted-text?offset=${offset}`),
     text: (projectId: string, fileId: string): Promise<EditableText> =>
       apiFetch(`/v1/projects/${projectId}/files/${fileId}/text`),
     updateText: (

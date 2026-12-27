@@ -30,3 +30,4 @@ class FileDTO(BaseModel):
     archived_at: datetime | None = None
     attachments: list[StoreFileDTO] = []
     tags: list[str] = Field(default_factory=list)
+    document_kind: str | None = None

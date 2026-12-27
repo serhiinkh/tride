@@ -43,4 +43,4 @@ def test_no_third_party_hosts_in_csp() -> None:
 
     assert "https://" not in csp
     assert "https://" not in re.search(r'set \$csp_script "([^"]+)"', nginx).group(1)
-    assert "frame-src 'none'" in csp
+    assert "frame-src blob:;" in csp

@@ -22,6 +22,7 @@ from api.services import (
     ConnectedSourceBrowserService,
     FileNoteService,
     FileService,
+    FileTextService,
     FolderService,
     ProjectBriefService,
     ProjectChangeService,
@@ -111,6 +112,10 @@ def get_project_brief_service(
 
 def get_chat_service(session: Session = Depends(get_session)) -> ChatService:
     return ChatService(session)
+
+
+def get_file_text_service(session: Session = Depends(get_session)) -> FileTextService:
+    return FileTextService(session)
 
 
 def get_file_note_service(session: Session = Depends(get_session)) -> FileNoteService:

@@ -1,4 +1,5 @@
-"""The whole text of any file, in parts, for agents that need more than an excerpt."""
+"""The whole text of any file, in parts, for agents that need more than an excerpt
+and for people when the browser cannot show the file."""
 
 from __future__ import annotations
 
@@ -37,8 +38,10 @@ class FileTextService:
         self._chunks = ChunkRepository(session)
         self._storage = get_file_storage()
 
-    def read(self, project_id: UUID, file_id: UUID, *, offset: int = 0) -> FileTextPart:
-        file = self._files.get(project_id, file_id, active_only=True)
+    def read(
+        self, project_id: UUID, file_id: UUID, *, offset: int = 0, active_only: bool = True
+    ) -> FileTextPart:
+        file = self._files.get(project_id, file_id, active_only=active_only)
         if file is None:
             raise FileNotFoundError(str(file_id))
         text = self._original(file)
