@@ -47,7 +47,7 @@ class FileTextService:
         text = self._original(file)
         extracted = text is None
         if text is None:
-            text = self._extracted(project_id, file_id)
+            text = self.extracted(project_id, file_id)
         if not 0 <= offset < max(len(text), 1):
             raise FileTextUnavailableError(f"offset must be from 0 to {max(len(text) - 1, 0)}")
         end = _part_end(text, offset)
@@ -68,7 +68,8 @@ class FileTextService:
         except (UnicodeDecodeError, builtins.FileNotFoundError):
             return None
 
-    def _extracted(self, project_id: UUID, file_id: UUID) -> str:
+    def extracted(self, project_id: UUID, file_id: UUID) -> str:
+        """The whole text that was read from the file, without the notes on it."""
         ready = [
             attachment
             for attachment in self._store_files.list_by_file(project_id, file_id)

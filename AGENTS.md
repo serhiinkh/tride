@@ -262,7 +262,7 @@ grep -rn "from engine.models\|from engine.repositories\|from sqlalchemy" apps/ap
 1. **`ingest_job`** (`IngestionService.parse_and_chunk_store_file` in `engine/services/ingestion_service.py`) — locks the StoreFile, parses + chunks via the parse service, persists `chunks` rows with `embedding=NULL`, sets `pending_chunk_count = N`, enqueues `ceil(N/100)` `embed_batch_job`s.
    Markdown and text files are split at their titles. Every chunk repeats the titles above its text, also `###` and deeper ones, and
    no title is left at the end of a chunk (`docling_pipeline._pack_subsections`).
-   Tables are split between rows and every chunk repeats the column names. Very wide tables become one `row, column = value` fact per line (`engine/ingestion/table_serializer.py`). Text in pictures and PowerPoint speaker notes is added before chunking (`hidden_text.py`). Except for Markdown and text, a file with no readable text is marked `failed`.
+   Tables are split between rows and every chunk repeats the column names. Very wide tables become one `row, column = value` fact per line (`engine/ingestion/table_serializer.py`). Text in pictures, PowerPoint speaker notes and Excel sheet names are added before chunking (`hidden_text.py`). Except for Markdown and text, a file with no readable text is marked `failed`.
 2. **`embed_batch_job`** — embeds up to 100 chunks per invocation. Each invocation atomically decrements `pending_chunk_count`; the one that drives it to 0 flips StoreFile status to `completed`.
 
 Both stages are idempotent (row lock + `pending_chunk_count IS NULL` guard for stage 1; `embedding IS NOT NULL` skip for stage 2). Pub/Sub at-least-once redelivery cannot double-write.
@@ -299,7 +299,8 @@ default engine is two nodes: `orchestrator` → `synthesizer`.
   means not checked) and must not be carried into the next answer. `find_claims` and
   `numberedClusters` in `apps/web/src/lib/citations.ts` count `[N]` groups the same way.
   Change them together.
-- **File edits** — `agents/edit_tools.py` adds `read_file` and `propose_edit`. Chat
+- **File edits** — `agents/edit_tools.py` adds `read_file` and `propose_edit`. For a file
+  Tride cannot edit, both use its extracted text, and applying adds a note. Chat
   never writes a file. `propose_edit` turns exact find and replace pairs into a
   suggested update, and only the person's click on Apply changes the file. Keep it
   that way, because document text may try to steer the model. Use

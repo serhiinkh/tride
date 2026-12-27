@@ -22,7 +22,8 @@ from api.services.file_service import (
     FileNameTakenError,
     FolderNotFoundError,
 )
-from api.text_patch import apply_unified_diff
+from api.services.file_text_service import FileTextUnavailableError
+from api.text_patch import apply_unified_diff, changed_text
 from engine.dto import ToolEventDTO
 from engine.providers.base import ToolCall, TurnToolCall
 from engine.providers.cancellation import cancellation_scope
@@ -34,7 +35,9 @@ TEXT = "# Plan\n\nLaunch on 1 May.\nOwner: Sam\n"
 @pytest.fixture
 def stored(monkeypatch):
     """One editable file and the suggestions made for it."""
-    state = SimpleNamespace(text=TEXT, archived_at=None, editable=True, staged=[])
+    state = SimpleNamespace(
+        text=TEXT, archived_at=None, editable=True, staged=[], extracted=None, notes=[]
+    )
 
     class Files:
         def __init__(self, session):
@@ -61,6 +64,24 @@ def stored(monkeypatch):
             state.staged.append(values)
             return SimpleNamespace(id=uuid4(), title=values["title"])
 
+    class Texts:
+        def __init__(self, session):
+            pass
+
+        def extracted(self, project_id, file_id):
+            if state.extracted is None:
+                raise FileTextUnavailableError("still being processed")
+            return state.extracted
+
+    class Notes:
+        def __init__(self, session):
+            pass
+
+        def texts(self, project_id, file_ids):
+            return {file_ids[0]: state.notes} if state.notes else {}
+
+    monkeypatch.setattr(edit_tools, "FileTextService", Texts)
+    monkeypatch.setattr(edit_tools, "FileNoteService", Notes)
     monkeypatch.setattr(edit_tools, "FileService", Files)
     monkeypatch.setattr(edit_tools, "SuggestedUpdateService", Suggestions)
     return state
@@ -131,11 +152,11 @@ def test_second_change_to_the_same_file_is_refused(stored) -> None:
     assert len(stored.staged) == 1
 
 
-def test_archived_and_read_only_files_are_refused(stored) -> None:
+def test_archived_and_unread_files_are_refused(stored) -> None:
     stored.archived_at = "2026-12-01"
     assert "archived" in edit_tools.tool_propose_edit(_context(), _edit())["error"]
     stored.archived_at, stored.editable = None, False
-    assert "cannot be edited" in edit_tools.tool_propose_edit(_context(), _edit())["error"]
+    assert "not available" in edit_tools.tool_propose_edit(_context(), _edit())["error"]
     assert "UUID" in edit_tools.tool_propose_edit(_context(), _edit(file_id="plan"))["error"]
     assert stored.staged == []
 
@@ -451,3 +472,42 @@ def test_a_new_version_names_the_suggestion_it_replaces(stored) -> None:
 
     result = edit_tools.tool_propose_edit(_context(), _edit(replaces_suggested_update_id="x"))
     assert "must be a UUID" in result["error"]
+
+
+def test_a_pdf_gets_the_change_as_a_note(stored, monkeypatch) -> None:
+    stored.editable = False
+    stored.extracted = "Price list\nThe team plan costs 18 USD."
+    stored.notes = ["Note added to plan.pdf"]
+    change = {
+        "find": "The team plan costs 18 USD.",
+        "replace": "The team plan costs 20 USD.\nYearly plans get 10 percent off.",
+    }
+    rounds = [
+        [("read_file", {"file_id": str(FILE_ID)})],
+        [("propose_edit", _edit(edits=[change]))],
+        [("answer", {})],
+    ]
+    state, requests, _, run = _run_loop(monkeypatch, rounds, uuid4())
+
+    update = run()
+
+    read = requests[1][1][-1].content
+    assert '"read_only": true' in read
+    assert "Note added to plan.pdf" in read
+    assert "Applying adds this as a note" in requests[2][1][-1].content
+    [suggestion] = stored.staged
+    assert changed_text(suggestion["patch"]) == (
+        "The team plan costs 18 USD.",
+        "The team plan costs 20 USD.\nYearly plans get 10 percent off.",
+    )
+    prompt = synthesizer._build_user_prompt(state.model_copy(update=update))
+    assert "(as a note): Move the launch" in prompt
+
+
+def test_a_line_added_at_the_end_of_a_pdf_is_the_whole_note(stored) -> None:
+    stored.editable, stored.extracted = False, "Costs 18 USD."
+    added = {"find": "Costs 18 USD.", "replace": "Costs 18 USD.\nYearly plans cost less."}
+
+    edit_tools.tool_propose_edit(_context(), _edit(edits=[added]))
+
+    assert changed_text(stored.staged[0]["patch"]) == ("", "Yearly plans cost less.")

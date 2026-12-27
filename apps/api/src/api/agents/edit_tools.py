@@ -2,7 +2,8 @@
 and look up the suggested updates that already exist.
 
 Nothing here writes a file. `propose_edit` stores a suggested update, and only the
-person's click on Apply changes the file, through the normal suggestion path.
+person's click on Apply changes the file, through the normal suggestion path. A file
+that Tride cannot edit, such as a PDF, gets the change as a note instead.
 `propose_file` stores nothing itself. Its draft is saved with the private answer, and
 only the person's click on Create makes the file. Keep it that way: chat reads
 documents, and text inside one may try to steer the model.
@@ -17,6 +18,8 @@ from typing import Any
 from uuid import UUID
 
 from api.agents.chat_tools import ToolContext
+from api.dto import FileDTO
+from api.services.file_note_service import FileNoteService
 from api.services.file_service import (
     EditableTextDecodeError,
     EditableTextUnsupportedError,
@@ -26,6 +29,7 @@ from api.services.file_service import (
     FileService,
     FolderNotFoundError,
 )
+from api.services.file_text_service import FileTextService, FileTextUnavailableError
 from api.services.suggested_update_service import (
     SUGGESTED_UPDATE_STATUSES,
     SuggestedUpdateInvalidError,
@@ -78,7 +82,8 @@ EDIT_TOOL_SPECS: list[ToolSpec] = [
     ToolSpec(
         name=READ_FILE_TOOL,
         description=(
-            "The exact current text of one .md or .txt file. Use it only to prepare "
+            "The exact current text of one file. For a PDF, Office, image or synced file it "
+            "is the text read from it, with any notes on the file. Use it only to prepare "
             "propose_edit. To answer questions use search or get_file_chunks, because "
             "this text cannot be cited."
         ),
@@ -97,8 +102,9 @@ EDIT_TOOL_SPECS: list[ToolSpec] = [
     ToolSpec(
         name=PROPOSE_EDIT_TOOL,
         description=(
-            "Prepare a change to one existing .md or .txt file. It is shown to the user, "
-            "who applies or dismisses it. The file does not change before that. Call "
+            "Prepare a change to one existing file. It is shown to the user, who applies or "
+            "dismisses it. Nothing changes before that. Files that read_file marks "
+            "read_only cannot be edited. Applying adds the change to them as a note. Call "
             "read_file first and copy `find` from it exactly. Put every change to the "
             "file in one call."
         ),
@@ -187,7 +193,7 @@ class EditError(ValueError):
 
 def tool_read_file(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     try:
-        file, content = _editable_file(ctx, args.get("file_id"))
+        file, content, read_only = _file_text(ctx, args.get("file_id"))
     except EditError as e:
         return {"error": str(e)}
     lines = content.replace("\r\n", "\n").split("\n")
@@ -213,6 +219,11 @@ def tool_read_file(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     }
     if end < len(lines):
         result["next_start_line"] = end + 1
+    if read_only:
+        result["read_only"] = True
+        result["notes"] = (
+            FileNoteService(ctx.session).texts(ctx.project_id, [file.id]).get(file.id, [])
+        )
     return result
 
 
@@ -220,7 +231,7 @@ def tool_propose_edit(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     if ctx.user_id is None:
         return {"error": "editing is not available here"}
     try:
-        file, content = _editable_file(ctx, args.get("file_id"))
+        file, content, read_only = _file_text(ctx, args.get("file_id"))
         if file.id in ctx.proposed_file_ids:
             raise EditError("a change to this file is already prepared in this answer")
         title = _one_line(args.get("title"))
@@ -228,6 +239,10 @@ def tool_propose_edit(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
             raise EditError("title is required")
         replaces_id = _optional_id(args, "replaces_suggested_update_id")
         updated = apply_edits(content, args.get("edits"))
+        if read_only:
+            # Extracted text has no last line end. Without one, a line added at the end
+            # would also put the unchanged line before it into the note.
+            content, updated = f"{content}\n", f"{updated}\n"
         patch = make_unified_diff(content, updated, file.filename)
         # A savepoint, so a rejected row does not break the answer's transaction.
         with ctx.session.begin_nested():
@@ -255,6 +270,7 @@ def tool_propose_edit(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
         "patch": patch,
         "lines_added": added,
         "lines_removed": removed,
+        "as_note": read_only,
     }
 
 
@@ -407,7 +423,8 @@ def _clip(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
-def _editable_file(ctx: ToolContext, raw_id: Any):
+def _file_text(ctx: ToolContext, raw_id: Any) -> tuple[FileDTO, str, bool]:
+    """The file, its text, and whether Tride can only add notes to it."""
     try:
         file_id = UUID(str(raw_id))
     except ValueError as e:
@@ -417,17 +434,17 @@ def _editable_file(ctx: ToolContext, raw_id: Any):
         file = files.get(ctx.project_id, file_id)
         if file.archived_at is not None:
             raise EditError("this file is archived")
-        content, _ = files.read_editable_text(ctx.project_id, file_id)
+        try:
+            content, _ = files.read_editable_text(ctx.project_id, file_id)
+            return file, content, False
+        except EditableTextUnsupportedError:
+            return file, FileTextService(ctx.session).extracted(ctx.project_id, file_id), True
     except FileNotFoundError as e:
         raise EditError("file not found") from e
-    except EditableTextUnsupportedError as e:
-        raise EditError(
-            "this file cannot be edited. Only .md and .txt files uploaded or created in "
-            "Tride can, not PDFs or synced files."
-        ) from e
     except EditableTextDecodeError as e:
         raise EditError("this file is not valid UTF-8 text") from e
-    return file, content
+    except FileTextUnavailableError as e:
+        raise EditError("the text of this file is not available, so it cannot be changed") from e
 
 
 EDIT_TOOL_HANDLERS = {

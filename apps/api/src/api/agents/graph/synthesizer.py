@@ -329,12 +329,15 @@ def _build_user_prompt(state: AgentState) -> str:
         blocks.append(
             "Prepared changes, shown to the user below your answer with Apply and Dismiss. "
             "No file has changed yet. Say in one or two sentences what each one changes and "
-            "that it waits for their decision. Do not repeat the diff. No citation needed."
+            "that it waits for their decision. Do not repeat the diff. No citation needed. "
+            "Tride cannot edit a file marked 'as a note'. Say that applying adds a note to it "
+            "and the file itself stays the same."
         )
         for proposal in state.proposals:
             blocks.append(
                 document_block(
-                    f"{proposal.filename}: {proposal.title}\n{_truncate(proposal.patch)}",
+                    f"{proposal.filename}{' (as a note)' if proposal.as_note else ''}: "
+                    f"{proposal.title}\n{_truncate(proposal.patch)}",
                     block_id,
                 )
             )
