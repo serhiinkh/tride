@@ -73,10 +73,12 @@ them. Tride keeps the original text and lets the agent follow those links by sea
 again. An agent with good search tools can match or beat graph-based methods
 [[1]](#papers), and there is no second copy of your knowledge to keep up to date.
 
-A small test compared the same agent with and without a graph, using five questions about
-one made-up team chat. It answered all five correctly both times, and building the graph
-took extra model calls for every part of the chat. The test was too small to show how a
-graph would do on larger collections.
+In a small test, an agent answered five questions about one made-up team chat with 493
+messages, first with search tools only, then with a graph as an extra tool. It answered
+all five correctly both times, and chose the graph for only two of them. Adding new
+messages cost more than 10 times as much with the graph, by estimate, because a model has
+to read every message and write down the facts in it. The test doesn't show how an agent
+would do with a graph alone, or on larger collections.
 
 Team chats may become a source in Tride, and graphs are worth another look then. Chats
 spread knowledge over many short messages, so the links between people, projects, and
@@ -93,6 +95,13 @@ decisions may matter more there.
 4. [An Analysis of Fusion Functions for Hybrid Retrieval](https://arxiv.org/abs/2210.11934).
    Sebastian Bruch, Siyu Gai and Amir Ingber, 2022.
 
+## Get Started
+
+Tride runs on your own computer with Docker, Python, Node, and a Gemini API key or
+another [model provider](apps/docs/content/docs/operations/model-providers.mdx).
+[Getting Started](apps/docs/content/docs/getting-started.mdx) explains how to install it,
+create a project, and ask the first question.
+
 ## Documentation
 
 The full user and operator documentation lives in the Fumadocs docs app.
@@ -105,8 +114,7 @@ Open [http://localhost:15174](http://localhost:15174) locally.
 
 Key docs:
 
-- [Getting Started](apps/docs/content/docs/getting-started.mdx)
-- [Local Development](apps/docs/content/docs/operations/local.mdx)
+- [Local Development and Commands](apps/docs/content/docs/operations/local.mdx)
 - [Environment Configuration](apps/docs/content/docs/operations/environment.mdx)
 - [Google Drive](apps/docs/content/docs/workspace/google-drive.mdx)
 - [Suggested Updates](apps/docs/content/docs/workspace/suggested-updates.mdx)
@@ -118,78 +126,9 @@ Key docs:
 - [Built-in Model Usage](apps/docs/content/docs/operations/model-usage.mdx)
 - [Cloud Deployment](apps/docs/content/docs/operations/cloud.mdx)
 - [Runtime Architecture](apps/docs/content/docs/operations/runtime.mdx)
+- [Repository Layout](apps/docs/content/docs/operations/repository.mdx)
 
 Engineering rules for agents live in [AGENTS.md](AGENTS.md).
-
-## Local Quickstart
-
-Requires Docker, Python 3.12+, [`uv` 0.14.0+](https://docs.astral.sh/uv/),
-Node 22.19+ (22 LTS is used in CI), and pnpm 12.30.1 via Corepack.
-
-```bash
-cp .env.example .env
-make install
-```
-
-For the default Gemini model path, add `GEMINI_API_KEY` to `.env`. For other
-providers, see [Model Providers](apps/docs/content/docs/operations/model-providers.mdx).
-
-Run the app in separate terminals:
-
-```bash
-make dev
-make worker
-make web
-```
-
-Open [http://localhost:15173](http://localhost:15173), create a project, add
-documents, wait for ingestion to complete, and ask a question in chat.
-
-On a fresh database, the first user you register in the browser becomes the
-admin. `make seed-admin` is available as a local automation shortcut for smoke
-tests and repeatable dev environments.
-
-## Common Commands
-
-```bash
-make up              # Postgres + Redis + parse service
-make dev             # FastAPI API on :18000
-make worker          # Local Redis worker
-make web             # Vite web app on :15173
-make docs            # Fumadocs docs on :15174
-make unit            # Unit tests
-make smoke           # End-to-end smoke tests against a running stack
-make eval            # Agent eval suite against a representative corpus
-make typecheck       # Typecheck JS workspaces
-make lint            # Python lint and format check
-make install-gcp     # Install dependencies and configure GCP deployment inputs
-make deploy          # Build and deploy api + web + parse images
-make deploy-inference  # Build and deploy private inference image
-make deploy-embed    # Build and deploy private embedding image
-make apply-infra     # Apply Terraform infrastructure changes
-```
-
-See [docs/PORTS.md](docs/PORTS.md) for the local port map.
-
-## Repo Map
-
-```text
-apps/api/       FastAPI HTTP app and MCP server
-apps/web/       Vite React product UI
-apps/docs/      Fumadocs documentation site
-apps/worker/    Local Redis queue worker
-apps/parse/     Docling parse service wrapper
-apps/cli/       Operator CLI stub
-
-python-packages/engine/  Shared models, repositories, ingestion, providers,
-                         storage, queues, auth, and migrations
-
-infra/terraform/         GCP infrastructure
-packages/                Shared JS workspace packages
-```
-
-For implementation conventions, architecture boundaries, and agent workflow
-rules, read [AGENTS.md](AGENTS.md) before editing.
 
 ## Contributing and Security
 
