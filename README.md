@@ -8,9 +8,8 @@ Answers cite their sources. Agents can suggest changes to existing documents,
 and the history shows who changed what and when. Your team and its agents work
 from the same knowledge instead of rediscovering it in separate tools.
 
-Tride can run locally or in your own cloud environment, including a fully
-private GCP deployment with Cloud Run, Cloud SQL, private storage, and optional
-self-hosted open-source inference.
+Tride can run locally or in your own Google Cloud project, with private storage and
+optional self-hosted models.
 
 ## What It Does
 
@@ -20,10 +19,11 @@ self-hosted open-source inference.
   text it used.
 - **Works with your agents.** Codex, Claude, and other MCP clients can search and read
   the same project, with only the access you give them.
-- **Changes stay visible.** Agents and chat can suggest edits as diffs for your team to
-  apply or dismiss, and the history shows who changed what.
-- **Finds outdated notes.** A knowledge review points out documents that no longer
-  match the project and suggests updates.
+- **Changes stay visible.** Agents and chat can suggest edits for your team to apply or
+  dismiss, and the history shows who changed what. For files Tride can't edit, such as
+  PDFs, the correction is added as a note.
+- **Helps fix outdated documents.** When an agent sees that documents disagree, or you
+  correct something, it can suggest an update for you to approve.
 - **Runs where you want.** Use your laptop or your own Google Cloud project, with
   Gemini, an OpenAI-compatible provider, or self-hosted models.
 
