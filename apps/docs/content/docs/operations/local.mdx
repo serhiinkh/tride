@@ -12,10 +12,11 @@ Use the root Makefile for local workflows.
 Install Docker, Python 3.12+, `uv` 0.14.0+, Node 22.19+ (CI uses Node 22),
 and the pinned pnpm 12.30.1 through Corepack.
 
-Create a local environment file:
+Create a local environment file and install the dependencies:
 
 ```bash
 cp .env.example .env
+make install
 ```
 
 For the default Gemini path, set `GEMINI_API_KEY`. For an
@@ -23,7 +24,7 @@ OpenAI-compatible provider, configure the `OPENAI_*` values instead.
 
 ## Start the Stack
 
-Run the core services:
+Run each of these in its own terminal:
 
 ```bash
 make dev
@@ -94,3 +95,25 @@ For chat-agent quality checks, seed a representative project corpus and run:
 ```bash
 make eval
 ```
+
+## Common Commands
+
+| Command | What it does |
+| --- | --- |
+| `make up` | Start Postgres, Redis, and the parse service |
+| `make dev` | Run the API on port `18000` |
+| `make worker` | Run the Redis worker |
+| `make web` | Run the web app on port `15173` |
+| `make docs` | Run the docs site on port `15174` |
+| `make unit` | Run the unit tests |
+| `make smoke` | Run end-to-end tests against a running stack |
+| `make eval` | Run the chat quality checks, which use model credits |
+| `make typecheck` | Check types in the JavaScript workspaces |
+| `make lint` | Check Python linting and formatting |
+| `make install-gcp` | Install dependencies and set up the Google Cloud deployment |
+| `make deploy` | Build and deploy the API, web, and parse images |
+| `make deploy-inference` | Build and deploy the private inference image |
+| `make deploy-embed` | Build and deploy the private embedding image |
+| `make apply-infra` | Apply Terraform infrastructure changes |
+
+The repository file `docs/PORTS.md` lists all local ports.

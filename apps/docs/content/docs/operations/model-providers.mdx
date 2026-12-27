@@ -33,6 +33,34 @@ OPENAI_EMBED_MODEL=nomic-embed-text
 Restart the API and worker after changing providers. You can mix providers by
 setting `LLM_PROVIDER` and `EMBEDDING_PROVIDER` independently.
 
+## Example: Fully Private Setup
+
+With your own model server, Tride needs no outside service. For example, a team could
+run everything on a private server that has no outgoing internet access and can only be
+reached through a VPN:
+
+```mermaid
+flowchart LR
+  user["Laptop<br/>browser or coding agent"]
+  subgraph server["Private server"]
+    tride["Tride<br/>web app and MCP"]
+    model["Open-source models<br/>for example with vLLM"]
+    data["PostgreSQL, Redis,<br/>files and parsing"]
+  end
+  user -->|VPN| tride
+  user -->|VPN| model
+  tride --> model
+  tride --> data
+```
+
+An agent that supports open-source models, such as Qwen Code, could use the same model
+server and read project documents through [MCP](/agents/mcp). Google Drive sync and
+Google or Microsoft sign-in need internet access, so this setup would use file uploads
+and passwords. Agents can have their own web access or usage reporting, so check their
+settings too.
+
+This is one possible setup, not a tested installation guide.
+
 ## Cloud Custom Provider
 
 Cloud deployments should not be patched manually in the Cloud Run console. Set
