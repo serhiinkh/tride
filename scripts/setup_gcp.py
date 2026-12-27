@@ -117,7 +117,7 @@ def main() -> int:
     console.print(
         Panel(
             "Answer a few questions, check the plan, and Tride is set up for you.\n"
-            "Nothing that costs money is created before you say yes.\n"
+            "You see the plan and the Google Cloud cost before you decide.\n"
             "\n"
             "[bold]Arrow keys[/]  move in a list      [bold]Space[/]   turns an option on or off\n"
             "[bold]Enter[/]       confirms            [bold]Ctrl+C[/]  stops and keeps your answers",
@@ -184,7 +184,7 @@ def main() -> int:
     explain(
         "Next, Terraform makes a plan. This turns on Google services and creates a small storage "
         "bucket for its records, which costs almost nothing. Then you see the full list and the "
-        "price, and decide if it is created."
+        "Google Cloud cost, and decide if it is created."
     )
     if not yes_no("Show the plan?", default=True):
         print("Stopped. Run `make gcp` to continue.")
@@ -891,9 +891,10 @@ def plan_and_apply(project_id: str, region: str, answers: dict, *, is_running: b
     if blocked_by_data(plan):
         return False
     price = estimate(answers)
-    console.print(f"\nEstimated price without use: [bold]{price}[/]")
+    console.print(f"\nGoogle Cloud infrastructure: [bold]{price}[/]")
     note(
-        "Model use and larger storage are extra. Prices are US list prices, your region can differ."
+        "An estimate from US list prices. Google bills it to your project, together with model use. "
+        "You can stop the database with `make pause` or remove everything at any time."
     )
     if plan["delete"]:
         warn(f"\n{len(plan['delete'])} existing resources would be deleted or replaced:")
@@ -904,7 +905,7 @@ def plan_and_apply(project_id: str, region: str, answers: dict, *, is_running: b
     elif not yes_no(
         "Apply these changes to the running setup?"
         if is_running
-        else "Create this now? It starts to cost money",
+        else "Create this in your Google Cloud project?",
         default=False,
     ):
         return False
@@ -1069,7 +1070,7 @@ def print_summary(answers: dict) -> None:
         ("Admin", answers.get("bootstrap_admin_email") or "first person"),
         ("Google Drive", "yes" if answers.get("google_drive_client_id") else "no"),
         ("Model", model),
-        ("Price without use", estimate(answers)),
+        ("Google Cloud cost", estimate(answers)),
     ]
     table = Table.grid(padding=(0, 3))
     for name, value in rows:
