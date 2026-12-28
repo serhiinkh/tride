@@ -78,17 +78,22 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-      - name: Build, try and publish
+      - name: Look for a finished image
+        id: finished
+        # The same source code keeps its image, so installed versions never change.
         run: |
-          image="$REGISTRY/$APP:$TAG"
-          # The same source code keeps its image, so installed versions never change.
-          if docker buildx imagetools inspect "$image" > /dev/null 2>&1; then
-            echo "$image already exists."
-            exit 0
+          echo "IMAGE=$REGISTRY/$APP:$TAG" >> "$GITHUB_ENV"
+          if docker buildx imagetools inspect "$REGISTRY/$APP:$TAG" > /dev/null 2>&1; then
+            echo "$APP:$TAG already exists."
+            echo "found=true" >> "$GITHUB_OUTPUT"
           fi
-          # The labels replace those of the base image, which name another project.
-          docker build --platform linux/amd64 --provenance=false \
-            --file "apps/$APP/Dockerfile" --tag "$image" \
+      - name: Build the image
+        if: steps.finished.outputs.found != 'true'
+        timeout-minutes: 20
+        # The labels replace those of the base image, which name another project.
+        run: |
+          docker build --progress=plain --platform linux/amd64 --provenance=false \
+            --file "apps/$APP/Dockerfile" --tag "$IMAGE" \
             --label "org.opencontainers.image.title=tride-$APP" \
             --label "org.opencontainers.image.description=The $APP image of Tride" \
             --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
@@ -97,13 +102,20 @@ jobs:
             --label "org.opencontainers.image.version=$TAG" \
             --label "org.opencontainers.image.licenses=MIT" \
             .
+      - name: Try the image
+        if: steps.finished.outputs.found != 'true'
+        timeout-minutes: 3
+        run: |
           case "$APP" in
             api) try=(.venv/bin/python -c "import api.main") ;;
             parse) try=(python -c "import parse.main") ;;
             web) try=(nginx -t) ;;
           esac
-          docker run --rm "$image" "${try[@]}"
-          docker push "$image"
+          docker run --rm "$IMAGE" "${try[@]}"
+      - name: Upload the image
+        if: steps.finished.outputs.found != 'true'
+        timeout-minutes: 15
+        run: docker push "$IMAGE"
 
   publish:
     name: Publish the version
