@@ -160,8 +160,10 @@ While it works, it shows the current step, the progress and the time. The full o
 Run `make gcp` again. It checks the project and offers what fits:
 
 - **Continue installation**, if it did not finish.
-- **Update to version 1a2b3c4**, if this folder has another version. If the folder is older, it says
-  **Go back to version 1a2b3c4**.
+- **Update to version 0.1.0**, if there is a newer release or this folder has another version. If the
+  folder is older, it says **Go back**.
+- **Choose a version**. Lists the published versions and the code in this folder. A release candidate
+  such as `0.2.0-rc.1` is for testing before the release.
 - **Run diagnostics**. This compares the settings with Google Cloud and tests the services, the
   database, the certificate, both addresses and the model with one tiny request. It changes nothing
   without asking.
@@ -174,7 +176,7 @@ Run `make gcp` again. It checks the project and offers what fits:
 
 It also shows the installed version and the version of your folder, and which one is newer.
 
-When a newer release exists, the menu offers it first. To install a certain version, name it:
+When a newer release exists, the menu offers it first. You can also name a version right away:
 
 ```bash
 make gcp VERSION=0.1.0
@@ -188,7 +190,8 @@ changes. Check the branch it shows.
 
 An update prepares only the images that changed, makes a backup, updates the database and then
 switches the services. If the code of an image is part of a published version, the setup copies
-the image from GitHub into your private registry. Otherwise it builds it. A running Tride does not
+the image from GitHub into your private registry. Otherwise it builds it. Before you confirm, you see
+where each image comes from. A running Tride does not
 need GitHub.
 
 It protects a setup that already runs:

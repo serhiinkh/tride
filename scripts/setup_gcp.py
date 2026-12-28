@@ -175,8 +175,9 @@ def main(version: str = "") -> int:
     if is_complete(saved):
         choice, installed, parts = ask_what_now(saved)
         if choice.startswith("v"):
+            # This starts again from that version, unless the folder already has it.
             use_version(choice.removeprefix("v"))
-            return 0
+            choice = "continue"
         if choice in ("stop", "start"):
             return switch_database(str(saved["project_id"]), start=choice == "start")
         if choice == "check":
@@ -273,13 +274,14 @@ def ask_what_now(saved: dict) -> tuple[str, bool, list[str]]:
         state, outdated, since = installation(project_id)
         installed = installed_version(project_id) if state == "installed" else None
         folder = folder_version()
-        release = newest_release(installed) if state == "installed" and folder else ""
+        versions = published_versions() if state == "installed" and folder else {}
+        release = newest_release(versions, installed)
         policy = database_policy(project_id) if state == "installed" else ""
     place = f"[bold]{project_id}[/] ({saved['region']})"
     options = {"change": "Change settings", "other": "Set up another project"}
     if state == "installed":
         console.print(f"\nTride is installed in {place}.\n")
-        version = f"version {short_name(folder)}" if folder else "the code in this folder"
+        version = folder_name(folder)
         difference, is_older = compare_versions(installed, folder)
         show_versions(installed, folder, since, difference, outdated)
         options = {"check": "Run diagnostics", **options}
@@ -293,6 +295,9 @@ def ask_what_now(saved: dict) -> tuple[str, bool, list[str]]:
         if release:
             # The value is the tag, which is not in the folder yet.
             options = {release: f"Update to version {release.removeprefix('v')}", **options}
+        if versions:
+            rest = {name: options.pop(name) for name in ("change", "other")}
+            options = {**options, "versions": "Choose a version", **rest}
         if policy == "NEVER":
             warn("The database is paused, so Tride cannot be used. An update also resumes it.")
             options = {"start": "Resume database", **options}
@@ -309,6 +314,10 @@ def ask_what_now(saved: dict) -> tuple[str, bool, list[str]]:
     while True:
         choice = list(options)[choose("What now?", list(options.values()), 0)]
         parts = list(PARTS)
+        if choice == "versions":
+            choice = ask_version(versions, installed, folder)
+            if not choice:
+                continue
         if choice == "change":
             is_running = state == "installed" or find_running(project_id) is not None
             parts = ask_parts(is_running=is_running)
@@ -345,22 +354,67 @@ def version_order(tag: str) -> tuple[float, ...]:
     return tuple(float("inf") if part is None else int(part) for part in found.groups())
 
 
-def newest_release(installed: dict | None) -> str:
-    """The tag of the newest release, or empty if this folder or the setup already has it."""
+def folder_name(folder: dict | None) -> str:
+    if folder and folder.get("name"):
+        return f"version {folder['name']}"
+    commit = f" ({folder['commit'][:7]})" if folder else ""
+    return f"the code in this folder{commit}"
+
+
+def published_versions() -> dict[str, str]:
+    """The tag and commit of each published version, the newest first. Empty without internet."""
     # A slow connection must not block the menu.
     git = ["git", "-c", "http.lowSpeedLimit=1000", "-c", "http.lowSpeedTime=10"]
     listed = capture([*git, "ls-remote", "--tags", "--refs", REPOSITORY], cwd=ROOT) or ""
     tags = dict(reversed(line.split("\trefs/tags/", 1)) for line in listed.splitlines())
-    # Candidates are only for people who name them.
-    releases = [tag for tag in tags if VERSION_TAG.fullmatch(tag) and "-" not in tag]
-    if not releases:
+    names = sorted(filter(VERSION_TAG.fullmatch, tags), key=version_order, reverse=True)
+    return {tag: tags[tag] for tag in names}
+
+
+def newest_release(versions: dict[str, str], installed: dict | None) -> str:
+    """The tag of the newest release, or empty if this folder or the setup already has it."""
+    # A candidate is not offered by itself. People find it under "Choose a version".
+    newest = next((tag for tag in versions if "-" not in tag), "")
+    if not newest:
         return ""
-    newest = max(releases, key=version_order)
     for commit in ("HEAD", installed["commit"] if installed else ""):
-        contained = ["git", "merge-base", "--is-ancestor", tags[newest], commit]
+        contained = ["git", "merge-base", "--is-ancestor", versions[newest], commit]
         if commit and capture(contained, cwd=ROOT) is not None:
             return ""
     return newest
+
+
+SHOWN_VERSIONS = 8
+
+
+def ask_version(versions: dict[str, str], installed: dict | None, folder: dict | None) -> str:
+    """The tag of a published version, `continue` for this folder, or empty to go back."""
+    choices = {}
+    in_folder = f"v{folder['name']}" if folder and folder.get("name") else ""
+    if not in_folder:
+        choices["continue"] = f"T{folder_name(folder)[1:]}"
+    for tag in list(versions)[:SHOWN_VERSIONS]:
+        about = ["release candidate, for testing"] if "-" in tag else []
+        if installed and installed.get("name") == tag.removeprefix("v"):
+            about.append("installed")
+        if tag == in_folder:
+            about.append("in this folder")
+        choices[tag] = f"{tag.removeprefix('v')}{'  ' if about else ''}{', '.join(about)}"
+    if len(versions) > SHOWN_VERSIONS:
+        note("For an older version, run for example `make gcp VERSION=0.1.0`.")
+    print()
+    question = questionary.select(
+        "Which version? Esc goes back.",
+        choices=[questionary.Choice(text, value=name) for name, text in choices.items()],
+        use_shortcuts=True,
+        instruction=GAP,
+    )
+
+    @question.application.key_bindings.add("escape", eager=True)
+    def _(event) -> None:
+        event.app.exit(result="")
+
+    return question.unsafe_ask()
 
 
 def use_version(version: str) -> None:
@@ -1493,6 +1547,32 @@ def is_published(app: str, tag: str) -> bool:
     return bool(token) and found is not None
 
 
+def image_sources(tags: dict, wanted: dict, project_id: str) -> dict[str, str]:
+    """Where each image comes from: `there`, `published` or `build`."""
+
+    def source(app: str) -> str:
+        if image_exists(wanted[app], project_id):
+            return "there"
+        return "published" if is_published(app, tags[app]) else "build"
+
+    with console.status("Looking for finished images"), ThreadPoolExecutor() as pool:
+        return dict(zip(wanted, pool.map(source, wanted), strict=True))
+
+
+def show_image_sources(sources: dict[str, str], version: dict | None) -> None:
+    name = (version or {}).get("name")
+    table = Table.grid(padding=(0, 3))
+    for app, source in sources.items():
+        text = {
+            "there": "already in your project",
+            "published": f"copied from published version {name}" if name else "copied from GitHub",
+            "build": f"built from this folder, {BUILD_MINUTES[app]} minutes",
+        }[source]
+        table.add_row(f"[dim]{app}[/]", text)
+    console.print("\nImages:")
+    console.print(table)
+
+
 def copy_command(app: str, tag: str, project_id: str, region: str) -> list[str]:
     """Copies a published image inside of Google Cloud, not through this computer."""
     source = f"ghcr.io/{PUBLISHED_IMAGES}/{app}:{tag}"
@@ -1561,7 +1641,8 @@ def plan_and_apply(
     show_plan(plan)
     if outdated:
         console.print(f"\nNew version for: [bold]{', '.join(outdated)}[/]\n")
-        note(f"It installs the code of this folder: {code_version()}.")
+        origin = f"version {version['name']}" if version and version.get("name") else code_version()
+        note(f"From this folder: {origin}.")
     if blocked_by_data(plan):
         return False
     changes = plan["create"] or plan["update"] or plan["delete"] or outdated
@@ -1579,6 +1660,8 @@ def plan_and_apply(
             "An estimate from US list prices. Google bills it to your project, together with model use. "
             "You can pause the database with `make gcp` or remove everything at any time."
         )
+    sources = image_sources(tags, wanted, project_id)
+    show_image_sources(sources, version)
     print()
     if plan["delete"]:
         warn(f"{len(plan['delete'])} existing resources would be deleted or replaced:")
@@ -1604,11 +1687,10 @@ def plan_and_apply(
             ["-target=module.artifact_registry", *images],
         )
     ]
-    for app, image in wanted.items():
-        if image_exists(image, project_id):
-            note(f"The {app} image is up to date, so it is not built again.")
+    for app in wanted:
+        if sources[app] == "there":
             continue
-        if is_published(app, tags[app]):
+        if sources[app] == "published":
             command = copy_command(app, tags[app], project_id, region)
             steps.append(Step(f"Copy the published {app} image (a few minutes)", command, cwd=ROOT))
             continue
