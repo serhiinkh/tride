@@ -658,3 +658,18 @@ def test_the_summary_is_grouped_and_has_no_price(
     assert shown in output
     assert "user:" not in output
     assert "USD" not in output
+
+
+def test_the_plan_has_no_empty_table(cloud: Cloud, capsys) -> None:
+    cloud.run([*FIRST_RUN, "n"])
+    output = capsys.readouterr().out
+    assert "New: 1, changed: 0, deleted: 0" in output
+    assert "PostgreSQL database" in output
+
+    show, none = cloud.script.show_plan, cloud.script.Counter()
+    show({"create": none, "update": [], "delete": []})
+    assert capsys.readouterr().out.strip() == "No infrastructure changes."
+    show({"create": none, "update": ["module.web.service[0]"], "delete": []})
+    output = capsys.readouterr().out
+    assert "New: 0, changed: 1, deleted: 0" in output
+    assert "Changed: module.web.service[0]" in output

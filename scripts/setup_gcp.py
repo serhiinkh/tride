@@ -1302,6 +1302,10 @@ def blocked_by_data(plan: dict) -> bool:
 
 def show_plan(plan: dict) -> None:
     created, updated, deleted = plan["create"], plan["update"], plan["delete"]
+    total = sum(created.values())
+    if not total and not updated and not deleted:
+        print("\nNo infrastructure changes.")
+        return
     paid = {
         "google_sql_database_instance": "PostgreSQL database",
         "google_compute_global_forwarding_rule": "Load balancer addresses",
@@ -1309,21 +1313,20 @@ def show_plan(plan: dict) -> None:
         "google_cloud_run_v2_service": "Services (Cloud Run)",
         "google_storage_bucket": "File storage",
     }
-    table = Table(title="What Terraform would do", title_justify="left")
-    table.add_column("Count", justify="right")
-    table.add_column("What")
-    for kind, name in paid.items():
-        if created[kind]:
-            table.add_row(str(created[kind]), name)
-    free = sum(count for kind, count in created.items() if kind not in paid)
-    if free:
-        table.add_row(str(free), "Networks, permissions, secrets and other settings")
+    console.print("\n[bold]Infrastructure changes[/]")
+    print(f"New: {total}, changed: {len(updated)}, deleted: {len(deleted)}\n")
+    if total:
+        table = Table.grid(padding=(0, 2))
+        table.add_column(justify="right")
+        for kind, name in paid.items():
+            if created[kind]:
+                table.add_row(f"  {created[kind]}", name)
+        free = sum(count for kind, count in created.items() if kind not in paid)
+        if free:
+            table.add_row(f"  {free}", "Networks, permissions, secrets and other settings")
+        console.print(table)
     for address in updated:
-        table.add_row("", f"changed: {escape(address)}")
-    table.caption = (
-        f"New: {sum(created.values())}, changed: {len(updated)}, deleted: {len(deleted)}"
-    )
-    console.print(table)
+        print(f"  Changed: {address}")
 
 
 def image_exists(image: str, project_id: str) -> bool:
