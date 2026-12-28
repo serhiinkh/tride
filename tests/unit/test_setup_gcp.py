@@ -7,6 +7,7 @@ import importlib.util
 import json
 import shutil
 import stat
+import subprocess
 import sys
 from pathlib import Path
 
@@ -510,7 +511,7 @@ def services(cloud: Cloud, *, old: str = "") -> str:
     ("case", "text", "option"),
     [
         ("new code", "Tride is installed in my-project", "Update Tride"),
-        ("same code", "up to date with this folder", "Check the installation"),
+        ("same code", "the same code already runs", "Check the installation"),
         ("a service is missing", "is not finished", "Continue the installation"),
         ("database failed", "is not finished", "Continue the installation"),
         ("cloud run is off", "is not finished", "Continue the installation"),
@@ -565,3 +566,72 @@ def test_an_unfinished_installation_shows_the_price_of_a_new_database(cloud: Clo
     capsys.readouterr()
     cloud.run(["", "", "n"], *running(cloud.tfvars.read_text()))
     assert "Google Cloud infrastructure:" in capsys.readouterr().out
+
+
+@pytest.fixture
+def history(cloud: Cloud) -> list[dict]:
+    """Three commits of a real Git folder, the oldest first."""
+    git = shutil.which("git", path="/usr/bin:/usr/local/bin:/opt/homebrew/bin")
+    assert git is not None
+    (cloud.home / "bin/git").symlink_to(git)
+    cloud.run([*FIRST_RUN, "n"])
+    author = ["-c", "user.name=Test", "-c", "user.email=test@example.com"]
+    author += ["-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"]
+    subprocess.run([git, "init", "-q"], cwd=cloud.repo, check=True)
+    versions = []
+    for title in ("one", "two", "three [bold]"):
+        (cloud.repo / "code.txt").write_text(title)
+        subprocess.run([git, "add", "code.txt"], cwd=cloud.repo, check=True)
+        subprocess.run([git, *author, "commit", "-qm", title], cwd=cloud.repo, check=True)
+        versions.append(cloud.script.folder_version())
+    return versions
+
+
+def test_the_menu_compares_both_versions(cloud: Cloud, history: list[dict], capsys) -> None:
+    script = cloud.script
+    one, _, three = history
+    assert [version["title"] for version in history] == ["one", "two", "three [bold]"]
+    assert script.compare_versions(one, three) == ("Your folder is newer by 2 changes", False)
+    assert script.compare_versions(three, one) == ("Your folder is older by 2 changes", True)
+    assert script.compare_versions(three, three) == ("Same version", False)
+    unknown = {**one, "commit": "a" * 40}
+    assert "not in this folder" in script.compare_versions(unknown, three)[0]
+    (cloud.repo / "code.txt").write_text("edited")
+    edited = script.folder_version()
+    assert script.compare_versions(three, edited)[0] == "Same version, with local changes"
+
+    capsys.readouterr()
+    script.show_versions(one, three, "2026-12-27", "Your folder is newer by 2 changes", ["web"])
+    output = capsys.readouterr().out
+    assert one["commit"][:7] in output
+    assert "three [bold]" in output
+    assert "newer by 2 changes" in output
+
+
+def test_an_older_folder_is_not_the_first_choice(cloud: Cloud, history: list[dict], capsys) -> None:
+    newest = history[-1]
+    git = ["git", "checkout", "-q", history[0]["commit"]]
+    subprocess.run(git, cwd=cloud.repo, check=True)
+    rules = [
+        ("version.json", 0, json.dumps(newest)),
+        ("run services list", 0, services(cloud, old="web")),
+        ("run jobs list", 0, "migrate\tEXECUTION_SUCCEEDED"),
+    ]
+    (cloud.home / "rules.json").write_text(json.dumps(rules))
+    cloud.monkeypatch.setattr(cloud.script, "choose", lambda label, shown, default: 0)
+    assert cloud.script.ask_what_now(cloud.settings) == ("change", True)
+    assert "older by 2 changes" in capsys.readouterr().out
+
+
+def test_the_version_is_saved_only_after_a_finished_update(cloud: Cloud) -> None:
+    assert cloud.run([*FIRST_RUN, "y"], ("run jobs execute", 1, "")) == 1
+    assert not cloud.called("storage cp - ")
+    assert cloud.run(["", "", "y"]) == 0
+    assert cloud.called("storage cp - gs://my-project-terraform-state/dev/version.json")
+
+
+@pytest.mark.parametrize("text", ["", "{}", "[]", "not json", '{"commit": "--all"}'])
+def test_an_unreadable_version_is_unknown(cloud: Cloud, text: str) -> None:
+    cloud.run([*FIRST_RUN, "n"])
+    (cloud.home / "rules.json").write_text(json.dumps([("storage cat", 0, text)]))
+    assert cloud.script.installed_version("my-project") is None

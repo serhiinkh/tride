@@ -228,17 +228,25 @@ def main() -> int:
 
 def ask_what_now(saved: dict) -> tuple[str, bool]:
     """What to do with the saved project, and if Tride is installed there."""
+    project_id = str(saved["project_id"])
     with console.status("Checking if Tride is installed"):
-        state, outdated = installation(str(saved["project_id"]))
-    place = f"[bold]{saved['project_id']}[/] ({saved['region']})"
+        state, outdated, since = installation(project_id)
+        installed = installed_version(project_id) if state == "installed" else None
+        folder = folder_version()
+    place = f"[bold]{project_id}[/] ({saved['region']})"
     options = {"change": "Change settings", "other": "Set up Tride in another project"}
-    if state == "installed" and outdated:
-        console.print(f"\nTride is installed in {place}.")
-        note(f"This folder has another version of: {', '.join(outdated)}.")
-        options = {"continue": "Update Tride to the version in this folder", **options}
-    elif state == "installed":
-        console.print(f"\nTride is installed in {place} and up to date with this folder.")
-        options = {"continue": "Check the installation and repair it", **options}
+    if state == "installed":
+        console.print(f"\nTride is installed in {place}.\n")
+        difference, is_older = compare_versions(installed, folder)
+        show_versions(installed, folder, since, difference, outdated)
+        if not outdated:
+            options = {"continue": "Check the installation and repair it", **options}
+        elif is_older:
+            warn("Get the newest code first, for example with `git pull`.")
+            older = {"continue": "Install the older version in this folder"}
+            options = {"change": options["change"], **older, "other": options["other"]}
+        else:
+            options = {"continue": "Update Tride to the version in this folder", **options}
     elif state == "unfinished":
         console.print(f"\nThe installation in {place} is not finished.")
         options = {"continue": "Continue the installation", **options}
@@ -250,15 +258,105 @@ def ask_what_now(saved: dict) -> tuple[str, bool]:
     return choice, state == "installed"
 
 
-def installation(project_id: str) -> tuple[str, list[str]]:
-    """`installed`, `unfinished` or `unknown`, and the services with another version.
+def folder_version() -> dict | None:
+    """The commit of this folder, or None without Git."""
+    commit = capture(["git", "log", "-1", "--format=%H%x09%cs%x09%s"], cwd=ROOT)
+    if not commit or commit.count("\t") < 2:
+        return None
+    changes = capture(["git", "status", "--porcelain", "--untracked-files=no"], cwd=ROOT)
+    return {
+        **dict(zip(("commit", "date", "title"), commit.split("\t", 2), strict=True)),
+        "local_changes": bool(changes),
+    }
+
+
+def version_file(project_id: str) -> str:
+    return f"{state_bucket(project_id)}/dev/version.json"
+
+
+def installed_version(project_id: str) -> dict | None:
+    """The version saved by the last update, or None if it is not known."""
+    try:
+        version = json.loads(capture(["gcloud", "storage", "cat", version_file(project_id)]) or "")
+    except json.JSONDecodeError:
+        return None
+    known = isinstance(version, dict) and re.fullmatch(
+        r"[0-9a-f]{40,64}", str(version.get("commit"))
+    )
+    return version if known else None
+
+
+def save_version(project_id: str, version: dict | None) -> None:
+    # Without Git the old entry would be wrong, so it is replaced as well.
+    saved = subprocess.run(
+        ["gcloud", "storage", "cp", "-", version_file(project_id)],
+        input=json.dumps(version or {}),
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    if saved.returncode != 0:
+        warn("Tride is updated, but its version could not be saved for the next time.")
+
+
+def compare_versions(installed: dict | None, folder: dict | None) -> tuple[str, bool]:
+    """The difference in words, and if this folder is older."""
+    if not installed or not folder:
+        return "", False
+    local = "with local changes" if folder["local_changes"] else ""
+
+    def count(start: str, end: str) -> int | None:
+        found = capture(["git", "rev-list", "--count", f"{start}..{end}"], cwd=ROOT)
+        return int(found) if found is not None and found.isdigit() else None
+
+    newer = count(installed["commit"], folder["commit"])
+    older = count(folder["commit"], installed["commit"])
+    if newer is None or older is None:
+        return "The installed version is not in this folder. It may be newer.", False
+    if newer and older:
+        text = "Your folder is on another branch"
+    elif older:
+        text = f"Your folder is older by {older} change{'s' * (older > 1)}"
+    elif newer:
+        text = f"Your folder is newer by {newer} change{'s' * (newer > 1)}"
+    else:
+        text = "Same version"
+    return f"{text}, {local}" if local else text, bool(older and not newer)
+
+
+def show_versions(
+    installed: dict | None, folder: dict | None, since: str, difference: str, outdated: list[str]
+) -> None:
+    def shown(version: dict | None, missing: str) -> str:
+        if not version:
+            return f"[dim]{missing}[/]"
+        name = f"{version['commit'][:7]} from {version.get('date', '')}"
+        return f"[bold]{escape(name)}[/]  {escape(str(version.get('title', '')))}"
+
+    when = f"last updated {since}, " if since else ""
+    rows = [
+        ("Installed", shown(installed, f"{when}version not saved yet")),
+        ("Your folder", shown(folder, "unknown, because this folder does not use Git")),
+        ("Difference", difference),
+        ("To update", ", ".join(outdated) or "nothing, the same code already runs"),
+    ]
+    table = Table.grid(padding=(0, 3))
+    for label, value in rows:
+        if value:
+            table.add_row(f"[dim]{label}[/]", value)
+    console.print(table)
+    print()
+
+
+def installation(project_id: str) -> tuple[str, list[str], str]:
+    """`installed`, `unfinished` or `unknown`, the services to update, and the last change.
 
     Only for the menu. `find_running` protects a setup, also an unfinished one.
     """
     base = ["--project", project_id, "--quiet"]
-    image = "spec.template.spec.containers[0].image"
+    fields = "metadata.name,spec.template.spec.containers[0].image,status.conditions[0].lastTransitionTime"
     services = subprocess.run(
-        ["gcloud", "run", "services", "list", f"--format=value(metadata.name,{image})", *base],
+        ["gcloud", "run", "services", "list", f"--format=value({fields})", *base],
         check=False,
         capture_output=True,
         text=True,
@@ -267,23 +365,26 @@ def installation(project_id: str) -> tuple[str, list[str]]:
     if services.returncode != 0:
         # Cloud Run is turned on at the start of an installation.
         never_used = re.search(r"SERVICE_DISABLED|has not been used", services.stderr)
-        return ("unfinished" if never_used else "unknown"), []
-    images = dict(line.split("\t", 1) for line in services.stdout.splitlines() if "\t" in line)
+        return ("unfinished" if never_used else "unknown"), [], ""
+    rows = [line.split("\t") for line in services.stdout.splitlines() if "\t" in line]
+    images = {row[0]: row[1] for row in rows}
+    since = max((row[2][:10] for row in rows if len(row) > 2), default="")
     if not SERVICE_IMAGES.keys() <= images.keys():
-        return "unfinished", []
+        return "unfinished", [], ""
     # The database update is the last step that can leave Tride unusable.
     status = "status.latestCreatedExecution.completionStatus"
     jobs = capture(
         ["gcloud", "run", "jobs", "list", f"--format=value(metadata.name,{status})", *base]
     )
     if jobs is None:
-        return "unknown", []
+        return "unknown", [], ""
     if "migrate\tEXECUTION_SUCCEEDED" not in jobs.splitlines():
-        return "unfinished", []
+        return "unfinished", [], ""
     tags = {app: source_tag(app) for app in IMAGE_SOURCES}
-    return "installed", [
+    outdated = [
         name for name, app in SERVICE_IMAGES.items() if not images[name].endswith(f":{tags[app]}")
     ]
+    return "installed", outdated, since
 
 
 def find_running(project_id: str) -> dict | None:
@@ -1024,6 +1125,7 @@ def run_deploy(project_id: str, region: str, answers: dict, *, is_running: bool)
 def plan_and_apply(project_id: str, region: str, answers: dict, *, is_running: bool) -> bool:
     with console.status("Checking what would be created. This takes a minute."):
         tags = {app: source_tag(app) for app in IMAGE_SOURCES}
+        version = folder_version()
         # Only new services take their image from here. Existing ones are updated below, after
         # the database.
         images = [
@@ -1126,6 +1228,7 @@ def plan_and_apply(project_id: str, region: str, answers: dict, *, is_running: b
         step.label = f"{number} of {len(steps)}  {step.label}"
         if not step.run():
             return False
+    save_version(project_id, version)
     certificate = "google_compute_managed_ssl_certificate"
     print_address(
         bool(answers.get("app_domain")),
