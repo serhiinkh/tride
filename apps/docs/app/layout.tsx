@@ -8,7 +8,7 @@ import './global.css';
 export const metadata: Metadata = {
   title: { default: 'Tride Docs', template: '%s - Tride Docs' },
   description: 'Tride guides, architecture diagrams, and API reference.',
-  icons: { icon: '/favicon.svg' },
+  icons: { icon: `${process.env.NEXT_PUBLIC_DOCS_BASE_PATH}/favicon.svg` },
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
