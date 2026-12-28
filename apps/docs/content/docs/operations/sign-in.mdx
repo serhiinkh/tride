@@ -31,13 +31,25 @@ registers with a password instead.
 
 ## Invite People in Google Cloud
 
-A person needs two things: access to the address and an account in Tride.
+A person needs two things: access to the address and an invitation in Tride. Someone with
+access but no invitation only sees that there is no account for them yet.
 
-1. Run `make gcp`, choose **Change these settings** and add their email under **People**.
-2. Invite the same email to a project in Tride. There is no link to send. They open the
-   address and sign in with Google.
+**For a company** with Google Workspace or Cloud Identity:
 
-A person who is only on the first list sees that there is no account for them yet.
+1. Install Tride in a project that belongs to the company's Google organization.
+2. Choose **Internal** for the Google app. Then only people of the organization can sign in.
+3. In `make gcp`, enter `domain:company.com` under **People**. This is needed only once.
+4. Invite each person to a project in Tride. There is no link to send. They open the address
+   and sign in with Google.
+
+**Without a Google organization**, or for guests from outside:
+
+1. Choose **External** for the Google app.
+2. For each new person, run `make gcp`, choose **Change settings** and add their email
+   under **People**. A new entry can take a few minutes to work.
+3. Invite the same email to a project in Tride.
+
+People without a Google account can create one with their existing email address.
 
 ## Recovery
 

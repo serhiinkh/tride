@@ -460,3 +460,108 @@ def test_an_update_shows_the_price_only_if_the_database_changes(
     ]
     cloud.run(["", "", "n"], *rules)
     assert ("Google Cloud infrastructure:" in capsys.readouterr().out) is shown
+
+
+@pytest.mark.parametrize(
+    ("parent", "audience", "company"),
+    [
+        ("organization", "Choose Internal", "domain:example.com (recommended)"),
+        ("folder", "Choose Internal", "domain:example.com (recommended)"),
+        ("", "Choose External", "domain:example.com"),
+    ],
+)
+def test_the_app_type_follows_the_organization(
+    cloud: Cloud, capsys, parent: str, audience: str, company: str
+) -> None:
+    cloud.run([*FIRST_RUN, "n"], ("--format=value(parent.type)", 0, parent))
+    output = capsys.readouterr().out
+    assert audience in output
+    assert company in output
+    assert ("(recommended)" in output.split("6 of 7")[1].split("7 of 7")[0]) is bool(parent)
+
+
+def test_gmail_is_not_a_company(cloud: Cloud) -> None:
+    cloud.run([*FIRST_RUN, "n"])
+    assert cloud.script.to_member("domain:gmail.com") == ""
+    assert cloud.script.to_member("domain:example.com") == "domain:example.com"
+    assert cloud.script.to_member("anna@gmail.com") == "user:anna@gmail.com"
+
+
+def test_gmail_is_not_recommended_as_the_company(cloud: Cloud, capsys) -> None:
+    cloud.run(
+        [*FIRST_RUN, "n"],
+        ("config get-value account", 0, "me@gmail.com"),
+        ("--format=value(parent.type)", 0, "organization"),
+    )
+    output = capsys.readouterr().out
+    assert "domain:gmail.com" not in output
+    assert "domain:example.com (recommended)" in output
+
+
+def services(cloud: Cloud, *, old: str = "") -> str:
+    lines = []
+    for name, app in cloud.script.SERVICE_IMAGES.items():
+        tag = "old" if name == old else cloud.script.source_tag(app)
+        lines.append(f"{name}\t{cloud.script.image_name(app, tag, 'my-project', 'europe-west1')}")
+    return "\n".join(lines)
+
+
+@pytest.mark.parametrize(
+    ("case", "text", "option"),
+    [
+        ("new code", "Tride is installed in my-project", "Update Tride"),
+        ("same code", "up to date with this folder", "Check the installation"),
+        ("a service is missing", "is not finished", "Continue the installation"),
+        ("database failed", "is not finished", "Continue the installation"),
+        ("cloud run is off", "is not finished", "Continue the installation"),
+        ("no answer", "Could not check", "Continue with these settings"),
+    ],
+)
+def test_the_menu_knows_if_tride_is_installed(
+    cloud: Cloud, capsys, case: str, text: str, option: str
+) -> None:
+    cloud.run([*FIRST_RUN, "n"])
+    capsys.readouterr()
+    images = services(cloud, old="web" if case == "new code" else "")
+    if case == "a service is missing":
+        images = images.rpartition("\n")[0]
+    listed = {
+        "cloud run is off": ("run services list", 1, "reason: SERVICE_DISABLED"),
+        "no answer": ("run services list", 1, "PERMISSION_DENIED"),
+    }.get(case, ("run services list", 0, images))
+    result = "FAILED" if case == "database failed" else "SUCCEEDED"
+    cloud.rules = [listed, ("run jobs list", 0, f"migrate\tEXECUTION_{result}"), *cloud.rules]
+    (cloud.home / "rules.json").write_text(json.dumps(cloud.rules))
+    options: list[str] = []
+    cloud.monkeypatch.setattr(
+        cloud.script, "choose", lambda label, shown, default: options.extend(shown) or 0
+    )
+
+    choice, installed = cloud.script.ask_what_now(cloud.settings)
+
+    assert choice == "continue"
+    assert installed is case.endswith("code")
+    assert text in " ".join(capsys.readouterr().out.split())
+    assert options[0].startswith(option)
+    assert options[1:] == ["Change settings", "Set up Tride in another project"]
+
+
+def test_an_update_does_not_announce_a_new_admin(cloud: Cloud, capsys) -> None:
+    cloud.run([*FIRST_RUN, "n"])
+    rules = [
+        ("run jobs list", 0, "migrate\tEXECUTION_SUCCEEDED"),
+        *running(cloud.tfvars.read_text(), services(cloud)),
+        ("images describe", 0, ""),
+    ]
+    capsys.readouterr()
+    assert cloud.run(["", "", "y"], *rules) == 0
+    output = capsys.readouterr().out
+    assert "Tride is up to date." in output
+    assert "becomes the admin" not in output
+
+
+def test_an_unfinished_installation_shows_the_price_of_a_new_database(cloud: Cloud, capsys) -> None:
+    cloud.run([*FIRST_RUN, "n"])
+    capsys.readouterr()
+    cloud.run(["", "", "n"], *running(cloud.tfvars.read_text()))
+    assert "Google Cloud infrastructure:" in capsys.readouterr().out

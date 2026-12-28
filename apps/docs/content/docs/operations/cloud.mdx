@@ -92,7 +92,8 @@ File storage has no backup of its own.
    `tride-<lb-ip>.nip.io`.
 2. Create the Terraform state bucket in the target project. The state bucket is
    a bootstrap prerequisite and should be separate from the app file bucket.
-3. Configure the OAuth consent screen.
+3. Configure the OAuth consent screen. Choose **Internal** if the project belongs to a Google
+   organization, otherwise **External**.
 4. Create a dedicated IAP OAuth client manually and put the client ID and secret
    in local `terraform.tfvars`.
 5. Optionally create a separate Google Drive connector OAuth client.
@@ -124,8 +125,12 @@ While it works, it shows the current step, the progress and the time. The full o
 
 ### Update, change or continue a setup
 
-Run `make gcp` again to install a new version of Tride, to change an answer or to continue
-after a problem.
+Run `make gcp` again. It checks the project and offers what fits:
+
+- **Continue the installation**, if it did not finish.
+- **Update Tride**, if this folder has another version.
+- **Check the installation and repair it**, if the version is the same.
+- **Change settings**, or **set up Tride in another project**.
 
 For a new version, get the new code first, for example with `git pull`. The setup compares it
 with the version that runs, builds only the images that changed, updates the database and then
@@ -147,7 +152,7 @@ To add your own domain later:
 
 1. Add a DNS record of type A for the domain, with the IP address of Tride as the value. The
    free address contains it: `tride-1-2-3-4.nip.io` means `1.2.3.4`.
-2. Run `make gcp`, choose **Change** and turn on **Own domain**.
+2. Run `make gcp`, choose **Change settings** and turn on **Own domain**.
 3. Wait for the new certificate, which can take up to an hour. Tride cannot be opened until
    then, and the old address stops working.
 4. Connect agents again with the new address. If Google Drive is connected, add the redirect

@@ -157,16 +157,13 @@ def main() -> int:
     log_in(missing)
 
     saved, unfinished = load_saved(), load_unfinished()
-    choice = "ask"
+    choice, installed = "ask", False
     if is_complete(saved):
-        console.print(f"\nSaved settings: [bold]{saved['project_id']}[/] in {saved['region']}")
-        options = {
-            "continue": "Continue with these settings",
-            "change": "Change these settings",
-            "other": "Set up another project",
-        }
-        choice = list(options)[choose("What now?", list(options.values()), 0)]
+        choice, installed = ask_what_now(saved)
+    elif unfinished.get("project_id"):
+        note("\nThe last setup was not finished. Your earlier answers are filled in.")
     if choice == "other":
+        installed = False
         if unfinished.get("project_id") == saved["project_id"]:
             unfinished = {}
         saved = {}
@@ -219,11 +216,74 @@ def main() -> int:
     if not run_deploy(project_id, str(answers["region"]), answers, is_running=running is not None):
         print("\nNot finished. Run `make gcp` to continue. Finished steps are kept.")
         return 1
-    print_post_deploy(str(answers.get("bootstrap_admin_email", "")))
+    if installed:
+        print("\nTride is up to date.")
+    else:
+        print_post_deploy(str(answers.get("bootstrap_admin_email", "")))
     return 0
 
 
 # --- A setup that already runs ---
+
+
+def ask_what_now(saved: dict) -> tuple[str, bool]:
+    """What to do with the saved project, and if Tride is installed there."""
+    with console.status("Checking if Tride is installed"):
+        state, outdated = installation(str(saved["project_id"]))
+    place = f"[bold]{saved['project_id']}[/] ({saved['region']})"
+    options = {"change": "Change settings", "other": "Set up Tride in another project"}
+    if state == "installed" and outdated:
+        console.print(f"\nTride is installed in {place}.")
+        note(f"This folder has another version of: {', '.join(outdated)}.")
+        options = {"continue": "Update Tride to the version in this folder", **options}
+    elif state == "installed":
+        console.print(f"\nTride is installed in {place} and up to date with this folder.")
+        options = {"continue": "Check the installation and repair it", **options}
+    elif state == "unfinished":
+        console.print(f"\nThe installation in {place} is not finished.")
+        options = {"continue": "Continue the installation", **options}
+    else:
+        console.print(f"\nSaved settings: {place}")
+        warn("Could not check if Tride is installed there.")
+        options = {"continue": "Continue with these settings", **options}
+    choice = list(options)[choose("What now?", list(options.values()), 0)]
+    return choice, state == "installed"
+
+
+def installation(project_id: str) -> tuple[str, list[str]]:
+    """`installed`, `unfinished` or `unknown`, and the services with another version.
+
+    Only for the menu. `find_running` protects a setup, also an unfinished one.
+    """
+    base = ["--project", project_id, "--quiet"]
+    image = "spec.template.spec.containers[0].image"
+    services = subprocess.run(
+        ["gcloud", "run", "services", "list", f"--format=value(metadata.name,{image})", *base],
+        check=False,
+        capture_output=True,
+        text=True,
+        stdin=subprocess.DEVNULL,
+    )
+    if services.returncode != 0:
+        # Cloud Run is turned on at the start of an installation.
+        never_used = re.search(r"SERVICE_DISABLED|has not been used", services.stderr)
+        return ("unfinished" if never_used else "unknown"), []
+    images = dict(line.split("\t", 1) for line in services.stdout.splitlines() if "\t" in line)
+    if not SERVICE_IMAGES.keys() <= images.keys():
+        return "unfinished", []
+    # The database update is the last step that can leave Tride unusable.
+    status = "status.latestCreatedExecution.completionStatus"
+    jobs = capture(
+        ["gcloud", "run", "jobs", "list", f"--format=value(metadata.name,{status})", *base]
+    )
+    if jobs is None:
+        return "unknown", []
+    if "migrate\tEXECUTION_SUCCEEDED" not in jobs.splitlines():
+        return "unfinished", []
+    tags = {app: source_tag(app) for app in IMAGE_SOURCES}
+    return "installed", [
+        name for name, app in SERVICE_IMAGES.items() if not images[name].endswith(f":{tags[app]}")
+    ]
 
 
 def find_running(project_id: str) -> dict | None:
@@ -268,7 +328,8 @@ def find_running(project_id: str) -> dict | None:
 def start_from_running(answers: dict, saved: dict, running: dict) -> tuple[dict, dict]:
     """The answers to start with, and the settings to compare them with."""
     project_id = answers["project_id"]
-    console.print(f"\n[bold]Tride already runs in {project_id}.[/]")
+    if not is_complete(saved):
+        console.print(f"\n[bold]There is already a Tride installation in {project_id}.[/]")
     if not is_complete(running):
         warn("It has no saved copy of its settings. Check every answer before you apply it.")
         return {**answers, **running}, {**saved, **running}
@@ -354,11 +415,12 @@ def ask_everything(answers: dict, before: dict, *, is_running: bool) -> None:
     save_cache(answers)
 
     title(5, "Google sign-in (IAP)")
-    ask_iap_client(answers)
+    organization = in_organization(answers["project_id"])
+    ask_iap_client(answers, organization)
     save_cache(answers)
 
     title(6, "People")
-    ask_people(answers)
+    ask_people(answers, organization)
     save_cache(answers)
 
     title(7, "Model")
@@ -572,7 +634,16 @@ def ask_options(answers: dict) -> None:
         answers.update(google_drive_client_id="", google_drive_client_secret="")
 
 
-def ask_iap_client(answers: dict) -> None:
+def in_organization(project_id: str) -> bool:
+    """Only a project of a Google organization can have an Internal app."""
+    with console.status("Checking the organization"):
+        parent = capture(
+            ["gcloud", "projects", "describe", project_id, "--format=value(parent.type)"]
+        )
+    return parent in ("organization", "folder")
+
+
+def ask_iap_client(answers: dict, organization: bool) -> None:
     project_id = answers["project_id"]
     base = "https://console.cloud.google.com/auth"
     explain(
@@ -582,9 +653,14 @@ def ask_iap_client(answers: dict) -> None:
     )
     print("1. Name the app, for example Tride, and choose who can use it:")
     print(f"   {base}/branding?project={project_id}\n")
-    print("   Internal: only people of your Google organization.")
-    print("   External: any Google account that you allow. Add each person as a test user:")
-    print(f"   {base}/audience?project={project_id}\n")
+    if organization:
+        print("   Choose Internal. Then only people of your Google organization can sign in.")
+        print("   Take External only if people from outside need access.\n")
+    else:
+        print("   Choose External. Internal needs a project that belongs to a Google organization.")
+        print("   Only people you allow in the next step can sign in.")
+        print("   If Google blocks one of them, add the person as a test user:")
+        print(f"   {base}/audience?project={project_id}\n")
     print("2. Create a client. Choose the type Web application:")
     print(f"   {base}/clients?project={project_id}\n")
     note("Project not found? Check which Google account the browser uses, or reload the page.")
@@ -603,16 +679,20 @@ def ask_iap_client(answers: dict) -> None:
     )
 
 
-def ask_people(answers: dict) -> None:
+def ask_people(answers: dict, organization: bool) -> None:
     me = capture(["gcloud", "config", "get-value", "account"]) or ""
+    company = {"A whole company": "domain:example.com"}
+    others = {"One person": "anna@example.com", "A Google group": "group:team@example.com"}
+    if organization:
+        domain = f"domain:{me.rpartition('@')[2]}"
+        company = {"Your company": f"{to_member(domain) or 'domain:example.com'} (recommended)"}
     explain(
         "Only these people can open Tride in the browser. Separate them with commas.",
-        {
-            "One person": "anna@example.com",
-            "A Google group": "group:team@example.com",
-            "A whole company": "domain:example.com",
-        },
+        {**company, **others} if organization else {**others, **company},
     )
+    if organization:
+        note("With the company domain, you do not need to come back here for each new colleague.")
+    note("They still need an invitation in Tride, and see only the projects they are invited to.\n")
     default = ", ".join(answers.get("iap_allowed_members") or [me])
     while True:
         members = [
@@ -622,7 +702,7 @@ def ask_people(answers: dict) -> None:
         ]
         if members and all(members):
             break
-        print("Use emails, domain:NAME or group:EMAIL.")
+        print("Use emails, domain:NAME or group:EMAIL. For Gmail, enter each email.")
     answers["iap_allowed_members"] = members
     explain(
         "The admin signs in first, creates projects and can invite new people. Only this email "
@@ -642,7 +722,8 @@ def to_member(text: str) -> str:
     if re.fullmatch(r"(user|group|serviceAccount):[^@\s\"]+@[^@\s\"]+", text):
         return text
     if re.fullmatch(r"domain:[\w.-]+\.\w+", text):
-        return text
+        # Gmail belongs to nobody's company, so it cannot be a domain here.
+        return "" if text.lower() in ("domain:gmail.com", "domain:googlemail.com") else text
     return f"user:{text}" if re.fullmatch(r"[^@:\s\"]+@[^@\s\"]+\.[^@\s\"]+", text) else ""
 
 
@@ -974,9 +1055,13 @@ def plan_and_apply(project_id: str, region: str, answers: dict, *, is_running: b
         note(f"It installs the code of this folder: {code_version()}.")
     if blocked_by_data(plan):
         return False
-    # An update costs the same as before, unless it changes the database.
+    # An update costs the same as before, unless it creates or changes the database.
     database = "google_sql_database_instance"
-    if not is_running or any(database in address for address in plan["update"]):
+    if (
+        not is_running
+        or database in plan["create"]
+        or any(database in address for address in plan["update"])
+    ):
         price = estimate(answers)
         console.print(f"\nGoogle Cloud infrastructure: [bold]{price}[/]")
         note(
