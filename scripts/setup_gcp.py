@@ -1159,7 +1159,7 @@ def plan_and_apply(project_id: str, region: str, answers: dict, *, is_running: b
         return False
     show_plan(plan)
     if outdated:
-        console.print(f"\nNew version for: [bold]{', '.join(outdated)}[/]")
+        console.print(f"\nNew version for: [bold]{', '.join(outdated)}[/]\n")
         note(f"It installs the code of this folder: {code_version()}.")
     if blocked_by_data(plan):
         return False
@@ -1176,8 +1176,9 @@ def plan_and_apply(project_id: str, region: str, answers: dict, *, is_running: b
             "An estimate from US list prices. Google bills it to your project, together with model use. "
             "You can stop the database with `make pause` or remove everything at any time."
         )
+    print()
     if plan["delete"]:
-        warn(f"\n{len(plan['delete'])} existing resources would be deleted or replaced:")
+        warn(f"{len(plan['delete'])} existing resources would be deleted or replaced:")
         for address in plan["delete"]:
             warn(f"  {address}")
         if prompt("Type delete to allow this", "") != "delete":

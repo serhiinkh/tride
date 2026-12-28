@@ -412,7 +412,7 @@ def test_new_code_reaches_a_running_setup_after_the_database(cloud: Cloud, capsy
     for name in ("api", "agents", "worker"):
         assert cloud.called(f"services update {name} --image=") and cloud.called(f"/api:{tag}")
     output = capsys.readouterr().out
-    assert "New version for: api, agents, worker, parse, web" in output
+    assert "New version for: api, agents, worker, parse, web\n\nIt installs" in output
 
 
 def test_nothing_is_built_or_switched_without_new_code(cloud: Cloud) -> None:
