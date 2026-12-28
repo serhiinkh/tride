@@ -56,6 +56,21 @@ and can still be searched. Syncing continues after **Turn on**.
 **Change client** replaces the secret or the whole client. Google ties each person's access to one
 client. With another client ID, connected folders stop syncing until people connect them again.
 
+### Who Can Connect
+
+The **Audience** page of the Google Cloud project decides whose Google accounts can connect.
+It applies to every OAuth client in that project, also to one for signing in.
+
+- **Internal**: only people of your Google Workspace organization. Google does not need to review
+  the app. This is the best choice for a company.
+- **External**, in testing: only the test users listed on that page.
+- **External**, in production: anyone with a Google account. Google asks for a review of apps that
+  read Drive.
+
+The **Data Access** page lists the permissions of an app for this review. Connecting works without
+it, because Tride asks for the permission when somebody connects. For a review, add
+`https://www.googleapis.com/auth/drive.readonly`. It is the only one Tride needs for Drive.
+
 ### In the Server Configuration
 
 The client can also be set on the server. It then wins, and the Apps page only shows it. Set both
