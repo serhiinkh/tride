@@ -1470,13 +1470,8 @@ def plan_and_apply(
             return False
         save_version(project_id, version)
         return True
-    # An update costs the same as before, unless it creates or changes the database.
-    database = "google_sql_database_instance"
-    if (
-        not is_running
-        or database in plan["create"]
-        or any(database in address for address in plan["update"])
-    ):
+    # Only before the database exists. Later, the question about its size shows the prices.
+    if not is_running or "google_sql_database_instance" in plan["create"]:
         price = estimate(answers)
         console.print(f"\nGoogle Cloud infrastructure: [bold]{price}[/]")
         note(

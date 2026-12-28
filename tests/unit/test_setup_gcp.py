@@ -449,10 +449,8 @@ def test_the_tag_changes_only_with_the_code_of_that_app(cloud: Cloud) -> None:
     assert {app for app in tags if tags[app] != after[app]} == {"web"}
 
 
-@pytest.mark.parametrize(("resource", "shown"), [("database", True), ("service", False)])
-def test_an_update_shows_the_price_only_if_the_database_changes(
-    cloud: Cloud, capsys, resource: str, shown: bool
-) -> None:
+@pytest.mark.parametrize("resource", ["database", "service"])
+def test_an_update_does_not_show_the_price(cloud: Cloud, capsys, resource: str) -> None:
     cloud.run([*FIRST_RUN, "n"])
     assert "Google Cloud infrastructure:" in capsys.readouterr().out
     change = {**(CREATE_DATABASE if resource == "database" else SERVICE)}
@@ -462,7 +460,7 @@ def test_an_update_shows_the_price_only_if_the_database_changes(
         ("terraform show", 0, json.dumps({"resource_changes": [change]})),
     ]
     cloud.run(["", "", "n"], *rules)
-    assert ("Google Cloud infrastructure:" in capsys.readouterr().out) is shown
+    assert "Google Cloud infrastructure:" not in capsys.readouterr().out
 
 
 @pytest.mark.parametrize(
