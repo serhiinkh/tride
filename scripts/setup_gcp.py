@@ -129,6 +129,10 @@ KEPT_TYPES = {
 }
 SECRET_SETTINGS = re.compile(r"secret|api_key")
 
+# Google keeps a backup like this until somebody deletes it, so the setup removes its old ones.
+BACKUP_NAME = "Before the Tride update"
+KEPT_BACKUPS = 3
+
 REQUIRED = (
     "project_id",
     "region",
@@ -955,7 +959,7 @@ def ask_size(answers: dict) -> dict:
         {
             "HA": "High availability: a second database takes over if one fails.",
             "Zone": "One Google data center area.",
-            "Backups": "Daily, kept for 7 days, in every size.",
+            "Backups": "Daily, kept for 7 days, and before updates.",
             "Costs extra": "Model use, stored files and server time.",
             "Save money": "`make gcp` can pause the database: about 30 USD a month.",
             "Later": "You can change the size, with a short restart.",
@@ -1522,6 +1526,13 @@ def plan_and_apply(
         if name in jobs and jobs[name] != wanted["api"]:
             command = ["gcloud", "run", "jobs", "update", name, f"--image={wanted['api']}"]
             steps.append(Step(f"Prepare the {label}", [*command, *place]))
+    # Only new code can change tables. A database that is created now has nothing to save.
+    if (
+        is_running
+        and "google_sql_database_instance" not in plan["create"]
+        and (not installed or jobs.get("migrate") != wanted["api"])
+    ):
+        steps.append(backup_step(project_id, region, version))
     command = ["gcloud", "run", "jobs", "execute", "migrate", "--wait"]
     steps.append(Step("Update the database", [*command, *place]))
     for name in outdated:
@@ -1535,6 +1546,7 @@ def plan_and_apply(
         if not step.run():
             return False
     save_version(project_id, version)
+    remove_old_backups(project_id)
     certificate = "google_compute_managed_ssl_certificate"
     print_address(
         bool(answers.get("app_domain")),
@@ -1542,6 +1554,40 @@ def plan_and_apply(
         or any(certificate in address for address in plan["update"]),
     )
     return True
+
+
+def backup_step(project_id: str, region: str, version: dict | None) -> Step:
+    name = f"{BACKUP_NAME} to {version['commit'][:7]}" if version else BACKUP_NAME
+    command = ["gcloud", "sql", "backups", "create", "--instance=tride-pg"]
+    # Without a location, Google stores it in a wider area than the database.
+    command += [f"--location={region}", f"--description={name}", "--project", project_id]
+    # `gcloud` alone gives up after ten minutes, and a large database can need longer.
+    start_and_wait = (
+        'operation=$("$@" --quiet --async --format="value(name)") && '
+        'gcloud sql operations wait "$operation" --timeout=unlimited --project "$0" --quiet'
+    )
+    return Step("Back up the database", ["/bin/sh", "-c", start_and_wait, project_id, *command])
+
+
+def remove_old_backups(project_id: str) -> None:
+    """Keeps the newest backups of this setup. Never touches daily ones or somebody's own."""
+    place = ["--instance=tride-pg", "--project", project_id, "--quiet"]
+    with console.status("Removing old backups"):
+        listed = capture(["gcloud", "sql", "backups", "list", "--format=json", *place])
+        ours = [
+            backup
+            for backup in json.loads(listed or "[]")
+            if backup.get("type") == "ON_DEMAND"
+            and backup.get("status") == "SUCCESSFUL"
+            and str(backup.get("description", "")).startswith(BACKUP_NAME)
+        ]
+        ours.sort(key=lambda backup: backup["windowStartTime"], reverse=True)
+        results = [
+            capture(["gcloud", "sql", "backups", "delete", str(backup["id"]), *place])
+            for backup in ours[KEPT_BACKUPS:]
+        ]
+    if listed is None or None in results:
+        warn("Old backups could not be removed. The next update tries again.")
 
 
 def make_plan(options: list[str] | None = None) -> dict | None:

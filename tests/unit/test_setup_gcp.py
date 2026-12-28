@@ -837,6 +837,76 @@ def test_only_the_selected_settings_are_asked(cloud: Cloud, capsys) -> None:
     assert cloud.settings["iap_oauth_client_secret"] == SECRET
 
 
+def backup(number: int, **other: str) -> dict:
+    return {
+        "id": str(number),
+        "type": "ON_DEMAND",
+        "status": "SUCCESSFUL",
+        "description": "Before the Tride update to abc1234",
+        "windowStartTime": f"2026-12-{number:02}T10:00:00Z",
+        **other,
+    }
+
+
+def update_rules(cloud: Cloud, *, old_code: bool = True) -> list[tuple[str, int, str]]:
+    api = "old" if old_code else cloud.script.source_tag("api")
+    image = cloud.script.image_name("api", api, "my-project", "europe-west1")
+    change = {**SERVICE, "change": {"actions": ["update"]}}
+    return [
+        ("terraform show", 0, json.dumps({"resource_changes": [change]})),
+        ("completionStatus", 0, "migrate\tEXECUTION_SUCCEEDED"),
+        ("run jobs list", 0, f"migrate\t{image}"),
+        *running(cloud.tfvars.read_text(), services(cloud, old="web")),
+        ("images describe", 0, ""),
+    ]
+
+
+def test_an_update_saves_the_database_first_and_keeps_three_backups(cloud: Cloud) -> None:
+    cloud.run([*FIRST_RUN, "n"])
+    backups = [
+        *(backup(number) for number in (5, 9, 7, 8, 6)),
+        backup(1, type="AUTOMATED"),
+        backup(2, description="My own backup"),
+        backup(3, status="RUNNING"),
+    ]
+    listed = ("sql backups list", 0, json.dumps(backups))
+    started = ("sql backups create", 0, "operation-1")
+    assert cloud.run(["", "", "y"], started, listed, *update_rules(cloud)) == 0
+    created = next(i for i, call in enumerate(cloud.calls) if "sql backups create" in call)
+    migrated = max(i for i, call in enumerate(cloud.calls) if "jobs execute migrate" in call)
+    applied = max(i for i, call in enumerate(cloud.calls) if "terraform apply" in call)
+    waited = next(i for i, call in enumerate(cloud.calls) if "wait operation-1" in call)
+    assert applied < created < waited < migrated
+    assert "--location=europe-west1" in cloud.calls[created]
+    deleted = [call.split()[4] for call in cloud.calls if "sql backups delete" in call]
+    assert sorted(deleted) == ["5", "6"]
+
+
+@pytest.mark.parametrize("command", ["sql backups create", "sql operations wait"])
+def test_without_a_backup_the_database_is_not_updated(cloud: Cloud, capsys, command: str) -> None:
+    cloud.run([*FIRST_RUN, "n"])
+    failed = (command, 1, "PERMISSION_DENIED")
+    assert cloud.run(["", "", "y"], failed, *update_rules(cloud)) == 1
+    assert not cloud.called("jobs execute migrate")
+    assert not cloud.called("run services update")
+    assert not cloud.called("sql backups delete")
+    assert "PERMISSION_DENIED" in capsys.readouterr().out
+
+
+def test_no_backup_without_a_database_update(cloud: Cloud) -> None:
+    assert cloud.run([*FIRST_RUN, "y"]) == 0
+    assert not cloud.called("sql backups create")
+    assert cloud.run(["", "", "y"], *update_rules(cloud, old_code=False)) == 0
+    assert not cloud.called("sql backups create")
+
+
+def test_an_update_does_not_fail_because_of_old_backups(cloud: Cloud, capsys) -> None:
+    cloud.run([*FIRST_RUN, "n"])
+    failed = ("sql backups list", 1, "PERMISSION_DENIED")
+    assert cloud.run(["", "", "y"], failed, *update_rules(cloud)) == 0
+    assert "Old backups could not be removed" in capsys.readouterr().out
+
+
 def test_escape_goes_back_to_the_menu(cloud: Cloud) -> None:
     cloud.run([*FIRST_RUN, "n"])
     before = cloud.tfvars.read_text()
