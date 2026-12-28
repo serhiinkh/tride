@@ -246,6 +246,7 @@ def main(version: str = "") -> int:
 
     ensure_bootstrap_apis(project_id)
     ensure_state_bucket(project_id, str(answers["region"]))
+    previous = installed_version(project_id) if installed else None
     if not run_deploy(
         project_id,
         str(answers["region"]),
@@ -258,7 +259,7 @@ def main(version: str = "") -> int:
         return 1
     show_health(project_id)
     if installed:
-        print("\nTride is up to date.")
+        show_installed(previous, folder_version())
     else:
         print_post_deploy(str(answers.get("bootstrap_admin_email", "")))
     return 0
@@ -270,7 +271,7 @@ def main(version: str = "") -> int:
 def ask_what_now(saved: dict) -> tuple[str, bool, list[str]]:
     """What to do with the saved project, if Tride is installed there, and the parts to ask for."""
     project_id = str(saved["project_id"])
-    with console.status("Checking if Tride is installed"):
+    with console.status("Checking previous installations"):
         state, outdated, since = installation(project_id)
         installed = installed_version(project_id) if state == "installed" else None
         folder = folder_version()
@@ -389,23 +390,29 @@ SHOWN_VERSIONS = 8
 
 def ask_version(versions: dict[str, str], installed: dict | None, folder: dict | None) -> str:
     """The tag of a published version, `continue` for this folder, or empty to go back."""
-    choices = {}
+    # Each choice is a list of colors and texts.
+    choices: dict[str, list[tuple[str, str]]] = {}
     in_folder = f"v{folder['name']}" if folder and folder.get("name") else ""
     if not in_folder:
-        choices["continue"] = f"T{folder_name(folder)[1:]}"
+        choices["continue"] = [("", f"T{folder_name(folder)[1:]}")]
     for tag in list(versions)[:SHOWN_VERSIONS]:
-        about = ["release candidate, for testing"] if "-" in tag else []
+        choices[tag] = [("", tag.removeprefix("v"))]
+        if "-" in tag:
+            choices[tag].append(("fg:ansibrightblack", "  release candidate, for testing"))
         if installed and installed.get("name") == tag.removeprefix("v"):
-            about.append("installed")
+            choices[tag].append(("fg:ansigreen", "  installed"))
         if tag == in_folder:
-            about.append("in this folder")
-        choices[tag] = f"{tag.removeprefix('v')}{'  ' if about else ''}{', '.join(about)}"
+            choices[tag].append(("fg:ansicyan", "  in this folder"))
     if len(versions) > SHOWN_VERSIONS:
         note("For an older version, run for example `make gcp VERSION=0.1.0`.")
     print()
     question = questionary.select(
         "Which version? Esc goes back.",
-        choices=[questionary.Choice(text, value=name) for name, text in choices.items()],
+        # With colors, the numbers are not added by themselves.
+        choices=[
+            questionary.Choice([("", f"{number}) "), *text], value=name)
+            for number, (name, text) in enumerate(choices.items(), 1)
+        ],
         use_shortcuts=True,
         instruction=GAP,
     )
@@ -543,6 +550,19 @@ def show_versions(
             table.add_row(f"[dim]{label}[/]", value)
     console.print(table)
     print()
+
+
+def show_installed(previous: dict | None, version: dict | None) -> None:
+    """The last line of an update. It names the version, also when nothing had to change."""
+    if not version:
+        print("\nTride is up to date.")
+        return
+    name = escape(short_name(version))
+    if previous and previous["commit"] == version["commit"]:
+        console.print(f"\nTride is up to date. Installed version: [bold]{name}[/]")
+        return
+    before = f" Before: {escape(short_name(previous))}." if previous else ""
+    console.print(f"\n[green]✓ Version [bold]{name}[/] is installed.[/]{before}")
 
 
 def installation(project_id: str) -> tuple[str, list[str], str]:
@@ -1651,6 +1671,7 @@ def plan_and_apply(
         if not save_settings(project_id):
             return False
         save_version(project_id, version)
+        note("The same images already run, so nothing had to be copied, built or restarted.")
         return True
     # Only before the database exists. Later, the question about its size shows the prices.
     if not is_running or "google_sql_database_instance" in plan["create"]:
