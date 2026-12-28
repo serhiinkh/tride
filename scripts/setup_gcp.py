@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -31,6 +32,10 @@ PLAN_FILE = ENV_DIR / "setup.tfplan"
 LOG_FILE = ENV_DIR / "setup.log"
 # Answers of an unfinished run, including client secrets. Gitignored, owner only.
 CACHE_FILE = ENV_DIR / ".setup_gcp_cache.json"
+
+REPOSITORY = "https://github.com/serhiinkh/tride"
+PUBLISHED_IMAGES = "serhiinkh/tride"  # On ghcr.io. The Release workflow writes them.
+VERSION_TAG = re.compile(r"v(\d+)\.(\d+)\.(\d+)(?:-rc\.(\d+))?")
 
 DEFAULT_GEMINI_LLM_MODEL = "gemini-4-hydrogen"
 RETIRED_MODELS = {"gemini-2.5-flash"}
@@ -142,7 +147,7 @@ REQUIRED = (
 )
 
 
-def main() -> int:
+def main(version: str = "") -> int:
     console.print(
         Panel(
             "Answer a few questions, check the plan, and Tride is set up for you.\n"
@@ -157,6 +162,9 @@ def main() -> int:
         )
     )
 
+    if version:
+        use_version(version.removeprefix("v"))
+
     with console.status("Checking the tools and your login"):
         missing = missing_logins()
     log_in(missing)
@@ -166,6 +174,9 @@ def main() -> int:
     parts = list(PARTS)
     if is_complete(saved):
         choice, installed, parts = ask_what_now(saved)
+        if choice.startswith("v"):
+            use_version(choice.removeprefix("v"))
+            return 0
         if choice in ("stop", "start"):
             return switch_database(str(saved["project_id"]), start=choice == "start")
         if choice == "check":
@@ -262,12 +273,13 @@ def ask_what_now(saved: dict) -> tuple[str, bool, list[str]]:
         state, outdated, since = installation(project_id)
         installed = installed_version(project_id) if state == "installed" else None
         folder = folder_version()
+        release = newest_release(installed) if state == "installed" and folder else ""
         policy = database_policy(project_id) if state == "installed" else ""
     place = f"[bold]{project_id}[/] ({saved['region']})"
     options = {"change": "Change settings", "other": "Set up another project"}
     if state == "installed":
         console.print(f"\nTride is installed in {place}.\n")
-        version = f"version {folder['commit'][:7]}" if folder else "the code in this folder"
+        version = f"version {short_name(folder)}" if folder else "the code in this folder"
         difference, is_older = compare_versions(installed, folder)
         show_versions(installed, folder, since, difference, outdated)
         options = {"check": "Run diagnostics", **options}
@@ -278,6 +290,9 @@ def ask_what_now(saved: dict) -> tuple[str, bool, list[str]]:
             options = {**options, **older, **other}
         elif outdated:
             options = {"continue": f"Update to {version}", **options}
+        if release:
+            # The value is the tag, which is not in the folder yet.
+            options = {release: f"Update to version {release.removeprefix('v')}", **options}
         if policy == "NEVER":
             warn("The database is paused, so Tride cannot be used. An update also resumes it.")
             options = {"start": "Resume database", **options}
@@ -307,10 +322,83 @@ def folder_version() -> dict | None:
     if not commit or commit.count("\t") < 2:
         return None
     changes = capture(["git", "status", "--porcelain", "--untracked-files=no"], cwd=ROOT)
-    return {
+    version = {
         **dict(zip(("commit", "date", "title"), commit.split("\t", 2), strict=True)),
         "local_changes": bool(changes),
     }
+    tags = (capture(["git", "tag", "--points-at", "HEAD"], cwd=ROOT) or "").splitlines()
+    names = [tag for tag in tags if VERSION_TAG.fullmatch(tag)]
+    if names and not changes:
+        # A release has the same commit as its last candidate.
+        version["name"] = max(names, key=version_order).removeprefix("v")
+    return version
+
+
+def short_name(version: dict) -> str:
+    return str(version.get("name") or version["commit"][:7])
+
+
+def version_order(tag: str) -> tuple[float, ...]:
+    """Sorts tags. A release comes after its candidates."""
+    found = VERSION_TAG.fullmatch(tag)
+    assert found is not None
+    return tuple(float("inf") if part is None else int(part) for part in found.groups())
+
+
+def newest_release(installed: dict | None) -> str:
+    """The tag of the newest release, or empty if this folder or the setup already has it."""
+    # A slow connection must not block the menu.
+    git = ["git", "-c", "http.lowSpeedLimit=1000", "-c", "http.lowSpeedTime=10"]
+    listed = capture([*git, "ls-remote", "--tags", "--refs", REPOSITORY], cwd=ROOT) or ""
+    tags = dict(reversed(line.split("\trefs/tags/", 1)) for line in listed.splitlines())
+    # Candidates are only for people who name them.
+    releases = [tag for tag in tags if VERSION_TAG.fullmatch(tag) and "-" not in tag]
+    if not releases:
+        return ""
+    newest = max(releases, key=version_order)
+    for commit in ("HEAD", installed["commit"] if installed else ""):
+        contained = ["git", "merge-base", "--is-ancestor", tags[newest], commit]
+        if commit and capture(contained, cwd=ROOT) is not None:
+            return ""
+    return newest
+
+
+def use_version(version: str) -> None:
+    """Switches this folder to a published version and starts its own setup.
+
+    The setup and the Terraform files have to come from the same version as the images. Settings
+    are not in Git, so they stay.
+    """
+    tag = f"v{version}"
+    if not VERSION_TAG.fullmatch(tag):
+        raise SystemExit(f"{version!r} is not a version. Use for example VERSION=0.1.0.")
+    folder = folder_version()
+    if folder is None:
+        raise SystemExit("This folder does not use Git, so it cannot switch to a version.")
+    fetch = ["git", "fetch", "--quiet", "--no-tags", REPOSITORY, f"refs/tags/{tag}:refs/tags/{tag}"]
+    with console.status(f"Getting version {version}"):
+        fetched = capture(fetch, cwd=ROOT) is not None
+        commit = capture(["git", "rev-parse", "--verify", f"{tag}^{{commit}}"], cwd=ROOT)
+    if commit is None or not fetched:
+        raise SystemExit(f"Could not get version {version}. Check the number and your internet.")
+    if commit == folder["commit"] and not folder["local_changes"]:
+        return
+    if folder["local_changes"]:
+        raise SystemExit(
+            "Files of Tride are changed in this folder. Commit or undo the changes first."
+        )
+    branch = capture(["git", "branch", "--show-current"], cwd=ROOT)
+    back = f" Go back to your branch later with `git switch {branch}`." if branch else ""
+    explain(f"This folder switches to version {version}. Your settings stay.{back}")
+    if not yes_no("Switch this folder?", default=True):
+        raise SystemExit("Stopped. Nothing was changed.")
+    if not Step(f"Switch to version {version}", ["git", "switch", "--detach", tag], cwd=ROOT).run():
+        raise SystemExit("The folder could not be switched. Nothing was installed.")
+    print("Starting the setup of this version.\n", flush=True)
+    os.chdir(ROOT)
+    # A version can need other packages, so this does not only start Python again.
+    command = ["uv", "run", "--quiet", "--frozen", "--only-group", "setup"]
+    os.execvp("uv", [*command, "python", "scripts/setup_gcp.py"])
 
 
 def version_file(project_id: str) -> str:
@@ -385,7 +473,7 @@ def show_versions(
     def shown(version: dict | None, missing: str) -> str:
         if not version:
             return f"[dim]{missing}[/]"
-        name = f"{version['commit'][:7]} from {version.get('date', '')}"
+        name = f"{short_name(version)} from {version.get('date', '')}"
         return f"[bold]{escape(name)}[/]  {escape(str(version.get('title', '')))}"
 
     when = f"last updated {since}, " if since else ""
@@ -1388,6 +1476,40 @@ def build_command(app: str, tag: str, project_id: str, region: str) -> list[str]
     ]
 
 
+def is_published(app: str, tag: str) -> bool:
+    """If the Release workflow published an image of exactly this source code."""
+    place = f"{PUBLISHED_IMAGES}/{app}"
+    ask = ["curl", "-sf", "--max-time", "20"]
+    # Public images also need a token, which everybody gets.
+    answer = capture([*ask, f"https://ghcr.io/token?scope=repository:{place}:pull"])
+    try:
+        token = json.loads(answer or "{}").get("token", "")
+    except (json.JSONDecodeError, AttributeError):
+        return False
+    kinds = "application/vnd.oci.image.manifest.v1+json"
+    kinds += ", application/vnd.docker.distribution.manifest.v2+json"
+    headers = ["-H", f"Authorization: Bearer {token}", "-H", f"Accept: {kinds}"]
+    found = capture([*ask, "-I", *headers, f"https://ghcr.io/v2/{place}/manifests/{tag}"])
+    return bool(token) and found is not None
+
+
+def copy_command(app: str, tag: str, project_id: str, region: str) -> list[str]:
+    """Copies a published image inside of Google Cloud, not through this computer."""
+    source = f"ghcr.io/{PUBLISHED_IMAGES}/{app}:{tag}"
+    target = image_name(app, tag, project_id, region)
+    return [
+        "gcloud",
+        "builds",
+        "submit",
+        "--no-source",
+        "--config=scripts/copy-image.cloudbuild.yaml",
+        f"--region={region}",
+        f"--substitutions=_SOURCE={source},_TARGET={target}",
+        "--project",
+        project_id,
+    ]
+
+
 def run_deploy(
     project_id: str, region: str, answers: dict, *, is_running: bool, installed: bool
 ) -> bool:
@@ -1486,6 +1608,10 @@ def plan_and_apply(
         if image_exists(image, project_id):
             note(f"The {app} image is up to date, so it is not built again.")
             continue
+        if is_published(app, tags[app]):
+            command = copy_command(app, tags[app], project_id, region)
+            steps.append(Step(f"Copy the published {app} image (a few minutes)", command, cwd=ROOT))
+            continue
         label = f"Build the {app} image ({BUILD_MINUTES[app]} minutes)"
         steps.append(Step(label, build_command(app, tags[app], project_id, region), cwd=ROOT))
     # Terraform would start it too, but then nobody sees what takes so long.
@@ -1536,7 +1662,7 @@ def plan_and_apply(
 
 
 def backup_step(project_id: str, region: str, version: dict | None) -> Step:
-    name = f"{BACKUP_NAME} to {version['commit'][:7]}" if version else BACKUP_NAME
+    name = f"{BACKUP_NAME} to {short_name(version)}" if version else BACKUP_NAME
     command = ["gcloud", "sql", "backups", "create", "--instance=tride-pg"]
     # Without a location, Google stores it in a wider area than the database.
     command += [f"--location={region}", f"--description={name}", "--project", project_id]
@@ -1958,7 +2084,7 @@ def yes_no(label: str, *, default: bool) -> bool:
 
 if __name__ == "__main__":
     try:
-        raise SystemExit(main())
+        raise SystemExit(main(*sys.argv[1:2]))
     except (KeyboardInterrupt, EOFError):
         print("\nStopped. Your answers are saved. Run `make gcp` to continue.", file=sys.stderr)
         raise SystemExit(130)

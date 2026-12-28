@@ -73,6 +73,7 @@ help:
 	@echo "  make install    uv sync + pnpm install + restore agent skills"
 	@echo "  make install-gcp Run install, then interactively configure GCP deploy inputs"
 	@echo "  make gcp        Interactively configure GCP deploy inputs"
+	@echo "  make gcp VERSION=0.1.0  Install a published version"
 	@echo "  make skills     Restore agent skills from skills-lock.json"
 	@echo "  make up         Start Postgres + Redis + parse (docker compose)"
 	@echo "  make down       Stop Postgres + Redis + parse"
@@ -109,7 +110,7 @@ install:
 install-gcp: install gcp
 
 gcp:
-	@uv run --quiet --frozen --only-group setup python scripts/setup_gcp.py
+	@uv run --quiet --frozen --only-group setup python scripts/setup_gcp.py $(if $(findstring command,$(origin VERSION)),"$(VERSION)")
 
 skills:
 	npx -y skills experimental_install
