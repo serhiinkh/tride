@@ -24,13 +24,13 @@ def release(monkeypatch: pytest.MonkeyPatch):
 @pytest.mark.parametrize(
     ("wanted", "tags", "tested", "last"),
     [
-        ("0.1.0-test.1", [], None, None),
-        ("0.1.0-test.10", ["v0.1.0-test.9"], None, None),
-        ("0.1.0", ["v0.1.0-test.2", "v0.1.0-test.10"], "0.1.0-test.10", None),
-        ("0.2.0-test.1", ["v0.1.0", "v0.1.0-test.1", "vote"], None, "0.1.0"),
-        ("0.10.0-test.1", ["v0.9.0", "v0.2.0"], None, "0.9.0"),
+        ("0.1.0-rc.1", [], None, None),
+        ("0.1.0-rc.10", ["v0.1.0-rc.9"], None, None),
+        ("0.1.0", ["v0.1.0-rc.2", "v0.1.0-rc.10"], "0.1.0-rc.10", None),
+        ("0.2.0-rc.1", ["v0.1.0", "v0.1.0-rc.1", "vote"], None, "0.1.0"),
+        ("0.10.0-rc.1", ["v0.9.0", "v0.2.0"], None, "0.9.0"),
         # A fix can go out while a larger version is still tested.
-        ("0.1.1-test.1", ["v0.1.0", "v0.2.0-test.1"], None, "0.1.0"),
+        ("0.1.1-rc.1", ["v0.1.0", "v0.2.0-rc.1"], None, "0.1.0"),
     ],
 )
 def test_allowed_versions(release, wanted, tags, tested, last) -> None:
@@ -46,15 +46,15 @@ def test_allowed_versions(release, wanted, tags, tested, last) -> None:
         ("0.1", [], "not a version"),
         ("0.01.0", [], "not a version"),
         ("0.1.0-beta.1", [], "not a version"),
-        ("0.1.0-test.0", [], "not a version"),
+        ("0.1.0-rc.0", [], "not a version"),
         ("0.1.0\nx=1", [], "not a version"),
-        ("0.1.0", [], "Publish 0.1.0-test.1"),
-        ("0.1.0", ["v0.2.0-test.1"], "Publish 0.1.0-test.1"),
+        ("0.1.0", [], "Publish 0.1.0-rc.1"),
+        ("0.1.0", ["v0.2.0-rc.1"], "Publish 0.1.0-rc.1"),
         ("0.1.0", ["v0.1.0"], "already published"),
-        ("0.1.0-test.1", ["v0.1.0-test.1"], "already published"),
-        ("0.1.0-test.2", ["v0.1.0-test.3"], "not newer"),
-        ("0.1.0-test.2", ["v0.1.0", "v0.1.0-test.1"], "not newer"),
-        ("0.1.5-test.1", ["v0.2.0"], "not newer"),
+        ("0.1.0-rc.1", ["v0.1.0-rc.1"], "already published"),
+        ("0.1.0-rc.2", ["v0.1.0-rc.3"], "not newer"),
+        ("0.1.0-rc.2", ["v0.1.0", "v0.1.0-rc.1"], "not newer"),
+        ("0.1.5-rc.1", ["v0.2.0"], "not newer"),
     ],
 )
 def test_refused_versions(release, wanted, tags, reason) -> None:
@@ -71,22 +71,24 @@ def outputs(release, monkeypatch, tmp_path, version: str, answers: dict[str, str
     return dict(line.split("=", 1) for line in file.read_text().splitlines())
 
 
-def test_a_test_version_builds_the_images_that_the_setup_looks_for(
+def test_a_candidate_builds_the_images_that_the_setup_looks_for(
     release, monkeypatch, tmp_path
 ) -> None:
     monkeypatch.setenv("GITHUB_REF", "refs/heads/main")
     answers = {"git tag": "", "git rev-parse": "abc", "gh run": '[{"conclusion": "success"}]'}
-    found = outputs(release, monkeypatch, tmp_path, "0.1.0-test.1", answers)
+    found = outputs(release, monkeypatch, tmp_path, "0.1.0-rc.1", answers)
     images = {image["app"]: image["tag"] for image in json.loads(found["images"])}
     assert images == {app: release.source_tag(app) for app in ("api", "web", "parse")}
     assert (found["commit"], found["tested"]) == ("abc", "")
 
 
-def test_a_release_takes_the_commit_and_images_of_its_test(release, monkeypatch, tmp_path) -> None:
+def test_a_release_takes_the_commit_and_images_of_its_candidate(
+    release, monkeypatch, tmp_path
+) -> None:
     monkeypatch.setenv("GITHUB_REF", "refs/heads/main")
-    answers = {"git tag": "v0.1.0-test.1", "git rev-list": "tested-commit"}
+    answers = {"git tag": "v0.1.0-rc.1", "git rev-list": "tested-commit"}
     found = outputs(release, monkeypatch, tmp_path, "0.1.0", answers)
-    assert (found["commit"], found["tested"]) == ("tested-commit", "0.1.0-test.1")
+    assert (found["commit"], found["tested"]) == ("tested-commit", "0.1.0-rc.1")
     assert found["images"] == "[]"
 
 
@@ -95,10 +97,10 @@ def test_nothing_is_published_without_passed_checks(release, monkeypatch, tmp_pa
     monkeypatch.setenv("GITHUB_REF", "refs/heads/main")
     answers = {"git tag": "", "git rev-parse": "abc", "gh run": runs}
     with pytest.raises(SystemExit, match="have not passed"):
-        outputs(release, monkeypatch, tmp_path, "0.1.0-test.1", answers)
+        outputs(release, monkeypatch, tmp_path, "0.1.0-rc.1", answers)
 
 
 def test_only_main_is_published(release, monkeypatch, tmp_path) -> None:
     monkeypatch.setenv("GITHUB_REF", "refs/heads/feature")
     with pytest.raises(SystemExit, match="main branch"):
-        outputs(release, monkeypatch, tmp_path, "0.1.0-test.1", {})
+        outputs(release, monkeypatch, tmp_path, "0.1.0-rc.1", {})

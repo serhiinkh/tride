@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version, for example 0.2.0-test.1 or 0.2.0"
+        description: "Version, for example 0.2.0-rc.1 or 0.2.0"
         required: true
         type: string
       notes:
@@ -78,17 +78,22 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-      - name: Build, try and publish
+      - name: Look for a finished image
+        id: finished
+        # The same source code keeps its image, so installed versions never change.
         run: |
-          image="$REGISTRY/$APP:$TAG"
-          # The same source code keeps its image, so installed versions never change.
-          if docker buildx imagetools inspect "$image" > /dev/null 2>&1; then
-            echo "$image already exists."
-            exit 0
+          echo "IMAGE=$REGISTRY/$APP:$TAG" >> "$GITHUB_ENV"
+          if docker buildx imagetools inspect "$REGISTRY/$APP:$TAG" > /dev/null 2>&1; then
+            echo "$APP:$TAG already exists."
+            echo "found=true" >> "$GITHUB_OUTPUT"
           fi
-          # The labels replace those of the base image, which name another project.
-          docker build --platform linux/amd64 --provenance=false \
-            --file "apps/$APP/Dockerfile" --tag "$image" \
+      - name: Build the image
+        if: steps.finished.outputs.found != 'true'
+        timeout-minutes: 20
+        # The labels replace those of the base image, which name another project.
+        run: |
+          docker build --progress=plain --platform linux/amd64 --provenance=false \
+            --file "apps/$APP/Dockerfile" --tag "$IMAGE" \
             --label "org.opencontainers.image.title=tride-$APP" \
             --label "org.opencontainers.image.description=The $APP image of Tride" \
             --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
@@ -97,13 +102,25 @@ jobs:
             --label "org.opencontainers.image.version=$TAG" \
             --label "org.opencontainers.image.licenses=MIT" \
             .
+      - name: Try the image
+        if: steps.finished.outputs.found != 'true'
+        timeout-minutes: 3
+        run: |
           case "$APP" in
             api) try=(.venv/bin/python -c "import api.main") ;;
             parse) try=(python -c "import parse.main") ;;
             web) try=(nginx -t) ;;
           esac
-          docker run --rm "$image" "${try[@]}"
-          docker push "$image"
+          docker run --rm "$IMAGE" "${try[@]}"
+      - name: Upload the image
+        if: steps.finished.outputs.found != 'true'
+        # One upload hung for 16 minutes. A new try keeps the parts that already arrived.
+        run: |
+          for minutes in 5 10 20; do
+            if timeout "${minutes}m" docker push "$IMAGE"; then exit 0; fi
+            echo "::warning::The upload failed or took more than $minutes minutes."
+          done
+          exit 1
 
   publish:
     name: Publish the version
