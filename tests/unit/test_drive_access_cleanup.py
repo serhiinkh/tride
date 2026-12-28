@@ -40,6 +40,8 @@ from engine.services import (
     ConnectorAccessService,
 )
 
+pytestmark = pytest.mark.usefixtures("google_drive_on")
+
 
 @compiles(JSONB, "sqlite")
 def _jsonb_as_json(element, compiler, **kw) -> str:

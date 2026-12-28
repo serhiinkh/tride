@@ -481,6 +481,10 @@ For project MCP tools, prefer:
   itself with `UnavailableGuard` and keeps unsaved text. A service also starts without a database, and
   runs `check_embedding_setup` before its first request instead.
 - Backends behind protocols: storage (`LOCAL_STORAGE_DIR` by default, `GCS_BUCKET` when set) and queue (`QUEUE_BACKEND=redis|pubsub`). Secrets are plain env vars; Terraform wires Secret Manager values into Cloud Run env vars. Adding a third backend means implementing the protocol in `engine/<area>/<name>.py` and wiring it in `engine/<area>/__init__.py`.
+- **Apps** (`app_settings`, `AppSettingsService`): admins set up Google Drive under Administration → Apps.
+  `GOOGLE_DRIVE_CLIENT_ID` and its secret win when set. Ask the service for the client each time,
+  never cache it, so a change applies right away in every process. Never return the secret.
+  While Drive is off nothing syncs, but revoking access must still work.
 - **Bring your own model**: `LLM_PROVIDER` and `EMBEDDING_PROVIDER` switch between `gemini` (default) and `openai_compat` (anything OpenAI-API-shaped — Ollama, vLLM, OpenRouter, OpenAI Inc.). See README "Switching models" for the env block + the embedding-dim lookup table.
 - **Optional AI gateway**: non-empty `LLM_GATEWAY` takes precedence for all
   generation and embedding calls, including the LangChain synthesizer. Use

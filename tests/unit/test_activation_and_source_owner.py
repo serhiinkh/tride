@@ -211,6 +211,7 @@ def _source_service(source, *, owner_is_member: bool, provider: object | None = 
     session = FakeSession()
     queue = FakeQueue()
     service = ConnectedSourceService.__new__(ConnectedSourceService)
+    service._apps = SimpleNamespace(google_drive_is_on=lambda: True)
     service._session = session
     service._queue = queue
     service._providers = {"google_drive": provider or ExplodingProvider()}

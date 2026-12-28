@@ -41,6 +41,7 @@ import {
   useDisconnectConnectedSource,
   useSyncConnectedSource,
 } from "@/hooks/useConnectedSources";
+import { useGoogleDriveStatus } from "@/hooks/useApps";
 import { useProject, useUpdateProject } from "@/hooks/useProjects";
 import type { ConnectedSource } from "@/lib/api";
 import { formatRelative } from "@/lib/utils";
@@ -330,6 +331,9 @@ function ConnectedSourcesCard({
   const [browserOpen, setBrowserOpen] = useState(false);
   const [popupBlocked, setPopupBlocked] = useState(false);
   const syncSource = useSyncConnectedSource(projectId);
+  const driveStatus = useGoogleDriveStatus(projectId);
+  const driveIsOn = driveStatus.data?.is_on ?? false;
+  const driveIsOff = driveStatus.data?.is_on === false;
   const disconnectSource = useDisconnectConnectedSource(projectId);
   const [disconnectTarget, setDisconnectTarget] = useState<ConnectedSource | null>(null);
 
@@ -354,14 +358,21 @@ function ConnectedSourcesCard({
             External folders synced into this project.
           </p>
         </div>
-        <Button
-          type="button"
-          size="sm"
-          onClick={connect}
-        >
-          Connect Google Drive
-        </Button>
+        {driveIsOn && (
+          <Button type="button" size="sm" onClick={connect}>Connect Google Drive</Button>
+        )}
       </div>
+      {driveStatus.isError && (
+        <p className="text-sm text-destructive">
+          Failed to check Google Drive: {driveStatus.error.detail()}
+        </p>
+      )}
+      {driveIsOff && sources.length > 0 && (
+        <p className="text-sm text-muted-foreground">
+          Google Drive is turned off, so these folders do not sync. Their files stay and can still
+          be searched.
+        </p>
+      )}
       <Card className="overflow-hidden p-0">
         {isLoading ? (
           <div className="h-24 animate-pulse bg-muted/20" />
@@ -373,7 +384,9 @@ function ConnectedSourcesCard({
           <div className="space-y-1 p-6">
             <p className="text-sm font-medium">No connected sources</p>
             <p className="text-xs text-muted-foreground">
-              Connect Google Drive folders to make their files available in project chat.
+              {driveIsOff
+                ? "Google Drive is not available. An administrator can turn it on under Administration, Apps."
+                : "Connect Google Drive folders to make their files available in project chat."}
             </p>
           </div>
         ) : (
@@ -387,7 +400,7 @@ function ConnectedSourcesCard({
                   <p className="truncate text-sm font-medium">
                     {source.display_name}
                   </p>
-                  <SourceStatusBadge status={source.status} />
+                  <SourceStatusBadge status={driveIsOff ? "paused" : source.status} />
                 </div>
                 <p className="mt-1 text-xs text-muted-foreground">
                   Google Drive
@@ -409,7 +422,7 @@ function ConnectedSourcesCard({
                   type="button"
                   variant="outline"
                   size="sm"
-                  disabled={source.status === "syncing" || (syncSource.isPending && syncSource.variables === source.id)}
+                  disabled={!driveIsOn || source.status === "syncing" || (syncSource.isPending && syncSource.variables === source.id)}
                   onClick={() =>
                     syncSource.mutate(source.id, {
                       onSuccess: () =>

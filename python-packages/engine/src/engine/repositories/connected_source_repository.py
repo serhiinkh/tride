@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import and_, exists, or_, select, update
+from sqlalchemy import and_, exists, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from engine.models import ConnectedSource, ConnectedSourceItem
@@ -74,6 +74,17 @@ class ConnectedSourceRepository:
                 )
             ).scalars()
         )
+
+    def count_with_access(self, provider: str) -> int:
+        """Sources in all projects that still store credentials for this provider."""
+        return self._s.execute(
+            select(func.count())
+            .select_from(ConnectedSource)
+            .where(
+                ConnectedSource.provider == provider,
+                ConnectedSource.encrypted_credentials.is_not(None),
+            )
+        ).scalar_one()
 
     def is_account_in_use(
         self, *, provider: str, account_id: str | None, owner_user_id: UUID

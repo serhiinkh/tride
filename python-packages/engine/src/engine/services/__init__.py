@@ -1,6 +1,13 @@
+from engine.services.app_settings_service import (
+    AppManagedByServerError,
+    AppSettingsInvalidError,
+    AppSettingsService,
+    GoogleDriveAppDTO,
+)
 from engine.services.change_recorder import UNKNOWN_ACTOR, Actor, ChangeRecorder, FileChange
 from engine.services.outdated_notes import remove_outdated_notes
 from engine.services.connected_source_service import (
+    ConnectedSourceAppOffError,
     ConnectedSourceConfigurationError,
     ConnectedSourceDTO,
     ConnectedSourceItemNotFoundError,
@@ -22,7 +29,11 @@ from engine.services.summarization_service import SummarizationService
 
 __all__ = [
     "Actor",
+    "AppManagedByServerError",
+    "AppSettingsInvalidError",
+    "AppSettingsService",
     "ChangeRecorder",
+    "ConnectedSourceAppOffError",
     "ConnectedSourceConfigurationError",
     "ConnectedSourceDTO",
     "ConnectedSourceItemNotFoundError",
@@ -38,6 +49,7 @@ __all__ = [
     "EmbeddingMismatchError",
     "EmbeddingStateService",
     "FileChange",
+    "GoogleDriveAppDTO",
     "IngestionService",
     "SummarizationService",
     "UNKNOWN_ACTOR",

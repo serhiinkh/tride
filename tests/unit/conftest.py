@@ -7,7 +7,7 @@ import pytest
 
 from engine.config import get_settings
 from engine.providers import decisions, usage
-from engine.services import embedding_state_service
+from engine.services import AppSettingsService, embedding_state_service
 
 _OIDC_SETTINGS = (
     "OIDC_GOOGLE_CLIENT_ID",
@@ -60,3 +60,9 @@ def fixed_document_block_id(monkeypatch):
     monkeypatch.setattr(
         "engine.document_text.secrets", SimpleNamespace(token_hex=lambda _size: "test")
     )
+
+
+@pytest.fixture
+def google_drive_on(monkeypatch):
+    """For tests whose database has no app settings."""
+    monkeypatch.setattr(AppSettingsService, "google_drive_is_on", lambda self: True)

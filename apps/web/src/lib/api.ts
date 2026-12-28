@@ -202,6 +202,21 @@ export type EditableTextUpdate = {
   reason?: string;
 };
 
+export type GoogleDriveApp = {
+  status: "not_set_up" | "on" | "off";
+  managed_by_server: boolean;
+  client_id: string;
+  redirect_uri: string;
+  connected_folders: number;
+};
+
+export type GoogleDriveAppInput = {
+  enabled: boolean;
+  client_id: string;
+  /** null keeps the saved one. */
+  client_secret: string | null;
+};
+
 export type ConnectedSource = {
   id: string;
   project_id: string;
@@ -791,6 +806,9 @@ export const api = {
     },
     usageProjects: (): Promise<Array<{ id: string; name: string }>> =>
       apiFetch('/v1/admin/usage/projects'),
+    googleDrive: (): Promise<GoogleDriveApp> => apiFetch("/v1/admin/apps/google-drive"),
+    saveGoogleDrive: (input: GoogleDriveAppInput): Promise<GoogleDriveApp> =>
+      apiFetch("/v1/admin/apps/google-drive", { method: "PUT", body: JSON.stringify(input) }),
   },
   changes: {
     list: (
@@ -897,6 +915,8 @@ export const api = {
         `/v1/projects/${projectId}/connected-sources/google-drive/folders?${qs}`,
       );
     },
+    googleDriveStatus: (projectId: string): Promise<{ is_on: boolean }> =>
+      apiFetch(`/v1/projects/${projectId}/connected-sources/google-drive/status`),
     /** Opened in a popup: starts Google consent for the folder browser. */
     googleDriveConnectUrl: (projectId: string): string =>
       `/v1/projects/${projectId}/connected-sources/google-drive/connect`,

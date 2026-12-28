@@ -19,8 +19,10 @@ from api.auth.cookie import (
 )
 from api.auth.membership import MemberContext, Role, require_project_member
 from api.dependencies import (
+    get_app_settings_service,
     get_connected_source_browser_service,
     get_connected_source_service,
+    get_google_drive_provider,
     get_project_member_repository,
 )
 from api.routers.projects.file_out import file_out
@@ -32,6 +34,7 @@ from api.schemas import (
     GoogleDriveCreateSourcesRequest,
     GoogleDriveFolderOut,
     GoogleDriveFolderPageOut,
+    GoogleDriveStatusOut,
 )
 from api.services import (
     ConnectedSourceBrowserNotFoundError,
@@ -44,6 +47,8 @@ from engine.connectors.crypto import decrypt_text, encrypt_text
 from engine.repositories import ProjectMemberRepository
 from engine.services import (
     Actor,
+    AppSettingsService,
+    ConnectedSourceAppOffError,
     ConnectedSourceDisconnectForbiddenError,
     ConnectedSourceDTO,
     ConnectedSourceItemNotFoundError,
@@ -68,6 +73,13 @@ callback_router = APIRouter(prefix="/v1/connectors", tags=["connected sources"])
 CONNECTOR_NONCE_COOKIE = "tride_connector_nonce"
 CONNECTOR_NONCE_PATH = "/v1/connectors"
 CONNECTOR_STATE_MINUTES = 20
+
+
+def _require_google_drive_on(
+    apps: AppSettingsService = Depends(get_app_settings_service),
+) -> None:
+    if not apps.google_drive_is_on():
+        raise HTTPException(status.HTTP_409_CONFLICT, "Google Drive is turned off.")
 
 
 @router.get("", response_model=list[ConnectedSourceOut])
@@ -109,18 +121,31 @@ def list_connected_source_items(
     )
 
 
+@router.get("/google-drive/status", response_model=GoogleDriveStatusOut)
+def google_drive_status(
+    member: MemberContext = Depends(require_project_member()),
+    apps: AppSettingsService = Depends(get_app_settings_service),
+) -> GoogleDriveStatusOut:
+    """Whether members can connect folders, and connected folders sync."""
+    return GoogleDriveStatusOut(is_on=apps.google_drive_is_on())
+
+
 @router.get("/google-drive/connect", include_in_schema=False)
 def connect_google_drive(
     member: MemberContext = Depends(require_project_member()),
+    apps: AppSettingsService = Depends(get_app_settings_service),
+    drive: GoogleDriveProvider = Depends(get_google_drive_provider),
 ) -> RedirectResponse:
     """Start Google Drive consent in the popup the folder browser opened
     (SI-006). Google returns to `/v1/connectors/google-drive/callback`."""
+    if not apps.google_drive_is_on():
+        return RedirectResponse(_done_url(member.project_id, "error", "not_configured"))
     nonce = secrets.token_urlsafe(32)
     state = _encode_state(
         {"project_id": str(member.project_id), "user_id": str(member.user.id), "nonce": nonce}
     )
     try:
-        url = GoogleDriveProvider().authorization_url(state=state)
+        url = drive.authorization_url(state=state)
     except Exception:
         return RedirectResponse(_done_url(member.project_id, "error", "not_configured"))
     response = RedirectResponse(url, status_code=status.HTTP_302_FOUND)
@@ -136,7 +161,11 @@ def connect_google_drive(
     return response
 
 
-@router.get("/google-drive/folders", response_model=GoogleDriveFolderPageOut)
+@router.get(
+    "/google-drive/folders",
+    response_model=GoogleDriveFolderPageOut,
+    dependencies=[Depends(_require_google_drive_on)],
+)
 def list_google_drive_folders(
     location: str = Query(default="my_drive", max_length=32),
     parent_id: str | None = Query(default=None, max_length=200),
@@ -144,12 +173,13 @@ def list_google_drive_folders(
     page_token: str | None = Query(default=None, max_length=2000),
     member: MemberContext = Depends(require_project_member()),
     grant: str | None = Cookie(default=None, alias=DRIVE_GRANT_COOKIE),
+    drive: GoogleDriveProvider = Depends(get_google_drive_provider),
 ) -> GoogleDriveFolderPageOut:
     """Folders for the in-app browser, read with the Drive access the user
     just granted in the popup."""
     credentials = _grant_credentials(grant, member)
     try:
-        folders, next_page_token = GoogleDriveProvider().list_folders(
+        folders, next_page_token = drive.list_folders(
             credentials=credentials,
             location=location,
             parent_id=parent_id or None,
@@ -171,7 +201,11 @@ def list_google_drive_folders(
     )
 
 
-@router.post("/google-drive/sources", response_model=list[ConnectedSourceOut])
+@router.post(
+    "/google-drive/sources",
+    response_model=list[ConnectedSourceOut],
+    dependencies=[Depends(_require_google_drive_on)],
+)
 def create_google_drive_sources(
     body: GoogleDriveCreateSourcesRequest,
     response: Response,
@@ -225,7 +259,7 @@ def sync_connected_source(
         return _to_out(sources.enqueue_sync(member.project_id, source_id), member)
     except ConnectedSourceNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "connected source not found")
-    except ConnectedSourceOwnerRemovedError as e:
+    except (ConnectedSourceOwnerRemovedError, ConnectedSourceAppOffError) as e:
         raise HTTPException(status.HTTP_409_CONFLICT, str(e))
 
 
@@ -297,6 +331,7 @@ def google_drive_callback(
     error: str | None = Query(default=None),
     nonce_cookie: str | None = Cookie(default=None, alias=CONNECTOR_NONCE_COOKIE),
     members: ProjectMemberRepository = Depends(get_project_member_repository),
+    drive: GoogleDriveProvider = Depends(get_google_drive_provider),
 ) -> RedirectResponse:
     """Finish consent in the popup. The Drive credentials go into a short-lived
     HttpOnly grant cookie that the folder browser's requests carry, and the
@@ -316,7 +351,7 @@ def google_drive_callback(
     if members.find(project_id, user_id) is None:
         return _clear_nonce(RedirectResponse(_done_url(project_id, "error", "not_member")))
     try:
-        credentials = GoogleDriveProvider().exchange_code(code)
+        credentials = drive.exchange_code(code)
     except Exception:
         return _clear_nonce(RedirectResponse(_done_url(project_id, "error", "exchange_failed")))
 

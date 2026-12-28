@@ -61,7 +61,7 @@ const CONSENT_ERRORS: Record<string, string> = {
   invalid_state: "The connection request expired. Try again.",
   not_member: "You are no longer a member of this project.",
   exchange_failed: "Google Drive access could not be completed. Try again.",
-  not_configured: "Google Drive is not configured on this server.",
+  not_configured: "Google Drive is turned off. An administrator can turn it on.",
 };
 
 export function googleDriveConsentError(reason: string | null): string {
