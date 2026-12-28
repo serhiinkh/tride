@@ -575,6 +575,11 @@ locals {
     }
   })
 
+  # An outside model gets text from Tride anyway, and Private Google Access does not cover
+  # its address, also not Gemini's in the EU and US (*.rep.googleapis.com). With private
+  # inference nothing may leave, and the model services accept only traffic from this network.
+  vpc_egress = var.use_private_inference ? "ALL_TRAFFIC" : "PRIVATE_RANGES_ONLY"
+
   api_image       = "${module.artifact_registry.image_prefix}/api:${var.image_tag}"
   worker_image    = "${module.artifact_registry.image_prefix}/api:${var.image_tag}"
   web_image       = "${module.artifact_registry.image_prefix}/web:${var.web_image_tag}"
@@ -664,6 +669,78 @@ resource "google_cloud_run_v2_job" "migrate" {
   ]
 }
 
+# One tiny request to each configured model, with the network and account of the api. The guided
+# setup runs it. Not with private inference, where it would start a GPU.
+resource "google_cloud_run_v2_job" "check_model" {
+  count    = var.use_private_inference ? 0 : 1
+  project  = var.project_id
+  location = var.region
+  name     = "check-model"
+
+  template {
+    template {
+      service_account = module.iam.api_sa_email
+      timeout         = "90s"
+      max_retries     = 0
+
+      vpc_access {
+        egress = local.vpc_egress
+        network_interfaces {
+          network    = google_compute_network.private.name
+          subnetwork = google_compute_subnetwork.serverless.name
+        }
+      }
+
+      containers {
+        image   = local.api_image
+        command = ["/workspace/.venv/bin/python"]
+        args    = ["-m", "api.commands.check_model"]
+
+        resources {
+          limits = {
+            cpu    = "1"
+            memory = "1Gi"
+          }
+        }
+
+        dynamic "env" {
+          for_each = local.shared_env
+          content {
+            name  = env.key
+            value = env.value
+          }
+        }
+
+        dynamic "env" {
+          for_each = local.shared_secret_env
+          content {
+            name = env.key
+            value_source {
+              secret_key_ref {
+                secret  = env.value.secret_id
+                version = env.value.version
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  lifecycle {
+    ignore_changes = [
+      client,
+      client_version,
+      template[0].template[0].containers[0].image,
+    ]
+  }
+
+  depends_on = [
+    module.secret_connector_token,
+    module.secret_google_drive_client_secret,
+  ]
+}
+
 # api: behind the LB+IAP, no public ingress. The LB is the only
 # external entry point.
 module "api" {
@@ -684,6 +761,7 @@ module "api" {
   max_instances  = 4
   vpc_network    = google_compute_network.private.name
   vpc_subnetwork = google_compute_subnetwork.serverless.name
+  vpc_egress     = local.vpc_egress
 
   env = merge(local.shared_env, {
     DATABASE_USER = trimsuffix(module.iam.api_sa_email, ".gserviceaccount.com")
@@ -718,6 +796,7 @@ module "agents" {
   max_instances         = 4
   vpc_network           = google_compute_network.private.name
   vpc_subnetwork        = google_compute_subnetwork.serverless.name
+  vpc_egress            = local.vpc_egress
 
   env = merge(local.shared_env, {
     AGENTS_ONLY   = "true"
@@ -754,6 +833,7 @@ module "worker" {
   timeout_seconds       = 600
   vpc_network           = google_compute_network.private.name
   vpc_subnetwork        = google_compute_subnetwork.serverless.name
+  vpc_egress            = local.vpc_egress
 
   env = merge(local.shared_env, {
     INTERNAL_JOBS_ONLY = "true"
