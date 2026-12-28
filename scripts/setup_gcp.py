@@ -161,6 +161,8 @@ def main() -> int:
     choice, installed, repeat = "ask", False, False
     if is_complete(saved):
         choice, installed = ask_what_now(saved)
+        if choice in ("stop", "start"):
+            return switch_database(str(saved["project_id"]), start=choice == "start")
         if choice == "check":
             result = check_installation(str(saved["project_id"]))
             if result == "done":
@@ -256,6 +258,7 @@ def ask_what_now(saved: dict) -> tuple[str, bool]:
         state, outdated, since = installation(project_id)
         installed = installed_version(project_id) if state == "installed" else None
         folder = folder_version()
+        policy = database_policy(project_id) if state == "installed" else ""
     place = f"[bold]{project_id}[/] ({saved['region']})"
     options = {"change": "Change settings", "other": "Set up Tride in another project"}
     if state == "installed":
@@ -270,6 +273,12 @@ def ask_what_now(saved: dict) -> tuple[str, bool]:
             options = {**options, **older, **other}
         elif outdated:
             options = {"continue": "Update Tride to the version in this folder", **options}
+        if policy == "NEVER":
+            warn("The database is stopped, so Tride cannot be used. An update also starts it.")
+            options = {"start": "Start the database", **options}
+        elif policy:
+            other = {"other": options.pop("other")}
+            options = {**options, "stop": "Stop the database to save money", **other}
     elif state == "unfinished":
         console.print(f"\nThe installation in {place} is not finished.")
         options = {"continue": "Continue the installation", **options}
@@ -551,6 +560,44 @@ def check_installation(project_id: str) -> str:
     return "repeat" if yes_no("Repeat all installation steps anyway?", default=False) else "done"
 
 
+def database_policy(project_id: str) -> str:
+    """`ALWAYS`, `NEVER` for a stopped database, or empty if Google does not say."""
+    policy = capture(
+        ["gcloud", "sql", "instances", "describe", "tride-pg"]
+        + ["--format=value(settings.activationPolicy)", "--project", project_id, "--quiet"]
+    )
+    return (policy or "").strip()
+
+
+def switch_database(project_id: str, *, start: bool) -> int:
+    """Changes only this. `make pause` would also apply every other open change."""
+    if not start:
+        explain(
+            "Nobody can use Tride until you start the database again, also no agents. All data "
+            "stays. The disk and the load balancer still cost about 30 USD a month. There are no "
+            "new backups while it is stopped."
+        )
+        if not yes_no("Stop the database now?", default=True):
+            print("Nothing was changed.")
+            return 0
+    write_private(LOG_FILE, "")
+    label = "Start the database" if start else "Stop the database"
+    policy = "ALWAYS" if start else "NEVER"
+    command = ["gcloud", "sql", "instances", "patch", "tride-pg", f"--activation-policy={policy}"]
+    note("This can take a few minutes.")
+    if not Step(label, [*command, "--project", project_id, "--quiet"]).run():
+        return 1
+    if not start:
+        print("\nThe database is stopped. Run `make gcp` and choose Start the database to go on.")
+        return 0
+    write_backend(project_id)
+    init = ["terraform", "init", "-input=false", "-backend-config=backend.hcl", "-reconfigure"]
+    if not Step("Prepare the check", init, cwd=ENV_DIR).run():
+        return 1
+    show_health(project_id)
+    return 0
+
+
 def show_health(project_id: str, *first: Result) -> None:
     with console.status("Checking Tride. This takes up to two minutes."):
         results = [*first, *health(project_id)]
@@ -623,7 +670,7 @@ def check_database(project_id: str) -> Result:
     if not state or updated is None:
         return "Database", None, UNKNOWN
     if "NEVER" in state:
-        return "Database", False, "stopped. Start it with `make resume`."
+        return "Database", False, "stopped. Start it with `make gcp`."
     if state.split()[0] != "RUNNABLE":
         return "Database", False, f"not running: {state.split()[0]}"
     if not updated:
@@ -897,7 +944,7 @@ def ask_size(answers: dict) -> dict:
             "Zone": "One Google data center area.",
             "Backups": "Daily, kept for 7 days, in every size.",
             "Costs extra": "Model use, stored files and server time.",
-            "Save money": "`make pause` stops the database: about 30 USD a month.",
+            "Save money": "`make gcp` can stop the database: about 30 USD a month.",
             "Later": "You can change the size, with a short restart.",
         },
     )
@@ -1421,7 +1468,7 @@ def plan_and_apply(
         console.print(f"\nGoogle Cloud infrastructure: [bold]{price}[/]")
         note(
             "An estimate from US list prices. Google bills it to your project, together with model use. "
-            "You can stop the database with `make pause` or remove everything at any time."
+            "You can stop the database with `make gcp` or remove everything at any time."
         )
     print()
     if plan["delete"]:
@@ -1595,7 +1642,7 @@ def print_address(own_domain: bool, *, new_certificate: bool) -> None:
 def print_post_deploy(admin_email: str) -> None:
     print(f"\nOpen the address and sign in with Google as {admin_email or 'the first person'}.")
     print("That account becomes the admin. No separate password is needed.")
-    print("New code later: run make gcp again. Stop the database to save money: make pause.")
+    print("Run make gcp again to install new code, or to stop the database and save money.")
 
 
 def print_summary(answers: dict) -> None:

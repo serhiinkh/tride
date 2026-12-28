@@ -748,7 +748,7 @@ def web(cloud: Cloud) -> Cloud:
         ("curl", "302 https://example.com/", "Web address", False, "unexpected answer 302"),
         ("nip.io/mcp", "200 ", "Agent address", False, "without a login"),
         ("nip.io/mcp", "503 ", "Agent address", False, "unexpected answer 503"),
-        ("sql instances describe", "RUNNABLE\tNEVER", "Database", False, "make resume"),
+        ("sql instances describe", "RUNNABLE\tNEVER", "Database", False, "make gcp"),
         ("sql instances describe", "FAILED\tALWAYS", "Database", False, "FAILED"),
         ("completionStatus", "migrate\tEXECUTION_FAILED", "Database", False, "last update"),
         ("status.conditions[0].type", "api\tReady\tFalse", "Services", False, "not ready: api"),
@@ -848,3 +848,64 @@ def test_the_check_does_not_start_a_private_model(web: Cloud) -> None:
     (web.home / "rules.json").write_text(json.dumps([*working(), *web.rules]))
     assert "Model" not in [name for name, _, _ in web.script.health("my-project")]
     assert not web.called("jobs execute check-model")
+
+
+@pytest.mark.parametrize("policy", ["ALWAYS", "NEVER", ""])
+def test_the_menu_offers_to_stop_or_start_the_database(web: Cloud, capsys, policy: str) -> None:
+    web.run([*FIRST_RUN, "n"])
+    database = ("activationPolicy", 0 if policy else 1, policy)
+    rules = [database, *working(), *running(web.tfvars.read_text(), services(web)), *web.rules]
+    (web.home / "rules.json").write_text(json.dumps(rules))
+    options: list[str] = []
+    web.monkeypatch.setattr(
+        web.script, "choose", lambda label, shown, default: options.extend(shown) or 0
+    )
+    capsys.readouterr()
+
+    choice, _ = web.script.ask_what_now(web.settings)
+
+    stop, start = "Stop the database to save money", "Start the database"
+    assert (stop in options, start in options) == (policy == "ALWAYS", policy == "NEVER")
+    if stop in options:
+        assert options.index(stop) == options.index("Change settings") + 1
+    assert choice == ("start" if policy == "NEVER" else "check")
+    assert ("The database is stopped" in capsys.readouterr().out) is (policy == "NEVER")
+
+
+@pytest.mark.parametrize("answer", ["y", "n"])
+def test_the_database_is_stopped_only_after_a_yes(web: Cloud, capsys, answer: str) -> None:
+    web.run([*FIRST_RUN, "n"])
+    rules = [
+        ("value(settings.activationPolicy)", 0, "ALWAYS"),
+        *working(),
+        *running(web.tfvars.read_text(), services(web)),
+    ]
+    assert web.run(["3", answer], *rules) == 0
+    assert web.called("patch tride-pg --activation-policy=NEVER") is (answer == "y")
+    assert not web.called("terraform init")
+    assert not web.called("terraform apply")
+
+
+def test_starting_the_database_also_checks_tride(web: Cloud, capsys) -> None:
+    web.run([*FIRST_RUN, "n"])
+    rules = [
+        ("value(settings.activationPolicy)", 0, "NEVER"),
+        *working(),
+        *running(web.tfvars.read_text(), services(web)),
+    ]
+    capsys.readouterr()
+    assert web.run(["1"], *rules) == 0
+    assert web.called("patch tride-pg --activation-policy=ALWAYS")
+    assert not web.called("terraform apply")
+    assert "All checks passed." in capsys.readouterr().out
+
+
+def test_a_failed_stop_is_reported(web: Cloud) -> None:
+    web.run([*FIRST_RUN, "n"])
+    rules = [
+        ("instances patch", 1, "PERMISSION_DENIED"),
+        ("value(settings.activationPolicy)", 0, "ALWAYS"),
+        *working(),
+        *running(web.tfvars.read_text(), services(web)),
+    ]
+    assert web.run(["3", "y"], *rules) == 1
