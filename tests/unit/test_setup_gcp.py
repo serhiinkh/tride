@@ -673,7 +673,7 @@ def test_every_version_can_be_chosen(
     select = script.questionary.select
 
     def record(label, choices, **options):
-        shown.extend(choice.title for choice in choices)
+        shown.extend("".join(text for _, text in choice.title) for choice in choices)
         return select(label, choices=choices, **options)
 
     cloud.monkeypatch.setattr(script.questionary, "select", record)
@@ -688,10 +688,10 @@ def test_every_version_can_be_chosen(
         pipe.send_text(ESC)
         assert script.ask_version(versions, installed, script.folder_version()) == ""
     assert shown[:4] == [
-        f"The code in this folder ({published[0]['commit'][:7]})",
-        "0.2.0-rc.1  release candidate, for testing",
-        "0.1.0  installed",
-        "0.1.0-rc.2  release candidate, for testing",
+        f"1) The code in this folder ({published[0]['commit'][:7]})",
+        "2) 0.2.0-rc.1  release candidate, for testing",
+        "3) 0.1.0  installed",
+        "4) 0.1.0-rc.2  release candidate, for testing",
     ]
 
 
@@ -703,15 +703,31 @@ def test_the_version_in_the_folder_is_listed_once(cloud: Cloud, published: list[
         pass
 
     def record(label, choices, **options):
-        shown.extend(choice.title for choice in choices)
+        shown.extend("".join(text for _, text in choice.title) for choice in choices)
         raise Stop
 
     cloud.monkeypatch.setattr(script.questionary, "select", record)
     folder = {**published[2], "name": "0.2.0-rc.1"}
     with pytest.raises(Stop):
         script.ask_version(script.published_versions(), None, folder)
-    assert shown[0] == "0.2.0-rc.1  release candidate, for testing, in this folder"
+    assert shown[0] == "1) 0.2.0-rc.1  release candidate, for testing  in this folder"
     assert len(shown) == 3
+
+
+def test_the_last_line_names_the_installed_version(cloud: Cloud, capsys) -> None:
+    cloud.run([*FIRST_RUN, "n"])
+    old = {"commit": "a" * 40, "name": "0.1.0-rc.1"}
+    new = {"commit": "b" * 40, "name": "0.1.0-rc.2"}
+    capsys.readouterr()
+    for previous, version, expected in (
+        (old, new, "✓ Version 0.1.0-rc.2 is installed. Before: 0.1.0-rc.1."),
+        (None, new, "✓ Version 0.1.0-rc.2 is installed."),
+        (new, new, "Tride is up to date. Installed version: 0.1.0-rc.2"),
+        (old, {"commit": "c" * 40}, "✓ Version ccccccc is installed. Before: 0.1.0-rc.1."),
+        (old, None, "Tride is up to date."),
+    ):
+        cloud.script.show_installed(previous, version)
+        assert capsys.readouterr().out.strip() == expected
 
 
 class Started(Exception):
@@ -888,6 +904,7 @@ def test_nothing_to_do_is_not_asked(
     output = capsys.readouterr().out
     assert "No infrastructure changes." in output
     assert ("Tride is up to date." in output) is database_updated
+    assert ("nothing had to be copied" in output) is database_updated
     assert cloud.called("terraform apply") is not database_updated
     assert cloud.called("jobs execute migrate") is not database_updated
     assert cloud.called("dev/version.json")
