@@ -9,7 +9,7 @@ import {
   useDenyOAuthConsent,
   useOAuthConsentRequest,
 } from "@/hooks/useOAuth";
-import { describeAgentAccess } from "@/lib/oauthScopes";
+import { ACCESS_TEXT, accessChoices, readScopes, type AgentAccess } from "@/lib/oauthScopes";
 
 export function OAuthConsentPage() {
   const { requestId } = useParams<{ requestId: string }>();
@@ -17,6 +17,7 @@ export function OAuthConsentPage() {
   const approve = useApproveOAuthConsent(requestId!);
   const deny = useDenyOAuthConsent(requestId!);
   const [selectedProject, setSelectedProject] = useState<string>("");
+  const [selectedAccess, setSelectedAccess] = useState<AgentAccess | null>(null);
 
   const redirect = (url: string) => {
     window.location.assign(url);
@@ -48,7 +49,10 @@ export function OAuthConsentPage() {
   }
 
   const data = request.data;
-  const access = describeAgentAccess(data.scopes);
+  // The first choice is the smallest one.
+  const choices = accessChoices(data.scopes);
+  const access = selectedAccess ?? choices[0];
+  const scopes = access === "read" ? readScopes(data.scopes) : data.scopes;
   const canApprove = selectedProject && !approve.isPending && !deny.isPending;
 
   return (
@@ -58,22 +62,36 @@ export function OAuthConsentPage() {
           <div>
             <h1 className="text-lg font-semibold tracking-tight">Authorize MCP access</h1>
             <p className="mt-1 text-sm text-muted-foreground">
-              {data.client.client_name} wants to {access.summary}.
+              {data.client.client_name} wants to use one of your Tride projects.
             </p>
-            {access.note && <p className="mt-1 text-sm text-muted-foreground">{access.note}</p>}
           </div>
         </div>
         <div className="mt-6 flex flex-col gap-3">
-          <div>
-            <p className="text-xs font-medium text-muted-foreground">Scopes</p>
-            <div className="mt-2 flex flex-wrap gap-2">
-              {data.scopes.map((scope) => (
-                <span key={scope} className="rounded-full bg-secondary px-2 py-0.5 text-xs">
-                  {scope}
-                </span>
+          <fieldset>
+            <legend className="text-xs font-medium text-muted-foreground">Access</legend>
+            <div className="mt-2 flex flex-col gap-2">
+              {choices.map((choice) => (
+                <label
+                  key={choice}
+                  className="flex cursor-pointer items-center gap-3 rounded-md border p-3 text-sm"
+                >
+                  <input
+                    type="radio"
+                    name="access"
+                    value={choice}
+                    checked={access === choice}
+                    onChange={() => setSelectedAccess(choice)}
+                  />
+                  <span className="min-w-0 flex-1">
+                    <span className="block font-medium">{ACCESS_TEXT[choice].label}</span>
+                    <span className="block text-xs text-muted-foreground">
+                      {ACCESS_TEXT[choice].description}
+                    </span>
+                  </span>
+                </label>
               ))}
             </div>
-          </div>
+          </fieldset>
           <div>
             <p className="text-xs font-medium text-muted-foreground">Project</p>
             <div className="mt-2 flex flex-col gap-2">
@@ -124,7 +142,7 @@ export function OAuthConsentPage() {
             type="button"
             disabled={!canApprove}
             onClick={() =>
-              approve.mutate(selectedProject, {
+              approve.mutate({ projectId: selectedProject, scopes }, {
                 onSuccess: (result) => redirect(result.redirect_url),
                 onError: (err) =>
                   toast.error("Could not approve request", { description: err.message }),

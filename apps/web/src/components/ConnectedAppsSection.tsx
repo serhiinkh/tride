@@ -12,7 +12,7 @@ export function ConnectedAppsSection({
   isError,
   errorMessage,
   isRevoking,
-  revokingClientId,
+  revokingId,
   onRevoke,
 }: {
   apps: OAuthConnectedApp[];
@@ -20,7 +20,7 @@ export function ConnectedAppsSection({
   isError: boolean;
   errorMessage?: string;
   isRevoking: boolean;
-  revokingClientId?: string;
+  revokingId?: string;
   onRevoke: (app: OAuthConnectedApp) => Promise<unknown>;
 }) {
   const [revokeTarget, setRevokeTarget] = useState<OAuthConnectedApp | null>(null);
@@ -58,7 +58,7 @@ export function ConnectedAppsSection({
         ) : (
           apps.map((app) => (
             <div
-              key={`${app.client_id}:${app.project_id}`}
+              key={app.id}
               className="flex flex-col gap-3 border-b p-4 last:border-b-0 sm:flex-row sm:items-center sm:justify-between"
             >
               <div className="min-w-0 flex-1">
@@ -80,7 +80,7 @@ export function ConnectedAppsSection({
                 type="button"
                 variant="outline"
                 size="sm"
-                disabled={isRevoking && revokingClientId === app.client_id}
+                disabled={isRevoking && revokingId === app.id}
                 className="shrink-0"
                 onClick={() => setRevokeTarget(app)}
               >
@@ -98,7 +98,7 @@ export function ConnectedAppsSection({
             <DialogTitle>Revoke access?</DialogTitle>
             <DialogDescription>
               This will stop {revokeTarget?.client_name} from accessing {revokeTarget?.project_name}
-              through your account. Other members' connections are not affected.
+              with this approval. Your other approvals and other members are not affected.
               You can reconnect from the app later.
             </DialogDescription>
           </DialogHeader>

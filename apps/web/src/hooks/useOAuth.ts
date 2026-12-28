@@ -19,8 +19,9 @@ export function useOAuthConsentRequest(requestId: string | undefined) {
 }
 
 export function useApproveOAuthConsent(requestId: string) {
-  return useMutation<OAuthRedirect, ApiError, string>({
-    mutationFn: (projectId) => api.oauth.approveConsentRequest(requestId, projectId),
+  return useMutation<OAuthRedirect, ApiError, { projectId: string; scopes: string[] }>({
+    mutationFn: ({ projectId, scopes }) =>
+      api.oauth.approveConsentRequest(requestId, projectId, scopes),
   });
 }
 
@@ -39,9 +40,8 @@ export function useConnectedApps() {
 
 export function useRevokeConnectedApp() {
   const qc = useQueryClient();
-  return useMutation<void, ApiError, { clientId: string; projectId: string }>({
-    mutationFn: ({ clientId, projectId }) =>
-      api.oauth.revokeConnectedApp(clientId, projectId),
+  return useMutation<void, ApiError, string>({
+    mutationFn: api.oauth.revokeConnectedApp,
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: CONNECTED_APPS_KEY });
     },

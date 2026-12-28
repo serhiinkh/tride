@@ -12,6 +12,7 @@ from api.auth.oauth_provider import (
     OAuthConsentService,
     OAuthProjectNotAllowedError,
     OAuthRequestNotFoundError,
+    OAuthScopesNotAllowedError,
 )
 from api.dependencies import get_session
 from engine.dto import UserDTO
@@ -41,6 +42,8 @@ class OAuthConsentRequestOut(BaseModel):
 
 class OAuthApproveRequest(BaseModel):
     project_id: UUID
+    # What the person allows. Without it, everything the agent asked for.
+    scopes: list[str] | None = None
 
 
 class OAuthRedirectOut(BaseModel):
@@ -48,6 +51,7 @@ class OAuthRedirectOut(BaseModel):
 
 
 class OAuthConnectedAppOut(BaseModel):
+    id: UUID
     client_id: str
     client_name: str
     project_id: UUID
@@ -91,11 +95,15 @@ def approve(
     session: Session = Depends(get_session),
 ) -> OAuthRedirectOut:
     try:
-        dto = OAuthConsentService(session).approve(request_id, user.id, body.project_id)
+        dto = OAuthConsentService(session).approve(
+            request_id, user.id, body.project_id, body.scopes
+        )
     except OAuthRequestNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "OAuth request not found or expired")
     except OAuthProjectNotAllowedError:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "project not allowed")
+    except OAuthScopesNotAllowedError:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "the agent did not ask for this access")
     return OAuthRedirectOut(redirect_url=dto.redirect_url)
 
 
@@ -106,6 +114,7 @@ def list_connected_apps(
 ) -> list[OAuthConnectedAppOut]:
     return [
         OAuthConnectedAppOut(
+            id=app.id,
             client_id=app.client_id,
             client_name=app.client_name,
             project_id=app.project_id,
@@ -118,6 +127,18 @@ def list_connected_apps(
         )
         for app in OAuthConnectedAppService(session).list(user.id)
     ]
+
+
+@router.delete("/connected-apps/{grant_id}", status_code=status.HTTP_204_NO_CONTENT)
+def revoke_grant(
+    grant_id: UUID,
+    user: UserDTO = Depends(current_user),
+    session: Session = Depends(get_session),
+) -> None:
+    try:
+        OAuthConnectedAppService(session).revoke_grant(user.id, grant_id)
+    except OAuthRequestNotFoundError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "connected app not found")
 
 
 @router.delete(

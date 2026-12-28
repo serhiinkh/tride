@@ -79,6 +79,8 @@ class OAuthAccessToken(Base):
     project_id: Mapped[UUID] = mapped_column(
         ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True
     )
+    # The approval this token comes from. None for tokens issued before migration 0037.
+    grant_id: Mapped[UUID | None] = mapped_column(nullable=True)
     scopes: Mapped[list[str]] = mapped_column(JSON, nullable=False)
     resource: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = now_column()
@@ -103,6 +105,10 @@ class OAuthRefreshToken(Base):
     project_id: Mapped[UUID] = mapped_column(
         ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True
     )
+    # The approval this token comes from. None for tokens issued before migration 0037.
+    grant_id: Mapped[UUID | None] = mapped_column(nullable=True)
+    # When the person approved. created_at is the last renewal.
+    granted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     scopes: Mapped[list[str]] = mapped_column(JSON, nullable=False)
     resource: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = now_column()
