@@ -766,7 +766,7 @@ def ask_parts(*, is_running: bool) -> list[str]:
     names = {
         "region": "Region",
         "size": "Database size",
-        "options": "Own domain and Google Drive",
+        "options": "Own domain",
         "sign-in": "Google sign-in client",
         "people": "People and admin",
         "model": "Model",
@@ -984,47 +984,23 @@ def ask_size(answers: dict) -> dict:
 
 def ask_options(answers: dict) -> None:
     """Optional parts. Removing one that is in use needs a second answer."""
-    names = {
-        "domain": "Own domain",
-        "drive": "Google Drive",
-    }
     explain(
-        "Some protections are part of every setup. The rest is your choice, now or later.",
+        "Some protections are part of every setup. The domain is your choice, now or later.",
         {
             "Always on": "Google sign-in (IAP), data protection, daily backups and request "
             "limits for agents.",
-            names["domain"]: "An address like tride.example.com. You add one DNS record at the "
+            "Own domain": "An address like tride.example.com. You add one DNS record at the "
             "end. Without it, Tride gets a free address like tride-1-2-3-4.nip.io.",
-            names["drive"]: "Members can connect Drive folders, and Tride keeps them up to date. "
-            "It needs a second login client from the Google console.",
         },
     )
-    lost = {
-        "domain": "The current address and all links to it stop working.",
-        "drive": "Its saved login is removed, and connected folders stop syncing.",
-    }
-    used = {
-        "domain": bool(answers.get("app_domain")),
-        "drive": bool(answers.get("google_drive_client_id")),
-    }
-    picked = set(
-        questionary.checkbox(
-            "Which options? You can select several with Space.",
-            choices=[
-                questionary.Choice(text, value=name, checked=used[name])
-                for name, text in names.items()
-            ],
-            instruction=GAP,
-        ).unsafe_ask()
-    )
-    for name in names:
-        if used[name] and name not in picked:
-            warn(f"\n{names[name]} is in use. {lost[name]}")
-            if not yes_no(f"Turn off {names[name]}?", default=False):
-                picked.add(name)
     # Not a question. Only somebody who removes the whole setup turns it off, by hand.
     answers["deletion_protection"] = True
-    if "domain" in picked:
+    if keep_or_use(
+        "Use your own domain?",
+        "Own domain",
+        used=bool(answers.get("app_domain")),
+        lost="The current address and all links to it stop working.",
+    ):
         answers["app_domain"] = ask_valid(
             "Your domain",
             str(answers.get("app_domain", "")),
@@ -1033,10 +1009,24 @@ def ask_options(answers: dict) -> None:
         )
     else:
         answers["app_domain"] = ""
-    if "drive" in picked:
-        ask_drive(answers)
-    else:
+    # Admins set it up in Tride. Older setups have it here, and that wins over Tride.
+    if answers.get("google_drive_client_id") and not keep_or_use(
+        "Keep the Google Drive client in this setup?",
+        "Google Drive in this setup",
+        used=True,
+        lost="Connected folders stop syncing until an admin enters the same client in Tride, under "
+        "Administration, Apps. Have its client ID and secret ready.",
+    ):
         answers.update(google_drive_client_id="", google_drive_client_secret="")
+
+
+def keep_or_use(question: str, name: str, *, used: bool, lost: str) -> bool:
+    if yes_no(question, default=used):
+        return True
+    if not used:
+        return False
+    warn(f"\n{name} is in use. {lost}")
+    return not yes_no(f"Turn off {name}?", default=False)
 
 
 def in_organization(project_id: str) -> bool:
@@ -1130,25 +1120,6 @@ def to_member(text: str) -> str:
         # Gmail belongs to nobody's company, so it cannot be a domain here.
         return "" if text.lower() in ("domain:gmail.com", "domain:googlemail.com") else text
     return f"user:{text}" if re.fullmatch(r"[^@:\s\"]+@[^@\s\"]+\.[^@\s\"]+", text) else ""
-
-
-def ask_drive(answers: dict) -> None:
-    domain = answers.get("app_domain") or "YOUR_ADDRESS"
-    explain(
-        "Google Drive needs its own login client. Create a second one of the type Web "
-        "application, with this redirect URI:"
-    )
-    print(f"https://{domain}/v1/connectors/google-drive/callback")
-    print(f"https://console.cloud.google.com/auth/clients?project={answers['project_id']}")
-    if domain == "YOUR_ADDRESS":
-        note("You see the address at the end. Add the redirect URI then.")
-    answers["google_drive_client_id"] = prompt_required(
-        "Drive client ID", str(answers.get("google_drive_client_id", ""))
-    )
-    answers["google_drive_client_secret"] = secret(
-        "Drive client secret",
-        str(answers.get("google_drive_client_secret", "")),
-    )
 
 
 def ask_model(answers: dict, running: dict) -> None:
@@ -1725,7 +1696,9 @@ def print_summary(answers: dict) -> None:
         },
         "Features": {
             "Model": model,
-            "Google Drive": "on" if answers.get("google_drive_client_id") else "off",
+            "Google Drive": "on"
+            if answers.get("google_drive_client_id")
+            else "an admin turns it on in Tride",
         },
     }
     table = Table.grid(padding=(0, 3))

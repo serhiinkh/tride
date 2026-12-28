@@ -36,7 +36,7 @@ FIRST_RUN = [
     "1",  # the only project
     "",  # Belgium
     "",  # Team
-    "",  # free address, no Drive
+    "",  # free address
     CLIENT_ID,
     SECRET,
     "",  # me
@@ -280,7 +280,7 @@ connector_token_secret = "keep-me"
 
 def test_new_computer_starts_from_the_running_setup(cloud: Cloud, capsys) -> None:
     # Only Enter: nothing about the running setup may change, and the region is not asked.
-    assert cloud.run(["1", *[""] * 11, "y"], *running(RUNNING)) == 0
+    assert cloud.run(["1", *[""] * 10, "y"], *running(RUNNING)) == 0
     assert "No settings changed." in capsys.readouterr().out
     before = cloud.script.parse_tfvars(RUNNING)
     assert {key: cloud.settings[key] for key in before} == before
@@ -288,16 +288,26 @@ def test_new_computer_starts_from_the_running_setup(cloud: Cloud, capsys) -> Non
 
 
 def test_turning_off_parts_in_use_needs_a_second_answer(cloud: Cloud, capsys) -> None:
-    drive_off = f"{DOWN}{SPACE}"
-    typed = ["1", "", drive_off, *[""] * 10, "n"]
+    # No, and then Enter for "Turn off?", for the domain and for Drive.
+    typed = ["1", "", "n", "", "", "n", "", *[""] * 6, "n"]
     cloud.run(typed, *running(RUNNING))
+    assert cloud.settings["app_domain"] == "tride.example.com"
     assert cloud.settings["google_drive_client_id"] == "drive-id"
-    assert "stop syncing" in " ".join(capsys.readouterr().out.split())
+    output = " ".join(capsys.readouterr().out.split())
+    assert "all links to it stop working" in output
+    assert "stop syncing" in output
+
+
+def test_a_new_setup_does_not_ask_about_drive(cloud: Cloud, capsys) -> None:
+    cloud.run([*FIRST_RUN, "n"])
+    output = " ".join(capsys.readouterr().out.split())
+    assert "Keep the Google Drive client" not in output
+    assert "an admin turns it on in Tride" in output
+    assert not cloud.settings.get("google_drive_client_id")
 
 
 def test_changes_are_listed_without_secrets_and_can_be_refused(cloud: Cloud, capsys) -> None:
-    drive_off = f"{DOWN}{SPACE}"
-    typed = ["1", "", drive_off, "y", "", "", "", "", "", "", "n"]
+    typed = ["1", "", "", "", "n", "y", "", "", "", "", "", "n"]
     with pytest.raises(FileNotFoundError):  # No settings were written.
         cloud.run(typed, *running(RUNNING))
     output = capsys.readouterr().out

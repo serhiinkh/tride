@@ -24,11 +24,11 @@ iap_allowed_members     = ["user:you@example.com"]
 # let any IAP visitor become admin); set it when IAP allows a whole domain.
 bootstrap_admin_email = "admin@example.com"
 
-# Optional, required for Settings -> Sources -> Google Drive.
-# Create a separate OAuth web client for the Drive connector with:
+# Optional. An admin can set up Google Drive in Tride instead, under Administration -> Apps.
+# Values here win over that page. They need a separate OAuth web client with:
 #   Authorized redirect URI: https://<terraform output app_domain>/v1/connectors/google-drive/callback
-google_drive_client_id      = "your-drive-oauth-client-id.apps.googleusercontent.com"
-google_drive_client_secret  = "paste-your-drive-oauth-client-secret"
+# google_drive_client_id      = "your-drive-oauth-client-id.apps.googleusercontent.com"
+# google_drive_client_secret  = "paste-your-drive-oauth-client-secret"
 
 # Optional. Leave empty to let Terraform generate stable Secret Manager values.
 jwt_secret             = ""
