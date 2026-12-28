@@ -159,8 +159,9 @@ def main() -> int:
 
     saved, unfinished = load_saved(), load_unfinished()
     choice, installed, repeat = "ask", False, False
+    parts = list(PARTS)
     if is_complete(saved):
-        choice, installed = ask_what_now(saved)
+        choice, installed, parts = ask_what_now(saved)
         if choice in ("stop", "start"):
             return switch_database(str(saved["project_id"]), start=choice == "start")
         if choice == "check":
@@ -195,7 +196,6 @@ def main() -> int:
         if choice in ("ask", "other"):
             installed = installation(project_id)[0] == "installed"
     if choice != "continue":
-        parts = ask_parts(is_running=running is not None) if choice == "change" else list(PARTS)
         ask_everything(answers, before, is_running=running is not None, parts=parts)
     if before:
         changes = changed_settings(before, answers)
@@ -251,8 +251,8 @@ def main() -> int:
 # --- A setup that already runs ---
 
 
-def ask_what_now(saved: dict) -> tuple[str, bool]:
-    """What to do with the saved project, and if Tride is installed there."""
+def ask_what_now(saved: dict) -> tuple[str, bool, list[str]]:
+    """What to do with the saved project, if Tride is installed there, and the parts to ask for."""
     project_id = str(saved["project_id"])
     with console.status("Checking if Tride is installed"):
         state, outdated, since = installation(project_id)
@@ -260,34 +260,41 @@ def ask_what_now(saved: dict) -> tuple[str, bool]:
         folder = folder_version()
         policy = database_policy(project_id) if state == "installed" else ""
     place = f"[bold]{project_id}[/] ({saved['region']})"
-    options = {"change": "Change settings", "other": "Set up Tride in another project"}
+    options = {"change": "Change settings", "other": "Set up another project"}
     if state == "installed":
         console.print(f"\nTride is installed in {place}.\n")
+        version = f"version {folder['commit'][:7]}" if folder else "the code in this folder"
         difference, is_older = compare_versions(installed, folder)
         show_versions(installed, folder, since, difference, outdated)
-        options = {"check": "Check that Tride works", **options}
+        options = {"check": "Run diagnostics", **options}
         if outdated and is_older:
             warn("Get the newest code first, for example with `git pull`.")
-            older = {"continue": "Install the older version in this folder"}
+            older = {"continue": f"Go back to {version}"}
             other = {"other": options.pop("other")}
             options = {**options, **older, **other}
         elif outdated:
-            options = {"continue": "Update Tride to the version in this folder", **options}
+            options = {"continue": f"Update to {version}", **options}
         if policy == "NEVER":
-            warn("The database is stopped, so Tride cannot be used. An update also starts it.")
-            options = {"start": "Start the database", **options}
+            warn("The database is paused, so Tride cannot be used. An update also resumes it.")
+            options = {"start": "Resume database", **options}
         elif policy:
             other = {"other": options.pop("other")}
-            options = {**options, "stop": "Stop the database to save money", **other}
+            options = {**options, "stop": "Pause database", **other}
     elif state == "unfinished":
         console.print(f"\nThe installation in {place} is not finished.")
-        options = {"continue": "Continue the installation", **options}
+        options = {"continue": "Continue installation", **options}
     else:
         console.print(f"\nSaved settings: {place}")
         warn("Could not check if Tride is installed there.")
         options = {"continue": "Continue with these settings", **options}
-    choice = list(options)[choose("What now?", list(options.values()), 0)]
-    return choice, state == "installed"
+    while True:
+        choice = list(options)[choose("What now?", list(options.values()), 0)]
+        parts = list(PARTS)
+        if choice == "change":
+            is_running = state == "installed" or find_running(project_id) is not None
+            parts = ask_parts(is_running=is_running)
+        if parts:
+            return choice, state == "installed", parts
 
 
 def folder_version() -> dict | None:
@@ -573,22 +580,22 @@ def switch_database(project_id: str, *, start: bool) -> int:
     """Changes only this. `make pause` would also apply every other open change."""
     if not start:
         explain(
-            "Nobody can use Tride until you start the database again, also no agents. All data "
+            "Nobody can use Tride until you resume the database, also no agents. All data "
             "stays. The disk and the load balancer still cost about 30 USD a month. There are no "
-            "new backups while it is stopped."
+            "new backups while it is paused."
         )
-        if not yes_no("Stop the database now?", default=True):
+        if not yes_no("Pause the database now?", default=True):
             print("Nothing was changed.")
             return 0
     write_private(LOG_FILE, "")
-    label = "Start the database" if start else "Stop the database"
+    label = "Resume the database" if start else "Pause the database"
     policy = "ALWAYS" if start else "NEVER"
     command = ["gcloud", "sql", "instances", "patch", "tride-pg", f"--activation-policy={policy}"]
     note("This can take a few minutes.")
     if not Step(label, [*command, "--project", project_id, "--quiet"]).run():
         return 1
     if not start:
-        print("\nThe database is stopped. Run `make gcp` and choose Start the database to go on.")
+        print("\nThe database is paused. Run `make gcp` and choose Resume database to go on.")
         return 0
     write_backend(project_id)
     init = ["terraform", "init", "-input=false", "-backend-config=backend.hcl", "-reconfigure"]
@@ -751,7 +758,7 @@ PARTS = {
 
 
 def ask_parts(*, is_running: bool) -> list[str]:
-    """The parts that a person wants to change."""
+    """The parts that a person wants to change. Empty to go back."""
     names = {
         "region": "Region",
         "size": "Database size",
@@ -764,12 +771,18 @@ def ask_parts(*, is_running: bool) -> list[str]:
         # The data would not move with it.
         del names["region"]
     print()
-    return questionary.checkbox(
-        "What do you want to change? You can select several with Space.",
+    question = questionary.checkbox(
+        "What do you want to change? Space selects, Esc goes back.",
         choices=[questionary.Choice(text, value=name) for name, text in names.items()],
         instruction=GAP,
-        validate=lambda picked: bool(picked) or "Select at least one with Space.",
-    ).unsafe_ask()
+        validate=lambda picked: bool(picked) or "Select at least one with Space, or press Esc.",
+    )
+
+    @question.application.key_bindings.add("escape", eager=True)
+    def _(event) -> None:
+        event.app.exit(result=[])
+
+    return question.unsafe_ask()
 
 
 def ask_everything(answers: dict, before: dict, *, is_running: bool, parts: list[str]) -> None:
@@ -944,7 +957,7 @@ def ask_size(answers: dict) -> dict:
             "Zone": "One Google data center area.",
             "Backups": "Daily, kept for 7 days, in every size.",
             "Costs extra": "Model use, stored files and server time.",
-            "Save money": "`make gcp` can stop the database: about 30 USD a month.",
+            "Save money": "`make gcp` can pause the database: about 30 USD a month.",
             "Later": "You can change the size, with a short restart.",
         },
     )
@@ -1468,7 +1481,7 @@ def plan_and_apply(
         console.print(f"\nGoogle Cloud infrastructure: [bold]{price}[/]")
         note(
             "An estimate from US list prices. Google bills it to your project, together with model use. "
-            "You can stop the database with `make gcp` or remove everything at any time."
+            "You can pause the database with `make gcp` or remove everything at any time."
         )
     print()
     if plan["delete"]:
@@ -1642,7 +1655,7 @@ def print_address(own_domain: bool, *, new_certificate: bool) -> None:
 def print_post_deploy(admin_email: str) -> None:
     print(f"\nOpen the address and sign in with Google as {admin_email or 'the first person'}.")
     print("That account becomes the admin. No separate password is needed.")
-    print("Run make gcp again to install new code, or to stop the database and save money.")
+    print("Run make gcp again to install new code, or to pause the database and save money.")
 
 
 def print_summary(answers: dict) -> None:

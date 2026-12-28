@@ -153,17 +153,18 @@ While it works, it shows the current step, the progress and the time. The full o
 
 Run `make gcp` again. It checks the project and offers what fits:
 
-- **Continue the installation**, if it did not finish.
-- **Update Tride**, if this folder has another version.
-- **Check that Tride works**. This compares the settings with Google Cloud and tests the services, the
+- **Continue installation**, if it did not finish.
+- **Update to version 1a2b3c4**, if this folder has another version. If the folder is older, it says
+  **Go back to version 1a2b3c4**.
+- **Run diagnostics**. This compares the settings with Google Cloud and tests the services, the
   database, the certificate, both addresses and the model with one tiny request. It changes nothing
   without asking.
-- **Change settings**. Select only what you want to change.
-- **Stop the database** to save money while nobody uses Tride, and **start** it again later. All
-  data stays. A stopped setup still costs about 30 USD a month for the disk and the load balancer.
+- **Change settings**. Select only what you want to change. **Esc** goes back to the menu.
+- **Pause database** to save money while nobody uses Tride, and **Resume database** later. All
+  data stays. A paused setup still costs about 30 USD a month for the disk and the load balancer.
   There are no new backups until it runs again. Until then, people see a page that says Tride is not
   available, and agents get the same answer without losing their login.
-- Or **set up Tride in another project**.
+- **Set up another project**.
 
 It also shows the installed version and the version of your folder, and which one is newer.
 
@@ -181,7 +182,7 @@ It protects a setup that already runs:
 - The region cannot change. Turning off an option that is in use needs a second answer.
 - Settings for another project are kept in their own file.
 
-If the database is stopped, an update or new settings start it again.
+If the database is paused, an update or new settings resume it.
 
 To add your own domain later:
 

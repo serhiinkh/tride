@@ -23,8 +23,9 @@ ENTER = "\r"
 CLEAR = "\x15"  # Ctrl+U
 DOWN = "\x1b[B"
 SPACE = " "
+ESC = "\x1b"
 # These questions take one key, without Enter.
-YES_NO = {"y", "n"}
+ONE_KEY = {"y", "n", ESC}
 CREATE_DATABASE = {
     "mode": "managed",
     "type": "google_sql_database_instance",
@@ -103,7 +104,7 @@ class Cloud:
             """Press the keys of one answer, as a person would."""
             keys = next(answers, None)
             assert keys is not None, "more questions than answers"
-            pipe.send_text(keys if keys in YES_NO else keys + ENTER)
+            pipe.send_text(keys if keys in ONE_KEY else keys + ENTER)
             # A question that still waits fails the test instead of blocking it.
             return asyncio.run(asyncio.wait_for(question.application.run_async(), timeout=5))
 
@@ -511,11 +512,11 @@ def services(cloud: Cloud, *, old: str = "") -> str:
 @pytest.mark.parametrize(
     ("case", "text", "option"),
     [
-        ("new code", "Tride is installed in my-project", "Update Tride"),
-        ("same code", "the same code already runs", "Check that Tride works"),
-        ("a service is missing", "is not finished", "Continue the installation"),
-        ("database failed", "is not finished", "Continue the installation"),
-        ("cloud run is off", "is not finished", "Continue the installation"),
+        ("new code", "Tride is installed in my-project", "Update to the code in this folder"),
+        ("same code", "the same code already runs", "Run diagnostics"),
+        ("a service is missing", "is not finished", "Continue installation"),
+        ("database failed", "is not finished", "Continue installation"),
+        ("cloud run is off", "is not finished", "Continue installation"),
         ("no answer", "Could not check", "Continue with these settings"),
     ],
 )
@@ -539,14 +540,14 @@ def test_the_menu_knows_if_tride_is_installed(
         cloud.script, "choose", lambda label, shown, default: options.extend(shown) or 0
     )
 
-    choice, installed = cloud.script.ask_what_now(cloud.settings)
+    choice, installed, _ = cloud.script.ask_what_now(cloud.settings)
 
     assert choice == ("check" if case == "same code" else "continue")
     assert installed is case.endswith("code")
     assert text in " ".join(capsys.readouterr().out.split())
     assert options[0].startswith(option)
-    assert options[-2:] == ["Change settings", "Set up Tride in another project"]
-    assert ("Check that Tride works" in options) is installed
+    assert options[-2:] == ["Change settings", "Set up another project"]
+    assert ("Run diagnostics" in options) is installed
 
 
 def test_an_update_does_not_announce_a_new_admin(cloud: Cloud, capsys) -> None:
@@ -620,11 +621,15 @@ def test_an_older_folder_is_not_the_first_choice(cloud: Cloud, history: list[dic
         ("run jobs list", 0, "migrate\tEXECUTION_SUCCEEDED"),
     ]
     (cloud.home / "rules.json").write_text(json.dumps(rules))
-    cloud.monkeypatch.setattr(cloud.script, "choose", lambda label, shown, default: 0)
-    assert cloud.script.ask_what_now(cloud.settings) == ("check", True)
+    options: list[str] = []
+    cloud.monkeypatch.setattr(
+        cloud.script, "choose", lambda label, shown, default: options.extend(shown) or 0
+    )
+    assert cloud.script.ask_what_now(cloud.settings)[:2] == ("check", True)
+    assert options[2] == f"Go back to version {history[0]['commit'][:7]}"
     assert "older by 2 changes" in capsys.readouterr().out
     cloud.monkeypatch.setattr(cloud.script, "choose", lambda label, shown, default: 2)
-    assert cloud.script.ask_what_now(cloud.settings) == ("continue", True)
+    assert cloud.script.ask_what_now(cloud.settings)[:2] == ("continue", True)
 
 
 def test_the_version_is_saved_only_after_a_finished_update(cloud: Cloud) -> None:
@@ -834,6 +839,24 @@ def test_only_the_selected_settings_are_asked(cloud: Cloud, capsys) -> None:
     assert cloud.settings["iap_oauth_client_secret"] == SECRET
 
 
+def test_escape_goes_back_to_the_menu(cloud: Cloud) -> None:
+    cloud.run([*FIRST_RUN, "n"])
+    before = cloud.tfvars.read_text()
+    rules = [
+        ("value(settings.activationPolicy)", 0, "ALWAYS"),
+        ("run jobs list", 0, "migrate\tEXECUTION_SUCCEEDED"),
+        *running(before, services(cloud)),
+    ]
+    checks = len([call for call in cloud.calls if "run services list" in call])
+    # Change settings, back, then pause the database, and no.
+    typed = ["2", ESC, "3", "n"]
+    assert cloud.run(typed, *rules) == 0
+    assert cloud.tfvars.read_text() == before
+    assert not cloud.called("terraform init")
+    # Going back does not check everything again.
+    assert len([call for call in cloud.calls if "run services list" in call]) == checks + 1
+
+
 def test_the_check_finds_a_model_without_an_answer(web: Cloud) -> None:
     web.run([*FIRST_RUN, "n"])
     rules = [("jobs execute check-model", 1, ""), *working(), *web.rules]
@@ -862,14 +885,14 @@ def test_the_menu_offers_to_stop_or_start_the_database(web: Cloud, capsys, polic
     )
     capsys.readouterr()
 
-    choice, _ = web.script.ask_what_now(web.settings)
+    choice, _, _ = web.script.ask_what_now(web.settings)
 
-    stop, start = "Stop the database to save money", "Start the database"
+    stop, start = "Pause database", "Resume database"
     assert (stop in options, start in options) == (policy == "ALWAYS", policy == "NEVER")
     if stop in options:
         assert options.index(stop) == options.index("Change settings") + 1
     assert choice == ("start" if policy == "NEVER" else "check")
-    assert ("The database is stopped" in capsys.readouterr().out) is (policy == "NEVER")
+    assert ("The database is paused" in capsys.readouterr().out) is (policy == "NEVER")
 
 
 @pytest.mark.parametrize("answer", ["y", "n"])
