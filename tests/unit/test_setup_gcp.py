@@ -7,6 +7,7 @@ import importlib.util
 import json
 import shutil
 import stat
+import subprocess
 import sys
 from pathlib import Path
 
@@ -411,7 +412,7 @@ def test_new_code_reaches_a_running_setup_after_the_database(cloud: Cloud, capsy
     for name in ("api", "agents", "worker"):
         assert cloud.called(f"services update {name} --image=") and cloud.called(f"/api:{tag}")
     output = capsys.readouterr().out
-    assert "New version for: api, agents, worker, parse, web" in output
+    assert "New version for: api, agents, worker, parse, web\n\nIt installs" in output
 
 
 def test_nothing_is_built_or_switched_without_new_code(cloud: Cloud) -> None:
@@ -510,7 +511,7 @@ def services(cloud: Cloud, *, old: str = "") -> str:
     ("case", "text", "option"),
     [
         ("new code", "Tride is installed in my-project", "Update Tride"),
-        ("same code", "up to date with this folder", "Check the installation"),
+        ("same code", "the same code already runs", "Check the installation"),
         ("a service is missing", "is not finished", "Continue the installation"),
         ("database failed", "is not finished", "Continue the installation"),
         ("cloud run is off", "is not finished", "Continue the installation"),
@@ -565,3 +566,141 @@ def test_an_unfinished_installation_shows_the_price_of_a_new_database(cloud: Clo
     capsys.readouterr()
     cloud.run(["", "", "n"], *running(cloud.tfvars.read_text()))
     assert "Google Cloud infrastructure:" in capsys.readouterr().out
+
+
+@pytest.fixture
+def history(cloud: Cloud) -> list[dict]:
+    """Three commits of a real Git folder, the oldest first."""
+    git = shutil.which("git", path="/usr/bin:/usr/local/bin:/opt/homebrew/bin")
+    assert git is not None
+    (cloud.home / "bin/git").symlink_to(git)
+    cloud.run([*FIRST_RUN, "n"])
+    author = ["-c", "user.name=Test", "-c", "user.email=test@example.com"]
+    author += ["-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"]
+    subprocess.run([git, "init", "-q"], cwd=cloud.repo, check=True)
+    versions = []
+    for title in ("one", "two", "three [bold]"):
+        (cloud.repo / "code.txt").write_text(title)
+        subprocess.run([git, "add", "code.txt"], cwd=cloud.repo, check=True)
+        subprocess.run([git, *author, "commit", "-qm", title], cwd=cloud.repo, check=True)
+        versions.append(cloud.script.folder_version())
+    return versions
+
+
+def test_the_menu_compares_both_versions(cloud: Cloud, history: list[dict], capsys) -> None:
+    script = cloud.script
+    one, _, three = history
+    assert [version["title"] for version in history] == ["one", "two", "three [bold]"]
+    assert script.compare_versions(one, three) == ("Your folder is newer by 2 changes", False)
+    assert script.compare_versions(three, one) == ("Your folder is older by 2 changes", True)
+    assert script.compare_versions(three, three) == ("Same version", False)
+    unknown = {**one, "commit": "a" * 40}
+    assert "not in this folder" in script.compare_versions(unknown, three)[0]
+    (cloud.repo / "code.txt").write_text("edited")
+    edited = script.folder_version()
+    assert script.compare_versions(three, edited)[0] == "Same version, with local changes"
+
+    capsys.readouterr()
+    script.show_versions(one, three, "2026-12-27", "Your folder is newer by 2 changes", ["web"])
+    output = capsys.readouterr().out
+    assert one["commit"][:7] in output
+    assert "three [bold]" in output
+    assert "newer by 2 changes" in output
+
+
+def test_an_older_folder_is_not_the_first_choice(cloud: Cloud, history: list[dict], capsys) -> None:
+    newest = history[-1]
+    git = ["git", "checkout", "-q", history[0]["commit"]]
+    subprocess.run(git, cwd=cloud.repo, check=True)
+    rules = [
+        ("version.json", 0, json.dumps(newest)),
+        ("run services list", 0, services(cloud, old="web")),
+        ("run jobs list", 0, "migrate\tEXECUTION_SUCCEEDED"),
+    ]
+    (cloud.home / "rules.json").write_text(json.dumps(rules))
+    cloud.monkeypatch.setattr(cloud.script, "choose", lambda label, shown, default: 0)
+    assert cloud.script.ask_what_now(cloud.settings) == ("change", True)
+    assert "older by 2 changes" in capsys.readouterr().out
+
+
+def test_the_version_is_saved_only_after_a_finished_update(cloud: Cloud) -> None:
+    assert cloud.run([*FIRST_RUN, "y"], ("run jobs execute", 1, "")) == 1
+    assert not cloud.called("storage cp - ")
+    assert cloud.run(["", "", "y"]) == 0
+    assert cloud.called("storage cp - gs://my-project-terraform-state/dev/version.json")
+
+
+@pytest.mark.parametrize("text", ["", "{}", "[]", "not json", '{"commit": "--all"}'])
+def test_an_unreadable_version_is_unknown(cloud: Cloud, text: str) -> None:
+    cloud.run([*FIRST_RUN, "n"])
+    (cloud.home / "rules.json").write_text(json.dumps([("storage cat", 0, text)]))
+    assert cloud.script.installed_version("my-project") is None
+
+
+@pytest.mark.parametrize(
+    ("tier", "standby", "shown"),
+    [
+        ("db-g1-small", False, "Trial (db-g1-small)"),
+        ("db-custom-2-8192", True, "Team + HA (db-custom-2-8192)"),
+        ("db-custom-8-32768", True, "db-custom-8-32768 + HA"),
+    ],
+)
+def test_the_summary_is_grouped_and_has_no_price(
+    cloud: Cloud, capsys, tier: str, standby: bool, shown: str
+) -> None:
+    cloud.run([*FIRST_RUN, "n"])
+    capsys.readouterr()
+    size = {"database_tier": tier, "database_high_availability": standby}
+    cloud.script.print_summary({**cloud.settings, **size})
+    output = capsys.readouterr().out
+    positions = [output.index(name) for name in ("Google Cloud", "Database", "Access", "Features")]
+    assert positions == sorted(positions)
+    assert shown in output
+    assert "user:" not in output
+    assert "USD" not in output
+
+
+def test_the_plan_has_no_empty_table(cloud: Cloud, capsys) -> None:
+    cloud.run([*FIRST_RUN, "n"])
+    output = capsys.readouterr().out
+    assert "New: 1, changed: 0, deleted: 0" in output
+    assert "PostgreSQL database" in output
+
+    show, none = cloud.script.show_plan, cloud.script.Counter()
+    show({"create": none, "update": [], "delete": []})
+    assert capsys.readouterr().out.strip() == "No infrastructure changes."
+    show({"create": none, "update": ["module.web.service[0]"], "delete": []})
+    output = capsys.readouterr().out
+    assert "New: 0, changed: 1, deleted: 0" in output
+    assert "Changed: module.web.service[0]" in output
+
+
+@pytest.mark.parametrize("database_updated", [True, False])
+@pytest.mark.parametrize("other_computer", [True, False])
+def test_nothing_to_do_is_not_asked(
+    cloud: Cloud, capsys, database_updated: bool, other_computer: bool
+) -> None:
+    cloud.run([*FIRST_RUN, "n"])
+    image = cloud.script.image_name(
+        "api", cloud.script.source_tag("api"), "my-project", "europe-west1"
+    )
+    result = "SUCCEEDED" if database_updated else "FAILED"
+    rules = [
+        ("completionStatus", 0, f"migrate\tEXECUTION_{result}"),
+        ("run jobs list", 0, f"migrate\t{image}"),
+        *running(cloud.tfvars.read_text(), services(cloud)),
+        ("terraform show", 0, json.dumps({"resource_changes": []})),
+        ("images describe", 0, ""),
+    ]
+    if other_computer:
+        cloud.tfvars.unlink()
+    capsys.readouterr()
+    typed = ["1", *[""] * 8] if other_computer else ["", ""]
+    # Only a failed database update still needs a yes.
+    assert cloud.run([*typed, *([] if database_updated else ["y"])], *rules) == 0
+    output = capsys.readouterr().out
+    assert "No infrastructure changes." in output
+    assert ("Tride is up to date." in output) is database_updated
+    assert cloud.called("terraform apply") is not database_updated
+    assert cloud.called("jobs execute migrate") is not database_updated
+    assert cloud.called("dev/version.json")

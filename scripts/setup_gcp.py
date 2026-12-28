@@ -141,7 +141,7 @@ def main() -> int:
     console.print(
         Panel(
             "Answer a few questions, check the plan, and Tride is set up for you.\n"
-            "You see the plan and the Google Cloud cost before you decide.\n"
+            "You see every change before you decide.\n"
             "\n"
             "[bold]Arrow keys[/]  move in a list      [bold]Space[/]   turns an option on or off\n"
             "[bold]Enter[/]       confirms            [bold]Ctrl+C[/]  stops and keeps your answers",
@@ -184,6 +184,8 @@ def main() -> int:
     before = saved
     if running is not None:
         answers, before = start_from_running(answers, saved, running)
+        if choice in ("ask", "other"):
+            installed = installation(project_id)[0] == "installed"
     if choice != "continue":
         ask_everything(answers, before, is_running=running is not None)
     if before:
@@ -202,18 +204,30 @@ def main() -> int:
     CACHE_FILE.unlink(missing_ok=True)
     print_summary(answers)
     print(f"\nSaved in {TFVARS_FILE.relative_to(ROOT)}")
-    explain(
-        "Next, Terraform makes a plan. This turns on Google services and creates a small storage "
-        "bucket for its records, which costs almost nothing. Then you see the full list and the "
-        "Google Cloud cost, and decide if it is created."
-    )
+    if running is None:
+        explain(
+            "Next, Terraform makes a plan. This turns on Google services and creates a small "
+            "storage bucket for its records, which costs almost nothing. Then you see the full "
+            "list and the Google Cloud cost, and decide if it is created."
+        )
+    else:
+        explain(
+            "Next, Terraform compares these settings with your project. Then you see what would "
+            "change, and decide if it is applied."
+        )
     if not yes_no("Show the plan?", default=True):
         print("Stopped. Run `make gcp` to continue.")
         return 0
 
     ensure_bootstrap_apis(project_id)
     ensure_state_bucket(project_id, str(answers["region"]))
-    if not run_deploy(project_id, str(answers["region"]), answers, is_running=running is not None):
+    if not run_deploy(
+        project_id,
+        str(answers["region"]),
+        answers,
+        is_running=running is not None,
+        installed=installed,
+    ):
         print("\nNot finished. Run `make gcp` to continue. Finished steps are kept.")
         return 1
     if installed:
@@ -228,17 +242,25 @@ def main() -> int:
 
 def ask_what_now(saved: dict) -> tuple[str, bool]:
     """What to do with the saved project, and if Tride is installed there."""
+    project_id = str(saved["project_id"])
     with console.status("Checking if Tride is installed"):
-        state, outdated = installation(str(saved["project_id"]))
-    place = f"[bold]{saved['project_id']}[/] ({saved['region']})"
+        state, outdated, since = installation(project_id)
+        installed = installed_version(project_id) if state == "installed" else None
+        folder = folder_version()
+    place = f"[bold]{project_id}[/] ({saved['region']})"
     options = {"change": "Change settings", "other": "Set up Tride in another project"}
-    if state == "installed" and outdated:
-        console.print(f"\nTride is installed in {place}.")
-        note(f"This folder has another version of: {', '.join(outdated)}.")
-        options = {"continue": "Update Tride to the version in this folder", **options}
-    elif state == "installed":
-        console.print(f"\nTride is installed in {place} and up to date with this folder.")
-        options = {"continue": "Check the installation and repair it", **options}
+    if state == "installed":
+        console.print(f"\nTride is installed in {place}.\n")
+        difference, is_older = compare_versions(installed, folder)
+        show_versions(installed, folder, since, difference, outdated)
+        if not outdated:
+            options = {"continue": "Check the installation and repair it", **options}
+        elif is_older:
+            warn("Get the newest code first, for example with `git pull`.")
+            older = {"continue": "Install the older version in this folder"}
+            options = {"change": options["change"], **older, "other": options["other"]}
+        else:
+            options = {"continue": "Update Tride to the version in this folder", **options}
     elif state == "unfinished":
         console.print(f"\nThe installation in {place} is not finished.")
         options = {"continue": "Continue the installation", **options}
@@ -250,15 +272,117 @@ def ask_what_now(saved: dict) -> tuple[str, bool]:
     return choice, state == "installed"
 
 
-def installation(project_id: str) -> tuple[str, list[str]]:
-    """`installed`, `unfinished` or `unknown`, and the services with another version.
+def folder_version() -> dict | None:
+    """The commit of this folder, or None without Git."""
+    commit = capture(["git", "log", "-1", "--format=%H%x09%cs%x09%s"], cwd=ROOT)
+    if not commit or commit.count("\t") < 2:
+        return None
+    changes = capture(["git", "status", "--porcelain", "--untracked-files=no"], cwd=ROOT)
+    return {
+        **dict(zip(("commit", "date", "title"), commit.split("\t", 2), strict=True)),
+        "local_changes": bool(changes),
+    }
+
+
+def version_file(project_id: str) -> str:
+    return f"{state_bucket(project_id)}/dev/version.json"
+
+
+def installed_version(project_id: str) -> dict | None:
+    """The version saved by the last update, or None if it is not known."""
+    try:
+        version = json.loads(capture(["gcloud", "storage", "cat", version_file(project_id)]) or "")
+    except json.JSONDecodeError:
+        return None
+    known = isinstance(version, dict) and re.fullmatch(
+        r"[0-9a-f]{40,64}", str(version.get("commit"))
+    )
+    return version if known else None
+
+
+def save_settings(project_id: str) -> bool:
+    """Another computer needs these settings too.
+
+    The bucket is private and already holds the same secrets in the Terraform state.
+    """
+    copy = f"{state_bucket(project_id)}/dev/settings.tfvars"
+    if capture(["gcloud", "storage", "cp", str(TFVARS_FILE), copy]) is None:
+        warn("Could not save a copy of the settings in the project. Nothing was changed.")
+        return False
+    return True
+
+
+def save_version(project_id: str, version: dict | None) -> None:
+    # Without Git the old entry would be wrong, so it is replaced as well.
+    saved = subprocess.run(
+        ["gcloud", "storage", "cp", "-", version_file(project_id)],
+        input=json.dumps(version or {}),
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    if saved.returncode != 0:
+        warn("Tride is updated, but its version could not be saved for the next time.")
+
+
+def compare_versions(installed: dict | None, folder: dict | None) -> tuple[str, bool]:
+    """The difference in words, and if this folder is older."""
+    if not installed or not folder:
+        return "", False
+    local = "with local changes" if folder["local_changes"] else ""
+
+    def count(start: str, end: str) -> int | None:
+        found = capture(["git", "rev-list", "--count", f"{start}..{end}"], cwd=ROOT)
+        return int(found) if found is not None and found.isdigit() else None
+
+    newer = count(installed["commit"], folder["commit"])
+    older = count(folder["commit"], installed["commit"])
+    if newer is None or older is None:
+        return "The installed version is not in this folder. It may be newer.", False
+    if newer and older:
+        text = "Your folder is on another branch"
+    elif older:
+        text = f"Your folder is older by {older} change{'s' * (older > 1)}"
+    elif newer:
+        text = f"Your folder is newer by {newer} change{'s' * (newer > 1)}"
+    else:
+        text = "Same version"
+    return f"{text}, {local}" if local else text, bool(older and not newer)
+
+
+def show_versions(
+    installed: dict | None, folder: dict | None, since: str, difference: str, outdated: list[str]
+) -> None:
+    def shown(version: dict | None, missing: str) -> str:
+        if not version:
+            return f"[dim]{missing}[/]"
+        name = f"{version['commit'][:7]} from {version.get('date', '')}"
+        return f"[bold]{escape(name)}[/]  {escape(str(version.get('title', '')))}"
+
+    when = f"last updated {since}, " if since else ""
+    rows = [
+        ("Installed", shown(installed, f"{when}version not saved yet")),
+        ("Your folder", shown(folder, "unknown, because this folder does not use Git")),
+        ("Difference", difference),
+        ("To update", ", ".join(outdated) or "nothing, the same code already runs"),
+    ]
+    table = Table.grid(padding=(0, 3))
+    for label, value in rows:
+        if value:
+            table.add_row(f"[dim]{label}[/]", value)
+    console.print(table)
+    print()
+
+
+def installation(project_id: str) -> tuple[str, list[str], str]:
+    """`installed`, `unfinished` or `unknown`, the services to update, and the last change.
 
     Only for the menu. `find_running` protects a setup, also an unfinished one.
     """
     base = ["--project", project_id, "--quiet"]
-    image = "spec.template.spec.containers[0].image"
+    fields = "metadata.name,spec.template.spec.containers[0].image,status.conditions[0].lastTransitionTime"
     services = subprocess.run(
-        ["gcloud", "run", "services", "list", f"--format=value(metadata.name,{image})", *base],
+        ["gcloud", "run", "services", "list", f"--format=value({fields})", *base],
         check=False,
         capture_output=True,
         text=True,
@@ -267,23 +391,26 @@ def installation(project_id: str) -> tuple[str, list[str]]:
     if services.returncode != 0:
         # Cloud Run is turned on at the start of an installation.
         never_used = re.search(r"SERVICE_DISABLED|has not been used", services.stderr)
-        return ("unfinished" if never_used else "unknown"), []
-    images = dict(line.split("\t", 1) for line in services.stdout.splitlines() if "\t" in line)
+        return ("unfinished" if never_used else "unknown"), [], ""
+    rows = [line.split("\t") for line in services.stdout.splitlines() if "\t" in line]
+    images = {row[0]: row[1] for row in rows}
+    since = max((row[2][:10] for row in rows if len(row) > 2), default="")
     if not SERVICE_IMAGES.keys() <= images.keys():
-        return "unfinished", []
+        return "unfinished", [], ""
     # The database update is the last step that can leave Tride unusable.
     status = "status.latestCreatedExecution.completionStatus"
     jobs = capture(
         ["gcloud", "run", "jobs", "list", f"--format=value(metadata.name,{status})", *base]
     )
     if jobs is None:
-        return "unknown", []
+        return "unknown", [], ""
     if "migrate\tEXECUTION_SUCCEEDED" not in jobs.splitlines():
-        return "unfinished", []
+        return "unfinished", [], ""
     tags = {app: source_tag(app) for app in IMAGE_SOURCES}
-    return "installed", [
+    outdated = [
         name for name, app in SERVICE_IMAGES.items() if not images[name].endswith(f":{tags[app]}")
     ]
+    return "installed", outdated, since
 
 
 def find_running(project_id: str) -> dict | None:
@@ -1008,22 +1135,29 @@ def build_command(app: str, tag: str, project_id: str, region: str) -> list[str]
     ]
 
 
-def run_deploy(project_id: str, region: str, answers: dict, *, is_running: bool) -> bool:
+def run_deploy(
+    project_id: str, region: str, answers: dict, *, is_running: bool, installed: bool
+) -> bool:
     """Plan, ask once, then create everything. Stops at the first step that fails."""
     write_private(LOG_FILE, "")
     init = ["terraform", "init", "-input=false", "-backend-config=backend.hcl", "-reconfigure"]
     if not Step("Prepare Terraform", init, cwd=ENV_DIR).run():
         return False
     try:
-        return plan_and_apply(project_id, region, answers, is_running=is_running)
+        return plan_and_apply(
+            project_id, region, answers, is_running=is_running, installed=installed
+        )
     finally:
         # The plan holds secrets.
         PLAN_FILE.unlink(missing_ok=True)
 
 
-def plan_and_apply(project_id: str, region: str, answers: dict, *, is_running: bool) -> bool:
+def plan_and_apply(
+    project_id: str, region: str, answers: dict, *, is_running: bool, installed: bool
+) -> bool:
     with console.status("Checking what would be created. This takes a minute."):
         tags = {app: source_tag(app) for app in IMAGE_SOURCES}
+        version = folder_version()
         # Only new services take their image from here. Existing ones are updated below, after
         # the database.
         images = [
@@ -1051,10 +1185,17 @@ def plan_and_apply(project_id: str, region: str, answers: dict, *, is_running: b
         return False
     show_plan(plan)
     if outdated:
-        console.print(f"\nNew version for: [bold]{', '.join(outdated)}[/]")
+        console.print(f"\nNew version for: [bold]{', '.join(outdated)}[/]\n")
         note(f"It installs the code of this folder: {code_version()}.")
     if blocked_by_data(plan):
         return False
+    changes = plan["create"] or plan["update"] or plan["delete"] or outdated
+    # An installation with a failed database update still has to run it.
+    if installed and not changes and jobs.get("migrate") == wanted["api"]:
+        if not save_settings(project_id):
+            return False
+        save_version(project_id, version)
+        return True
     # An update costs the same as before, unless it creates or changes the database.
     database = "google_sql_database_instance"
     if (
@@ -1068,8 +1209,9 @@ def plan_and_apply(project_id: str, region: str, answers: dict, *, is_running: b
             "An estimate from US list prices. Google bills it to your project, together with model use. "
             "You can stop the database with `make pause` or remove everything at any time."
         )
+    print()
     if plan["delete"]:
-        warn(f"\n{len(plan['delete'])} existing resources would be deleted or replaced:")
+        warn(f"{len(plan['delete'])} existing resources would be deleted or replaced:")
         for address in plan["delete"]:
             warn(f"  {address}")
         if prompt("Type delete to allow this", "") != "delete":
@@ -1082,11 +1224,7 @@ def plan_and_apply(project_id: str, region: str, answers: dict, *, is_running: b
     ):
         return False
 
-    # Another computer needs these settings too. The bucket is private and already holds
-    # the same secrets in the Terraform state.
-    copy = f"{state_bucket(project_id)}/dev/settings.tfvars"
-    if capture(["gcloud", "storage", "cp", str(TFVARS_FILE), copy]) is None:
-        warn("Could not save a copy of the settings in the project. Nothing was changed.")
+    if not save_settings(project_id):
         return False
     approved = set(plan["delete"])
     steps: list[Step] = [
@@ -1126,6 +1264,7 @@ def plan_and_apply(project_id: str, region: str, answers: dict, *, is_running: b
         step.label = f"{number} of {len(steps)}  {step.label}"
         if not step.run():
             return False
+    save_version(project_id, version)
     certificate = "google_compute_managed_ssl_certificate"
     print_address(
         bool(answers.get("app_domain")),
@@ -1193,6 +1332,10 @@ def blocked_by_data(plan: dict) -> bool:
 
 def show_plan(plan: dict) -> None:
     created, updated, deleted = plan["create"], plan["update"], plan["delete"]
+    total = sum(created.values())
+    if not total and not updated and not deleted:
+        print("\nNo infrastructure changes.")
+        return
     paid = {
         "google_sql_database_instance": "PostgreSQL database",
         "google_compute_global_forwarding_rule": "Load balancer addresses",
@@ -1200,21 +1343,20 @@ def show_plan(plan: dict) -> None:
         "google_cloud_run_v2_service": "Services (Cloud Run)",
         "google_storage_bucket": "File storage",
     }
-    table = Table(title="What Terraform would do", title_justify="left")
-    table.add_column("Count", justify="right")
-    table.add_column("What")
-    for kind, name in paid.items():
-        if created[kind]:
-            table.add_row(str(created[kind]), name)
-    free = sum(count for kind, count in created.items() if kind not in paid)
-    if free:
-        table.add_row(str(free), "Networks, permissions, secrets and other settings")
+    console.print("\n[bold]Infrastructure changes[/]")
+    print(f"New: {total}, changed: {len(updated)}, deleted: {len(deleted)}\n")
+    if total:
+        table = Table.grid(padding=(0, 2))
+        table.add_column(justify="right")
+        for kind, name in paid.items():
+            if created[kind]:
+                table.add_row(f"  {created[kind]}", name)
+        free = sum(count for kind, count in created.items() if kind not in paid)
+        if free:
+            table.add_row(f"  {free}", "Networks, permissions, secrets and other settings")
+        console.print(table)
     for address in updated:
-        table.add_row("", f"changed: {escape(address)}")
-    table.caption = (
-        f"New: {sum(created.values())}, changed: {len(updated)}, deleted: {len(deleted)}"
-    )
-    console.print(table)
+        print(f"  Changed: {address}")
 
 
 def image_exists(image: str, project_id: str) -> bool:
@@ -1249,36 +1391,61 @@ def print_summary(answers: dict) -> None:
         if answers.get("cloud_model_provider") == "openai_compat"
         else answers.get("cloud_gemini_llm_model") or DEFAULT_GEMINI_LLM_MODEL
     )
-    rows = [
-        ("Project", answers["project_id"]),
-        ("Region", answers["region"]),
-        ("Database", answers.get("database_tier", "db-custom-2-8192")),
-        ("HA", "yes" if answers.get("database_high_availability") else "no"),
-        ("Google sign-in", "on (IAP)"),
-        ("Data protected", "yes" if answers.get("deletion_protection", True) else "no"),
-        ("Address", answers.get("app_domain") or "free nip.io address"),
-        ("People", ", ".join(answers["iap_allowed_members"])),
-        ("Admin", answers.get("bootstrap_admin_email") or "first person"),
-        ("Google Drive", "yes" if answers.get("google_drive_client_id") else "no"),
-        ("Model", model),
-        ("Google Cloud cost", estimate(answers)),
-    ]
+    people = [member.removeprefix("user:") for member in answers["iap_allowed_members"]]
+    groups = {
+        "Google Cloud": {
+            "Project": answers["project_id"],
+            "Region": answers["region"],
+            "Address": answers.get("app_domain") or "free nip.io address",
+        },
+        "Database": {
+            "Size": size_name(answers),
+            "Data protection": "on" if answers.get("deletion_protection", True) else "off",
+        },
+        "Access": {
+            "Sign-in": "Google (IAP)",
+            "People": ", ".join(people),
+            "Admin": answers.get("bootstrap_admin_email") or "first person who signs in",
+        },
+        "Features": {
+            "Model": model,
+            "Google Drive": "on" if answers.get("google_drive_client_id") else "off",
+        },
+    }
     table = Table.grid(padding=(0, 3))
-    for name, value in rows:
-        table.add_row(f"[bold]{name}[/]", escape(str(value)))
+    for number, (group, rows) in enumerate(groups.items()):
+        if number:
+            table.add_row()
+        table.add_row(f"[bold]{group}[/]")
+        for name, value in rows.items():
+            table.add_row(f"  [dim]{name}[/]", escape(str(value)))
     console.print()
-    console.print(Panel(table, title="Your setup", title_align="left", expand=False))
+    console.print(
+        Panel(table, title="Your setup", title_align="left", expand=False, padding=(1, 2))
+    )
+
+
+def chosen_size(answers: dict) -> dict | None:
+    """The size with these database settings, or None for a database of someone's own choice."""
+    settings = {
+        "database_tier": answers.get("database_tier", "db-custom-2-8192"),
+        "database_high_availability": bool(answers.get("database_high_availability", False)),
+    }
+    return next((size for size in SIZES if size["settings"] == settings), None)
+
+
+def size_name(answers: dict) -> str:
+    tier = answers.get("database_tier", "db-custom-2-8192")
+    if size := chosen_size(answers):
+        return f"{size['name']} ({tier})"
+    return f"{tier}{' + HA' if answers.get('database_high_availability') else ''}"
 
 
 def estimate(answers: dict) -> str:
     if answers.get("use_private_inference"):
         return "unknown, because GPU servers cost much more"
-    tier = answers.get("database_tier", "db-custom-2-8192")
-    standby = bool(answers.get("database_high_availability", False))
-    for size in SIZES:
-        if size["settings"] == {"database_tier": tier, "database_high_availability": standby}:
-            return f"about {monthly_price(size)} USD a month"
-    return "unknown for this database size"
+    size = chosen_size(answers)
+    return f"about {monthly_price(size)} USD a month" if size else "unknown for this database size"
 
 
 # --- Terminal ---
