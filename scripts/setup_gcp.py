@@ -170,7 +170,7 @@ def main(version: str = "") -> int:
     log_in(missing)
 
     saved, unfinished = load_saved(), load_unfinished()
-    choice, installed, repeat = "ask", False, False
+    choice, installed = "ask", False
     parts = list(PARTS)
     if is_complete(saved):
         choice, installed, parts = ask_what_now(saved)
@@ -181,10 +181,8 @@ def main(version: str = "") -> int:
         if choice in ("stop", "start"):
             return switch_database(str(saved["project_id"]), start=choice == "start")
         if choice == "check":
-            result = check_installation(str(saved["project_id"]))
-            if result == "done":
-                return 0
-            choice, repeat = "continue", result == "repeat"
+            write_private(LOG_FILE, "")
+            return run_health(str(saved["project_id"]))
     elif unfinished.get("project_id"):
         note("\nThe last setup was not finished. Your earlier answers are filled in.")
     if choice == "other":
@@ -253,7 +251,7 @@ def main(version: str = "") -> int:
         answers,
         is_running=running is not None,
         # Without this, the setup stops when it finds nothing to change.
-        installed=installed and not repeat,
+        installed=installed,
     ):
         print("\nNot finished. Run `make gcp` to continue. Finished steps are kept.")
         return 1
@@ -706,31 +704,14 @@ def is_complete(settings: dict) -> bool:
 Result = tuple[str, bool | None, str]
 
 
-def check_installation(project_id: str) -> str:
-    """Changes nothing. Returns `done`, or `changes` or `repeat` if the person wants to go on."""
+def run_health(project_id: str) -> int:
+    """Tests the Tride that runs, whatever version this folder has. Changes nothing."""
     write_backend(project_id)
-    write_private(LOG_FILE, "")
     init = ["terraform", "init", "-input=false", "-backend-config=backend.hcl", "-reconfigure"]
-    if not Step("Prepare Terraform", init, cwd=ENV_DIR).run():
-        return "done"
-    try:
-        with console.status("Comparing your settings with Google Cloud. This takes a minute."):
-            plan = make_plan()
-    finally:
-        # The plan holds secrets.
-        PLAN_FILE.unlink(missing_ok=True)
-    changes = 0
-    settings: Result = ("Settings", None, "could not be compared")
-    if plan is not None:
-        changes = sum(plan["create"].values()) + len(plan["update"]) + len(plan["delete"])
-        text = f"{changes} not as in Google Cloud" if changes else "same as in Google Cloud"
-        settings = ("Settings", not changes, text)
-    show_health(project_id, settings)
-    print()
-    if changes:
-        # The normal way shows the differences and asks again before it applies them.
-        return "changes" if yes_no("Show how to repair the settings?", default=True) else "done"
-    return "repeat" if yes_no("Repeat all installation steps anyway?", default=False) else "done"
+    if not Step("Prepare the check", init, cwd=ENV_DIR).run():
+        return 1
+    show_health(project_id)
+    return 0
 
 
 def database_policy(project_id: str) -> str:
@@ -767,18 +748,15 @@ def switch_database(project_id: str, *, start: bool) -> int:
     if not start:
         print("\nThe database is paused. Run `make gcp` and choose Resume database to go on.")
         return 0
-    write_backend(project_id)
-    init = ["terraform", "init", "-input=false", "-backend-config=backend.hcl", "-reconfigure"]
-    if not Step("Prepare the check", init, cwd=ENV_DIR).run():
-        return 1
-    show_health(project_id)
-    return 0
+    return run_health(project_id)
 
 
-def show_health(project_id: str, *first: Result) -> None:
+def show_health(project_id: str) -> None:
     with console.status("Checking Tride. This takes up to two minutes."):
-        results = [*first, *health(project_id)]
-    console.print("\n[bold]Checking Tride[/]\n")
+        results = health(project_id)
+        version = installed_version(project_id)
+    name = f" {escape(short_name(version))}" if version else ""
+    console.print(f"\n[bold]Checking Tride{name}[/]\n")
     marks = {True: "[green]✓[/]", False: "[red]✗[/]", None: "[yellow]?[/]"}
     table = Table.grid(padding=(0, 2))
     for name, ok, text in results:
