@@ -1,18 +1,19 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { describeAgentAccess } from "../src/lib/oauthScopes.ts";
+import { accessChoices, readScopes } from "../src/lib/oauthScopes.ts";
 
-test("read scopes are described without write access", () => {
-  const access = describeAgentAccess(["search:read", "files:read"]);
-  assert.equal(access.summary, "read files and suggest updates in one Tride project");
-  assert.equal(access.note, null);
+test("reading is the first choice when an agent asks for more", () => {
+  const scopes = ["search:read", "files:read", "files:write"];
+  assert.deepEqual(accessChoices(scopes), ["read", "write"]);
+  assert.deepEqual(readScopes(scopes), ["search:read", "files:read"]);
 });
 
-test("write and unknown scopes are described as changing files", () => {
-  for (const scope of ["files:write", "something:new"]) {
-    const access = describeAgentAccess(["search:read", scope]);
-    assert.match(access.summary, /create and change files/);
-    assert.match(access.note, /under your name/);
-  }
+test("an agent that only reads cannot be given more", () => {
+  assert.deepEqual(accessChoices(["search:read", "files:read"]), ["read"]);
+});
+
+test("an unknown permission counts as changing files", () => {
+  assert.deepEqual(accessChoices(["search:read", "something:new"]), ["read", "write"]);
+  assert.deepEqual(accessChoices(["something:new"]), ["write"]);
 });

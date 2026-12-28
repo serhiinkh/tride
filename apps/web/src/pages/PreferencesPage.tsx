@@ -53,8 +53,8 @@ function PersonalApps() {
   const revoke = useRevokeConnectedApp();
   return <ConnectedAppsSection apps={apps.data ?? []} isLoading={apps.isLoading}
     isError={apps.isError} errorMessage={apps.error?.message}
-    isRevoking={revoke.isPending} revokingClientId={revoke.variables?.clientId}
-    onRevoke={(app) => revoke.mutateAsync({clientId:app.client_id, projectId:app.project_id}, {
+    isRevoking={revoke.isPending} revokingId={revoke.variables}
+    onRevoke={(app) => revoke.mutateAsync(app.id, {
       onSuccess:() => toast.success('App access revoked'),
       onError:(err) => toast.error('Could not revoke access', {description:err.message}),
     })} />;

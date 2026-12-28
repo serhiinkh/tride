@@ -129,6 +129,9 @@ class FakeSession:
     def scalars(self, _stmt: object) -> SimpleNamespace:
         return SimpleNamespace(first=lambda: self._row)
 
+    def execute(self, _stmt: object) -> None:
+        return None
+
     def commit(self) -> None:
         self.commits += 1
 

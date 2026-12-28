@@ -5,7 +5,7 @@ import secrets
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from mcp.server.auth.provider import (
     AccessToken,
@@ -32,6 +32,7 @@ from engine.models import (
     OAuthClient,
     OAuthRefreshToken,
     Project,
+    User,
 )
 from engine.repositories import ProjectMemberRepository, ProjectRepository
 
@@ -89,6 +90,7 @@ class OAuthRedirectDTO:
 
 @dataclass(frozen=True)
 class OAuthConnectedAppDTO:
+    id: UUID
     client_id: str
     client_name: str
     project_id: UUID
@@ -105,6 +107,10 @@ class OAuthRequestNotFoundError(LookupError):
 
 
 class OAuthProjectNotAllowedError(PermissionError):
+    pass
+
+
+class OAuthScopesNotAllowedError(ValueError):
     pass
 
 
@@ -250,6 +256,7 @@ class TrideOAuthProvider(
         scopes: list[str],
     ) -> OAuthToken:
         with get_sessionmaker()() as session:
+            _lock_tokens(session, refresh_token.user_id)
             row = session.scalars(
                 select(OAuthRefreshToken).where(
                     OAuthRefreshToken.token_hash == _hash(refresh_token.token),
@@ -271,6 +278,8 @@ class TrideOAuthProvider(
                 project_id=refresh_token.project_id,
                 scopes=scopes,
                 resource=refresh_token.resource,
+                grant_id=_grant_id(row),
+                granted_at=_granted_at(row),
             )
             row.replaced_by_hash = _hash(token.refresh_token or "")
             session.commit()
@@ -345,53 +354,68 @@ class OAuthConnectedAppService:
             .order_by(OAuthRefreshToken.created_at.desc())
         ).all()
 
-        last_used: dict[tuple[str, UUID], datetime] = {}
-        for row in self._session.scalars(
+        access_rows = self._session.scalars(
             select(OAuthAccessToken).where(
                 OAuthAccessToken.user_id == user_id,
                 OAuthAccessToken.last_used_at.is_not(None),
             )
-        ):
-            key = (row.client_id, row.project_id)
-            used_at = _as_aware(row.last_used_at)
-            if key not in last_used or used_at > last_used[key]:
-                last_used[key] = used_at
+        ).all()
 
-        grants: dict[tuple[str, UUID], OAuthConnectedAppDTO] = {}
-        for refresh, client, project in refresh_rows:
-            key = (refresh.client_id, refresh.project_id)
-            data = client.client_metadata
-            existing = grants.get(key)
-            granted_at = _as_aware(refresh.created_at)
-            expires_at = _as_aware(refresh.expires_at)
-            if existing is not None:
-                grants[key] = OAuthConnectedAppDTO(
-                    client_id=existing.client_id,
-                    client_name=existing.client_name,
-                    project_id=existing.project_id,
-                    project_slug=existing.project_slug,
-                    project_name=existing.project_name,
-                    scopes=sorted(set(existing.scopes) | set(refresh.scopes)),
-                    granted_at=min(existing.granted_at, granted_at),
-                    expires_at=max(existing.expires_at, expires_at),
-                    last_used_at=existing.last_used_at,
-                )
-                continue
-            grants[key] = OAuthConnectedAppDTO(
+        # A renewal ends the old refresh token, so each active one is a separate approval.
+        grants = [
+            OAuthConnectedAppDTO(
+                id=_grant_id(refresh),
                 client_id=client.client_id,
-                client_name=data.get("client_name") or client.client_id,
+                client_name=client.client_metadata.get("client_name") or client.client_id,
                 project_id=project.id,
                 project_slug=project.slug,
                 project_name=project.name,
                 scopes=refresh.scopes,
-                granted_at=granted_at,
-                expires_at=expires_at,
-                last_used_at=last_used.get(key),
+                granted_at=_granted_at(refresh),
+                expires_at=_as_aware(refresh.expires_at),
+                last_used_at=max(
+                    (
+                        _as_aware(access.last_used_at)
+                        for access in access_rows
+                        if _belongs(access, refresh)
+                        # Older access tokens only show their permissions.
+                        and (access.grant_id or set(access.scopes) == set(refresh.scopes))
+                    ),
+                    default=None,
+                ),
             )
+            for refresh, client, project in refresh_rows
+        ]
+        return sorted(grants, key=lambda app: app.granted_at, reverse=True)
 
-        return sorted(grants.values(), key=lambda app: app.granted_at, reverse=True)
+    def revoke_grant(self, user_id: UUID, grant_id: UUID) -> None:
+        """End one approval. Other approvals of the same agent keep working."""
+        _lock_tokens(self._session, user_id)
+        active = self._session.scalars(
+            select(OAuthRefreshToken).where(
+                OAuthRefreshToken.user_id == user_id, OAuthRefreshToken.revoked_at.is_(None)
+            )
+        ).all()
+        refresh_rows = [row for row in active if _grant_id(row) == grant_id]
+        if not refresh_rows:
+            raise OAuthRequestNotFoundError(str(grant_id))
+        access_rows = self._session.scalars(
+            select(OAuthAccessToken).where(
+                OAuthAccessToken.user_id == user_id,
+                OAuthAccessToken.revoked_at.is_(None),
+            )
+        ).all()
+        now = _now()
+        for refresh in refresh_rows:
+            refresh.revoked_at = now
+            for access in access_rows:
+                if _belongs(access, refresh):
+                    access.revoked_at = now
+        self._session.commit()
 
     def revoke(self, user_id: UUID, client_id: str, project_id: UUID) -> None:
+        """End every approval of this agent for the project."""
+        _lock_tokens(self._session, user_id)
         now = _now()
         refresh_rows = self._session.scalars(
             select(OAuthRefreshToken).where(
@@ -414,6 +438,19 @@ class OAuthConnectedAppService:
         for row in [*refresh_rows, *access_rows]:
             row.revoked_at = now
         self._session.commit()
+
+
+def _lock_tokens(session: Session, user_id: UUID) -> None:
+    """Renewing and revoking wait for each other, so a revoke never misses a new token."""
+    session.execute(select(User.id).where(User.id == user_id).with_for_update(key_share=True))
+
+
+def _belongs(access: OAuthAccessToken, refresh: OAuthRefreshToken) -> bool:
+    """An access token from before migration 0037 could come from any approval of this agent.
+    Ending it as well is safe, because another approval gets a new one by itself."""
+    if access.grant_id is not None:
+        return access.grant_id == _grant_id(refresh)
+    return access.client_id == refresh.client_id and access.project_id == refresh.project_id
 
 
 class OAuthConsentService:
@@ -441,8 +478,18 @@ class OAuthConsentService:
             expires_at=request.expires_at,
         )
 
-    def approve(self, request_id: UUID, user_id: UUID, project_id: UUID) -> OAuthRedirectDTO:
+    def approve(
+        self,
+        request_id: UUID,
+        user_id: UUID,
+        project_id: UUID,
+        scopes: list[str] | None = None,
+    ) -> OAuthRedirectDTO:
+        """`scopes` can only take permissions away from what the agent asked for."""
         request = self._load_request(request_id, for_update=True)
+        granted = [s for s in request.scopes if scopes is None or s in scopes]
+        if scopes is not None and (not granted or not set(scopes) <= set(request.scopes)):
+            raise OAuthScopesNotAllowedError(", ".join(scopes))
         membership = ProjectMemberRepository(self._session).find(project_id, user_id)
         if membership is None:
             raise OAuthProjectNotAllowedError(str(project_id))
@@ -454,7 +501,7 @@ class OAuthConsentService:
                 client_id=request.client_id,
                 user_id=user_id,
                 project_id=project_id,
-                scopes=request.scopes,
+                scopes=granted,
                 code_challenge=request.code_challenge,
                 redirect_uri=request.redirect_uri,
                 redirect_uri_provided_explicitly=request.redirect_uri_provided_explicitly,
@@ -506,8 +553,12 @@ def _issue_token_pair(
     project_id: UUID,
     scopes: list[str],
     resource: str | None,
+    grant_id: UUID | None = None,
+    granted_at: datetime | None = None,
 ) -> OAuthToken:
+    """A renewal passes the grant it continues. Without one, this is a new approval."""
     now = _now()
+    grant_id = grant_id or uuid4()
     access_token = secrets.token_urlsafe(32)
     refresh_token = secrets.token_urlsafe(32)
     session.add(
@@ -516,6 +567,7 @@ def _issue_token_pair(
             client_id=client_id,
             user_id=user_id,
             project_id=project_id,
+            grant_id=grant_id,
             scopes=scopes,
             resource=resource,
             expires_at=now + timedelta(seconds=ACCESS_TOKEN_SECONDS),
@@ -527,8 +579,10 @@ def _issue_token_pair(
             client_id=client_id,
             user_id=user_id,
             project_id=project_id,
+            grant_id=grant_id,
             scopes=scopes,
             resource=resource,
+            granted_at=granted_at or now,
             expires_at=now + timedelta(seconds=REFRESH_TOKEN_SECONDS),
         )
     )
@@ -538,6 +592,15 @@ def _issue_token_pair(
         scope=" ".join(scopes),
         refresh_token=refresh_token,
     )
+
+
+def _grant_id(row: OAuthRefreshToken) -> UUID:
+    """A token from before migration 0037 starts its grant with its own ID."""
+    return row.grant_id or row.id
+
+
+def _granted_at(row: OAuthRefreshToken) -> datetime:
+    return _as_aware(row.granted_at or row.created_at)
 
 
 def _code_model(row: OAuthAuthorizationCode, raw_code: str) -> TrideAuthorizationCode:

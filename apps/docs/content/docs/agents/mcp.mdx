@@ -18,7 +18,7 @@ turns this off, so clients use a [built-in client ID](#cloud-deployment).
 2. Configure the Tride MCP endpoint in your client as shown below.
 3. Start the OAuth authorization flow from your MCP client.
 4. Choose the Tride project the client can access.
-5. Approve the requested scopes.
+5. Choose the access and approve. **Read only** is selected. An agent can never get more than it asked for.
 
 The client receives access only to the selected project.
 
@@ -26,14 +26,15 @@ The client receives access only to the selected project.
 
 ```bash
 codex mcp add tride --url http://localhost:18000/mcp
-codex mcp login tride --scopes search:read,files:read
 ```
 
-For trusted write workflows:
+This also opens the approval in your browser. To change the access or the project later:
 
 ```bash
-codex mcp login tride --scopes search:read,files:read,files:write
+codex mcp login tride
 ```
+
+Then revoke the older approval under **Preferences → MCP Apps**. It stays active until you do.
 
 ## Claude Code
 
@@ -49,7 +50,6 @@ Use the address of your deployment and the client ID of your agent:
 
 ```bash
 codex mcp add tride --url https://YOUR_APP_DOMAIN/mcp --oauth-client-id tride-codex
-codex mcp login tride --scopes search:read,files:read
 ```
 
 ```bash
@@ -69,6 +69,6 @@ Use MCP when an external agent needs project knowledge during coding, review, or
 Keep write access explicit. Most clients should start with read scopes and create suggested updates instead of writing directly.
 
 Your active authorizations across projects appear under **Preferences → MCP Apps**,
-with project names, permissions, authorization dates, and last-used dates. Select **Revoke access**
-and confirm to disconnect that app from this project through your account.
-Other members' connections are unaffected. You can reconnect from the client later.
+with project names, permissions, authorization dates, and last-used dates. Each approval has its own
+entry, for example when you use an agent on two computers. Select **Revoke access** and confirm to
+end one of them. Your other approvals and other members are unaffected. You can reconnect from the client later.

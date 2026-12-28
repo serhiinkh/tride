@@ -459,6 +459,8 @@ export type OAuthConsentRequest = {
 export type OAuthRedirect = { redirect_url: string };
 
 export type OAuthConnectedApp = {
+  /** One approval. An agent can have several, for example on two computers. */
+  id: string;
   client_id: string;
   client_name: string;
   project_id: string;
@@ -1002,20 +1004,18 @@ export const api = {
     approveConsentRequest: (
       requestId: string,
       projectId: string,
+      scopes: string[],
     ): Promise<OAuthRedirect> =>
       apiFetch(`/v1/oauth/requests/${requestId}/approve`, {
         method: "POST",
-        body: JSON.stringify({ project_id: projectId }),
+        body: JSON.stringify({ project_id: projectId, scopes }),
       }),
     denyConsentRequest: (requestId: string): Promise<OAuthRedirect> =>
       apiFetch(`/v1/oauth/requests/${requestId}/deny`, { method: "POST" }),
     connectedApps: (): Promise<OAuthConnectedApp[]> =>
       apiFetch("/v1/oauth/connected-apps"),
-    revokeConnectedApp: (clientId: string, projectId: string): Promise<void> =>
-      apiFetch(
-        `/v1/oauth/connected-apps/${encodeURIComponent(clientId)}/projects/${projectId}`,
-        { method: "DELETE" },
-      ),
+    revokeConnectedApp: (id: string): Promise<void> =>
+      apiFetch(`/v1/oauth/connected-apps/${id}`, { method: "DELETE" }),
   },
 };
 
