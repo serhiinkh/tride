@@ -164,9 +164,10 @@ Run `make gcp` again. It checks the project and offers what fits:
   folder is older, it says **Go back**.
 - **Choose a version**. Lists the published versions and the code in this folder. A release candidate
   such as `0.2.0-rc.1` is for testing before the release.
-- **Run diagnostics**. This compares the settings with Google Cloud and tests the services, the
-  database, the certificate, both addresses and the model with one tiny request. It changes nothing
-  without asking.
+- **Run diagnostics**. Tests the Tride that is installed: the services, the database, the certificate,
+  both addresses and the model with one tiny request. It changes nothing. The same tests run after
+  each update. To compare the settings with Google Cloud, choose the installed version under
+  **Choose a version** and look at the plan.
 - **Change settings**. Select only what you want to change. **Esc** goes back to the menu.
 - **Pause database** to save money while nobody uses Tride, and **Resume database** later. All
   data stays. A paused setup still costs about 30 USD a month for the disk and the load balancer.

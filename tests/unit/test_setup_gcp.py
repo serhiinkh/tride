@@ -566,7 +566,8 @@ def test_an_update_does_not_announce_a_new_admin(cloud: Cloud, capsys) -> None:
         ("images describe", 0, ""),
     ]
     capsys.readouterr()
-    assert cloud.run(["1", "y", "", "y"], *rules) == 0
+    # Change the size to the same one.
+    assert cloud.run(["2", SPACE, "", "", "y"], *rules) == 0
     output = capsys.readouterr().out
     assert "Tride is up to date." in output
     assert "becomes the admin" not in output
@@ -982,38 +983,22 @@ def test_addresses_wait_for_a_new_certificate(web: Cloud) -> None:
     assert [ok for _, ok, _ in results] == [True, True, None, None, None, True]
 
 
-@pytest.mark.parametrize("repeat", [False, True])
-def test_the_menu_can_check_without_changes(web: Cloud, capsys, repeat: bool) -> None:
+def test_diagnostics_test_the_installed_version_and_change_nothing(web: Cloud, capsys) -> None:
     web.run([*FIRST_RUN, "n"])
+    installed = {"commit": "a" * 40, "name": "0.1.0"}
     rules = [
+        ("version.json", 0, json.dumps(installed)),
         *working(),
-        *running(web.tfvars.read_text(), services(web)),
-        ("terraform show", 0, json.dumps({"resource_changes": []})),
-        ("images describe", 0, ""),
+        # The folder has other code and other settings than the running Tride.
+        *running(web.tfvars.read_text(), services(web, old="web")),
     ]
     capsys.readouterr()
-    assert web.run(["1", "y", "", "y"] if repeat else ["1", ""], *rules) == 0
+    assert web.run(["2"], *rules) == 0
     output = capsys.readouterr().out
+    assert "Checking Tride 0.1.0" in output
     assert "All checks passed." in output
-    assert web.called("terraform apply") is repeat
-    assert web.called("storage cp") is repeat
-
-
-def test_the_check_leads_to_the_repair(web: Cloud, capsys) -> None:
-    web.run([*FIRST_RUN, "n"])
-    change = {**SERVICE, "change": {"actions": ["update"]}}
-    rules = [
-        *working(),
-        *running(web.tfvars.read_text(), services(web)),
-        ("terraform show", 0, json.dumps({"resource_changes": [change]})),
-    ]
-    capsys.readouterr()
-    # Repairing still shows the plan and needs a yes.
-    assert web.run(["1", "", "", ""], *rules) == 1
-    output = capsys.readouterr().out
-    assert "1 not as in Google Cloud" in output
-    assert "Changed: module.web" in output
-    assert not web.called("terraform apply")
+    for changing in ("terraform plan", "terraform apply", "storage cp", "builds submit"):
+        assert not web.called(changing)
 
 
 def test_only_the_selected_settings_are_asked(cloud: Cloud, capsys) -> None:
