@@ -54,6 +54,7 @@ from api.services import (
 )
 from api.services.file_service import FolderNotFoundError
 from api.text_patch import PatchApplyError, apply_unified_diff, patch_line_counts
+from api.unavailable import DatabaseUnavailableMiddleware
 from engine.document_dates import DATE_RULE
 from engine.document_kinds import DocumentKind
 from engine.config import get_settings
@@ -1015,6 +1016,8 @@ def create_mcp_app() -> Starlette:
         else TransportSecuritySettings(enable_dns_rebinding_protection=False),
     )
     _add_supported_scope_metadata_route(app, api_base)
+    # This app answers its own errors, so the one around it never sees them.
+    app.add_middleware(DatabaseUnavailableMiddleware)
     return app
 
 

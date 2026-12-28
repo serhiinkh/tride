@@ -10,14 +10,49 @@
  * UI-1 added `auth`. UI-2 adds `projects`. File / search namespaces follow.
  */
 
+/** The code of an API answer while Tride has no database. */
+const CODE = "tride_unavailable";
+
+function isUnavailable(status: number, body: unknown): boolean {
+  return (
+    status === 503 && !!body && typeof body === "object" && "code" in body && body.code === CODE
+  );
+}
+
+let unavailable = false;
+const listeners = new Set<() => void>();
+
+/** If Tride has a database, as far as the last answers say. */
+export const availability = {
+  get: () => unavailable,
+  set(value: boolean) {
+    if (unavailable === value) return;
+    unavailable = value;
+    for (const listener of listeners) listener();
+  },
+  subscribe(listener: () => void) {
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
+  },
+};
+
 export class ApiError extends Error {
+  /** Tride has no database right now. */
+  public readonly unavailable: boolean;
+
   constructor(
     public readonly status: number,
     public readonly body: unknown,
     message?: string,
   ) {
-    super(message ?? `HTTP ${status}`);
+    const unavailable = isUnavailable(status, body);
+    super(message ?? (unavailable ? "Tride is temporarily unavailable." : `HTTP ${status}`));
     this.name = "ApiError";
+    this.unavailable = unavailable;
+    // Every request ends here when it fails, so one of them is enough to show the page.
+    if (unavailable) availability.set(true);
   }
 
   /** Best-effort human-readable detail extracted from FastAPI's error body. */

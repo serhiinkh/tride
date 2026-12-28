@@ -34,7 +34,8 @@ export function useAuth() {
 
   return {
     user: data ?? null,
-    isLoading,
+    // Without a database nobody knows who is signed in, so do not send the person to sign in.
+    isLoading: isLoading || (!data && isError && error instanceof ApiError && error.unavailable),
     isAuthenticated: !!data && !unauthenticated,
   };
 }

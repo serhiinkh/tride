@@ -21,6 +21,7 @@ from api.routers.projects import (
     file_notes_router,
     search_router,
 )
+from api.unavailable import DatabaseUnavailableMiddleware, StartupCheck
 from engine.config import get_settings
 from engine.logging import (
     bind_trace_context,
@@ -40,10 +41,12 @@ settings.require_secrets(sessions=not (settings.internal_jobs_only or settings.a
 
 def create_app() -> FastAPI:
     mcp_app: Starlette | None = None
+    # Looked up when it runs, so tests can replace it.
+    embedding_check = StartupCheck(lambda: check_embedding_setup())
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-        check_embedding_setup()
+        embedding_check.run_or_postpone()
         if mcp_app is None:
             yield
             return
@@ -60,6 +63,9 @@ def create_app() -> FastAPI:
     @app.get("/healthz", include_in_schema=False)
     def healthz() -> dict[str, str]:
         return {"status": "ok"}
+
+    # The first one added is the innermost, so its answers get the headers below too.
+    app.add_middleware(DatabaseUnavailableMiddleware, check=embedding_check)
 
     @app.middleware("http")
     async def security_headers_middleware(request: Request, call_next):
