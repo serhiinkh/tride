@@ -184,6 +184,8 @@ def main() -> int:
     before = saved
     if running is not None:
         answers, before = start_from_running(answers, saved, running)
+        if choice in ("ask", "other"):
+            installed = installation(project_id)[0] == "installed"
     if choice != "continue":
         ask_everything(answers, before, is_running=running is not None)
     if before:
@@ -219,7 +221,13 @@ def main() -> int:
 
     ensure_bootstrap_apis(project_id)
     ensure_state_bucket(project_id, str(answers["region"]))
-    if not run_deploy(project_id, str(answers["region"]), answers, is_running=running is not None):
+    if not run_deploy(
+        project_id,
+        str(answers["region"]),
+        answers,
+        is_running=running is not None,
+        installed=installed,
+    ):
         print("\nNot finished. Run `make gcp` to continue. Finished steps are kept.")
         return 1
     if installed:
@@ -290,6 +298,18 @@ def installed_version(project_id: str) -> dict | None:
         r"[0-9a-f]{40,64}", str(version.get("commit"))
     )
     return version if known else None
+
+
+def save_settings(project_id: str) -> bool:
+    """Another computer needs these settings too.
+
+    The bucket is private and already holds the same secrets in the Terraform state.
+    """
+    copy = f"{state_bucket(project_id)}/dev/settings.tfvars"
+    if capture(["gcloud", "storage", "cp", str(TFVARS_FILE), copy]) is None:
+        warn("Could not save a copy of the settings in the project. Nothing was changed.")
+        return False
+    return True
 
 
 def save_version(project_id: str, version: dict | None) -> None:
@@ -1115,20 +1135,26 @@ def build_command(app: str, tag: str, project_id: str, region: str) -> list[str]
     ]
 
 
-def run_deploy(project_id: str, region: str, answers: dict, *, is_running: bool) -> bool:
+def run_deploy(
+    project_id: str, region: str, answers: dict, *, is_running: bool, installed: bool
+) -> bool:
     """Plan, ask once, then create everything. Stops at the first step that fails."""
     write_private(LOG_FILE, "")
     init = ["terraform", "init", "-input=false", "-backend-config=backend.hcl", "-reconfigure"]
     if not Step("Prepare Terraform", init, cwd=ENV_DIR).run():
         return False
     try:
-        return plan_and_apply(project_id, region, answers, is_running=is_running)
+        return plan_and_apply(
+            project_id, region, answers, is_running=is_running, installed=installed
+        )
     finally:
         # The plan holds secrets.
         PLAN_FILE.unlink(missing_ok=True)
 
 
-def plan_and_apply(project_id: str, region: str, answers: dict, *, is_running: bool) -> bool:
+def plan_and_apply(
+    project_id: str, region: str, answers: dict, *, is_running: bool, installed: bool
+) -> bool:
     with console.status("Checking what would be created. This takes a minute."):
         tags = {app: source_tag(app) for app in IMAGE_SOURCES}
         version = folder_version()
@@ -1163,6 +1189,13 @@ def plan_and_apply(project_id: str, region: str, answers: dict, *, is_running: b
         note(f"It installs the code of this folder: {code_version()}.")
     if blocked_by_data(plan):
         return False
+    changes = plan["create"] or plan["update"] or plan["delete"] or outdated
+    # An installation with a failed database update still has to run it.
+    if installed and not changes and jobs.get("migrate") == wanted["api"]:
+        if not save_settings(project_id):
+            return False
+        save_version(project_id, version)
+        return True
     # An update costs the same as before, unless it creates or changes the database.
     database = "google_sql_database_instance"
     if (
@@ -1191,11 +1224,7 @@ def plan_and_apply(project_id: str, region: str, answers: dict, *, is_running: b
     ):
         return False
 
-    # Another computer needs these settings too. The bucket is private and already holds
-    # the same secrets in the Terraform state.
-    copy = f"{state_bucket(project_id)}/dev/settings.tfvars"
-    if capture(["gcloud", "storage", "cp", str(TFVARS_FILE), copy]) is None:
-        warn("Could not save a copy of the settings in the project. Nothing was changed.")
+    if not save_settings(project_id):
         return False
     approved = set(plan["delete"])
     steps: list[Step] = [

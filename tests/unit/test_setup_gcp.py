@@ -673,3 +673,34 @@ def test_the_plan_has_no_empty_table(cloud: Cloud, capsys) -> None:
     output = capsys.readouterr().out
     assert "New: 0, changed: 1, deleted: 0" in output
     assert "Changed: module.web.service[0]" in output
+
+
+@pytest.mark.parametrize("database_updated", [True, False])
+@pytest.mark.parametrize("other_computer", [True, False])
+def test_nothing_to_do_is_not_asked(
+    cloud: Cloud, capsys, database_updated: bool, other_computer: bool
+) -> None:
+    cloud.run([*FIRST_RUN, "n"])
+    image = cloud.script.image_name(
+        "api", cloud.script.source_tag("api"), "my-project", "europe-west1"
+    )
+    result = "SUCCEEDED" if database_updated else "FAILED"
+    rules = [
+        ("completionStatus", 0, f"migrate\tEXECUTION_{result}"),
+        ("run jobs list", 0, f"migrate\t{image}"),
+        *running(cloud.tfvars.read_text(), services(cloud)),
+        ("terraform show", 0, json.dumps({"resource_changes": []})),
+        ("images describe", 0, ""),
+    ]
+    if other_computer:
+        cloud.tfvars.unlink()
+    capsys.readouterr()
+    typed = ["1", *[""] * 8] if other_computer else ["", ""]
+    # Only a failed database update still needs a yes.
+    assert cloud.run([*typed, *([] if database_updated else ["y"])], *rules) == 0
+    output = capsys.readouterr().out
+    assert "No infrastructure changes." in output
+    assert ("Tride is up to date." in output) is database_updated
+    assert cloud.called("terraform apply") is not database_updated
+    assert cloud.called("jobs execute migrate") is not database_updated
+    assert cloud.called("dev/version.json")
