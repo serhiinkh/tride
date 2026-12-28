@@ -12,6 +12,7 @@ import re
 import subprocess
 import sys
 from collections import Counter, deque
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import questionary
@@ -157,9 +158,14 @@ def main() -> int:
     log_in(missing)
 
     saved, unfinished = load_saved(), load_unfinished()
-    choice, installed = "ask", False
+    choice, installed, repeat = "ask", False, False
     if is_complete(saved):
         choice, installed = ask_what_now(saved)
+        if choice == "check":
+            result = check_installation(str(saved["project_id"]))
+            if result == "done":
+                return 0
+            choice, repeat = "continue", result == "repeat"
     elif unfinished.get("project_id"):
         note("\nThe last setup was not finished. Your earlier answers are filled in.")
     if choice == "other":
@@ -187,7 +193,8 @@ def main() -> int:
         if choice in ("ask", "other"):
             installed = installation(project_id)[0] == "installed"
     if choice != "continue":
-        ask_everything(answers, before, is_running=running is not None)
+        parts = ask_parts(is_running=running is not None) if choice == "change" else list(PARTS)
+        ask_everything(answers, before, is_running=running is not None, parts=parts)
     if before:
         changes = changed_settings(before, answers)
         if changes:
@@ -226,10 +233,12 @@ def main() -> int:
         str(answers["region"]),
         answers,
         is_running=running is not None,
-        installed=installed,
+        # Without this, the setup stops when it finds nothing to change.
+        installed=installed and not repeat,
     ):
         print("\nNot finished. Run `make gcp` to continue. Finished steps are kept.")
         return 1
+    show_health(project_id)
     if installed:
         print("\nTride is up to date.")
     else:
@@ -253,13 +262,13 @@ def ask_what_now(saved: dict) -> tuple[str, bool]:
         console.print(f"\nTride is installed in {place}.\n")
         difference, is_older = compare_versions(installed, folder)
         show_versions(installed, folder, since, difference, outdated)
-        if not outdated:
-            options = {"continue": "Check the installation and repair it", **options}
-        elif is_older:
+        options = {"check": "Check that Tride works", **options}
+        if outdated and is_older:
             warn("Get the newest code first, for example with `git pull`.")
             older = {"continue": "Install the older version in this folder"}
-            options = {"change": options["change"], **older, "other": options["other"]}
-        else:
+            other = {"other": options.pop("other")}
+            options = {**options, **older, **other}
+        elif outdated:
             options = {"continue": "Update Tride to the version in this folder", **options}
     elif state == "unfinished":
         console.print(f"\nThe installation in {place} is not finished.")
@@ -398,19 +407,26 @@ def installation(project_id: str) -> tuple[str, list[str], str]:
     if not SERVICE_IMAGES.keys() <= images.keys():
         return "unfinished", [], ""
     # The database update is the last step that can leave Tride unusable.
-    status = "status.latestCreatedExecution.completionStatus"
-    jobs = capture(
-        ["gcloud", "run", "jobs", "list", f"--format=value(metadata.name,{status})", *base]
-    )
-    if jobs is None:
+    updated = database_updated(project_id)
+    if updated is None:
         return "unknown", [], ""
-    if "migrate\tEXECUTION_SUCCEEDED" not in jobs.splitlines():
+    if not updated:
         return "unfinished", [], ""
     tags = {app: source_tag(app) for app in IMAGE_SOURCES}
     outdated = [
         name for name, app in SERVICE_IMAGES.items() if not images[name].endswith(f":{tags[app]}")
     ]
     return "installed", outdated, since
+
+
+def database_updated(project_id: str) -> bool | None:
+    """If the last database update succeeded, or None if Google does not say."""
+    status = "status.latestCreatedExecution.completionStatus"
+    jobs = capture(
+        ["gcloud", "run", "jobs", "list", f"--format=value(metadata.name,{status})"]
+        + ["--project", project_id, "--quiet"]
+    )
+    return None if jobs is None else "migrate\tEXECUTION_SUCCEEDED" in jobs.splitlines()
 
 
 def find_running(project_id: str) -> dict | None:
@@ -502,13 +518,215 @@ def is_complete(settings: dict) -> bool:
     return all(settings.get(key) for key in REQUIRED)
 
 
+# --- Does Tride work? ---
+
+# The name, the result and an explanation. The result is None if it is not known yet.
+Result = tuple[str, bool | None, str]
+
+
+def check_installation(project_id: str) -> str:
+    """Changes nothing. Returns `done`, or `changes` or `repeat` if the person wants to go on."""
+    write_backend(project_id)
+    write_private(LOG_FILE, "")
+    init = ["terraform", "init", "-input=false", "-backend-config=backend.hcl", "-reconfigure"]
+    if not Step("Prepare Terraform", init, cwd=ENV_DIR).run():
+        return "done"
+    try:
+        with console.status("Comparing your settings with Google Cloud. This takes a minute."):
+            plan = make_plan()
+    finally:
+        # The plan holds secrets.
+        PLAN_FILE.unlink(missing_ok=True)
+    changes = 0
+    settings: Result = ("Settings", None, "could not be compared")
+    if plan is not None:
+        changes = sum(plan["create"].values()) + len(plan["update"]) + len(plan["delete"])
+        text = f"{changes} not as in Google Cloud" if changes else "same as in Google Cloud"
+        settings = ("Settings", not changes, text)
+    show_health(project_id, settings)
+    print()
+    if changes:
+        # The normal way shows the differences and asks again before it applies them.
+        return "changes" if yes_no("Show how to repair the settings?", default=True) else "done"
+    return "repeat" if yes_no("Repeat all installation steps anyway?", default=False) else "done"
+
+
+def show_health(project_id: str, *first: Result) -> None:
+    with console.status("Checking Tride. A sleeping service needs some time to answer."):
+        results = [*first, *health(project_id)]
+    console.print("\n[bold]Checking Tride[/]\n")
+    marks = {True: "[green]✓[/]", False: "[red]✗[/]", None: "[yellow]?[/]"}
+    table = Table.grid(padding=(0, 2))
+    for name, ok, text in results:
+        table.add_row(marks[ok], name, escape(text))
+    console.print(table)
+    states = [ok for _, ok, _ in results]
+    if False in states:
+        warn("\nSomething is wrong. See the lines marked with ✗.")
+    elif None in states:
+        print("\nNot everything could be checked yet. Run `make gcp` later to check again.")
+    else:
+        console.print("\n[green]All checks passed.[/]")
+        note("Uploads, chat and the model are not part of this check. Try them in Tride.")
+
+
+def health(project_id: str) -> list[Result]:
+    url = capture(["terraform", "output", "-raw", "app_url"], cwd=ENV_DIR) or ""
+    with ThreadPoolExecutor() as pool:
+        running = [
+            pool.submit(check_services, project_id),
+            pool.submit(check_database, project_id),
+            pool.submit(check_certificate, project_id, url.removeprefix("https://")),
+            pool.submit(check_web, url),
+            pool.submit(check_agents, url),
+        ]
+        results = [check.result() for check in running]
+    if results[2][1] is None:
+        # Without a certificate no address can answer.
+        results[3:] = [
+            (name, None, "waits for the certificate") if text == NO_ANSWER else (name, ok, text)
+            for name, ok, text in results[3:]
+        ]
+    return results
+
+
+UNKNOWN = "could not be checked"
+NO_ANSWER = "does not answer"
+
+
+def check_services(project_id: str) -> Result:
+    fields = "metadata.name,status.conditions[0].type,status.conditions[0].status"
+    listed = capture(
+        ["gcloud", "run", "services", "list", f"--format=value({fields})"]
+        + ["--project", project_id, "--quiet"]
+    )
+    if listed is None:
+        return "Services", None, UNKNOWN
+    ready = {row.split("\t")[0] for row in listed.splitlines() if row.endswith("\tReady\tTrue")}
+    broken = [name for name in SERVICE_IMAGES if name not in ready]
+    if broken:
+        return "Services", False, f"not ready: {', '.join(broken)}. See their logs in Cloud Run."
+    return "Services", True, f"{', '.join(SERVICE_IMAGES)} are ready"
+
+
+def check_database(project_id: str) -> Result:
+    state = capture(
+        ["gcloud", "sql", "instances", "describe", "tride-pg"]
+        + ["--format=value(state,settings.activationPolicy)", "--project", project_id, "--quiet"]
+    )
+    updated = database_updated(project_id)
+    if not state or updated is None:
+        return "Database", None, UNKNOWN
+    if "NEVER" in state:
+        return "Database", False, "stopped. Start it with `make resume`."
+    if state.split()[0] != "RUNNABLE":
+        return "Database", False, f"not running: {state.split()[0]}"
+    if not updated:
+        return "Database", False, "running, but its last update did not succeed"
+    return "Database", True, "running, last update succeeded"
+
+
+def check_certificate(project_id: str, domain: str) -> Result:
+    listed = capture(
+        ["gcloud", "compute", "ssl-certificates", "list"]
+        + ["--format=value(managed.status,managed.domains)", "--project", project_id, "--quiet"]
+    )
+    if listed is None or not domain:
+        return "Certificate", None, UNKNOWN
+    found = [row.split("\t")[0] for row in listed.splitlines() if row.endswith(f"\t{domain}")]
+    if "ACTIVE" in found:
+        return "Certificate", True, f"active for {domain}"
+    if "PROVISIONING" in found:
+        return "Certificate", None, "Google is preparing it, which can take up to an hour"
+    return "Certificate", False, f"{found[0] if found else 'missing'} for {domain}"
+
+
+def ask_address(url: str) -> tuple[int, str]:
+    """The status code and the address it redirects to. 0 means no answer."""
+    form = "%{http_code} %{redirect_url}"
+    # A sleeping service can need 20 seconds.
+    answer = capture(["curl", "-s", "-o", "/dev/null", "--max-time", "60", "-w", form, url])
+    code, _, target = (answer or "").partition(" ")
+    return int(code) if code.isdigit() else 0, target
+
+
+def check_web(url: str) -> Result:
+    if not url:
+        return "Web address", None, UNKNOWN
+    code, target = ask_address(url)
+    if code == 302 and target.startswith("https://accounts.google.com/"):
+        return "Web address", True, "asks for the Google sign-in"
+    if 200 <= code < 300:
+        return "Web address", False, "opens without the Google sign-in"
+    return "Web address", False, f"unexpected answer {code}" if code else NO_ANSWER
+
+
+def check_agents(url: str) -> Result:
+    if not url:
+        return "Agent address", None, UNKNOWN
+    code, _ = ask_address(f"{url}/mcp")
+    if code == 401:
+        return "Agent address", True, "answers, and refuses requests without a login"
+    if 200 <= code < 300:
+        return "Agent address", False, "answers requests without a login"
+    return "Agent address", False, f"unexpected answer {code}" if code else NO_ANSWER
+
+
 # --- Questions ---
 
+# The number is the step of a new installation.
+PARTS = {
+    "region": (2, "Region"),
+    "size": (3, "Size"),
+    "options": (4, "Options"),
+    "sign-in": (5, "Google sign-in (IAP)"),
+    "people": (6, "People"),
+    "model": (7, "Model"),
+}
 
-def ask_everything(answers: dict, before: dict, *, is_running: bool) -> None:
+
+def ask_parts(*, is_running: bool) -> list[str]:
+    """The parts that a person wants to change."""
+    names = {
+        "region": "Region",
+        "size": "Database size",
+        "options": "Own domain and Google Drive",
+        "sign-in": "Google sign-in client",
+        "people": "People and admin",
+        "model": "Model",
+    }
+    if is_running:
+        # The data would not move with it.
+        del names["region"]
+    print()
+    return questionary.checkbox(
+        "What do you want to change? You can select several with Space.",
+        choices=[questionary.Choice(text, value=name) for name, text in names.items()],
+        instruction=GAP,
+        validate=lambda picked: bool(picked) or "Select at least one with Space.",
+    ).unsafe_ask()
+
+
+def ask_everything(answers: dict, before: dict, *, is_running: bool, parts: list[str]) -> None:
+    everything = parts == list(PARTS)
+    organization = {"sign-in", "people"} & set(parts) and in_organization(answers["project_id"])
+    questions = {
+        "region": lambda: ask_place(answers, is_running=is_running),
+        "size": lambda: answers.update(ask_size(answers)),
+        "options": lambda: ask_options(answers),
+        "sign-in": lambda: ask_iap_client(answers, bool(organization)),
+        "people": lambda: ask_people(answers, bool(organization)),
+        "model": lambda: ask_model(answers, before if is_running else {}),
+    }
     save_cache(answers)
+    for part in parts:
+        number, name = PARTS[part]
+        title(number if everything else None, name)
+        questions[part]()
+        save_cache(answers)
 
-    title(2, "Region")
+
+def ask_place(answers: dict, *, is_running: bool) -> None:
     if is_running:
         explain(
             f"Tride runs in {answers['region']}. The region of a running setup cannot change, "
@@ -531,28 +749,6 @@ def ask_everything(answers: dict, before: dict, *, is_running: bool) -> None:
             },
         )
         answers["region"] = ask_region(str(answers.get("region", "")))
-    save_cache(answers)
-
-    title(3, "Size")
-    answers.update(ask_size(answers))
-    save_cache(answers)
-
-    title(4, "Options")
-    ask_options(answers)
-    save_cache(answers)
-
-    title(5, "Google sign-in (IAP)")
-    organization = in_organization(answers["project_id"])
-    ask_iap_client(answers, organization)
-    save_cache(answers)
-
-    title(6, "People")
-    ask_people(answers, organization)
-    save_cache(answers)
-
-    title(7, "Model")
-    ask_model(answers, before if is_running else {})
-    save_cache(answers)
 
 
 def ask_project(saved: str) -> str:
@@ -1612,9 +1808,10 @@ def capture(command: list[str], *, cwd: Path | None = None) -> str | None:
     return result.stdout.strip() if result.returncode == 0 else None
 
 
-def title(number: int, name: str) -> None:
+def title(number: int | None, name: str) -> None:
+    step = f"{number} of 7  " if number else ""
     console.print("\n")
-    console.rule(f"[bold]{number} of 7  {name}[/]", align="left")
+    console.rule(f"[bold]{step}{name}[/]", align="left")
 
 
 def choose(label: str, options: list[str], default: int) -> int:

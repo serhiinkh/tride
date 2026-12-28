@@ -188,7 +188,7 @@ def test_running_again_keeps_settings_that_are_not_asked(cloud: Cloud) -> None:
         file.write('cloud_gemini_llm_location = "eu"\n')
 
     # Change the settings, and press Enter for every question.
-    cloud.run(["2", *[""] * 8, "n"])
+    cloud.run(["2", "a", *[""] * 8, "n"])
 
     assert cloud.settings["jwt_secret"] == "keep-me"
     assert cloud.settings["database_tier"] == "db-custom-8-32768"
@@ -511,7 +511,7 @@ def services(cloud: Cloud, *, old: str = "") -> str:
     ("case", "text", "option"),
     [
         ("new code", "Tride is installed in my-project", "Update Tride"),
-        ("same code", "the same code already runs", "Check the installation"),
+        ("same code", "the same code already runs", "Check that Tride works"),
         ("a service is missing", "is not finished", "Continue the installation"),
         ("database failed", "is not finished", "Continue the installation"),
         ("cloud run is off", "is not finished", "Continue the installation"),
@@ -540,11 +540,12 @@ def test_the_menu_knows_if_tride_is_installed(
 
     choice, installed = cloud.script.ask_what_now(cloud.settings)
 
-    assert choice == "continue"
+    assert choice == ("check" if case == "same code" else "continue")
     assert installed is case.endswith("code")
     assert text in " ".join(capsys.readouterr().out.split())
     assert options[0].startswith(option)
-    assert options[1:] == ["Change settings", "Set up Tride in another project"]
+    assert options[-2:] == ["Change settings", "Set up Tride in another project"]
+    assert ("Check that Tride works" in options) is installed
 
 
 def test_an_update_does_not_announce_a_new_admin(cloud: Cloud, capsys) -> None:
@@ -555,7 +556,7 @@ def test_an_update_does_not_announce_a_new_admin(cloud: Cloud, capsys) -> None:
         ("images describe", 0, ""),
     ]
     capsys.readouterr()
-    assert cloud.run(["", "", "y"], *rules) == 0
+    assert cloud.run(["1", "y", "", "y"], *rules) == 0
     output = capsys.readouterr().out
     assert "Tride is up to date." in output
     assert "becomes the admin" not in output
@@ -619,8 +620,10 @@ def test_an_older_folder_is_not_the_first_choice(cloud: Cloud, history: list[dic
     ]
     (cloud.home / "rules.json").write_text(json.dumps(rules))
     cloud.monkeypatch.setattr(cloud.script, "choose", lambda label, shown, default: 0)
-    assert cloud.script.ask_what_now(cloud.settings) == ("change", True)
+    assert cloud.script.ask_what_now(cloud.settings) == ("check", True)
     assert "older by 2 changes" in capsys.readouterr().out
+    cloud.monkeypatch.setattr(cloud.script, "choose", lambda label, shown, default: 2)
+    assert cloud.script.ask_what_now(cloud.settings) == ("continue", True)
 
 
 def test_the_version_is_saved_only_after_a_finished_update(cloud: Cloud) -> None:
@@ -695,7 +698,11 @@ def test_nothing_to_do_is_not_asked(
     if other_computer:
         cloud.tfvars.unlink()
     capsys.readouterr()
-    typed = ["1", *[""] * 8] if other_computer else ["", ""]
+    if other_computer:
+        typed = ["1", *[""] * 8]
+    else:
+        # Change the size to the same one, or continue after the failed update.
+        typed = ["2", SPACE, "", ""] if database_updated else ["", ""]
     # Only a failed database update still needs a yes.
     assert cloud.run([*typed, *([] if database_updated else ["y"])], *rules) == 0
     output = capsys.readouterr().out
@@ -704,3 +711,121 @@ def test_nothing_to_do_is_not_asked(
     assert cloud.called("terraform apply") is not database_updated
     assert cloud.called("jobs execute migrate") is not database_updated
     assert cloud.called("dev/version.json")
+
+
+GOOD = {
+    "status.conditions[0].type": "\n".join(
+        f"{name}\tReady\tTrue" for name in ("agents", "api", "parse", "web", "worker")
+    ),
+    "sql instances describe": "RUNNABLE\tALWAYS",
+    "completionStatus": "migrate\tEXECUTION_SUCCEEDED",
+    "ssl-certificates list": "ACTIVE\ttride-1-2-3-4.nip.io",
+    "nip.io/mcp": "401 ",
+    "curl": "302 https://accounts.google.com/o/oauth2",
+}
+
+
+def working(**changed: str) -> list[tuple[str, int, str]]:
+    return [(part, 0, output) for part, output in {**GOOD, **changed}.items()]
+
+
+@pytest.fixture
+def web(cloud: Cloud) -> Cloud:
+    """The cloud with a fake `curl` too."""
+    shutil.copy(cloud.home / "bin/gcloud", cloud.home / "bin/curl")
+    return cloud
+
+
+@pytest.mark.parametrize(
+    ("part", "output", "name", "expected", "text"),
+    [
+        ("curl", GOOD["curl"], "Web address", True, "asks for the Google sign-in"),
+        ("curl", "200 ", "Web address", False, "opens without the Google sign-in"),
+        ("curl", "000 ", "Web address", False, "does not answer"),
+        ("curl", "302 https://example.com/", "Web address", False, "unexpected answer 302"),
+        ("nip.io/mcp", "200 ", "Agent address", False, "without a login"),
+        ("nip.io/mcp", "503 ", "Agent address", False, "unexpected answer 503"),
+        ("sql instances describe", "RUNNABLE\tNEVER", "Database", False, "make resume"),
+        ("sql instances describe", "FAILED\tALWAYS", "Database", False, "FAILED"),
+        ("completionStatus", "migrate\tEXECUTION_FAILED", "Database", False, "last update"),
+        ("status.conditions[0].type", "api\tReady\tFalse", "Services", False, "not ready: api"),
+        ("ssl-certificates list", "ACTIVE\tother.example.com", "Certificate", False, "missing"),
+        (
+            "ssl-certificates list",
+            "PROVISIONING\ttride-1-2-3-4.nip.io",
+            "Certificate",
+            None,
+            "hour",
+        ),
+    ],
+)
+def test_the_check_finds_what_is_wrong(
+    web: Cloud, part: str, output: str, name: str, expected: bool | None, text: str
+) -> None:
+    web.run([*FIRST_RUN, "n"])
+    rules = [*working(**{part: output}), *web.rules]
+    (web.home / "rules.json").write_text(json.dumps(rules))
+    results = {result[0]: result[1:] for result in web.script.health("my-project")}
+    assert results[name][0] is expected
+    assert text in results[name][1]
+    assert all(ok for other, (ok, _) in results.items() if other != name)
+
+
+def test_addresses_wait_for_a_new_certificate(web: Cloud) -> None:
+    web.run([*FIRST_RUN, "n"])
+    waiting = {
+        "ssl-certificates list": "PROVISIONING\ttride-1-2-3-4.nip.io",
+        "nip.io/mcp": "000 ",
+        "curl": "000 ",
+    }
+    (web.home / "rules.json").write_text(json.dumps([*working(**waiting), *web.rules]))
+    results = web.script.health("my-project")
+    assert [ok for _, ok, _ in results] == [True, True, None, None, None]
+
+
+@pytest.mark.parametrize("repeat", [False, True])
+def test_the_menu_can_check_without_changes(web: Cloud, capsys, repeat: bool) -> None:
+    web.run([*FIRST_RUN, "n"])
+    rules = [
+        *working(),
+        *running(web.tfvars.read_text(), services(web)),
+        ("terraform show", 0, json.dumps({"resource_changes": []})),
+        ("images describe", 0, ""),
+    ]
+    capsys.readouterr()
+    assert web.run(["1", "y", "", "y"] if repeat else ["1", ""], *rules) == 0
+    output = capsys.readouterr().out
+    assert "All checks passed." in output
+    assert web.called("terraform apply") is repeat
+    assert web.called("storage cp") is repeat
+
+
+def test_the_check_leads_to_the_repair(web: Cloud, capsys) -> None:
+    web.run([*FIRST_RUN, "n"])
+    change = {**SERVICE, "change": {"actions": ["update"]}}
+    rules = [
+        *working(),
+        *running(web.tfvars.read_text(), services(web)),
+        ("terraform show", 0, json.dumps({"resource_changes": [change]})),
+    ]
+    capsys.readouterr()
+    # Repairing still shows the plan and needs a yes.
+    assert web.run(["1", "", "", ""], *rules) == 1
+    output = capsys.readouterr().out
+    assert "1 not as in Google Cloud" in output
+    assert "Changed: module.web" in output
+    assert not web.called("terraform apply")
+
+
+def test_only_the_selected_settings_are_asked(cloud: Cloud, capsys) -> None:
+    cloud.run([*FIRST_RUN, "n"])
+    capsys.readouterr()
+    people = f"{DOWN * 3}{SPACE}"
+    typed = ["2", people, f"{CLEAR}domain:example.com", "", "y", "n"]
+    cloud.run(typed, *running(cloud.tfvars.read_text(), services(cloud)))
+    output = capsys.readouterr().out
+    assert "People ─" in output
+    assert "of 7" not in output
+    assert "Model ─" not in output
+    assert cloud.settings["iap_allowed_members"] == ["domain:example.com"]
+    assert cloud.settings["iap_oauth_client_secret"] == SECRET
