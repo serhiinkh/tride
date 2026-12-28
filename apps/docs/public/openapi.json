@@ -2157,6 +2157,20 @@
             "format": "uuid",
             "title": "Project Id",
             "type": "string"
+          },
+          "scopes": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scopes"
           }
         },
         "required": [
@@ -2201,6 +2215,11 @@
             "title": "Granted At",
             "type": "string"
           },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
           "last_used_at": {
             "anyOf": [
               {
@@ -2234,6 +2253,7 @@
           }
         },
         "required": [
+          "id",
           "client_id",
           "client_name",
           "project_id",
@@ -4413,6 +4433,42 @@
           }
         },
         "summary": "Revoke Connected App",
+        "tags": [
+          "oauth"
+        ]
+      }
+    },
+    "/v1/oauth/connected-apps/{grant_id}": {
+      "delete": {
+        "operationId": "revoke_grant_v1_oauth_connected_apps__grant_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "grant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Grant Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Revoke Grant",
         "tags": [
           "oauth"
         ]
