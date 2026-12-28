@@ -4,8 +4,8 @@ version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
     "engine",
-    "docling>=2.159.1",
-    "fastapi[standard]>=0.168.3",
+    "docling>=2.159.2",
+    "fastapi[standard]>=0.168.4",
     "uvicorn[standard]>=0.58.0",
 ]
 
