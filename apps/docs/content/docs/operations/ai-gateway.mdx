@@ -59,7 +59,7 @@ Tride rejects mismatched counts or dimensions. Preserve the underlying embedding
 model, dimensionality, task behavior, and preprocessing when routing an existing
 index through a gateway. Matching dimensions alone does not make different
 embedding models compatible. If the gateway uses another name for the same model,
-see [Changing the Embedding Model](./model-providers#changing-the-embedding-model).
+see [Changing the Embedding Model](/operations/model-providers#changing-the-embedding-model).
 Reindexing is a separate operator action.
 
 Gateway mode has the current OpenAI-compatible adapter's capabilities. It does
@@ -92,6 +92,6 @@ the content the model needs to process. Configure gateway retention and access
 accordingly. Verify redaction in LiteLLM and any configured logging callbacks.
 
 The gateway can collect usage, latency, failures, and estimated costs. Tride also
-has [built-in model usage recording](./model-usage) for direct and gateway calls.
+has [built-in model usage recording](/operations/model-usage) for direct and gateway calls.
 Unknown gateway alias pricing remains unavailable unless a supported adapter
 returns a reported cost. Missing provider usage cannot be made exact by routing alone.

@@ -14,7 +14,7 @@ import {
 } from 'fumadocs-ui/components/dialog/search';
 
 export function StaticSearchDialog(props: SharedProps) {
-  const search = useStaticSearch();
+  const search = useStaticSearch({ from: `${process.env.NEXT_PUBLIC_DOCS_BASE_PATH}/api/search` });
   return (
     <SearchDialog {...search} {...props}>
       <SearchDialogOverlay />

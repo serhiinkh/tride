@@ -24,7 +24,8 @@ RUN pnpm install --frozen-lockfile --filter=@tride/web...
 COPY apps/web apps/web
 COPY packages packages
 
-ARG DOCS_URL=http://localhost:15174
+# The docs of the published images. Local development uses its own docs server.
+ARG DOCS_URL=https://serhiinkh.github.io/tride/docs
 ENV DOCS_URL=${DOCS_URL}
 
 RUN pnpm --filter=@tride/web build

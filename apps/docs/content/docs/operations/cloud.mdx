@@ -32,7 +32,7 @@ and parse are private Cloud Run services.
 Tride keeps one database per embedding dimension (`tride_gemini` at 768-dim
 for Vertex/OpenAI providers, `tride_private` at 1024-dim for bge-large),
 so flipping `use_private_inference` between modes is non-destructive — see
-[Switching providers](./model-providers#switching-providers-without-a-destructive-reset).
+[Switching providers](/operations/model-providers#switching-providers-without-a-destructive-reset).
 A within-mode embedding model change that alters the dimension is still
 destructive and requires a manual schema reset.
 
@@ -330,7 +330,7 @@ Provider mode determines which database the app uses — `tride_gemini`
 when `true`. Both databases live in the same Cloud SQL instance and are
 created by Terraform; the inactive one is preserved across switches so
 flipping modes does not require dropping a schema. See
-[Model Providers — Switching providers without a destructive reset](./model-providers#switching-providers-without-a-destructive-reset)
+[Model Providers — Switching providers without a destructive reset](/operations/model-providers#switching-providers-without-a-destructive-reset)
 for the full flip runbook.
 
 ## Apply Infrastructure

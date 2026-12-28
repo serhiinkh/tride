@@ -3,7 +3,7 @@ substitutions:
   _REPO: tride
   _IMAGE: web
   _TAG: latest
-  _DOCS_URL: http://localhost:15174
+  _DOCS_URL: https://serhiinkh.github.io/tride/docs
 
 options:
   logging: CLOUD_LOGGING_ONLY
