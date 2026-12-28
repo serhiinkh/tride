@@ -141,7 +141,7 @@ def main() -> int:
     console.print(
         Panel(
             "Answer a few questions, check the plan, and Tride is set up for you.\n"
-            "You see the plan and the Google Cloud cost before you decide.\n"
+            "You see every change before you decide.\n"
             "\n"
             "[bold]Arrow keys[/]  move in a list      [bold]Space[/]   turns an option on or off\n"
             "[bold]Enter[/]       confirms            [bold]Ctrl+C[/]  stops and keeps your answers",
@@ -202,11 +202,17 @@ def main() -> int:
     CACHE_FILE.unlink(missing_ok=True)
     print_summary(answers)
     print(f"\nSaved in {TFVARS_FILE.relative_to(ROOT)}")
-    explain(
-        "Next, Terraform makes a plan. This turns on Google services and creates a small storage "
-        "bucket for its records, which costs almost nothing. Then you see the full list and the "
-        "Google Cloud cost, and decide if it is created."
-    )
+    if running is None:
+        explain(
+            "Next, Terraform makes a plan. This turns on Google services and creates a small "
+            "storage bucket for its records, which costs almost nothing. Then you see the full "
+            "list and the Google Cloud cost, and decide if it is created."
+        )
+    else:
+        explain(
+            "Next, Terraform compares these settings with your project. Then you see what would "
+            "change, and decide if it is applied."
+        )
     if not yes_no("Show the plan?", default=True):
         print("Stopped. Run `make gcp` to continue.")
         return 0
@@ -1352,36 +1358,61 @@ def print_summary(answers: dict) -> None:
         if answers.get("cloud_model_provider") == "openai_compat"
         else answers.get("cloud_gemini_llm_model") or DEFAULT_GEMINI_LLM_MODEL
     )
-    rows = [
-        ("Project", answers["project_id"]),
-        ("Region", answers["region"]),
-        ("Database", answers.get("database_tier", "db-custom-2-8192")),
-        ("HA", "yes" if answers.get("database_high_availability") else "no"),
-        ("Google sign-in", "on (IAP)"),
-        ("Data protected", "yes" if answers.get("deletion_protection", True) else "no"),
-        ("Address", answers.get("app_domain") or "free nip.io address"),
-        ("People", ", ".join(answers["iap_allowed_members"])),
-        ("Admin", answers.get("bootstrap_admin_email") or "first person"),
-        ("Google Drive", "yes" if answers.get("google_drive_client_id") else "no"),
-        ("Model", model),
-        ("Google Cloud cost", estimate(answers)),
-    ]
+    people = [member.removeprefix("user:") for member in answers["iap_allowed_members"]]
+    groups = {
+        "Google Cloud": {
+            "Project": answers["project_id"],
+            "Region": answers["region"],
+            "Address": answers.get("app_domain") or "free nip.io address",
+        },
+        "Database": {
+            "Size": size_name(answers),
+            "Data protection": "on" if answers.get("deletion_protection", True) else "off",
+        },
+        "Access": {
+            "Sign-in": "Google (IAP)",
+            "People": ", ".join(people),
+            "Admin": answers.get("bootstrap_admin_email") or "first person who signs in",
+        },
+        "Features": {
+            "Model": model,
+            "Google Drive": "on" if answers.get("google_drive_client_id") else "off",
+        },
+    }
     table = Table.grid(padding=(0, 3))
-    for name, value in rows:
-        table.add_row(f"[bold]{name}[/]", escape(str(value)))
+    for number, (group, rows) in enumerate(groups.items()):
+        if number:
+            table.add_row()
+        table.add_row(f"[bold]{group}[/]")
+        for name, value in rows.items():
+            table.add_row(f"  [dim]{name}[/]", escape(str(value)))
     console.print()
-    console.print(Panel(table, title="Your setup", title_align="left", expand=False))
+    console.print(
+        Panel(table, title="Your setup", title_align="left", expand=False, padding=(1, 2))
+    )
+
+
+def chosen_size(answers: dict) -> dict | None:
+    """The size with these database settings, or None for a database of someone's own choice."""
+    settings = {
+        "database_tier": answers.get("database_tier", "db-custom-2-8192"),
+        "database_high_availability": bool(answers.get("database_high_availability", False)),
+    }
+    return next((size for size in SIZES if size["settings"] == settings), None)
+
+
+def size_name(answers: dict) -> str:
+    tier = answers.get("database_tier", "db-custom-2-8192")
+    if size := chosen_size(answers):
+        return f"{size['name']} ({tier})"
+    return f"{tier}{' + HA' if answers.get('database_high_availability') else ''}"
 
 
 def estimate(answers: dict) -> str:
     if answers.get("use_private_inference"):
         return "unknown, because GPU servers cost much more"
-    tier = answers.get("database_tier", "db-custom-2-8192")
-    standby = bool(answers.get("database_high_availability", False))
-    for size in SIZES:
-        if size["settings"] == {"database_tier": tier, "database_high_availability": standby}:
-            return f"about {monthly_price(size)} USD a month"
-    return "unknown for this database size"
+    size = chosen_size(answers)
+    return f"about {monthly_price(size)} USD a month" if size else "unknown for this database size"
 
 
 # --- Terminal ---

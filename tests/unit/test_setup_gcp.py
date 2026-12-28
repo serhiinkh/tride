@@ -635,3 +635,26 @@ def test_an_unreadable_version_is_unknown(cloud: Cloud, text: str) -> None:
     cloud.run([*FIRST_RUN, "n"])
     (cloud.home / "rules.json").write_text(json.dumps([("storage cat", 0, text)]))
     assert cloud.script.installed_version("my-project") is None
+
+
+@pytest.mark.parametrize(
+    ("tier", "standby", "shown"),
+    [
+        ("db-g1-small", False, "Trial (db-g1-small)"),
+        ("db-custom-2-8192", True, "Team + HA (db-custom-2-8192)"),
+        ("db-custom-8-32768", True, "db-custom-8-32768 + HA"),
+    ],
+)
+def test_the_summary_is_grouped_and_has_no_price(
+    cloud: Cloud, capsys, tier: str, standby: bool, shown: str
+) -> None:
+    cloud.run([*FIRST_RUN, "n"])
+    capsys.readouterr()
+    size = {"database_tier": tier, "database_high_availability": standby}
+    cloud.script.print_summary({**cloud.settings, **size})
+    output = capsys.readouterr().out
+    positions = [output.index(name) for name in ("Google Cloud", "Database", "Access", "Features")]
+    assert positions == sorted(positions)
+    assert shown in output
+    assert "user:" not in output
+    assert "USD" not in output
