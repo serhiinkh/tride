@@ -128,11 +128,11 @@ File storage has no backup of its own.
    organization, otherwise **External**.
 4. Create a dedicated IAP OAuth client manually and put the client ID and secret
    in local `terraform.tfvars`.
-5. Optionally create a separate Google Drive connector OAuth client.
 
-Terraform cannot create the IAP or Google Drive OAuth clients. Treat both as
-manual pre-steps. Terraform consumes their IDs/secrets, stores secrets in
-Secret Manager, and wires Cloud Run environment variables.
+Terraform cannot create the IAP OAuth client. Treat it as a manual pre-step.
+Terraform consumes its ID and secret, stores the secret in Secret Manager, and
+wires Cloud Run environment variables. [Google Drive](/workspace/google-drive) is
+set up later in Tride itself.
 
 ## Guided Setup
 
@@ -145,7 +145,7 @@ It asks a few questions with numbered choices, writes the Terraform settings and
 1. Project and billing. It can create a project.
 2. Region
 3. Size, with a comparison of what each choice gives and costs
-4. Options: your own domain and Google Drive
+4. Options: your own domain
 5. Google sign-in (IAP), with links to the pages where you create its client
 6. People who may open Tride, and the admin
 7. Model
@@ -194,13 +194,14 @@ To add your own domain later:
 
 1. Add a DNS record of type A for the domain, with the IP address of Tride as the value. The
    free address contains it: `tride-1-2-3-4.nip.io` means `1.2.3.4`.
-2. Run `make gcp`, choose **Change settings** and turn on **Own domain**.
+2. Run `make gcp`, choose **Change settings** and select **Own domain**.
 3. Wait for the new certificate, which can take up to an hour. Tride cannot be opened until
    then, and the old address stops working.
-4. Connect agents again with the new address. If Google Drive is connected, add the redirect
-   URI with the new domain to its client.
+4. Connect agents again with the new address. If Google Drive is on, add the redirect
+   address with the new domain to its client. **Administration → Apps** shows it.
 
-Google Drive can be turned on at any time in the same way.
+An admin turns on [Google Drive](/workspace/google-drive) in Tride, under **Administration → Apps**.
+If an older setup already has its Google Drive client in the settings, it keeps working.
 
 The settings file on your computer holds secrets. It is not in Git.
 

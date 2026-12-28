@@ -37,60 +37,40 @@ in progress. The last successful sync time appears beneath the folder name.
 To disconnect, open the source's actions menu and choose **Disconnect**.
 Only a project owner or the person who connected the source sees that option.
 
-## Local Setup
+## Set Up Google Drive
 
-Enable the Google Drive API in Google Cloud. Create a Web OAuth client with
-this authorized redirect URI:
+An admin does this once for the whole Tride installation.
 
-```text
-http://localhost:15173/v1/connectors/google-drive/callback
-```
+1. Open **Administration → Apps** and choose **Set up** next to Google Drive.
+2. Follow the link to enable the Google Drive API in a Google Cloud project.
+3. Follow the link to create an OAuth client of the type **Web application**. Use a client
+   of its own, not the one for signing in.
+4. Copy the redirect address from Tride and add it to the client under **Authorized redirect URIs**.
+5. Enter the client ID and the client secret, and choose **Save and turn on**.
 
-No JavaScript origin or API key is needed. Set these values in `.env` and
-restart API and worker:
+Members can connect folders right away. The secret is stored encrypted and never shown again.
+
+**Turn off** hides the connect button and pauses syncing. Files that are already in Tride stay
+and can still be searched. Syncing continues after **Turn on**.
+
+**Change client** replaces the secret or the whole client. Google ties each person's access to one
+client. With another client ID, connected folders stop syncing until people connect them again.
+
+### In the Server Configuration
+
+The client can also be set on the server. It then wins, and the Apps page only shows it. Set both
+values and restart the API and worker:
 
 ```env
-CONNECTOR_TOKEN_SECRET=replace-with-a-stable-random-secret
 GOOGLE_DRIVE_CLIENT_ID=...
 GOOGLE_DRIVE_CLIENT_SECRET=...
 ```
 
-The callback goes through the web origin (`WEB_BASE_URL`), so the consent
-window shares the app's cookies. `GOOGLE_DRIVE_REDIRECT_URI` overrides it.
+In the cloud, use `google_drive_client_id` and `google_drive_client_secret` in `terraform.tfvars`.
+`GOOGLE_DRIVE_REDIRECT_URI` changes the redirect address.
 
-## Cloud Setup
-
-Terraform cannot create Google OAuth clients for the connector. Create the Drive
-connector OAuth client manually, then pass its client ID and secret through
-`terraform.tfvars`.
-
-Manual Google Cloud setup:
-
-1. Enable Google Drive API in the deployment project.
-2. Create a separate Web OAuth client named something like
-   `Tride Google Drive Connector`.
-3. Add the connector callback as an authorized redirect URI:
-
-```text
-https://<app-domain>/v1/connectors/google-drive/callback
-```
-
-4. Set the values in `infra/terraform/environments/dev/terraform.tfvars`:
-
-```hcl
-google_drive_client_id     = "..."
-google_drive_client_secret = "..."
-```
-
-Then apply infrastructure:
-
-```bash
-make apply-infra
-```
-
-Terraform manages the Cloud Run environment variables and the Secret Manager
-value for the OAuth client secret. Do not reuse the IAP OAuth client. The
-Drive connector needs its own OAuth client.
+On a server, set a stable `CONNECTOR_TOKEN_SECRET`. It encrypts the client secret and the stored
+access. The guided cloud setup creates it.
 
 ## Sync Behavior
 
