@@ -1686,6 +1686,80 @@
         "title": "FolderRename",
         "type": "object"
       },
+      "GoogleDriveAppOut": {
+        "properties": {
+          "client_id": {
+            "title": "Client Id",
+            "type": "string"
+          },
+          "connected_folders": {
+            "description": "Folders in all projects that use this app.",
+            "title": "Connected Folders",
+            "type": "integer"
+          },
+          "managed_by_server": {
+            "description": "Set in the server configuration, so it cannot be changed here.",
+            "title": "Managed By Server",
+            "type": "boolean"
+          },
+          "redirect_uri": {
+            "description": "The redirect address that the Google client needs.",
+            "title": "Redirect Uri",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "not_set_up",
+              "on",
+              "off"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "managed_by_server",
+          "client_id",
+          "redirect_uri",
+          "connected_folders"
+        ],
+        "title": "GoogleDriveAppOut",
+        "type": "object"
+      },
+      "GoogleDriveAppUpdate": {
+        "properties": {
+          "client_id": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Client Id",
+            "type": "string"
+          },
+          "client_secret": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Empty to keep the saved one.",
+            "title": "Client Secret"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled",
+          "client_id"
+        ],
+        "title": "GoogleDriveAppUpdate",
+        "type": "object"
+      },
       "GoogleDriveCreateSourcesRequest": {
         "properties": {
           "folders": {
@@ -1784,6 +1858,19 @@
           "id"
         ],
         "title": "GoogleDriveFolderSelection",
+        "type": "object"
+      },
+      "GoogleDriveStatusOut": {
+        "properties": {
+          "is_on": {
+            "title": "Is On",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "is_on"
+        ],
+        "title": "GoogleDriveStatusOut",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -3827,6 +3914,67 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/v1/admin/apps/google-drive": {
+      "get": {
+        "operationId": "get_google_drive_app_v1_admin_apps_google_drive_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoogleDriveAppOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Google Drive App",
+        "tags": [
+          "administration"
+        ]
+      },
+      "put": {
+        "description": "The answer never contains the secret.",
+        "operationId": "save_google_drive_app_v1_admin_apps_google_drive_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoogleDriveAppUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoogleDriveAppOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Google Drive App",
+        "tags": [
+          "administration"
+        ]
+      }
+    },
     "/v1/admin/usage": {
       "get": {
         "operationId": "get_usage_v1_admin_usage_get",
@@ -6061,6 +6209,49 @@
           }
         },
         "summary": "Create Google Drive Sources",
+        "tags": [
+          "connected sources"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/connected-sources/google-drive/status": {
+      "get": {
+        "description": "Whether members can connect folders, and connected folders sync.",
+        "operationId": "google_drive_status_v1_projects__project_id__connected_sources_google_drive_status_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoogleDriveStatusOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Google Drive Status",
         "tags": [
           "connected sources"
         ]

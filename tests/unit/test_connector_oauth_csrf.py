@@ -23,10 +23,11 @@ from engine.services import ConnectedSourceDTO, ConnectedSourceDisconnectForbidd
 def test_connect_redirects_to_google_with_lax_nonce_cookie(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(connectors, "GoogleDriveProvider", FakeDriveProvider)
     member = _member(uuid4())
 
-    response = connectors.connect_google_drive(member=member)
+    response = connectors.connect_google_drive(
+        member=member, apps=FakeApps(), drive=FakeDriveProvider()
+    )
 
     assert response.status_code == 302
     state = parse_qs(urlparse(response.headers["location"]).query)["state"][0]
@@ -38,6 +39,15 @@ def test_connect_redirects_to_google_with_lax_nonce_cookie(
     assert cookie["samesite"].lower() == "lax"
     assert cookie["httponly"]
     assert cookie["path"] == connectors.CONNECTOR_NONCE_PATH
+
+
+def test_connect_stops_before_google_while_drive_is_off() -> None:
+    response = connectors.connect_google_drive(
+        member=_member(uuid4()), apps=FakeApps(on=False), drive=FakeDriveProvider()
+    )
+
+    assert _done(response) == ("error", "not_configured")
+    assert connectors.CONNECTOR_NONCE_COOKIE not in _cookies(response)
 
 
 def test_callback_without_nonce_cookie_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -107,7 +117,9 @@ def test_grant_is_bound_to_user_and_project(monkeypatch: pytest.MonkeyPatch) -> 
 
 def test_folders_without_grant_ask_to_connect_again() -> None:
     with pytest.raises(HTTPException) as exc:
-        connectors.list_google_drive_folders(member=_member(uuid4()), grant=None)
+        connectors.list_google_drive_folders(
+            member=_member(uuid4()), grant=None, drive=FakeDriveProvider()
+        )
 
     assert exc.value.status_code == 401
 
@@ -202,7 +214,6 @@ def _callback(
     project_id: UUID | None = None,
     user_id: UUID | None = None,
 ):
-    monkeypatch.setattr(connectors, "GoogleDriveProvider", FakeDriveProvider)
     payload = {"project_id": str(project_id or uuid4()), "user_id": str(user_id or uuid4())}
     if state_nonce is not None:
         payload["nonce"] = state_nonce
@@ -212,6 +223,7 @@ def _callback(
         error=error,
         nonce_cookie=cookie,
         members=FakeMembers(member=member),
+        drive=FakeDriveProvider(),
     )
 
 
@@ -241,6 +253,14 @@ def _member(project_id: UUID, *, user_id: UUID | None = None) -> MemberContext:
         project_id=project_id,
         role=Role.member,
     )
+
+
+class FakeApps:
+    def __init__(self, on: bool = True) -> None:
+        self._on = on
+
+    def google_drive_is_on(self) -> bool:
+        return self._on
 
 
 class FakeDriveProvider:

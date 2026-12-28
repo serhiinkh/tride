@@ -33,6 +33,7 @@ from engine.repositories import (
     StoreRepository,
 )
 from engine.repositories.connected_source_repository import OWNER_LEFT_REASON, PAUSED_STATUS
+from engine.services.app_settings_service import AppSettingsService
 from engine.services.change_recorder import Actor, ChangeRecorder, FileChange
 from engine.services.outdated_notes import remove_outdated_notes
 from engine.services.connector_access import ConnectorAccessService, StoredAccess
@@ -78,6 +79,10 @@ class ConnectedSourceConfigurationError(RuntimeError):
 class ConnectedSourceOwnerRemovedError(RuntimeError):
     """The source syncs with its owner's stored credentials, and the owner is
     no longer a project member, so syncing is refused (security review S-10)."""
+
+
+class ConnectedSourceAppOffError(RuntimeError):
+    """An admin turned the app off, so nothing syncs until it is on again."""
 
 
 class ConnectedSourceDisconnectForbiddenError(PermissionError):
@@ -136,7 +141,10 @@ class ConnectedSourceService:
         self._storage = get_file_storage()
         self._changes = ChangeRecorder(session)
         self._queue = get_queue()
-        self._providers = providers or {GOOGLE_DRIVE_PROVIDER: GoogleDriveProvider()}
+        self._apps = AppSettingsService(session)
+        self._providers = providers or {
+            GOOGLE_DRIVE_PROVIDER: GoogleDriveProvider(oauth_client=self._apps.google_drive_client)
+        }
         self._access = ConnectorAccessService(session, providers=self._providers)
 
     def list(self, project_id: UUID) -> list[ConnectedSourceDTO]:
@@ -219,6 +227,8 @@ class ConnectedSourceService:
         if not self._can_use_access(source):
             self._pause_for_owner_removal(source)
             raise ConnectedSourceOwnerRemovedError(OWNER_LEFT_REASON)
+        if not self._apps.google_drive_is_on():
+            raise ConnectedSourceAppOffError("Google Drive is turned off, so nothing syncs.")
         source.status = "syncing"
         source.last_error = None
         source.updated_at = datetime.now(timezone.utc)
@@ -308,6 +318,9 @@ class ConnectedSourceService:
         # Sources paused before Tride forgot credentials on removal.
         for source in self._sources.list_paused_with_access():
             self._pause_for_owner_removal(source)
+        # Their sync time stays, so they sync soon after the app is on again.
+        if not self._apps.google_drive_is_on():
+            return 0
         due = self._sources.list_due(now, include_failed=include_failed)
         for source in due:
             self._queue.enqueue(
@@ -352,6 +365,13 @@ class ConnectedSourceService:
             # Covers owners removed before pausing on removal existed, and
             # jobs queued before the removal. Never sync with their credentials.
             self._pause_for_owner_removal(source)
+            return self._to_dto(source)
+        if not self._apps.google_drive_is_on():
+            # Queued before the app was turned off.
+            if source.status == "syncing":
+                source.status = "active"
+                source.next_sync_at = datetime.now(timezone.utc)
+                self._session.commit()
             return self._to_dto(source)
 
         now = datetime.now(timezone.utc)

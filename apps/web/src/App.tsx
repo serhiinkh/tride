@@ -41,7 +41,8 @@ export function App() {
         <Route element={<AppShell />}>
           <Route path="/admin" element={<Navigate to="/admin/ai-activity" replace />} />
           <Route path="/admin/usage" element={<Navigate to="/admin/ai-activity" replace />} />
-          <Route path="/admin/ai-activity" element={<AdministrationPage />} />
+          <Route path="/admin/ai-activity" element={<AdministrationPage section="ai-activity" />} />
+          <Route path="/admin/apps" element={<AdministrationPage section="apps" />} />
           <Route path="/preferences/:preferenceSection?" element={<PreferencesPage />} />
           <Route path="/projects" element={<ProjectsPage />} />
 

@@ -15,6 +15,7 @@ from engine.connectors import GOOGLE_DRIVE_PROVIDER, ConnectorProvider, GoogleDr
 from engine.connectors.crypto import decrypt_text
 from engine.models import ConnectedSource
 from engine.repositories import ConnectedSourceRepository
+from engine.services.app_settings_service import AppSettingsService
 
 log = logging.getLogger(__name__)
 
@@ -39,6 +40,7 @@ class ConnectorAccessService:
     def __init__(
         self, session: Session, *, providers: dict[str, ConnectorProvider] | None = None
     ) -> None:
+        self._session = session
         self._sources = ConnectedSourceRepository(session)
         self._providers = providers
 
@@ -95,5 +97,9 @@ class ConnectorAccessService:
 
     def _provider(self, name: str) -> ConnectorProvider:
         if self._providers is None:
-            self._providers = {GOOGLE_DRIVE_PROVIDER: GoogleDriveProvider()}
+            self._providers = {
+                GOOGLE_DRIVE_PROVIDER: GoogleDriveProvider(
+                    oauth_client=AppSettingsService(self._session).google_drive_client
+                )
+            }
         return self._providers[name]

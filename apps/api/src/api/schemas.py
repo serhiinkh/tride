@@ -437,6 +437,28 @@ class GoogleDriveCreateSourcesRequest(BaseModel):
     folders: list[GoogleDriveFolderSelection] = Field(min_length=1, max_length=25)
 
 
+class GoogleDriveAppOut(BaseModel):
+    status: Literal["not_set_up", "on", "off"]
+    managed_by_server: bool = Field(
+        description="Set in the server configuration, so it cannot be changed here."
+    )
+    client_id: str
+    redirect_uri: str = Field(description="The redirect address that the Google client needs.")
+    connected_folders: int = Field(description="Folders in all projects that use this app.")
+
+
+class GoogleDriveAppUpdate(BaseModel):
+    enabled: bool
+    client_id: str = Field(min_length=1, max_length=255)
+    client_secret: str | None = Field(
+        default=None, max_length=500, description="Empty to keep the saved one."
+    )
+
+
+class GoogleDriveStatusOut(BaseModel):
+    is_on: bool
+
+
 class ConnectedSourceOut(BaseModel):
     id: UUID
     project_id: UUID

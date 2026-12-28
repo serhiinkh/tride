@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -66,21 +67,55 @@ class GoogleDriveAPIError(RuntimeError):
     pass
 
 
+@dataclass(frozen=True)
+class OAuthClientCredentials:
+    client_id: str
+    client_secret: str = field(repr=False)
+
+
+def _server_oauth_client() -> OAuthClientCredentials:
+    settings = get_settings()
+    for value, name in (
+        (settings.google_drive_client_id, "GOOGLE_DRIVE_CLIENT_ID"),
+        (settings.google_drive_client_secret, "GOOGLE_DRIVE_CLIENT_SECRET"),
+    ):
+        if not value:
+            raise GoogleDriveConfigurationError(f"{name} must be configured")
+    return OAuthClientCredentials(
+        client_id=settings.google_drive_client_id,
+        client_secret=settings.google_drive_client_secret,
+    )
+
+
+def google_drive_redirect_uri() -> str:
+    settings = get_settings()
+    if settings.google_drive_redirect_uri:
+        return settings.google_drive_redirect_uri
+    # Through the web origin, so the popup's cookies are the app's cookies.
+    return f"{settings.web_base_url.rstrip('/')}/v1/connectors/google-drive/callback"
+
+
 class GoogleDriveProvider:
+    """`oauth_client` is asked only when Google needs it, and again each time, so a change
+    by an admin applies right away. Without it, the server configuration is used."""
+
     provider = GOOGLE_DRIVE_PROVIDER
     scopes = GOOGLE_DRIVE_SCOPES
 
-    def __init__(self, client: httpx.Client | None = None) -> None:
+    def __init__(
+        self,
+        client: httpx.Client | None = None,
+        *,
+        oauth_client: Callable[[], OAuthClientCredentials] = _server_oauth_client,
+    ) -> None:
         self._client = client or httpx.Client(timeout=30)
-        self._settings = get_settings()
+        self._oauth_client = oauth_client
 
     def authorization_url(self, *, state: str) -> str:
-        client_id = self._require(self._settings.google_drive_client_id, "GOOGLE_DRIVE_CLIENT_ID")
-        redirect_uri = self._redirect_uri()
         query = urlencode(
             {
-                "client_id": client_id,
-                "redirect_uri": redirect_uri,
+                "client_id": self._oauth_client().client_id,
+                "redirect_uri": google_drive_redirect_uri(),
                 "response_type": "code",
                 "scope": " ".join(self.scopes),
                 "access_type": "offline",
@@ -92,18 +127,14 @@ class GoogleDriveProvider:
         return f"{_AUTH_URL}?{query}"
 
     def exchange_code(self, code: str, *, redirect_uri: str | None = None) -> dict[str, Any]:
+        oauth_client = self._oauth_client()
         response = self._client.post(
             _TOKEN_URL,
             data={
                 "code": code,
-                "client_id": self._require(
-                    self._settings.google_drive_client_id, "GOOGLE_DRIVE_CLIENT_ID"
-                ),
-                "client_secret": self._require(
-                    self._settings.google_drive_client_secret,
-                    "GOOGLE_DRIVE_CLIENT_SECRET",
-                ),
-                "redirect_uri": redirect_uri or self._redirect_uri(),
+                "client_id": oauth_client.client_id,
+                "client_secret": oauth_client.client_secret,
+                "redirect_uri": redirect_uri or google_drive_redirect_uri(),
                 "grant_type": "authorization_code",
             },
         )
@@ -310,16 +341,12 @@ class GoogleDriveProvider:
         refresh_token = credentials.get("refresh_token")
         if not refresh_token:
             return credentials
+        oauth_client = self._oauth_client()
         response = self._client.post(
             _TOKEN_URL,
             data={
-                "client_id": self._require(
-                    self._settings.google_drive_client_id, "GOOGLE_DRIVE_CLIENT_ID"
-                ),
-                "client_secret": self._require(
-                    self._settings.google_drive_client_secret,
-                    "GOOGLE_DRIVE_CLIENT_SECRET",
-                ),
+                "client_id": oauth_client.client_id,
+                "client_secret": oauth_client.client_secret,
                 "refresh_token": refresh_token,
                 "grant_type": "refresh_token",
             },
@@ -378,19 +405,6 @@ class GoogleDriveProvider:
 
     def _headers(self, credentials: dict[str, Any]) -> dict[str, str]:
         return {"Authorization": f"Bearer {credentials['access_token']}"}
-
-    def _redirect_uri(self) -> str:
-        configured = self._settings.google_drive_redirect_uri
-        if configured:
-            return configured
-        # Through the web origin, so the popup's cookies are the app's cookies.
-        return f"{self._settings.web_base_url.rstrip('/')}/v1/connectors/google-drive/callback"
-
-    @staticmethod
-    def _require(value: str, name: str) -> str:
-        if not value:
-            raise GoogleDriveConfigurationError(f"{name} must be configured")
-        return value
 
     @staticmethod
     def _json_or_error(response: httpx.Response, action: str) -> dict[str, Any]:

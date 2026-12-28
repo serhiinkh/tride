@@ -15,6 +15,8 @@ from engine.services.connected_source_service import (
     ConnectedSourceService,
 )
 
+pytestmark = pytest.mark.usefixtures("google_drive_on")
+
 
 def test_sync_source_creates_connector_file_and_queues_ingestion() -> None:
     project_id = uuid4()

@@ -1,11 +1,23 @@
+from dataclasses import asdict
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from api.auth.admin import require_admin
-from api.dependencies import get_usage_service
-from api.schemas import UsageProjectOut, UsageReportOut
+from api.dependencies import get_app_settings_service, get_usage_service
+from api.schemas import (
+    GoogleDriveAppOut,
+    GoogleDriveAppUpdate,
+    UsageProjectOut,
+    UsageReportOut,
+)
 from api.services.usage_service import UsageService
+from engine.dto import UserDTO
+from engine.services import (
+    AppManagedByServerError,
+    AppSettingsInvalidError,
+    AppSettingsService,
+)
 
 router = APIRouter(
     prefix="/v1/admin", tags=["administration"], dependencies=[Depends(require_admin)]
@@ -29,3 +41,31 @@ def get_usage(
 @router.get("/usage/projects", response_model=list[UsageProjectOut])
 def usage_projects(svc: UsageService = Depends(get_usage_service)) -> list[UsageProjectOut]:
     return [UsageProjectOut.model_validate(project.model_dump()) for project in svc.projects()]
+
+
+@router.get("/apps/google-drive", response_model=GoogleDriveAppOut)
+def get_google_drive_app(
+    apps: AppSettingsService = Depends(get_app_settings_service),
+) -> GoogleDriveAppOut:
+    return GoogleDriveAppOut(**asdict(apps.google_drive()))
+
+
+@router.put("/apps/google-drive", response_model=GoogleDriveAppOut)
+def save_google_drive_app(
+    body: GoogleDriveAppUpdate,
+    admin: UserDTO = Depends(require_admin),
+    apps: AppSettingsService = Depends(get_app_settings_service),
+) -> GoogleDriveAppOut:
+    """The answer never contains the secret."""
+    try:
+        saved = apps.save_google_drive(
+            enabled=body.enabled,
+            client_id=body.client_id,
+            client_secret=body.client_secret,
+            user_id=admin.id,
+        )
+    except AppManagedByServerError as error:
+        raise HTTPException(409, str(error))
+    except AppSettingsInvalidError as error:
+        raise HTTPException(422, str(error))
+    return GoogleDriveAppOut(**asdict(saved))

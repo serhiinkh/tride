@@ -81,6 +81,7 @@ def test_folder_syncs_once_per_interval() -> None:
     source = SimpleNamespace(id=uuid4(), next_sync_at=datetime.now(timezone.utc))
     jobs = []
     service = ConnectedSourceService.__new__(ConnectedSourceService)
+    service._apps = SimpleNamespace(google_drive_is_on=lambda: True)
     service._session = SimpleNamespace(commit=lambda: None)
     service._queue = SimpleNamespace(enqueue=lambda *job: jobs.append(job))
     service._sources = SimpleNamespace(
@@ -115,6 +116,7 @@ def test_interrupted_sync_is_queued_once_per_wait() -> None:
     source = SimpleNamespace(id=uuid4(), next_sync_at=None, updated_at=stale)
     jobs = []
     service = ConnectedSourceService.__new__(ConnectedSourceService)
+    service._apps = SimpleNamespace(google_drive_is_on=lambda: True)
     service._session = SimpleNamespace(commit=lambda: None)
     service._queue = SimpleNamespace(enqueue=lambda *job: jobs.append(job))
     service._sources = SimpleNamespace(
