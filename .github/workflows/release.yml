@@ -114,8 +114,13 @@ jobs:
           docker run --rm "$IMAGE" "${try[@]}"
       - name: Upload the image
         if: steps.finished.outputs.found != 'true'
-        timeout-minutes: 15
-        run: docker push "$IMAGE"
+        # One upload hung for 16 minutes. A new try keeps the parts that already arrived.
+        run: |
+          for minutes in 5 10 20; do
+            if timeout "${minutes}m" docker push "$IMAGE"; then exit 0; fi
+            echo "::warning::The upload failed or took more than $minutes minutes."
+          done
+          exit 1
 
   publish:
     name: Publish the version
