@@ -465,8 +465,9 @@ For project MCP tools, prefer:
 
 ## Conventions worth knowing before editing
 
-- **Imports go at the top of the file.** Function-scoped (lazy) imports are noisy to read, hide dependencies from tooling (Pylance can't resolve them in some scopes), and make refactors harder. Two narrow exceptions, both of which need a `# lazy: <reason>` comment so future-you knows why:
+- **Imports go at the top of the file.** Function-scoped (lazy) imports are noisy to read, hide dependencies from tooling (Pylance can't resolve them in some scopes), and make refactors harder. Three narrow exceptions, all of which need a `# lazy: <reason>` comment so future-you knows why:
   - **Optional backend deps** — `from google.cloud import storage` inside `GCSStorage._client` etc. The library isn't installed for local-only dev; importing at module load would crash the worker.
+  - **Slow model libraries** — `google.genai` and `openai`, through `engine/providers/registry.py` and `decisions.py`. On Cloud Run they add seconds to every start, and agents wait for it. `tests/unit/test_service_start.py` keeps them out.
   - **Breaking a real import cycle** — e.g. `engine.ingestion.handlers` deferring `engine.services.IngestionService` (the cycle is documented above). Prefer restructuring over a lazy import; only use one if the restructure isn't worth it.
 - **Consult installed skills before non-trivial implementation.** Skills under `.agents/skills/` (also listed in `skills-lock.json`) capture project-relevant best practices: `fastapi-templates`, `python-design-patterns`, `python-testing-patterns`, `monorepo-management` for the API/worker side; `vercel-react-best-practices`, `shadcn`, `tailwind-design-system`, `typescript-advanced-types` for the web side. Open the relevant SKILL.md before designing a new endpoint, hook, schema migration, or UI surface; their guidance overrides default habits.
 - Service files (`apps/api/src/api/services/*.py`) start with `from __future__ import annotations`. Without it, methods named `list()` would shadow `list[T]` in type annotations and break at class definition time.

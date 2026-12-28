@@ -19,15 +19,15 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, field
 from functools import cache
-from typing import Any
-
-from google import genai
-from google.genai import types
+from typing import TYPE_CHECKING, Any
 
 from engine.providers._shared_client import shared_client
 from engine.config import get_settings
 from engine.providers.registry import resolve_gemini_auth
 from engine.providers.usage import model_call
+
+if TYPE_CHECKING:
+    from google import genai
 
 log = logging.getLogger(__name__)
 
@@ -52,6 +52,10 @@ class GeminiDecisionProvider:
 
     @shared_client
     def _client(self) -> genai.Client:
+        # lazy: slow to load, and only chat routing needs it
+        from google import genai
+        from google.genai import types
+
         return genai.Client(
             api_key=self.api_key,
             http_options=types.HttpOptions(

@@ -1,11 +1,15 @@
+from __future__ import annotations
+
 from functools import lru_cache
+from typing import TYPE_CHECKING
 
 from engine.config import get_settings
 from engine.db import get_sessionmaker
 from engine.providers.base import EmbeddingProvider, LLMProvider
-from engine.providers.gemini import GeminiAuthMode, GeminiEmbedding, GeminiLLM
-from engine.providers.openai_compat import OpenAICompatEmbedding, OpenAICompatLLM
 from engine.repositories import EmbeddingStateRepository
+
+if TYPE_CHECKING:
+    from engine.providers.gemini import GeminiAuthMode
 
 
 def resolve_gemini_auth() -> tuple[GeminiAuthMode, str]:
@@ -48,6 +52,9 @@ def _embedding_dim() -> int:
 def get_embedding_provider() -> EmbeddingProvider:
     s = get_settings()
     if s.llm_gateway:
+        # lazy: slow to load, and most requests need no model
+        from engine.providers.openai_compat import OpenAICompatEmbedding
+
         return OpenAICompatEmbedding(
             api_key=s.llm_gateway_api_key,
             base_url=s.llm_gateway,
@@ -56,6 +63,9 @@ def get_embedding_provider() -> EmbeddingProvider:
             gateway=True,
         )
     if s.embedding_provider == "gemini":
+        # lazy: slow to load, and most requests need no model
+        from engine.providers.gemini import GeminiEmbedding
+
         auth_mode, api_key = resolve_gemini_auth()
         return GeminiEmbedding(
             api_key=api_key,
@@ -66,6 +76,9 @@ def get_embedding_provider() -> EmbeddingProvider:
             location=s.vertex_ai_location,
         )
     if s.embedding_provider == "openai_compat":
+        # lazy: slow to load, and most requests need no model
+        from engine.providers.openai_compat import OpenAICompatEmbedding
+
         # Prefer per-role override; fall back to the shared openai_*
         # defaults so single-endpoint deployments (Ollama, OpenAI Inc.)
         # don't have to set the long names.
@@ -85,6 +98,9 @@ def get_embedding_provider() -> EmbeddingProvider:
 def get_llm_provider() -> LLMProvider:
     s = get_settings()
     if s.llm_gateway:
+        # lazy: slow to load, and most requests need no model
+        from engine.providers.openai_compat import OpenAICompatLLM
+
         return OpenAICompatLLM(
             api_key=s.llm_gateway_api_key,
             base_url=s.llm_gateway,
@@ -92,6 +108,9 @@ def get_llm_provider() -> LLMProvider:
             gateway=True,
         )
     if s.llm_provider == "gemini":
+        # lazy: slow to load, and most requests need no model
+        from engine.providers.gemini import GeminiLLM
+
         auth_mode, api_key = resolve_gemini_auth()
         return GeminiLLM(
             api_key=api_key,
@@ -101,6 +120,9 @@ def get_llm_provider() -> LLMProvider:
             location=_vertex_llm_location(),
         )
     if s.llm_provider == "openai_compat":
+        # lazy: slow to load, and most requests need no model
+        from engine.providers.openai_compat import OpenAICompatLLM
+
         base_url = s.openai_llm_base_url or s.openai_base_url
         api_key = s.openai_llm_api_key or s.openai_api_key
         return OpenAICompatLLM(
