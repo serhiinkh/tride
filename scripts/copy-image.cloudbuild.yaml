@@ -1,0 +1,19 @@
+# Copies a published image into the private registry of an installation, so a running Tride does
+# not depend on GitHub. Started by `make gcp`.
+substitutions:
+  _SOURCE: ""
+  _TARGET: ""
+
+options:
+  logging: CLOUD_LOGGING_ONLY
+
+timeout: 1800s
+
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args: [pull, '${_SOURCE}']
+  - name: gcr.io/cloud-builders/docker
+    args: [tag, '${_SOURCE}', '${_TARGET}']
+
+images:
+  - ${_TARGET}

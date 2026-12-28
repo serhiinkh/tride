@@ -598,6 +598,108 @@ def history(cloud: Cloud) -> list[dict]:
     return versions
 
 
+@pytest.fixture
+def published(cloud: Cloud, history: list[dict], tmp_path: Path) -> list[dict]:
+    """The three commits on GitHub: release 0.1.0, its candidate, and candidate 0.2.0-rc.1."""
+    script, server = cloud.script, tmp_path / "server"
+    subprocess.run(["git", "clone", "-q", "--bare", str(cloud.repo), str(server)], check=True)
+    for tag, version in (
+        ("v0.1.0-rc.2", history[1]),
+        ("v0.1.0", history[1]),
+        ("v0.1.0-test.1", history[0]),
+        ("v0.2.0-rc.1", history[2]),
+    ):
+        subprocess.run(["git", "tag", tag, version["commit"]], cwd=server, check=True)
+    cloud.monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+    cloud.monkeypatch.setenv("GIT_CONFIG_KEY_0", f"url.{server}.insteadOf")
+    cloud.monkeypatch.setenv("GIT_CONFIG_VALUE_0", script.REPOSITORY)
+    return history
+
+
+def go_to(cloud: Cloud, version: dict) -> None:
+    subprocess.run(["git", "checkout", "-q", version["commit"]], cwd=cloud.repo, check=True)
+
+
+def test_only_a_newer_release_is_offered(cloud: Cloud, published: list[dict]) -> None:
+    one, two, three = published
+    newest_release = cloud.script.newest_release
+    assert newest_release(None) == ""  # The folder is newer.
+    go_to(cloud, two)
+    assert newest_release(one) == ""  # The folder has it.
+    go_to(cloud, one)
+    assert newest_release(one) == "v0.1.0"
+    assert newest_release(three) == ""  # The installed version is newer.
+    cloud.monkeypatch.setenv("GIT_CONFIG_VALUE_0", "https://other.example.com")
+    cloud.monkeypatch.setattr(cloud.script, "REPOSITORY", str(cloud.home / "missing"))
+    assert newest_release(one) == ""  # No answer.
+
+
+def test_the_menu_offers_a_new_release_first(cloud: Cloud, published: list[dict]) -> None:
+    go_to(cloud, published[0])
+    rules = [
+        ("version.json", 0, json.dumps(published[0])),
+        ("run services list", 0, services(cloud)),
+        ("run jobs list", 0, "migrate\tEXECUTION_SUCCEEDED"),
+    ]
+    (cloud.home / "rules.json").write_text(json.dumps(rules))
+    options: list[str] = []
+    cloud.monkeypatch.setattr(
+        cloud.script, "choose", lambda label, shown, default: options.extend(shown) or 0
+    )
+    assert cloud.script.ask_what_now(cloud.settings)[0] == "v0.1.0"
+    assert options[0] == "Update to version 0.1.0"
+
+
+class Started(Exception):
+    pass
+
+
+def switch(cloud: Cloud, version: str, answer: bool = True) -> None:
+    def start(*command) -> None:
+        raise Started(command)
+
+    cloud.monkeypatch.setattr(cloud.script.os, "execvp", start)
+    cloud.monkeypatch.setattr(cloud.script.os, "chdir", lambda folder: None)
+    cloud.monkeypatch.setattr(cloud.script, "yes_no", lambda label, default: answer)
+    cloud.script.use_version(version)
+
+
+def test_a_named_version_switches_the_folder_and_keeps_the_settings(
+    cloud: Cloud, published: list[dict]
+) -> None:
+    before = cloud.tfvars.read_text()
+    with pytest.raises(Started):
+        switch(cloud, "0.1.0")
+    folder = cloud.script.folder_version()
+    assert (folder["commit"], folder["name"]) == (published[1]["commit"], "0.1.0")
+    assert cloud.tfvars.read_text() == before
+    switch(cloud, "0.1.0")  # Already there, so the setup goes on.
+    with pytest.raises(Started):
+        switch(cloud, "0.2.0-rc.1")
+    assert cloud.script.folder_version()["name"] == "0.2.0-rc.1"
+
+
+@pytest.mark.parametrize(
+    ("version", "edited", "answer", "reason"),
+    [
+        ("0.9.0", False, True, "Could not get version"),
+        ("main", False, True, "not a version"),
+        ("0.1.0", True, True, "Commit or undo"),
+        ("0.2.0-rc.1", True, True, "Commit or undo"),  # The same commit, with changes.
+        ("0.1.0", False, False, "Nothing was changed"),
+    ],
+)
+def test_a_version_that_cannot_be_used_changes_nothing(
+    cloud: Cloud, published: list[dict], version: str, edited: bool, answer: bool, reason: str
+) -> None:
+    if edited:
+        (cloud.repo / "code.txt").write_text("edited")
+    with pytest.raises(SystemExit, match=reason):
+        switch(cloud, version, answer)
+    folder = cloud.script.folder_version()
+    assert (folder["commit"], folder["local_changes"]) == (published[2]["commit"], edited)
+
+
 def test_the_menu_compares_both_versions(cloud: Cloud, history: list[dict], capsys) -> None:
     script = cloud.script
     one, _, three = history
@@ -915,6 +1017,30 @@ def test_an_update_does_not_fail_because_of_old_backups(cloud: Cloud, capsys) ->
     failed = ("sql backups list", 1, "PERMISSION_DENIED")
     assert cloud.run(["", "", "y"], failed, *update_rules(cloud)) == 0
     assert "Old backups could not be removed" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("token", ['{"token": "abc"}', "[]", "no json", "{}"])
+def test_a_published_image_is_copied_and_another_is_built(web: Cloud, token: str) -> None:
+    web.run([*FIRST_RUN, "n"])
+    tag = web.script.source_tag("web")
+    rules = [
+        ("ghcr.io/token", 0, token),
+        (f"tride/web/manifests/{tag}", 0, "HTTP/2 200"),
+        ("ghcr.io/v2", 22, ""),
+        ("images describe", 1, ""),
+        *working(),
+        *update_rules(web),
+    ]
+    assert web.run(["", "", "y"], *rules) == 0
+    copied = [call for call in web.calls if "--no-source" in call]
+    built = [call for call in web.calls if "builds submit" in call and call not in copied]
+    assert len(copied) == (1 if "abc" in token else 0)
+    assert len(built) == 3 - len(copied)
+    if copied:
+        target = "europe-west1-docker.pkg.dev/my-project/tride/web"
+        assert f"_SOURCE=ghcr.io/serhiinkh/tride/web:{tag},_TARGET={target}:{tag}" in copied[0]
+        applied = max(i for i, call in enumerate(web.calls) if "terraform apply" in call)
+        assert web.calls.index(copied[0]) < applied
 
 
 @pytest.mark.parametrize("policy", ["ALWAYS", "NEVER"])

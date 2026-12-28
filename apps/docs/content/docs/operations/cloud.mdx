@@ -174,9 +174,22 @@ Run `make gcp` again. It checks the project and offers what fits:
 
 It also shows the installed version and the version of your folder, and which one is newer.
 
-For a new version, get the new code first, for example with `git pull`. The setup compares it
-with the version that runs, builds only the images that changed, makes a backup, updates the database and then
-switches the services. It installs the code of your folder, so check the branch it shows.
+When a newer release exists, the menu offers it first. To install a certain version, name it:
+
+```bash
+make gcp VERSION=0.1.0
+```
+
+Both switch this folder to the version, after a question. Your settings stay. This stops if you
+changed files of Tride. To go back to the newest code, run `git switch main`.
+
+You can also install the code of your folder, for example after `git pull` or with your own
+changes. Check the branch it shows.
+
+An update prepares only the images that changed, makes a backup, updates the database and then
+switches the services. If the code of an image is part of a published version, the setup copies
+the image from GitHub into your private registry. Otherwise it builds it. A running Tride does not
+need GitHub.
 
 It protects a setup that already runs:
 
