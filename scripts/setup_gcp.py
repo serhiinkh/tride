@@ -580,6 +580,12 @@ def database_policy(project_id: str) -> str:
     return (policy or "").strip()
 
 
+def database_command(project_id: str, *, start: bool) -> list[str]:
+    policy = "ALWAYS" if start else "NEVER"
+    command = ["gcloud", "sql", "instances", "patch", "tride-pg", f"--activation-policy={policy}"]
+    return [*command, "--project", project_id, "--quiet"]
+
+
 def switch_database(project_id: str, *, start: bool) -> int:
     """Changes only this. `make pause` would also apply every other open change."""
     if not start:
@@ -593,10 +599,8 @@ def switch_database(project_id: str, *, start: bool) -> int:
             return 0
     write_private(LOG_FILE, "")
     label = "Resume the database" if start else "Pause the database"
-    policy = "ALWAYS" if start else "NEVER"
-    command = ["gcloud", "sql", "instances", "patch", "tride-pg", f"--activation-policy={policy}"]
     note("This can take a few minutes.")
-    if not Step(label, [*command, "--project", project_id, "--quiet"]).run():
+    if not Step(label, database_command(project_id, start=start)).run():
         return 1
     if not start:
         print("\nThe database is paused. Run `make gcp` and choose Resume database to go on.")
@@ -1484,6 +1488,10 @@ def plan_and_apply(
             continue
         label = f"Build the {app} image ({BUILD_MINUTES[app]} minutes)"
         steps.append(Step(label, build_command(app, tags[app], project_id, region), cwd=ROOT))
+    # Terraform would start it too, but then nobody sees what takes so long.
+    if is_running and database_policy(project_id) == "NEVER":
+        start = database_command(project_id, start=True)
+        steps.append(Step("Start the paused database (about 5 minutes)", start))
     place = ["--region", region, "--project", project_id]
     steps.append(
         ApplyStep(
