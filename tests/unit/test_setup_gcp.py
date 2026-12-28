@@ -907,6 +907,31 @@ def test_an_update_does_not_fail_because_of_old_backups(cloud: Cloud, capsys) ->
     assert "Old backups could not be removed" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("policy", ["ALWAYS", "NEVER"])
+def test_an_update_starts_a_paused_database_first(cloud: Cloud, capsys, policy: str) -> None:
+    cloud.run([*FIRST_RUN, "n"])
+    # A paused database puts "Resume database" first in the menu.
+    menu = DOWN if policy == "NEVER" else ""
+    rules = [("value(settings.activationPolicy)", 0, policy), *update_rules(cloud)]
+    capsys.readouterr()
+    assert cloud.run([menu, "", "y"], *rules) == 0
+    started = [i for i, call in enumerate(cloud.calls) if "activation-policy=ALWAYS" in call]
+    assert len(started) == (1 if policy == "NEVER" else 0)
+    assert ("Start the paused database" in capsys.readouterr().out) is bool(started)
+    if started:
+        applied = [i for i, call in enumerate(cloud.calls) if "terraform apply" in call]
+        assert applied[0] < started[0] < applied[-1]
+
+
+def test_an_update_stops_if_the_database_does_not_start(cloud: Cloud) -> None:
+    cloud.run([*FIRST_RUN, "n"])
+    failed = ("activation-policy=ALWAYS", 1, "PERMISSION_DENIED")
+    paused = ("value(settings.activationPolicy)", 0, "NEVER")
+    assert cloud.run([DOWN, "", "y"], failed, paused, *update_rules(cloud)) == 1
+    assert not cloud.called("sql backups create")
+    assert not cloud.called("jobs execute migrate")
+
+
 def test_escape_goes_back_to_the_menu(cloud: Cloud) -> None:
     cloud.run([*FIRST_RUN, "n"])
     before = cloud.tfvars.read_text()
