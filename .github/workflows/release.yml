@@ -1,0 +1,146 @@
+# Publishes a version of Tride. It only runs when somebody starts it. See CONTRIBUTING.md.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version, for example 0.2.0-test.1 or 0.2.0"
+        required: true
+        type: string
+      notes:
+        description: "What is new, what to do before the update, and if going back is possible"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ghcr.io/${{ github.repository }}
+
+jobs:
+  check:
+    name: Check the version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      commit: ${{ steps.check.outputs.commit }}
+      tested: ${{ steps.check.outputs.tested }}
+      previous: ${{ steps.check.outputs.previous }}
+      images: ${{ steps.check.outputs.images }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+          python-version: "3.12"
+      - name: Check the version
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: uv run --quiet --frozen --only-group setup python scripts/release.py
+
+  build:
+    name: Build the ${{ matrix.image.app }} image
+    needs: check
+    if: needs.check.outputs.tested == ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        image: ${{ fromJSON(needs.check.outputs.images) }}
+    env:
+      APP: ${{ matrix.image.app }}
+      TAG: ${{ matrix.image.tag }}
+      COMMIT: ${{ needs.check.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.check.outputs.commit }}
+          persist-credentials: false
+      - name: Sign in to the registry
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Build, try and publish
+        run: |
+          image="$REGISTRY/$APP:$TAG"
+          # The same source code keeps its image, so installed versions never change.
+          if docker buildx imagetools inspect "$image" > /dev/null 2>&1; then
+            echo "$image already exists."
+            exit 0
+          fi
+          # The labels replace those of the base image, which name another project.
+          docker build --platform linux/amd64 --provenance=false \
+            --file "apps/$APP/Dockerfile" --tag "$image" \
+            --label "org.opencontainers.image.title=tride-$APP" \
+            --label "org.opencontainers.image.description=The $APP image of Tride" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.url=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$COMMIT" \
+            --label "org.opencontainers.image.version=$TAG" \
+            --label "org.opencontainers.image.licenses=MIT" \
+            .
+          case "$APP" in
+            api) try=(.venv/bin/python -c "import api.main") ;;
+            parse) try=(python -c "import parse.main") ;;
+            web) try=(nginx -t) ;;
+          esac
+          docker run --rm "$image" "${try[@]}"
+          docker push "$image"
+
+  publish:
+    name: Publish the version
+    needs: [check, build]
+    # A release has nothing to build.
+    if: ${{ !cancelled() && needs.check.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      packages: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.check.outputs.version }}
+      COMMIT: ${{ needs.check.outputs.commit }}
+      TESTED: ${{ needs.check.outputs.tested }}
+      PREVIOUS: ${{ needs.check.outputs.previous }}
+      IMAGES: ${{ needs.check.outputs.images }}
+      NOTES: ${{ inputs.notes }}
+    steps:
+      - name: Sign in to the registry
+        run: echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Name the images
+        run: |
+          for app in api web parse; do
+            tag="${TESTED:-$(jq -r --arg app "$app" '.[] | select(.app == $app).tag' <<< "$IMAGES")}"
+            # The same image gets another name. Nothing is built or changed.
+            docker buildx imagetools create --prefer-index=false \
+              --tag "$REGISTRY/$app:$VERSION" "$REGISTRY/$app:$tag"
+          done
+      - name: Create the GitHub release
+        # The last step, because the version counts as published from here on.
+        run: |
+          options=(--target "$COMMIT" --title "Tride $VERSION" --notes "$NOTES")
+          if [[ -z "$TESTED" ]]; then options+=(--prerelease); else options+=(--latest); fi
+          if [[ -n "$PREVIOUS" ]]; then
+            options+=(--generate-notes --notes-start-tag "v$PREVIOUS")
+          fi
+          gh release create "v$VERSION" "${options[@]}"
