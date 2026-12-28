@@ -391,7 +391,7 @@ def test_new_code_reaches_a_running_setup_after_the_database(cloud: Cloud, capsy
     old = "\n".join(f"{name}\told-image" for name in ("api", "agents", "worker", "web", "parse"))
     rules = [
         *running(cloud.tfvars.read_text(), old),
-        ("run jobs list", 0, "migrate\told-image"),
+        ("run jobs list", 0, "migrate\told-image\ncheck-model\told-image"),
         ("terraform show", 0, json.dumps({"resource_changes": []})),
     ]
     assert cloud.run(["", "", "y"], *rules) == 0
@@ -401,6 +401,7 @@ def test_new_code_reaches_a_running_setup_after_the_database(cloud: Cloud, capsy
         "builds submit --config=apps/parse/",
         "terraform apply",
         "jobs update migrate --image=",
+        "jobs update check-model --image=",
         "jobs execute migrate",
         "services update api --image=",
         "services update web --image=",
@@ -718,6 +719,7 @@ GOOD = {
         f"{name}\tReady\tTrue" for name in ("agents", "api", "parse", "web", "worker")
     ),
     "sql instances describe": "RUNNABLE\tALWAYS",
+    "jobs list --format=value(metadata.name) ": "migrate\ncheck-model",
     "completionStatus": "migrate\tEXECUTION_SUCCEEDED",
     "ssl-certificates list": "ACTIVE\ttride-1-2-3-4.nip.io",
     "nip.io/mcp": "401 ",
@@ -740,6 +742,7 @@ def web(cloud: Cloud) -> Cloud:
     ("part", "output", "name", "expected", "text"),
     [
         ("curl", GOOD["curl"], "Web address", True, "asks for the Google sign-in"),
+        ("jobs list --format=value(metadata.name) ", "migrate", "Model", None, "next update"),
         ("curl", "200 ", "Web address", False, "opens without the Google sign-in"),
         ("curl", "000 ", "Web address", False, "does not answer"),
         ("curl", "302 https://example.com/", "Web address", False, "unexpected answer 302"),
@@ -780,7 +783,7 @@ def test_addresses_wait_for_a_new_certificate(web: Cloud) -> None:
     }
     (web.home / "rules.json").write_text(json.dumps([*working(**waiting), *web.rules]))
     results = web.script.health("my-project")
-    assert [ok for _, ok, _ in results] == [True, True, None, None, None]
+    assert [ok for _, ok, _ in results] == [True, True, None, None, None, True]
 
 
 @pytest.mark.parametrize("repeat", [False, True])
@@ -829,3 +832,19 @@ def test_only_the_selected_settings_are_asked(cloud: Cloud, capsys) -> None:
     assert "Model ─" not in output
     assert cloud.settings["iap_allowed_members"] == ["domain:example.com"]
     assert cloud.settings["iap_oauth_client_secret"] == SECRET
+
+
+def test_the_check_finds_a_model_without_an_answer(web: Cloud) -> None:
+    web.run([*FIRST_RUN, "n"])
+    rules = [("jobs execute check-model", 1, ""), *working(), *web.rules]
+    (web.home / "rules.json").write_text(json.dumps(rules))
+    assert web.script.health("my-project")[-1][:2] == ("Model", False)
+
+
+def test_the_check_does_not_start_a_private_model(web: Cloud) -> None:
+    web.run([*FIRST_RUN, "n"])
+    with web.tfvars.open("a") as file:
+        file.write("use_private_inference = true\n")
+    (web.home / "rules.json").write_text(json.dumps([*working(), *web.rules]))
+    assert "Model" not in [name for name, _, _ in web.script.health("my-project")]
+    assert not web.called("jobs execute check-model")

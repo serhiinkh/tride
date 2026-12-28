@@ -36,6 +36,32 @@ so flipping `use_private_inference` between modes is non-destructive — see
 A within-mode embedding model change that alters the dimension is still
 destructive and requires a manual schema reset.
 
+## Network
+
+What can reach Tride does not depend on the model. The web app and the API need the Google
+sign-in, agents need a token, and the database has only a private address.
+
+What Tride can reach depends on where the model runs:
+
+| Model | API, agents and worker |
+| --- | --- |
+| Gemini or another outside provider | Can reach the internet. Only traffic to private addresses, like the database, uses the private network. |
+| Private inference | Cannot reach the internet. Everything uses the private network, which leads only to Google Cloud services. |
+
+**Why this difference:** an outside model needs an address outside of the private network, also
+Gemini in the EU or US. It receives text from the documents by design, so closing the way out
+adds little: Google's own services stay reachable in both cases. With private inference, document
+text is not meant to leave the project, and the closed network supports this.
+
+Two services are the same in every mode:
+
+- **Parse** reads uploaded files and never needs a model. It cannot reach the internet.
+- **Web** only delivers the files of the web app. It has no documents, keys or permissions, and no
+  way to the database, so it stays outside of the private network.
+
+If outgoing traffic must be closed with an outside model too, add your own egress rules, for
+example a [private endpoint for Gemini](https://cloud.google.com/vpc/docs/about-accessing-regional-google-apis-endpoints).
+
 ## Region and EU Data
 
 `region` decides where the services, database, files, backups, and embeddings are. The
@@ -130,7 +156,8 @@ Run `make gcp` again. It checks the project and offers what fits:
 - **Continue the installation**, if it did not finish.
 - **Update Tride**, if this folder has another version.
 - **Check that Tride works**. This compares the settings with Google Cloud and tests the services, the
-  database, the certificate and both addresses. It changes nothing without asking.
+  database, the certificate, both addresses and the model with one tiny request. It changes nothing
+  without asking.
 - **Change settings**. Select only what you want to change.
 - Or **set up Tride in another project**.
 

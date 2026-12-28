@@ -552,7 +552,7 @@ def check_installation(project_id: str) -> str:
 
 
 def show_health(project_id: str, *first: Result) -> None:
-    with console.status("Checking Tride. A sleeping service needs some time to answer."):
+    with console.status("Checking Tride. This takes up to two minutes."):
         results = [*first, *health(project_id)]
     console.print("\n[bold]Checking Tride[/]\n")
     marks = {True: "[green]✓[/]", False: "[red]✗[/]", None: "[yellow]?[/]"}
@@ -567,12 +567,17 @@ def show_health(project_id: str, *first: Result) -> None:
         print("\nNot everything could be checked yet. Run `make gcp` later to check again.")
     else:
         console.print("\n[green]All checks passed.[/]")
-        note("Uploads, chat and the model are not part of this check. Try them in Tride.")
+        note("Uploads and chat are not part of this check. Try them in Tride.")
 
 
 def health(project_id: str) -> list[Result]:
     url = capture(["terraform", "output", "-raw", "app_url"], cwd=ENV_DIR) or ""
+    settings = load_saved()
     with ThreadPoolExecutor() as pool:
+        # A test request to a private model would start a GPU, which costs much more.
+        private = settings.get("use_private_inference")
+        region = str(settings.get("region", ""))
+        model = None if private else pool.submit(check_model, project_id, region)
         running = [
             pool.submit(check_services, project_id),
             pool.submit(check_database, project_id),
@@ -587,7 +592,7 @@ def health(project_id: str) -> list[Result]:
             (name, None, "waits for the certificate") if text == NO_ANSWER else (name, ok, text)
             for name, ok, text in results[3:]
         ]
-    return results
+    return [*results, model.result()] if model else results
 
 
 UNKNOWN = "could not be checked"
@@ -639,6 +644,19 @@ def check_certificate(project_id: str, domain: str) -> Result:
     if "PROVISIONING" in found:
         return "Certificate", None, "Google is preparing it, which can take up to an hour"
     return "Certificate", False, f"{found[0] if found else 'missing'} for {domain}"
+
+
+def check_model(project_id: str, region: str) -> Result:
+    """Tride sends the request, because only it has the right network and account."""
+    place = ["--project", project_id, "--region", region, "--quiet"]
+    jobs = capture(["gcloud", "run", "jobs", "list", "--format=value(metadata.name)", *place])
+    if jobs is None:
+        return "Model", None, UNKNOWN
+    if "check-model" not in jobs.split():
+        return "Model", None, "can be checked after the next update"
+    if capture(["gcloud", "run", "jobs", "execute", "check-model", "--wait", *place]) is None:
+        return "Model", False, "does not answer. See the logs of the job check-model in Cloud Run."
+    return "Model", True, "answers a test request"
 
 
 def ask_address(url: str) -> tuple[int, str]:
@@ -1445,9 +1463,10 @@ def plan_and_apply(
         )
     )
     # The database first, because new code can need new tables.
-    if "migrate" in jobs and jobs["migrate"] != wanted["api"]:
-        command = ["gcloud", "run", "jobs", "update", "migrate", f"--image={wanted['api']}"]
-        steps.append(Step("Prepare the database update", [*command, *place]))
+    for name, label in (("migrate", "database update"), ("check-model", "model check")):
+        if name in jobs and jobs[name] != wanted["api"]:
+            command = ["gcloud", "run", "jobs", "update", name, f"--image={wanted['api']}"]
+            steps.append(Step(f"Prepare the {label}", [*command, *place]))
     command = ["gcloud", "run", "jobs", "execute", "migrate", "--wait"]
     steps.append(Step("Update the database", [*command, *place]))
     for name in outdated:
