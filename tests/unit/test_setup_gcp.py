@@ -424,7 +424,7 @@ def test_new_code_reaches_a_running_setup_after_the_database(cloud: Cloud, capsy
     for name in ("api", "agents", "worker"):
         assert cloud.called(f"services update {name} --image=") and cloud.called(f"/api:{tag}")
     output = capsys.readouterr().out
-    assert "New version for: api, agents, worker, parse, web\n\nIt installs" in output
+    assert "New version for: api, agents, worker, parse, web\n\nFrom this folder:" in output
 
 
 def test_nothing_is_built_or_switched_without_new_code(cloud: Cloud) -> None:
@@ -579,12 +579,20 @@ def test_an_unfinished_installation_shows_the_price_of_a_new_database(cloud: Clo
     assert "Google Cloud infrastructure:" in capsys.readouterr().out
 
 
+def use_server(cloud: Cloud, server: Path) -> None:
+    """Git asks this folder instead of GitHub."""
+    cloud.monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+    cloud.monkeypatch.setenv("GIT_CONFIG_KEY_0", f"url.{server}.insteadOf")
+    cloud.monkeypatch.setenv("GIT_CONFIG_VALUE_0", "https://github.com/serhiinkh/tride")
+
+
 @pytest.fixture
 def history(cloud: Cloud) -> list[dict]:
     """Three commits of a real Git folder, the oldest first."""
     git = shutil.which("git", path="/usr/bin:/usr/local/bin:/opt/homebrew/bin")
     assert git is not None
     (cloud.home / "bin/git").symlink_to(git)
+    use_server(cloud, cloud.home / "no-server")
     cloud.run([*FIRST_RUN, "n"])
     author = ["-c", "user.name=Test", "-c", "user.email=test@example.com"]
     author += ["-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"]
@@ -601,7 +609,7 @@ def history(cloud: Cloud) -> list[dict]:
 @pytest.fixture
 def published(cloud: Cloud, history: list[dict], tmp_path: Path) -> list[dict]:
     """The three commits on GitHub: release 0.1.0, its candidate, and candidate 0.2.0-rc.1."""
-    script, server = cloud.script, tmp_path / "server"
+    server = tmp_path / "server"
     subprocess.run(["git", "clone", "-q", "--bare", str(cloud.repo), str(server)], check=True)
     for tag, version in (
         ("v0.1.0-rc.2", history[1]),
@@ -610,9 +618,7 @@ def published(cloud: Cloud, history: list[dict], tmp_path: Path) -> list[dict]:
         ("v0.2.0-rc.1", history[2]),
     ):
         subprocess.run(["git", "tag", tag, version["commit"]], cwd=server, check=True)
-    cloud.monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
-    cloud.monkeypatch.setenv("GIT_CONFIG_KEY_0", f"url.{server}.insteadOf")
-    cloud.monkeypatch.setenv("GIT_CONFIG_VALUE_0", script.REPOSITORY)
+    use_server(cloud, server)
     return history
 
 
@@ -622,15 +628,17 @@ def go_to(cloud: Cloud, version: dict) -> None:
 
 def test_only_a_newer_release_is_offered(cloud: Cloud, published: list[dict]) -> None:
     one, two, three = published
-    newest_release = cloud.script.newest_release
+
+    def newest_release(installed: dict | None) -> str:
+        return cloud.script.newest_release(cloud.script.published_versions(), installed)
+
     assert newest_release(None) == ""  # The folder is newer.
     go_to(cloud, two)
     assert newest_release(one) == ""  # The folder has it.
     go_to(cloud, one)
     assert newest_release(one) == "v0.1.0"
     assert newest_release(three) == ""  # The installed version is newer.
-    cloud.monkeypatch.setenv("GIT_CONFIG_VALUE_0", "https://other.example.com")
-    cloud.monkeypatch.setattr(cloud.script, "REPOSITORY", str(cloud.home / "missing"))
+    use_server(cloud, cloud.home / "no-server")
     assert newest_release(one) == ""  # No answer.
 
 
@@ -648,6 +656,62 @@ def test_the_menu_offers_a_new_release_first(cloud: Cloud, published: list[dict]
     )
     assert cloud.script.ask_what_now(cloud.settings)[0] == "v0.1.0"
     assert options[0] == "Update to version 0.1.0"
+
+
+@pytest.mark.parametrize(
+    ("keys", "expected"), [("", "continue"), (DOWN, "v0.2.0-rc.1"), (DOWN * 2, "v0.1.0")]
+)
+def test_every_version_can_be_chosen(
+    cloud: Cloud, published: list[dict], capsys, keys: str, expected: str
+) -> None:
+    go_to(cloud, published[0])
+    script = cloud.script
+    versions = script.published_versions()
+    assert list(versions) == ["v0.2.0-rc.1", "v0.1.0", "v0.1.0-rc.2"]
+    installed = {**published[1], "name": "0.1.0"}
+    shown: list[str] = []
+    select = script.questionary.select
+
+    def record(label, choices, **options):
+        shown.extend(choice.title for choice in choices)
+        return select(label, choices=choices, **options)
+
+    cloud.monkeypatch.setattr(script.questionary, "select", record)
+    cloud.monkeypatch.setattr(
+        script.questionary.Question,
+        "unsafe_ask",
+        lambda question: asyncio.run(asyncio.wait_for(question.application.run_async(), 5)),
+    )
+    with create_pipe_input() as pipe, create_app_session(input=pipe, output=DummyOutput()):
+        pipe.send_text(keys + ENTER)
+        assert script.ask_version(versions, installed, script.folder_version()) == expected
+        pipe.send_text(ESC)
+        assert script.ask_version(versions, installed, script.folder_version()) == ""
+    assert shown[:4] == [
+        f"The code in this folder ({published[0]['commit'][:7]})",
+        "0.2.0-rc.1  release candidate, for testing",
+        "0.1.0  installed",
+        "0.1.0-rc.2  release candidate, for testing",
+    ]
+
+
+def test_the_version_in_the_folder_is_listed_once(cloud: Cloud, published: list[dict]) -> None:
+    script = cloud.script
+    shown: list[str] = []
+
+    class Stop(Exception):
+        pass
+
+    def record(label, choices, **options):
+        shown.extend(choice.title for choice in choices)
+        raise Stop
+
+    cloud.monkeypatch.setattr(script.questionary, "select", record)
+    folder = {**published[2], "name": "0.2.0-rc.1"}
+    with pytest.raises(Stop):
+        script.ask_version(script.published_versions(), None, folder)
+    assert shown[0] == "0.2.0-rc.1  release candidate, for testing, in this folder"
+    assert len(shown) == 3
 
 
 class Started(Exception):
@@ -736,7 +800,7 @@ def test_an_older_folder_is_not_the_first_choice(cloud: Cloud, history: list[dic
         cloud.script, "choose", lambda label, shown, default: options.extend(shown) or 0
     )
     assert cloud.script.ask_what_now(cloud.settings)[:2] == ("check", True)
-    assert options[2] == f"Go back to version {history[0]['commit'][:7]}"
+    assert options[2] == f"Go back to the code in this folder ({history[0]['commit'][:7]})"
     assert "older by 2 changes" in capsys.readouterr().out
     cloud.monkeypatch.setattr(cloud.script, "choose", lambda label, shown, default: 2)
     assert cloud.script.ask_what_now(cloud.settings)[:2] == ("continue", True)
@@ -1020,7 +1084,7 @@ def test_an_update_does_not_fail_because_of_old_backups(cloud: Cloud, capsys) ->
 
 
 @pytest.mark.parametrize("token", ['{"token": "abc"}', "[]", "no json", "{}"])
-def test_a_published_image_is_copied_and_another_is_built(web: Cloud, token: str) -> None:
+def test_a_published_image_is_copied_and_another_is_built(web: Cloud, capsys, token: str) -> None:
     web.run([*FIRST_RUN, "n"])
     tag = web.script.source_tag("web")
     rules = [
@@ -1033,6 +1097,9 @@ def test_a_published_image_is_copied_and_another_is_built(web: Cloud, token: str
     ]
     assert web.run(["", "", "y"], *rules) == 0
     copied = [call for call in web.calls if "--no-source" in call]
+    output = capsys.readouterr().out
+    assert ("copied from GitHub" in output) is bool(copied)
+    assert "built from this folder, 5 to 10 minutes" in output
     built = [call for call in web.calls if "builds submit" in call and call not in copied]
     assert len(copied) == (1 if "abc" in token else 0)
     assert len(built) == 3 - len(copied)
