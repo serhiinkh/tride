@@ -36,6 +36,7 @@ const SIGN_IN_ERRORS: Record<string, string> = {
   cancelled: "Sign-in was cancelled.",
   expired: "Sign-in took too long. Try again.",
   provider_unavailable: "The sign-in provider could not be reached. Try again.",
+  unavailable: "Tride was not available for a moment. Try again.",
   unknown_provider: "That sign-in option is not available.",
 };
 

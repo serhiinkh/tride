@@ -84,7 +84,9 @@ def call(monkeypatch):
             return lambda fn: tools.setdefault(name, fn)
 
         def streamable_http_app(self, **kwargs):
-            return SimpleNamespace(router=SimpleNamespace(routes=[]))
+            return SimpleNamespace(
+                router=SimpleNamespace(routes=[]), add_middleware=lambda *args: None
+            )
 
         def __getattr__(self, name):
             return lambda *args, **kwargs: None

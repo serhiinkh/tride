@@ -5,6 +5,7 @@ import { createBrowserRouter, RouterProvider } from "react-router-dom";
 
 import { App } from "@/App";
 import { PageError } from "@/components/ErrorBoundary";
+import { UnavailableGuard } from "@/components/Unavailable";
 import { ThemeProvider } from "@/components/ThemeProvider";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -23,7 +24,9 @@ const router = createBrowserRouter([
     ),
     element: (
       <TooltipProvider delayDuration={200}>
-        <App />
+        <UnavailableGuard>
+          <App />
+        </UnavailableGuard>
         <Toaster />
       </TooltipProvider>
     ),
