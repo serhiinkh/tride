@@ -7,6 +7,7 @@ from threading import Barrier, Thread
 from types import SimpleNamespace
 
 import pytest
+from google import genai
 
 from engine.providers import decisions, gemini, openai_compat
 
@@ -18,7 +19,7 @@ THREADS = 4
     [
         (gemini, "_build_client", lambda: gemini.GeminiLLM("key", "model")),
         (gemini, "_build_client", lambda: gemini.GeminiEmbedding("key", "model", 768)),
-        (decisions.genai, "Client", lambda: decisions.GeminiDecisionProvider("key", "model")),
+        (genai, "Client", lambda: decisions.GeminiDecisionProvider("key", "model")),
         (openai_compat, "_build_openai_client", lambda: _bare(openai_compat.OpenAICompatLLM)),
         (openai_compat, "_build_openai_client", lambda: _bare(openai_compat.OpenAICompatEmbedding)),
     ],

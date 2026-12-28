@@ -33,6 +33,11 @@ COPY apps/api/src apps/api/src
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --package api --frozen
 
+# uv compiles the libraries only. Without this, Python would compile Tride's own code again
+# at every start.
+RUN /workspace/.venv/bin/python -m compileall -q --invalidation-mode unchecked-hash \
+    python-packages/engine/src apps/api/src
+
 EXPOSE 8080
 
 # Call the venv's uvicorn directly. `uv run` would re-check the workspace
