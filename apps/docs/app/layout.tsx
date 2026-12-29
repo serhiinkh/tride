@@ -8,6 +8,13 @@ import './global.css';
 export const metadata: Metadata = {
   title: { default: 'Tride Docs', template: '%s - Tride Docs' },
   description: 'Tride guides, architecture diagrams, and API reference.',
+  // Link previews need full addresses, so they always use the public docs.
+  openGraph: {
+    type: 'website',
+    siteName: 'Tride',
+    images: [{ url: 'https://serhiinkh.github.io/tride/docs/preview.jpg', width: 1200, height: 630, alt: 'Tride Documentation' }],
+  },
+  twitter: { card: 'summary_large_image' },
   icons: { icon: `${process.env.NEXT_PUBLIC_DOCS_BASE_PATH}/favicon.svg` },
 };
 
