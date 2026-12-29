@@ -1,3 +1,4 @@
+import shutil
 from pathlib import Path
 
 
@@ -22,3 +23,10 @@ class LocalDiskStorage:
         path = self._path(key)
         if path.exists():
             path.unlink()
+
+    def delete_folder(self, folder: str) -> None:
+        path = (self.root / folder).resolve()
+        if self.root.resolve() not in path.parents:
+            raise ValueError(f"not a folder inside the storage: {folder!r}")
+        if path.exists():
+            shutil.rmtree(path)

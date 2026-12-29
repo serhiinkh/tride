@@ -41,6 +41,12 @@ class ProjectRepository:
     def add(self, project: Project) -> None:
         self._s.add(project)
 
+    def lock(self, project_id: UUID) -> Project | None:
+        """Waits for a transaction that is deleting the project."""
+        return self._s.execute(
+            select(Project).where(Project.id == project_id).with_for_update()
+        ).scalar_one_or_none()
+
     def delete(self, project: Project) -> None:
         self._s.delete(project)
 

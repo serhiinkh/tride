@@ -14,6 +14,8 @@ from uuid import UUID
 
 from engine.db import get_sessionmaker
 from engine.queues import register
+from engine.repositories import ProjectRepository
+from engine.storage import get_file_storage
 
 log = logging.getLogger(__name__)
 
@@ -65,6 +67,20 @@ def summarize_job(payload: dict[str, Any]) -> None:
     sessionmaker = get_sessionmaker()
     with sessionmaker() as session:
         SummarizationService(session).summarize_store_file(store_file_id)
+
+
+@register("delete_project_files_job")
+def delete_project_files_job(payload: dict[str, Any]) -> None:
+    """Remove the files, saved versions and logo of a deleted project. Enqueued by
+    `ProjectService.delete` before its commit, so `lock` waits for that commit."""
+    project_id = UUID(payload["project_id"])
+    with get_sessionmaker()() as session:
+        if ProjectRepository(session).lock(project_id) is not None:
+            log.warning("project %s was not deleted, keeping its files", project_id)
+            return
+    storage = get_file_storage()
+    storage.delete_folder(str(project_id))
+    storage.delete_folder(f"avatars/projects/{project_id}")
 
 
 @register("connected_source_sync_job")

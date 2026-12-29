@@ -104,6 +104,7 @@ def env():
         access = ConnectorAccessService(session, providers=providers)
         project_service = ProjectService(session)
         project_service._connector_access = access
+        project_service._queue = SimpleNamespace(enqueue=lambda name, payload: None)
         project_service._oauth_tokens = SimpleNamespace(revoke_for_member=lambda **kwargs: 0)
         source_service = ConnectedSourceService(session, providers=providers)
         queued: list[dict] = []
