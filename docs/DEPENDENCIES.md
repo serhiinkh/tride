@@ -22,7 +22,7 @@ schema export, supported diagrams, and current validation.
 The user approved updating to current stable major versions and testing locally.
 Both workspace lockfiles and direct dependency minimums/ranges were refreshed.
 Key migrations include React 19, Next 16, Vite 8, TypeScript 7, Tailwind 4,
-MCP Python SDK 2, Redis client 8, and current FastAPI, SQLAlchemy, model SDKs,
+MCP Python SDK 2, and current FastAPI, SQLAlchemy, model SDKs,
 Docling, Ruff, and pytest releases. No database schema changes are required.
 
 Use Python 3.12+, uv 0.14.0+, Node 22.12+ (CI uses Node 22), and the
@@ -98,9 +98,6 @@ rather than installing its runtime from `uv.lock`.
   transport regression test checks tool results. The SDK now warns about the
   existing opt-in token resource/audience validation; enabling it and migrating
   legacy grants require a separate compatibility/security review.
-- Redis 8 introduces a finite default socket timeout. The queue explicitly uses
-  an unbounded read timeout for its indefinite blocking pop, preserving the
-  existing worker behavior.
 - Ruff's former baseline rules are now explicit (`E4`, `E7`, `E9`, `F`). This
   preserves the CI policy across the upstream default-rule expansion without
   combining a repository-wide lint cleanup with dependency maintenance.
@@ -121,8 +118,6 @@ builds pass. Keep this upstream-plugin compatibility warning visible.
 - API and web Docker images built locally on Linux ARM64. API container startup,
   health, and unauthenticated MCP rejection also passed with networking disabled.
 - JavaScript audits, all-workspace Python audit, peer checks, and actionlint passed.
-- The Redis worker waited beyond five seconds on an isolated local queue and
-  then dispatched a real test message successfully.
 - Restarted the API, worker, and web app with updated dependencies. In-browser
   checks passed for the authenticated project list, project form, automatic slug
   generation, and built documentation navigation, with no browser console errors.

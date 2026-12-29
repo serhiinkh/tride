@@ -25,7 +25,7 @@ apps/api/       FastAPI HTTP app and MCP server
 apps/web/       Vite React product UI
 apps/docs/      Fumadocs documentation site
 apps/site/      Landing page
-apps/worker/    Local Redis queue worker
+apps/worker/    Worker for background jobs, outside Google Cloud
 apps/parse/     Docling parse service wrapper
 apps/cli/       Operator CLI stub
 
@@ -113,7 +113,7 @@ GitHub Actions runs on PRs and pushes to `main`:
 - **Conventional PR title**: title validation on PR events, including title edits.
 
 CI uses Python 3.12, uv 0.14.0, Node 22, pnpm 12.30.1, and frozen lockfile installs.
-It requires no application secrets, running database, Redis, or parse service.
+It requires no application secrets, running database, or parse service.
 Smoke tests and model evaluations remain separate because they need a live stack.
 Web/docs lint scripts are currently placeholders and are not represented as a
 passing frontend lint check.

@@ -54,7 +54,7 @@ jobs:
             sleep 1
           done
           docker logs postgres && exit 1
-      - name: Check who can read which files
+      - name: Run integration tests
         env:
           TEST_DATABASE_URL: postgresql+psycopg://tride:tride@localhost:15432/tride
         run: uv run --no-sync pytest tests/integration -q

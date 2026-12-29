@@ -14,7 +14,7 @@ around them differ:
 | Web app, API, worker, parser | Local processes and Docker | Cloud Run |
 | Database | PostgreSQL in Docker | Cloud SQL |
 | Files | A folder on disk | Cloud Storage |
-| Queue | Redis | Pub/Sub |
+| Job queue | A PostgreSQL table | Pub/Sub |
 
 ## Service connections
 
@@ -24,7 +24,7 @@ flowchart TD
   Web --> API[FastAPI]
   Client[MCP client] --> API
   API --> DB[(PostgreSQL with pgvector and pg_textsearch)]
-  API --> Queue[Redis queue]
+  API --> Queue[Job queue]
   API --> Storage[File storage]
   API --> Models[Model providers]
   Queue --> Worker[Ingestion worker]
@@ -45,7 +45,7 @@ chunks in PostgreSQL.
 sequenceDiagram
   participant UI as Web UI
   participant API as FastAPI
-  participant Q as Redis
+  participant Q as Job queue
   participant W as Worker
   participant P as Parser
   participant DB as PostgreSQL
@@ -64,6 +64,18 @@ sequenceDiagram
 A file is prepared in two steps. First it is parsed and split into parts, then the parts
 get embeddings in batches. If a step is interrupted, it can run again without creating
 duplicates. The file can be searched when the last batch is done.
+
+### When a background job fails
+
+A file is saved together with its job, so neither exists without the other. The job waits in
+PostgreSQL, and on Google Cloud Pub/Sub delivers it. Several workers can share the jobs.
+
+- If a worker stops during a job, another try starts.
+- A job with an error is tried up to 8 times with growing pauses, for about 20 minutes.
+- After that Tride gives up. A file shows as **Failed** and can be retried.
+- On Google Cloud, the admin also gets an email.
+
+Some file problems, such as a document that cannot be read, show as **Failed** after the first try.
 
 ## Reading documents
 

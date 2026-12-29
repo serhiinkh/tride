@@ -138,6 +138,13 @@ class StoreFileRepository:
             .values(status="failed", error=error)
         )
 
+    def fail_if_in_progress(self, store_file_id: UUID, error: str) -> None:
+        self._s.execute(
+            update(StoreFile)
+            .where(StoreFile.id == store_file_id, StoreFile.status == "in_progress")
+            .values(status="failed", error=error)
+        )
+
     def set_summary_label(self, store_file_id: UUID, summary: str, label: str) -> None:
         """Persist the auto-generated summary + label, clearing any prior
         `summary_error` so the row reflects the latest successful

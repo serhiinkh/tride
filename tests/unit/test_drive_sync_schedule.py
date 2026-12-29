@@ -51,30 +51,25 @@ def test_worker_checks_more_often_than_folders_sync(monkeypatch, interval, wait)
     )
 
     assert waits == [wait] * 3
-    assert jobs == [("connected_sources_due_job", {"include_failed": True})] * 3
+    assert jobs == [("connected_sources_due_job", {})] * 3
 
 
 def test_worker_keeps_checking_when_the_queue_is_down(monkeypatch) -> None:
     def enqueue(*_):
-        raise ConnectionError("redis is down")
+        raise ConnectionError("the database is down")
 
     assert len(_run_scheduler(monkeypatch, interval_minutes=360, enqueue=enqueue)) == 3
 
 
-@pytest.mark.parametrize(
-    ("include_failed", "statuses"), [(False, ["active"]), (True, ["active", "error"])]
-)
-def test_due_folders_include_failed_ones_only_when_asked(include_failed, statuses) -> None:
+def test_due_folders_include_failed_ones() -> None:
     queries = []
     session = SimpleNamespace(
         execute=lambda q: queries.append(q) or SimpleNamespace(scalars=lambda: [])
     )
 
-    ConnectedSourceRepository(session).list_due(
-        datetime.now(timezone.utc), include_failed=include_failed
-    )
+    ConnectedSourceRepository(session).list_due(datetime.now(timezone.utc))
 
-    assert statuses in queries[0].compile().params.values()
+    assert ["active", "error"] in queries[0].compile().params.values()
 
 
 def test_folder_syncs_once_per_interval() -> None:
@@ -87,7 +82,7 @@ def test_folder_syncs_once_per_interval() -> None:
     service._sources = SimpleNamespace(
         list_paused_with_access=lambda: [],
         list_access_due=lambda now: [],
-        list_due=lambda now, include_failed: [source] if source.next_sync_at <= now else [],
+        list_due=lambda now: [source] if source.next_sync_at <= now else [],
     )
 
     assert [service.enqueue_due_sources() for _ in range(3)] == [1, 0, 0]
@@ -97,15 +92,14 @@ def test_folder_syncs_once_per_interval() -> None:
     assert len(jobs) == 2
 
 
-@pytest.mark.parametrize("include_failed", [False, True])
-def test_interrupted_syncs_are_due_whatever_their_next_sync_time(include_failed) -> None:
+def test_interrupted_syncs_are_due_whatever_their_next_sync_time() -> None:
     queries = []
     session = SimpleNamespace(
         execute=lambda q: queries.append(q) or SimpleNamespace(scalars=lambda: [])
     )
     now = datetime.now(timezone.utc)
 
-    ConnectedSourceRepository(session).list_due(now, include_failed=include_failed)
+    ConnectedSourceRepository(session).list_due(now)
 
     interrupted = queries[0].whereclause.clauses[1].compile()
     assert "next_sync_at" not in str(interrupted)
@@ -123,9 +117,7 @@ def test_interrupted_sync_is_queued_once_per_wait() -> None:
     service._sources = SimpleNamespace(
         list_paused_with_access=lambda: [],
         list_access_due=lambda now: [],
-        list_due=lambda now, include_failed: (
-            [source] if source.updated_at <= now - INTERRUPTED_SYNC_AFTER else []
-        ),
+        list_due=lambda now: [source] if source.updated_at <= now - INTERRUPTED_SYNC_AFTER else [],
     )
 
     assert [service.enqueue_due_sources() for _ in range(2)] == [1, 0]

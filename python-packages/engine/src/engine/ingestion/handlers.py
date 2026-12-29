@@ -13,7 +13,7 @@ from typing import Any
 from uuid import UUID
 
 from engine.db import get_sessionmaker
-from engine.queues import register
+from engine.queues import get_queue, register
 from engine.repositories import ConnectedSourceRepository, ProjectRepository
 from engine.storage import get_file_storage
 
@@ -139,10 +139,11 @@ def delete_source_files_job(payload: dict[str, Any]) -> None:
 
 @register("connected_sources_due_job")
 def connected_sources_due_job(payload: dict[str, Any]) -> None:
+    # The only job that always comes again, so it also looks after the others.
+    get_queue().send_forgotten()
+
     from engine.services import ConnectedSourceService  # lazy: see module docstring
 
     sessionmaker = get_sessionmaker()
     with sessionmaker() as session:
-        ConnectedSourceService(session).enqueue_due_sources(
-            include_failed=payload.get("include_failed") is True
-        )
+        ConnectedSourceService(session).enqueue_due_sources()

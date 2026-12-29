@@ -67,6 +67,12 @@ class Settings(BaseSettings):
     llm_gateway_embedding_model: str = ""
     llm_gateway_adapter: Literal["openai_compat", "litellm"] = "openai_compat"
 
+    @field_validator("queue_backend", mode="before")
+    @classmethod
+    def _redis_is_gone(cls, value):
+        # `.env` files from before 0.3.0 still name it.
+        return "postgres" if value == "redis" else value
+
     @field_validator("embedding_dim", mode="before")
     @classmethod
     def empty_embedding_dim_is_unset(cls, value: object) -> object:
@@ -137,7 +143,7 @@ class Settings(BaseSettings):
     openai_embed_auth_mode: Literal["static", "oidc_gcp"] = "static"
 
     # backends
-    queue_backend: Literal["redis", "pubsub"] = "redis"
+    queue_backend: Literal["postgres", "pubsub"] = "postgres"
     # When set, only this email is allowed to bootstrap the first admin via the
     # open-register window (users table empty). Used in cloud to pin the
     # admin slot when IAP allows many users (e.g. a whole domain). Unset
@@ -169,7 +175,6 @@ class Settings(BaseSettings):
 
     # local backends
     local_storage_dir: str = "./data/files"
-    redis_url: str = "redis://localhost:16379/0"
 
     # gcp backends
     gcs_bucket: str = ""

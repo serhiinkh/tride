@@ -426,6 +426,9 @@ class FakeQueue:
     def enqueue(self, name: str, payload: dict) -> None:
         self.enqueued.append((name, payload))
 
+    def enqueue_with(self, session, name: str, payload: dict) -> None:
+        self.enqueue(name, payload)
+
 
 class OwnerIsMember:
     """The source owner is still a project member, so syncing is allowed."""

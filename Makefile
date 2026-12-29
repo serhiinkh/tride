@@ -45,7 +45,6 @@ INFERENCE_MODEL_REPO ?= Qwen/Qwen2.5-72B-Instruct-AWQ
 
 # Sensible fallbacks if .env is missing (fresh clone before `cp .env.example .env`).
 DATABASE_URL ?= postgresql+psycopg://tride:tride@localhost:15432/tride
-REDIS_URL    ?= redis://localhost:16379/0
 API_URL      ?= http://localhost:18000
 WEB_URL      ?= http://localhost:15173
 DOCS_URL     ?= http://localhost:15174
@@ -60,10 +59,9 @@ WEB_PORT      := $(firstword $(subst /, ,$(lastword $(subst :, ,$(WEB_URL)))))
 DOCS_PORT     := $(firstword $(subst /, ,$(lastword $(subst :, ,$(DOCS_URL)))))
 PARSE_PORT    := $(firstword $(subst /, ,$(lastword $(subst :, ,$(PARSE_SERVICE_URL)))))
 POSTGRES_PORT := $(firstword $(subst /, ,$(lastword $(subst :, ,$(DATABASE_URL)))))
-REDIS_PORT    := $(firstword $(subst /, ,$(lastword $(subst :, ,$(REDIS_URL)))))
 # Re-export the derived ports so docker compose's `${POSTGRES_PORT}` /
-# `${REDIS_PORT}` / `${PARSE_PORT}` interpolations in docker-compose.yml see them.
-export POSTGRES_PORT REDIS_PORT PARSE_PORT API_PORT WEB_PORT DOCS_PORT
+# `${PARSE_PORT}` interpolations in docker-compose.yml see them.
+export POSTGRES_PORT PARSE_PORT API_PORT WEB_PORT DOCS_PORT
 
 # `seed-admin` curls the API; honor whatever .env said the API URL is.
 TRIDE_API_URL ?= $(API_URL)
@@ -75,8 +73,8 @@ help:
 	@echo "  make gcp        Interactively configure GCP deploy inputs"
 	@echo "  make gcp VERSION=0.1.0  Install a published version"
 	@echo "  make skills     Restore agent skills from skills-lock.json"
-	@echo "  make up         Start Postgres + Redis + parse (docker compose)"
-	@echo "  make down       Stop Postgres + Redis + parse"
+	@echo "  make up         Start Postgres + parse (docker compose)"
+	@echo "  make down       Stop Postgres + parse"
 	@echo "  make migrate    Run alembic migrations"
 	@echo "  make reset-db   DESTRUCTIVE: drop public schema + re-migrate from scratch"
 	@echo "  make seed-admin Create the local dev admin (idempotent; needs make dev running)"
@@ -379,7 +377,8 @@ smoke:
 unit:
 	uv run --group dev pytest tests/unit/ -v
 
-# Who can read which files, on the PostgreSQL from `make up`. Uses its own temporary database.
+# Who can read which files, and the job queue, on the PostgreSQL from `make up`. Uses its own
+# temporary database.
 integration:
 	TEST_DATABASE_URL=postgresql+psycopg://tride:tride@localhost:15432/tride uv run --group dev pytest tests/integration/ -q
 

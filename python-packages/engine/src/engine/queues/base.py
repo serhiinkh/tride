@@ -1,5 +1,11 @@
 from collections.abc import Callable
 from typing import Any, Protocol
+from uuid import uuid4
+
+from sqlalchemy.orm import Session
+
+from engine.logging import trace_context_to_dict
+from engine.models import Job
 
 
 TASKS: dict[str, Callable[[dict[str, Any]], None]] = {}
@@ -10,7 +16,7 @@ def register(
 ) -> Callable[[Callable[[dict[str, Any]], None]], Callable[[dict[str, Any]], None]]:
     """Decorator that registers a task handler under `name`.
 
-    Both the Redis worker loop and the Pub/Sub push handler dispatch through
+    Both the local worker loop and the Pub/Sub push handler dispatch through
     this registry, so task functions stay pure Python.
     """
 
@@ -32,5 +38,19 @@ def dispatch(name: str, payload: dict[str, Any]) -> None:
     handler(payload)
 
 
+def new_job(task_name: str, payload: dict[str, Any]) -> Job:
+    return Job(
+        id=uuid4().hex, task=task_name, payload=payload, trace_context=trace_context_to_dict()
+    )
+
+
 class TaskQueue(Protocol):
-    def enqueue(self, task_name: str, payload: dict[str, Any]) -> None: ...
+    def enqueue(self, task_name: str, payload: dict[str, Any]) -> None:
+        """Right away, whatever happens to the caller's own changes."""
+
+    def enqueue_with(self, session: Session, task_name: str, payload: dict[str, Any]) -> None:
+        """Together with the changes of this session. Call it before the commit, so there is
+        never a saved change without its job."""
+
+    def send_forgotten(self) -> None:
+        """Hand over jobs that were saved but never sent."""
