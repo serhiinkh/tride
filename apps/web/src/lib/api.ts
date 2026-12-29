@@ -212,7 +212,7 @@ export type GoogleDriveApp = {
   connected_folders: number;
 };
 
-/** Reads who is in the Google groups that connected files are shared with. */
+/** Reads who is in the groups that connected files are shared with. */
 export type GoogleGroups = {
   status: "not_connected" | "connected" | "error";
   account_email: string | null;

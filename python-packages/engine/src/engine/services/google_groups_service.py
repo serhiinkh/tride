@@ -1,4 +1,4 @@
-"""Google groups, so that people see files that are shared with a group they are in (D-099).
+"""Google Groups, so that people see files that are shared with a group they are in (D-099).
 
 Optional. A Google Workspace administrator connects it once for all projects. Tride asks only for
 groups that a connected file is shared with, and saves who is in them.
@@ -107,7 +107,7 @@ class GoogleGroupsService:
             try:
                 self._provider.revoke(credentials)
             except Exception:
-                log.warning("could not revoke the access to Google groups")
+                log.warning("could not revoke the access to Google Groups")
 
     def enqueue_if_due(self) -> None:
         """Also right after a sync finds a new group, so nobody waits for the next round."""
@@ -142,7 +142,7 @@ class GoogleGroupsService:
         except (GoogleGroupsAPIOffError, GoogleGroupsForbiddenError) as exc:
             error = str(exc)
         except Exception:
-            log.warning("could not read Google groups", exc_info=True)
+            log.warning("could not read Google Groups", exc_info=True)
             return
 
         connection = self._groups.connection(GOOGLE, lock=True)

@@ -15,7 +15,7 @@ your documents, and Tride sends them no usage data.
 | Your [model provider](/operations/model-providers) | Text of your documents | To prepare each file for search, and to write its summary and tags |
 | Your model provider | Questions, and the text needed to answer them | For search and chat |
 | The company behind your agent | Everything the agent reads in Tride | When you use a connected agent |
-| Google | Requests for the connected folders and, if an admin connects them, for the members of Google groups | Only if you connect Drive. Tride never changes anything there |
+| Google | Requests for the connected folders and, if an admin connects Google Groups, for the members of groups | Only if you connect Drive. Tride never changes anything there |
 
 Reading PDF, Office and image files happens inside Tride, not at an outside service.
 
@@ -63,7 +63,7 @@ loaded, because that could tell somebody that you opened the file.
 ## How Access Is Stored
 
 - Passwords and agent tokens are stored as hashes, so they cannot be read back.
-- Access to Google Drive and Google groups is stored encrypted.
+- Access to Google Drive and Google Groups is stored encrypted.
 - A sign-in lasts up to seven days.
 
 Tride does not encrypt documents itself. Use disk encryption on your own computer or server. Google

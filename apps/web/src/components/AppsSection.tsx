@@ -70,7 +70,7 @@ function GoogleApp({ app }: { app: GoogleDriveApp }) {
           <p className="mt-1 text-xs text-muted-foreground">
             {isNew
               ? "Lets people connect Google Drive folders. Works with personal accounts and Google Workspace."
-              : "Google Drive and Google groups use the same Google client."}
+              : "Google Drive and Google Groups use the same Google client."}
           </p>
           {app.managed_by_server && (
             <p className="mt-1 text-xs text-muted-foreground">
@@ -193,17 +193,17 @@ function GoogleGroupsSetting({ driveIsOn }: { driveIsOn: boolean }) {
       listenForGoogleDriveConsent(GOOGLE_GROUPS, (result) => {
         if (result.status === "connected") {
           setSetupOpen(false);
-          toast.success("Google groups are connected");
+          toast.success("Google Groups is connected");
           void refetch();
         } else {
-          toast.error("Google groups were not connected", { description: googleGroupsConsentError(result.reason) });
+          toast.error("Google Groups was not connected", { description: googleGroupsConsentError(result.reason) });
         }
       }),
     [refetch],
   );
 
   if (groups.isError) {
-    return <p className="px-4 pb-4 text-sm text-destructive">Failed to load Google groups: {groups.error.detail()}</p>;
+    return <p className="px-4 pb-4 text-sm text-destructive">Failed to load Google Groups: {groups.error.detail()}</p>;
   }
   if (!groups.data) return <div className="h-20 animate-pulse bg-muted/20" />;
   const state = groups.data;
@@ -215,7 +215,7 @@ function GoogleGroupsSetting({ driveIsOn }: { driveIsOn: boolean }) {
     <div className="mb-4 ml-6 mr-4 flex flex-col gap-3 border-l-2 pl-4 sm:flex-row sm:items-center sm:justify-between">
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
-          <h5 className="text-sm font-medium">Google groups</h5>
+          <h5 className="text-sm font-medium">Google Groups</h5>
           <Badge variant="secondary">Beta</Badge>
           <Badge variant={hidesFiles ? "warning" : status.variant}>{status.label}</Badge>
         </div>
@@ -233,7 +233,7 @@ function GoogleGroupsSetting({ driveIsOn }: { driveIsOn: boolean }) {
             Files shared with groups are not visible
             <HelpTooltip
               label="Why files are not visible"
-              text="Some Drive files are shared with a Google group. Tride cannot check who is in the group, so its members may not see these files. To fix this, connect Google groups."
+              text="Some Drive files are shared with a Google group. Tride cannot check who is in the group, so its members may not see these files. To fix this, connect Google Groups."
             />
           </div>
         )}
@@ -260,7 +260,7 @@ function GoogleGroupsSetting({ driveIsOn }: { driveIsOn: boolean }) {
       <Dialog open={setupOpen} onOpenChange={setSetupOpen}>
         <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>Connect Google groups</DialogTitle>
+            <DialogTitle>Connect Google Groups</DialogTitle>
             <DialogDescription>
               Tride reads who is in the groups that connected files are shared with. It cannot change groups.
             </DialogDescription>
@@ -290,7 +290,7 @@ function GoogleGroupsSetting({ driveIsOn }: { driveIsOn: boolean }) {
       <Dialog open={disconnectOpen} onOpenChange={(open) => !disconnect.isPending && setDisconnectOpen(open)}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Disconnect Google groups?</DialogTitle>
+            <DialogTitle>Disconnect Google Groups?</DialogTitle>
             <DialogDescription>
               People who can open a Drive file only through a group stop seeing it in Tride right away.
               Nothing is deleted, and you can connect groups again.
@@ -307,7 +307,7 @@ function GoogleGroupsSetting({ driveIsOn }: { driveIsOn: boolean }) {
               onClick={() =>
                 disconnect.mutate(undefined, {
                   onSuccess: () => setDisconnectOpen(false),
-                  onError: (error) => toast.error("Could not disconnect Google groups", { description: error.detail() }),
+                  onError: (error) => toast.error("Could not disconnect Google Groups", { description: error.detail() }),
                 })
               }
             >

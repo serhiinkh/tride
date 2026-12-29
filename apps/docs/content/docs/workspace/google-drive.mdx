@@ -83,7 +83,7 @@ only the person who connected a folder still sees its files. Everything continue
 
 **Change client** replaces the secret or the whole client. Google ties each person's access to one
 client. With another client ID, connected folders stop syncing until people connect them again.
-Google groups use the same client and have to be connected again too.
+Google Groups uses the same client and has to be connected again too.
 
 ### Connect Google Groups
 
@@ -93,7 +93,7 @@ shared only through a group stays hidden from the people in that group.
 You need Google Workspace and an administrator account there that can read groups.
 
 1. Open **Administration** and select **Apps**.
-2. Next to **Google groups**, choose **Connect**.
+2. Next to **Google Groups**, choose **Connect**.
 3. Follow the link to enable the Admin SDK API in the same Google Cloud project.
 4. Choose **Continue with Google** and sign in with the administrator account.
 
@@ -117,8 +117,8 @@ It applies to every OAuth client in that project, also to one for signing in.
 
 The **Data Access** page lists the permissions of an app for this review. Connecting works without
 it, because Tride asks for the permission when somebody connects. For a review, add
-`https://www.googleapis.com/auth/drive.readonly`. It is the only one Tride needs for Drive. Google groups
-also need `https://www.googleapis.com/auth/admin.directory.group.readonly`.
+`https://www.googleapis.com/auth/drive.readonly`. It is the only one Tride needs for Drive. Google Groups
+also needs `https://www.googleapis.com/auth/admin.directory.group.readonly`.
 
 ### In the Server Configuration
 

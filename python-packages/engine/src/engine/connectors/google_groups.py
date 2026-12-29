@@ -51,7 +51,7 @@ class GoogleGroupsProvider(GoogleAccess):
         # An account without Google Workspace gets 400 or 404.
         if response.status_code in (400, 401, 403, 404) and not _is_limit(response.text):
             raise GoogleGroupsForbiddenError()
-        self._json_or_error(response, "read Google groups")
+        self._json_or_error(response, "read Google Groups")
         return credentials
 
     def members(self, credentials: dict[str, Any], group: str) -> set[tuple[str, str]] | None:

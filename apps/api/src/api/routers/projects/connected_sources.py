@@ -434,7 +434,7 @@ def _finish_groups(
     except GoogleGroupsForbiddenError:
         return RedirectResponse(groups_done_url("error", "no_group_access"))
     except Exception:
-        log.warning("could not connect Google groups", exc_info=True)
+        log.warning("could not connect Google Groups", exc_info=True)
         return RedirectResponse(groups_done_url("error", "exchange_failed"))
     return RedirectResponse(groups_done_url("connected"))
 
