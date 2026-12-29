@@ -29,6 +29,9 @@ def release(monkeypatch: pytest.MonkeyPatch):
         ("0.1.0", ["v0.1.0-rc.2", "v0.1.0-rc.10"], "0.1.0-rc.10", None),
         ("0.2.0-rc.1", ["v0.1.0", "v0.1.0-rc.1", "vote"], None, "0.1.0"),
         ("0.10.0-rc.1", ["v0.9.0", "v0.2.0"], None, "0.9.0"),
+        # Without its own candidate, a release is built from the newest main.
+        ("0.1.0", [], None, None),
+        ("0.1.1", ["v0.1.0", "v0.1.0-rc.1", "v0.2.0-rc.1"], None, "0.1.0"),
         # A fix can go out while a larger version is still tested.
         ("0.1.1-rc.1", ["v0.1.0", "v0.2.0-rc.1"], None, "0.1.0"),
     ],
@@ -48,8 +51,6 @@ def test_allowed_versions(release, wanted, tags, tested, last) -> None:
         ("0.1.0-beta.1", [], "not a version"),
         ("0.1.0-rc.0", [], "not a version"),
         ("0.1.0\nx=1", [], "not a version"),
-        ("0.1.0", [], "Publish 0.1.0-rc.1"),
-        ("0.1.0", ["v0.2.0-rc.1"], "Publish 0.1.0-rc.1"),
         ("0.1.0", ["v0.1.0"], "already published"),
         ("0.1.0-rc.1", ["v0.1.0-rc.1"], "already published"),
         ("0.1.0-rc.2", ["v0.1.0-rc.3"], "not newer"),
@@ -71,24 +72,28 @@ def outputs(release, monkeypatch, tmp_path, version: str, answers: dict[str, str
     return dict(line.split("=", 1) for line in file.read_text().splitlines())
 
 
-def test_a_candidate_builds_the_images_that_the_setup_looks_for(
-    release, monkeypatch, tmp_path
+@pytest.mark.parametrize("version", ["0.1.0-rc.1", "0.1.0"])
+def test_the_newest_main_gets_the_images_that_the_setup_looks_for(
+    release, monkeypatch, tmp_path, version: str
 ) -> None:
     monkeypatch.setenv("GITHUB_REF", "refs/heads/main")
     answers = {"git tag": "", "git rev-parse": "abc", "gh run": '[{"conclusion": "success"}]'}
-    found = outputs(release, monkeypatch, tmp_path, "0.1.0-rc.1", answers)
+    found = outputs(release, monkeypatch, tmp_path, version, answers)
     images = {image["app"]: image["tag"] for image in json.loads(found["images"])}
     assert images == {app: release.source_tag(app) for app in ("api", "web", "parse")}
     assert (found["commit"], found["tested"]) == ("abc", "")
 
 
+@pytest.mark.parametrize("newer", ["0", "3"])
 def test_a_release_takes_the_commit_and_images_of_its_candidate(
-    release, monkeypatch, tmp_path
+    release, monkeypatch, tmp_path, capsys, newer: str
 ) -> None:
     monkeypatch.setenv("GITHUB_REF", "refs/heads/main")
-    answers = {"git tag": "v0.1.0-rc.1", "git rev-list": "tested-commit"}
+    answers = {"git tag": "v0.1.0-rc.1", "git rev-parse": "tested-commit"}
+    answers["git rev-list"] = newer
     found = outputs(release, monkeypatch, tmp_path, "0.1.0", answers)
     assert (found["commit"], found["tested"]) == ("tested-commit", "0.1.0-rc.1")
+    assert ("Changes on main since then: 3." in capsys.readouterr().out) is (newer == "3")
     assert found["images"] == "[]"
 
 

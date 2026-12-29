@@ -1,7 +1,8 @@
 """Checks a version number and says what the Release workflow has to publish.
 
 A release candidate is built from the newest main. A release takes the images and the commit of
-its last candidate, so it is exactly what was tested. A published version never changes.
+its last candidate, so it is exactly what was tested. Without a candidate, it is built from the
+newest main too. A published version never changes.
 """
 
 from __future__ import annotations
@@ -37,7 +38,7 @@ def parse(text: str) -> Version | None:
 
 
 def check(wanted: str, tags: list[str]) -> tuple[Version, Version | None, Version | None]:
-    """The version, the candidate it is made from, and the release before it."""
+    """The version, the candidate it is made from if there is one, and the release before it."""
     version = parse(wanted)
     if version is None:
         raise SystemExit(f"{wanted!r} is not a version. Use for example 0.2.0 or 0.2.0-rc.1.")
@@ -50,8 +51,6 @@ def check(wanted: str, tags: list[str]) -> tuple[Version, Version | None, Versio
     candidates = [other for other in published if other.number == version.number]
     tested = max(candidates, key=lambda other: other.candidate or 0, default=None)
     if version.candidate is None:
-        if tested is None:
-            raise SystemExit(f"Publish {version}-rc.1 and try it first.")
         return version, tested, last
     if tested and version.candidate <= (tested.candidate or 0):
         raise SystemExit(f"{version} is not newer than the last candidate {tested}.")
@@ -78,8 +77,11 @@ def main() -> None:
         os.environ["VERSION"].strip(), run("git", "tag", "--list", "v*").splitlines()
     )
     if tested:
-        commit = run("git", "rev-list", "-n", "1", f"v{tested}")
+        commit = run("git", "rev-parse", f"v{tested}^{{commit}}")
         images = []
+        missing = run("git", "rev-list", "--count", f"{commit}..HEAD")
+        if missing != "0":
+            print(f"::warning::{version} is {tested}. Changes on main since then: {missing}.")
     else:
         commit = run("git", "rev-parse", "HEAD")
         require_passed_ci(commit)
