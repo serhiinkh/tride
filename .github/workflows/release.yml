@@ -125,7 +125,7 @@ jobs:
   publish:
     name: Publish the version
     needs: [check, build]
-    # A release has nothing to build.
+    # A release with a candidate has nothing to build.
     if: ${{ !cancelled() && needs.check.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -156,7 +156,7 @@ jobs:
         # The last step, because the version counts as published from here on.
         run: |
           options=(--target "$COMMIT" --title "Tride $VERSION" --notes "$NOTES")
-          if [[ -z "$TESTED" ]]; then options+=(--prerelease); else options+=(--latest); fi
+          if [[ "$VERSION" == *-rc.* ]]; then options+=(--prerelease); else options+=(--latest); fi
           if [[ -n "$PREVIOUS" ]]; then
             options+=(--generate-notes --notes-start-tag "v$PREVIOUS")
           fi

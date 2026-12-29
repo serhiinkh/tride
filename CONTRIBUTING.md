@@ -146,11 +146,18 @@ security or cover OS/container packages, external model images, or private code.
 Merging publishes nothing. A maintainer starts the **Release** workflow on GitHub (**Actions →
 Release → Run workflow**) with a version and its notes.
 
-1. Publish a release candidate first, for example `0.2.0-rc.1`. It builds the newest main, after its
-   CI checks passed, and appears as a pre-release.
+For a small change:
+
+1. Update an own Google Cloud project to the newest main with `make gcp`, and try it.
+2. Publish the version, for example `0.2.1`. It builds the newest main, after its CI checks passed.
+
+For a larger change, such as new tables or installation steps, publish a release candidate first:
+
+1. Publish `0.3.0-rc.1`. It builds the newest main and appears as a pre-release.
 2. Update an own Google Cloud project to it and run the diagnostics. If something is wrong, fix it
-   and publish `0.2.0-rc.2`.
-3. Publish `0.2.0`. It takes the commit and the images of the last candidate, without a new build.
+   and publish `0.3.0-rc.2`.
+3. Publish `0.3.0`. It takes the commit and the images of the last candidate, without a new build.
+   Changes merged after that candidate are not included.
 
 Raise the last number for fixes only (`0.2.1`) and the middle one for new features or tables
 (`0.3.0`). The notes say what is new, what to do before the update, and if going back is possible.
