@@ -275,6 +275,7 @@ def ask_what_now(saved: dict) -> tuple[str, bool, list[str]]:
         folder = folder_version()
         versions = published_versions() if state == "installed" and folder else {}
         release = newest_release(versions, installed)
+        new_files = has_new_files(installed, folder)
         policy = database_policy(project_id) if state == "installed" else ""
     place = f"[bold]{project_id}[/] ({saved['region']})"
     options = {"change": "Change settings", "other": "Set up another project"}
@@ -282,14 +283,17 @@ def ask_what_now(saved: dict) -> tuple[str, bool, list[str]]:
         console.print(f"\nTride is installed in {place}.\n")
         version = folder_name(folder)
         difference, is_older = compare_versions(installed, folder)
-        show_versions(installed, folder, since, difference, outdated)
+        to_update = ", ".join(outdated)
+        if new_files and not outdated:
+            to_update = "only the setup files, because the same images already run"
+        show_versions(installed, folder, since, difference, to_update)
         options = {"check": "Run diagnostics", **options}
-        if outdated and is_older:
+        if (outdated or new_files) and is_older:
             warn("Get the newest code first, for example with `git pull`.")
             older = {"continue": f"Go back to {version}"}
             other = {"other": options.pop("other")}
             options = {**options, **older, **other}
-        elif outdated:
+        elif outdated or new_files:
             options = {"continue": f"Update to {version}", **options}
         if release:
             # The value is the tag, which is not in the folder yet.
@@ -526,8 +530,21 @@ def compare_versions(installed: dict | None, folder: dict | None) -> tuple[str, 
     return f"{text}, {local}" if local else text, bool(older and not newer)
 
 
+def has_new_files(installed: dict | None, folder: dict | None) -> bool:
+    """If the folder has another published version, or other Terraform files.
+
+    A version can have the same images as the one before it. It still has to be installed.
+    """
+    if not installed or not folder or installed["commit"] == folder["commit"]:
+        return False
+    if folder.get("name"):
+        return True
+    changed = ["git", "diff", "--name-only", installed["commit"], folder["commit"], "--", "infra"]
+    return bool(capture(changed, cwd=ROOT))
+
+
 def show_versions(
-    installed: dict | None, folder: dict | None, since: str, difference: str, outdated: list[str]
+    installed: dict | None, folder: dict | None, since: str, difference: str, to_update: str
 ) -> None:
     def shown(version: dict | None, missing: str) -> str:
         if not version:
@@ -540,7 +557,7 @@ def show_versions(
         ("Installed", shown(installed, f"{when}version not saved yet")),
         ("Your folder", shown(folder, "unknown, because this folder does not use Git")),
         ("Difference", difference),
-        ("To update", ", ".join(outdated) or "nothing, the same code already runs"),
+        ("To update", to_update or "nothing, the same code already runs"),
     ]
     table = Table.grid(padding=(0, 3))
     for label, value in rows:
