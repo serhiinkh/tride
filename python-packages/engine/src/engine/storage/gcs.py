@@ -26,3 +26,10 @@ class GCSFileStorage:
         blob = self._bucket.blob(key)
         if blob.exists():
             blob.delete()
+
+    def delete_folder(self, folder: str) -> None:
+        if not folder.strip("/"):
+            raise ValueError("a folder is required")
+        # The slash keeps `abc` from matching `abcd/...`.
+        for blob in self._bucket.list_blobs(prefix=f"{folder.strip('/')}/"):
+            self.delete(blob.name)

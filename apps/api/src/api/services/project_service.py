@@ -21,6 +21,7 @@ from engine.repositories import (
     StoreRepository,
     UserRepository,
 )
+from engine.queues import get_queue
 from engine.services import ConnectorAccessService
 
 
@@ -63,6 +64,7 @@ class ProjectService:
         self._connector_access = ConnectorAccessService(session)
         self._users = UserRepository(session)
         self._stores = StoreRepository(session)
+        self._queue = get_queue()
 
     def create(
         self,
@@ -152,6 +154,10 @@ class ProjectService:
             raise ProjectNotFoundError(str(project_id))
         access = self._connector_access.stored_access(self._sources.list_with_access(project_id))
         self._projects.delete(row)
+        self._session.flush()
+        # Before the commit, so a queue that is down stops the deletion instead of
+        # leaving the files behind. The job waits for the commit.
+        self._queue.enqueue("delete_project_files_job", {"project_id": str(project_id)})
         self._session.commit()
         self._connector_access.release(access)
 

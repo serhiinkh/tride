@@ -273,6 +273,8 @@ grep -rn "from engine.models\|from engine.repositories\|from sqlalchemy" apps/ap
 
 Both stages are idempotent (row lock + `pending_chunk_count IS NULL` guard for stage 1; `embedding IS NOT NULL` skip for stage 2). Pub/Sub at-least-once redelivery cannot double-write.
 
+Deleting a project queues `delete_project_files_job` before the commit. It locks the project row, so it waits for that commit, and then removes everything below `{project_id}/` and the project's logo from storage. Save every new file of a project below one of these two folders.
+
 The handlers in `engine/ingestion/handlers.py` are thin shims — they open a session, construct `IngestionService`, and call a method. **`IngestionService` is imported lazily inside each handler** to avoid an import cycle (`engine.services` → `IngestionService` → `engine.ingestion` → `__init__` → `handlers` → `engine.services`).
 
 ## Chat: model-directed research loop
