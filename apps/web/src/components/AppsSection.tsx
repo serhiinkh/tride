@@ -233,7 +233,7 @@ function GoogleGroupsSetting({ driveIsOn }: { driveIsOn: boolean }) {
             Files shared with groups are not visible
             <HelpTooltip
               label="Why files are not visible"
-              text={`Files in Tride are shared with ${countGroups(state.groups)}. Tride does not know who is in a group until you connect Google groups. People who have access only through a group cannot see those files. Everyone else with access sees them.`}
+              text="Some Drive files are shared with a Google group. Tride cannot check who is in the group, so its members may not see these files. To fix this, connect Google groups."
             />
           </div>
         )}
