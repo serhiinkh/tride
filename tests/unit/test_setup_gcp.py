@@ -87,7 +87,7 @@ class Cloud:
             ("output -raw app_url", 0, "https://tride-1-2-3-4.nip.io"),
         ]
 
-    def run(self, typed: list[str], *rules: tuple[str, int, str]) -> int:
+    def run(self, typed: list[str], *rules: tuple[str, int, str], version: str = "") -> int:
         """Rules given here win over the usual ones."""
         (self.home / "calls").write_text("")
         (self.home / "rules.json").write_text(json.dumps([*rules, *self.rules]))
@@ -110,7 +110,7 @@ class Cloud:
 
         self.monkeypatch.setattr(script.questionary.Question, "unsafe_ask", type_next)
         with create_pipe_input() as pipe, create_app_session(input=pipe, output=DummyOutput()):
-            code = script.main()
+            code = script.main(version)
         assert next(answers, None) is None, "not every answer was used"
         self.settings = script.parse_tfvars(self.tfvars.read_text())
         return code
@@ -823,8 +823,10 @@ def test_a_named_version_switches_the_folder_and_keeps_the_settings(
     cloud: Cloud, published: list[dict]
 ) -> None:
     before = cloud.tfvars.read_text()
-    with pytest.raises(Started):
+    with pytest.raises(Started) as started:
         switch(cloud, "0.1.0")
+    # The version goes on with its plan.
+    assert started.value.args[0][1][-2:] == ["scripts/setup_gcp.py", "0.1.0"]
     folder = cloud.script.folder_version()
     assert (folder["commit"], folder["name"]) == (published[1]["commit"], "0.1.0")
     assert cloud.tfvars.read_text() == before
@@ -832,6 +834,41 @@ def test_a_named_version_switches_the_folder_and_keeps_the_settings(
     with pytest.raises(Started):
         switch(cloud, "0.2.0-rc.1")
     assert cloud.script.folder_version()["name"] == "0.2.0-rc.1"
+
+
+@pytest.mark.parametrize("policy", ["ALWAYS", "NEVER"])
+def test_a_named_version_goes_directly_to_its_plan(
+    cloud: Cloud, published: list[dict], capsys, policy: str
+) -> None:
+    rules = [
+        ("version.json", 0, json.dumps({**published[1], "name": "0.1.0"})),
+        ("value(settings.activationPolicy)", 0, policy),
+        *update_rules(cloud),
+    ]
+    capsys.readouterr()
+    # The only question is if the changes are applied.
+    assert cloud.run(["n"], *rules, version="0.2.0-rc.1") == 1
+    output = capsys.readouterr().out
+    assert "Version 0.2.0-rc.1 for my-project (europe-west1). Installed now: 0.1.0." in output
+    assert ("The database is paused" in output) is (policy == "NEVER")
+    assert "New version for: web" in output
+    assert not cloud.called("terraform apply")
+    assert cloud.run(["y"], *rules, version="v0.2.0-rc.1") == 0
+    assert cloud.called("services update web")
+    assert "Version 0.2.0-rc.1 is installed. Before: 0.1.0." in capsys.readouterr().out
+
+
+def test_a_named_version_shows_the_menu_if_the_state_is_unknown(
+    cloud: Cloud, published: list[dict], capsys
+) -> None:
+    rules = [
+        ("run services list", 1, "PERMISSION_DENIED"),
+        *running(cloud.tfvars.read_text()),
+    ]
+    capsys.readouterr()
+    with pytest.raises(SystemExit, match="Nothing was changed"):
+        cloud.run([""], *rules, version="0.2.0-rc.1")
+    assert "Could not check if Tride is installed there." in capsys.readouterr().out
 
 
 @pytest.mark.parametrize(
