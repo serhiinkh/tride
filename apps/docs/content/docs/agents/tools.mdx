@@ -9,91 +9,71 @@ The MCP server exposes project-scoped tools.
 
 ## Read Tools
 
-`snapshot`
-: Returns a compact project manifest with active files, open suggested updates,
-  and knowledge review freshness warnings.
+- `snapshot`: Returns a compact list of the active files and open suggested updates.
 
-`query`
-: Answers a natural-language question using project context, and returns the
+- `query`: Answers a natural-language question using project context, and returns the
   chunks it used.
 
-`search`
-: Retrieves matching source chunks. Each one names its file, folder, and source, so
+- `search`: Retrieves matching source chunks. Each one names its file, folder, and source, so
   the agent can tell where it comes from. It also shows known dates of the file, such as
   when it is valid from, to help when two files disagree.
 
-`grep`
-: Finds every line that contains an exact text or matches a pattern, across all files,
+- `grep`: Finds every line that contains an exact text or matches a pattern, across all files,
   and says how many there are. Use it for names, IDs, and settings, or to check that
   something is not mentioned. `filename` limits it to files whose name contains a text. With `list_matches` it lists each different match with the
   number of files instead, for example to see which ticket numbers or versions exist.
   It needs no model request.
 
-`context`
-: Expands around a chunk returned by `search` or `grep`.
+- `context`: Expands around a chunk returned by `search` or `grep`.
 
-`read_file`
-: Reads the text of any file, also PDF, Office and Google Drive files. Long files come
+- `read_file`: Reads the text of any file, also PDF, Office and Google Drive files. Long files come
   in parts. Markdown and text files are returned as they are. For other files it is the
   text that Tride extracted, as of the last sync.
 
-`list_tree`
-: Browses the project tree without reading chunk text. It can list the project
+- `list_tree`: Browses the project tree without reading chunk text. It can list the project
   root, connected source roots, and nested folders inside a connected source.
 
-`read_document_card`
-: Returns one document's source path, generated summary, document metadata,
+- `read_document_card`: Returns one document's source path, generated summary, document metadata,
   attachment state, and ingestion status.
 
-`search_documents`
-: Searches at the document level using filenames, summaries, labels,
+- `search_documents`: Searches at the document level using filenames, summaries, labels,
   document kinds, and event dates. Use it to narrow which files to inspect
   before chunk-level search.
 
-`list_suggested_updates`
-: Lists suggested updates for the authorized project. Dismissed ones include the
+- `list_suggested_updates`: Lists suggested updates for the authorized project. Dismissed ones include the
   reason, if one was given.
 
-`list_changes`
-: Lists what changed in the project, who changed it and why, oldest first. The
+- `list_changes`: Lists what changed in the project, who changed it and why, oldest first. The
   reply ends with a number. Pass it as `since_number` next time to get only newer
   changes. It can be narrowed to one file.
 
-`read_change`
-: Shows what one change added and removed. Works for edits to direct-upload text
+- `read_change`: Shows what one change added and removed. Works for edits to direct-upload text
   and Markdown files.
 
-`run_knowledge_review`
-: Runs a user-initiated review after a project change and creates Suggested
+- `run_knowledge_review`: Runs a user-initiated review after a project change and creates Suggested
   Updates for active editable documents that still describe stale knowledge.
 
 ## Suggested Update Tools
 
-`suggest_update`
-: Creates a reviewable suggested update for a target file. Use it for PDFs,
+- `suggest_update`: Creates a reviewable suggested update for a target file. Use it for PDFs,
   Office documents, Google Drive files, and any case where direct editing is not
   appropriate. The reply lists earlier suggestions for the same file that were
   dismissed, and why. Agents are told to offer an update when two documents
   disagree or you correct something that a document says, and to ask you first.
 
-`apply_suggested_update`
-: Applies a user-confirmed suggested update when the client has write scope.
+- `apply_suggested_update`: Applies a user-confirmed suggested update when the client has write scope.
   A file that Tride cannot edit gets the update as a note.
 
-`dismiss_suggested_update`
-: Dismisses a suggested update when the client has write scope.
+- `dismiss_suggested_update`: Dismisses a suggested update when the client has write scope.
 
 ## Text File Tools
 
-`read_text_file`
-: Reads an editable direct-upload text or Markdown file before a change and returns its
+- `read_text_file`: Reads an editable direct-upload text or Markdown file before a change and returns its
   current content plus SHA. To only read a file, use `read_file`.
 
-`apply_text_patch`
-: Applies a unified diff to editable direct-upload text or Markdown files with an optimistic SHA check.
+- `apply_text_patch`: Applies a unified diff to editable direct-upload text or Markdown files with an optimistic SHA check.
 
-`create_text_file`
-: Creates a new `.md` or `.txt` file at the top level or in an existing project
+- `create_text_file`: Creates a new `.md` or `.txt` file at the top level or in an existing project
   folder. It refuses a name that an uploaded file in that folder already has and
   returns that file's ID, so the agent can edit it instead. Agents are told to look
   for an existing file on the topic first. Files are created in Tride only, never in

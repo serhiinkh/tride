@@ -1,57 +1,45 @@
 ---
-title: Canonical Context
-description: Keep the project knowledge base useful for people and agents.
+title: What to Put in Tride
+description: Choose documents that give people and agents good answers.
 ---
 
-# Canonical Context
+# What to Put in Tride
 
-Tride works best when the active project corpus contains concise, current
-knowledge instead of every historical artifact.
+A few current documents give better answers than a large archive. Old and new versions side by side
+make it harder to find what is true today.
 
-## Canonical Documents
+## Good Documents to Start With
 
-These documents are useful to keep indexed in a Tride project:
+- What the project is, its goals and what it leaves out
+- The current plan and priorities
+- Decisions, with the date and the reason
+- How the system or process works
+- Rules and conventions
+- Guides, runbooks and help for new people
 
-- Project overview
-- Project goals and non-goals
-- Current plan or priorities
-- Decision log
-- Architecture map
-- Engineering conventions
-- Runbooks and onboarding material
-
-Agents should be able to answer questions like:
+Test your selection with a few questions:
 
 - What is this project?
-- What should we build next?
-- Why did we make this decision?
-- Which parts of the codebase handle ingestion, search, chat, OAuth, MCP, and
-  suggested updates?
+- What should we do next, and why?
+- Why did we decide this?
 
-## Archive Stale Context
+If an answer is missing or wrong, the documents usually need the change.
 
-Archive or remove stale files when they start dominating answers. Archived files
-remain available for human review and restore, but they should not drive normal
-search, chat, or MCP retrieval.
+## Keep It Current
 
-Historical critique, brainstorming docs, old README uploads, and temporary plans
-should be clearly labeled as historical or moved out of the active corpus.
+- **Correct** a document when something changes. Agents can [suggest the change](/agents/working-with-agents#correct-outdated-documents).
+- **Archive** what is no longer true. Search, chat and agents leave it out, and you can restore it.
+- **Say so in the text** when you keep an old document for its history, for example "Replaced in March 2027".
 
-## Suggested Updates
+Open suggestions are not facts yet. A person decides about each one.
 
-Use suggested updates for corrections that should be reviewed before they become
-truth. Open suggested updates are warnings, not accepted facts.
+## After a Large Change
 
-Read-scoped MCP clients can create suggested updates. Applying or dismissing
-them requires explicit write scope and intentional user confirmation.
+When something important changes, ask a connected agent to run a knowledge review:
 
-## Knowledge Review
+```text
+Google Drive sync is finished. Run a knowledge review in Tride for documents that still call it planned.
+```
 
-Run a knowledge review when an important project change lands and canonical
-documents may now be stale. For example, after a Google Drive connector ships,
-the review can find documents that still describe Google Drive as future work
-and create Suggested Updates for those files.
-
-Knowledge Review is user-initiated. It does not automatically rewrite project
-truth. It creates reviewable Suggested Updates with a reason and a diff so a human can decide whether to apply or dismiss the change.
-
+It looks for Markdown and text files that describe the old state and creates [suggestions](/workspace/suggested-updates) for them. It
+never changes a file by itself.

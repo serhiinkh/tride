@@ -12,51 +12,41 @@ the explanations live here.
 
 These values can be used locally and in cloud.
 
-`API_URL`, `WEB_URL`, `DOCS_URL`
-: Local origins for the API, web app, and docs app. The default ports follow the
+- `API_URL`, `WEB_URL`, `DOCS_URL`: Local origins for the API, web app, and docs app. The default ports follow the
   Tride local port map.
 
-`JWT_SECRET`
-: Signs browser sessions. Tride refuses to start without it when `WEB_URL` or
+- `JWT_SECRET`: Signs browser sessions. Tride refuses to start without it when `WEB_URL` or
   `API_URL` (`WEB_BASE_URL` and `API_BASE_URL` in cloud) is not `localhost` or
   `127.0.0.1`. Locally it may be empty, but everyone is signed out when the API
   restarts. Create one with `openssl rand -hex 32`. Terraform creates it in cloud.
 
-`DATABASE_URL`
-: Local PostgreSQL connection string. In cloud, Tride uses Cloud SQL IAM auth
+- `DATABASE_URL`: Local PostgreSQL connection string. In cloud, Tride uses Cloud SQL IAM auth
   when `CLOUD_SQL_CONNECTION_NAME` is set.
 
-`CLOUD_SQL_CONNECTION_NAME`
-: Enables the Cloud SQL Python Connector with IAM database authentication over
+- `CLOUD_SQL_CONNECTION_NAME`: Enables the Cloud SQL Python Connector with IAM database authentication over
   private IP. If this is empty, the app falls back to `DATABASE_URL`.
 
-`QUEUE_BACKEND`
-: Selects the queue adapter. Local development uses `redis`; cloud uses
+- `QUEUE_BACKEND`: Selects the queue adapter. Local development uses `redis`; cloud uses
   `pubsub`.
 
-`LOCAL_STORAGE_DIR`, `GCS_BUCKET`
-: File byte storage. When `GCS_BUCKET` is set, Tride uses Google Cloud Storage.
+- `LOCAL_STORAGE_DIR`, `GCS_BUCKET`: File byte storage. When `GCS_BUCKET` is set, Tride uses Google Cloud Storage.
   Otherwise it stores files on local disk.
 
-`PARSE_SERVICE_URL`
-: Required for ingestion. The worker delegates parsing and chunking to this
+- `PARSE_SERVICE_URL`: Required for ingestion. The worker delegates parsing and chunking to this
   service. Local Docker Compose exposes it at `http://localhost:18081`; cloud
   Terraform points it at the private parse Cloud Run URL.
 
-`GEMINI_API_KEY`, `GCP_PROJECT_ID`, `GOOGLE_CLOUD_PROJECT`, `GCP_REGION`
-: Provider and cloud project configuration. Local Gemini API-key development
+- `GEMINI_API_KEY`, `GCP_PROJECT_ID`, `GOOGLE_CLOUD_PROJECT`, `GCP_REGION`: Provider and cloud project configuration. Local Gemini API-key development
   needs `GEMINI_API_KEY`; cloud Vertex AI deployments use service-account
   identity instead.
 
-`LLM_PROVIDER`, `EMBEDDING_PROVIDER`, `OPENAI_*`
-: Bring-your-own-model configuration for Gemini or OpenAI-compatible providers.
+- `LLM_PROVIDER`, `EMBEDDING_PROVIDER`, `OPENAI_*`: Bring-your-own-model configuration for Gemini or OpenAI-compatible providers.
   In local development these values live in `.env`. In cloud, prefer the
   `cloud_*` Terraform variables documented in [Model Providers](/operations/model-providers).
 
-`CONNECTOR_TOKEN_SECRET`, `GOOGLE_DRIVE_*`
-: `CONNECTOR_TOKEN_SECRET` encrypts the stored Drive access and the Drive client secret
+- `CONNECTOR_TOKEN_SECRET`, `GOOGLE_DRIVE_*`: `CONNECTOR_TOKEN_SECRET` encrypts the stored Drive access and the Drive client secret
   that an admin enters in Tride. `GOOGLE_DRIVE_CLIENT_ID` and `GOOGLE_DRIVE_CLIENT_SECRET`
-  are optional. When both are set, they win over **Administration → Apps**. When it is
+  are optional. When both are set, they win over the settings under **Apps** in **Administration**. When it is
   empty, `JWT_SECRET` is used. Changing the value in use makes stored access
   unreadable, so an admin has to enter the client secret again, and people have to
   connect their folders again.

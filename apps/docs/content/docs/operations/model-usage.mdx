@@ -1,137 +1,54 @@
 ---
 title: Model Usage
-description: Built-in model token counts, latency, estimated cost, and content-free logs.
+description: See how often Tride uses AI models and what it costs.
 ---
 
 # Model Usage
 
-Tride records model-call usage in its existing PostgreSQL database and writes
-structured operational logs. No additional service or environment settings are
-required. Apply the additive migration with `make migrate` before running the
-updated API and worker. Migration `0027` adds only the `model_usage` table.
+Tride counts every request to an AI model. Admins see the totals under **AI activity** in **Administration**,
+for the last 7, 30 or 90 days. You don't need to set anything up.
 
-## What is recorded
+Agents such as Codex or Claude Code use their own model. That use is not part of these numbers.
 
-Each provider invocation attempt records an ID, optional project/trace IDs,
-operation, provider, configured model, direct/gateway route, start time, latency,
-status, and normalized error type/status. Provider-reported input, output, total,
-cached-input, and reasoning token counts are retained when available. Model-call
-context is shared by API and worker operations. This includes summaries, tags,
-search embeddings, and both chat streaming paths.
+## What You See
 
-Missing usage is `null`, not zero. Embedding output tokens are zero when input
-usage is known because vectors do not consume generated text tokens. Native
-Gemini stream snapshots replace earlier snapshots. LangChain stream usage
-deltas are added, including corrections. Reasoning tokens are already part of
-the normalized output total and must not be added again when reporting costs.
+The table shows the number of requests, the average time and the estimated cost for each activity:
 
-Existing application retries create separate records. SDK internal retries are
-disabled so they cannot silently hide multiple attempts in one event. Streaming
-is not automatically replayed. Interrupted streams are marked cancelled, with
-any available partial usage retained. Missing final usage prevents an exact
-consumption total. Error records do not assume zero billable consumption.
+- Writing and planning chat answers
+- Checking citations
+- Preparing documents and questions for search
+- Writing summaries, tags and project introductions
 
-No prompts, document contents, model responses, API keys, endpoint URLs, or raw
-provider error bodies are stored in this ledger or its structured log event.
-Existing application logs outside usage tracking have their own behavior.
+Below it are the tokens and the numbers for each model. Choose a project to see only its use. **Without a project** shows
+requests that belong to no project.
 
-## Estimated costs
+One question or file can need several requests, and each retry counts too. The average time is for one request, not
+for a whole chat answer.
 
-The small pricing catalog lives in `engine/providers/pricing.py`. It records
-the reviewed date and computes USD estimates with decimal arithmetic from
-published standard paid text-token rates. The catalog initially covers Gemini
-4 Hydrogen, Gemini Embedding 001, GPT-4o mini, and text-embedding-3-small.
-Unsupported models, missing counts, and known unsupported Gemini service tiers
-have no estimate. An estimate of zero means known zero usage, not unknown pricing.
+## How Exact the Cost Is
 
-Gemini estimates distinguish API-key and Vertex AI pricing, including Hydrogen
-regional pricing. The Hydrogen snapshot expires January 12, 2027, when announced
-cache-write billing changes require a catalog update. OpenAI pricing is applied
-only to direct requests to `api.openai.com`. Arbitrary compatible endpoints and
-gateway aliases are not assumed to have OpenAI pricing. LiteLLM-reported USD
-costs, when returned through its explicitly selected adapter, are retained
-separately as `reported_cost_usd`.
+The cost is an estimate in US dollars from the public prices of a few Gemini and OpenAI models. It leaves out
+free use, discounts, taxes and extra fees. The bill of your provider is what counts.
 
-Estimated costs exclude free allowances, contract discounts, taxes, cache storage,
-grounding/tool fees, and gateway markups. Cached input receives a discount when
-the provider reports its count. The catalog is a reviewed snapshot, not an
-automatic pricing feed or reconciled invoice.
+**Unavailable** means that Tride does not know the cost, not that it was free. This happens when:
 
-Sources for the snapshot: [Gemini API pricing](https://aistudio.google.com/docs/pricing),
-[Vertex AI pricing](https://cloud.google.com/model-garden/pricing),
-[GPT-4o mini pricing](https://developers.openai.com/api/docs/models/gpt-4o-mini), and
-[OpenAI embedding pricing](https://developers.openai.com/api/docs/models/text-embedding-3-small).
+- Tride has no price for the model, for example for your own model server.
+- The provider did not report how much was used.
+- The request failed or was stopped.
 
-## Logs and queries
+Select the question mark beside a value to see the reason. With an [AI gateway](/operations/ai-gateway) that uses the
+LiteLLM adapter, the cost reported by the gateway is saved separately.
 
-System administrators can open **Administration → AI activity** from the project
-and account menu to understand the AI work recorded over the last 7, 30, or 90
-days. The main view is a table of **Activity**, **Requests**, **Average request
-time**, and **Estimated cost**. It separates answer generation, answer planning, citation checks,
-search embeddings, search query rewriting, document embeddings, summaries and
-tags, and project introductions. Unknown operations appear in Other requests.
-Only activities with recorded requests are shown.
+## What Is Stored
 
-A request is one recorded attempt to call an AI model. Several requests can serve
-one question or file, and retries count separately. These counts do not measure
-completed questions or files. Average request time measures the full model call,
-including streaming, errors, and cancellations. It is not end-to-end chat latency.
+Tride stores the time, activity, project, model, number of tokens, duration and result of each request. It never stores
+questions, documents, answers or keys here. Only admins can see the numbers, not project owners.
 
-Small question-mark buttons beside unavailable or incomplete totals open
-availability explanations. Values do not have a separate partial label. The tables and token totals
-remain visible. The page omits explanatory paragraphs and activity descriptions.
-Missing-cost explanations distinguish
-successful requests with missing/incomplete token usage, requests with token
-counts but unavailable pricing, and requests that failed or were cancelled.
-No estimate for a failed request means unknown cost, not free consumption.
-The report derives these explanations from stored ledger fields without changing
-the ledger. It cannot infer an exact provider billing decision.
+The entries stay when a project is deleted. Tride does not remove old entries by itself.
 
-Token counts and the model breakdown are always visible below the activity table. The breakdown separates
-direct/gateway calls and generation/embeddings. Missing token usage is stated
-as a number of requests without recorded usage. Use **Refresh** for new activity.
-The old `/admin/usage` URL redirects to `/admin/ai-activity`.
+## Use the Numbers Elsewhere
 
-The default view includes all recorded calls, including unattributed calls and
-usage from deleted projects. Choose a project or **Unattributed calls** to narrow
-the report. The filter labels unattributed calls **Without a project**. Project options include all current projects, regardless of the
-administrator's project memberships. Usage is not part of project settings.
-
-The admin-only `GET /v1/admin/usage?days=30` endpoint returns the same aggregates.
-`days` accepts 1 through 90. Optional `project_id` filters by a project UUID,
-including a deleted project's UUID. `unattributed=true` filters calls with no
-project ID. These two filters cannot be combined. `GET /v1/admin/usage/projects`
-lists current project IDs and names for the filter. Both endpoints require a
-current authenticated user with `is_admin=true`. Being a project owner does not
-grant access. There is no project-member usage endpoint. Earlier unrecorded
-calls are not backfilled.
-
-With `LOG_FORMAT=json`, events have a `model_usage` object containing the same
-safe fields, plus `stored`. With text logging, the message contains JSON usage
-fields. `stored=false` means the independent ledger write failed. The response
-and original provider error are preserved. Treat logs as operational events,
-not an additional set of requests to add to database totals.
-
-The recorder commits through a separate transaction. It does not roll back
-application work on a write failure. No foreign key to projects is used because
-recording must not lock project rows held by another application transaction.
-Project attribution uses UUIDs, including for projects that are later deleted.
-
-Operators can inspect totals using read-only SQL:
-
-```sql
-SELECT operation, provider, model, status,
-       count(*) AS attempts,
-       sum(total_tokens) AS known_tokens,
-       count(*) - count(total_tokens) AS usage_unavailable,
-       sum(estimated_cost_usd) AS known_estimated_usd,
-       count(*) - count(estimated_cost_usd) AS cost_unavailable
-FROM model_usage
-WHERE started_at >= now() - interval '7 days'
-GROUP BY operation, provider, model, status
-ORDER BY operation, provider, model, status
-```
-
-Use the unavailable counts alongside sums so partial coverage is visible.
-There is no automatic retention or deletion job in this first version. Database access and backups
-follow the existing Tride operator setup.
+- The [API](/api-reference) returns the same report to admins at `GET /v1/admin/usage?days=30`.
+- Every request is stored in the PostgreSQL table `model_usage`.
+- With `LOG_FORMAT=json`, each request is also a log entry with a `model_usage` object. It describes the same request,
+  so don't add both together.

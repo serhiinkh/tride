@@ -1,119 +1,71 @@
 ---
-title: Local Development
-description: Run Tride locally.
+title: Local Installation
+description: Run, update and back up Tride on your own computer.
 ---
 
-# Local Development
+# Local Installation
 
-Use the root Makefile for local workflows.
+[Getting Started](/getting-started#run-locally) explains the first installation. This page covers
+everything after it.
 
-## Prerequisites
+## Start and Stop
 
-Install Docker, Python 3.12+, `uv` 0.14.0+, Node 22.19+ (CI uses Node 22),
-and the pinned pnpm 12.30.1 through Corepack.
-
-Create a local environment file and install the dependencies:
-
-```bash
-cp .env.example .env
-make install
-```
-
-For the default Gemini path, set `GEMINI_API_KEY`. For an
-OpenAI-compatible provider, configure the `OPENAI_*` values instead.
-
-## Start the Stack
-
-Run each of these in its own terminal:
-
-```bash
-make dev
-make worker
-make web
-```
-
-`make dev` depends on `make up` and `make migrate`, so it starts Postgres,
-Redis, and the local parse service before running the API.
-
-The web app runs on the configured `WEB_URL`, and the API runs on `API_URL`.
-The parse service runs on `http://localhost:18081`.
-
-## Upgrade From PostgreSQL 16
-
-Local installs now run PostgreSQL 18 on a new Docker volume, `pg18_data`. The old
-volume is not changed or deleted, but its data does not move by itself. Back it
-up **before** you pull this version, while the old database is running:
-
-```bash
-docker compose exec -T postgres pg_dump -U tride -Fc tride > tride-pg16.dump
-```
-
-After you pull, stop the API and worker, start the new database and restore:
-
-```bash
-docker compose up -d --build --wait postgres
-docker compose exec -T postgres pg_restore -U tride -d tride --exit-on-error < tride-pg16.dump
-make migrate
-```
-
-Keep the dump and the old volume until you have checked your projects.
-
-## First Admin User
-
-In a fresh local database, open the web app and register the first user in the
-browser. That user becomes the admin.
-
-For repeatable local automation and smoke tests, you can seed the shared dev
-admin instead:
-
-```bash
-make seed-admin
-```
-
-Default local credentials are documented in the repository `AGENTS.md`.
-
-## Run the Docs Site
-
-The docs app is a separate workspace:
-
-```bash
-make docs
-```
-
-It runs on port `15174` by default.
-
-## Test the Stack
-
-With API, worker, and web running:
-
-```bash
-make smoke
-```
-
-For chat-agent quality checks, seed a representative project corpus and run:
-
-```bash
-make eval
-```
-
-## Common Commands
+Tride runs in three terminals:
 
 | Command | What it does |
 | --- | --- |
-| `make up` | Start Postgres, Redis, and the parse service |
-| `make dev` | Run the API on port `18000` |
-| `make worker` | Run the Redis worker |
-| `make web` | Run the web app on port `15173` |
-| `make docs` | Run the docs site on port `15174` |
-| `make unit` | Run the unit tests |
-| `make smoke` | Run end-to-end tests against a running stack |
-| `make eval` | Run the chat quality checks, which use model credits |
-| `make typecheck` | Check types in the JavaScript workspaces |
-| `make lint` | Check Python linting and formatting |
-| `make install-gcp` | Install dependencies and set up the Google Cloud deployment |
-| `make deploy` | Build and deploy the API, web, and parse images |
-| `make deploy-inference` | Build and deploy the private inference image |
-| `make deploy-embed` | Build and deploy the private embedding image |
-| `make apply-infra` | Apply Terraform infrastructure changes |
+| `make dev` | Starts the database, the queue and the document parser in Docker, updates the database and runs the API |
+| `make worker` | Prepares files for search and syncs connected folders |
+| `make web` | Runs the web app |
 
-The repository file `docs/PORTS.md` lists all local ports.
+Press **Ctrl+C** in each terminal to stop it. Then stop the Docker services:
+
+```bash
+make down
+```
+
+Your data stays and is there after the next start.
+
+## Addresses
+
+| Address | What it is |
+| --- | --- |
+| `http://localhost:15173` | Web app |
+| `http://localhost:18000/mcp` | Address for [agents](/agents/mcp) |
+
+Change `WEB_URL` and `API_URL` in `.env` if another program uses these ports. See
+[Environment Configuration](/operations/environment) for all settings.
+
+## Where Your Data Is
+
+- **Files:** in the folder `data/files` inside the Tride folder.
+- **Everything else:** in PostgreSQL, in a Docker volume.
+
+Back up both. This saves the database to a file while it is running:
+
+```bash
+docker compose exec -T postgres pg_dump -U tride -Fc tride > tride-backup.dump
+```
+
+Keep a copy of `.env` too. Without its secrets, stored access to connected folders cannot be read.
+
+## Update
+
+Make a backup, stop the three terminals and run:
+
+```bash
+git pull
+make install
+docker compose up -d --build --wait
+```
+
+Then start `make dev`, `make worker` and `make web` again. `make dev` updates the database.
+
+## Reset a Password
+
+```bash
+make set-password EMAIL=person@example.com
+```
+
+Development, tests and all other commands are described in the
+[contribution guide](https://github.com/serhiinkh/tride/blob/main/CONTRIBUTING.md).

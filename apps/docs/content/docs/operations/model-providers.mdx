@@ -12,9 +12,8 @@ The default Tride stack uses Google Gemini. You can also point Tride at any
 OpenAI-compatible endpoint, including Ollama, vLLM, OpenRouter, Together, Groq,
 or OpenAI.
 
-Local model configuration lives in `.env`. Cloud model configuration lives in
-Terraform variables so Cloud Run services, Secret Manager, migrations, and
-workers stay consistent.
+This page starts with a local installation. For Google Cloud, see
+[Another Provider in Google Cloud](#another-provider-in-google-cloud).
 
 ## OpenAI-Compatible Provider
 
@@ -61,116 +60,69 @@ settings too.
 
 This is one possible setup, not a tested installation guide.
 
-## Cloud Custom Provider
+## Another Provider in Google Cloud
 
-Cloud deployments should not be patched manually in the Cloud Run console. Set
-the provider in `terraform.tfvars` and apply infrastructure:
+Run `make gcp`, choose **Change settings** and then the model. Choose the service with an OpenAI-compatible API and
+enter its address, models and key. The key is stored in Secret Manager.
+
+If chat and embeddings run at different addresses, set them in
+`infra/terraform/environments/dev/terraform.tfvars`:
 
 ```hcl
 cloud_model_provider = "openai_compat"
-cloud_openai_base_url = "https://api.openai.com/v1"
-cloud_openai_api_key = "..."
-cloud_openai_llm_model = "gpt-4o-mini"
-cloud_openai_embed_model = "text-embedding-3-small"
-cloud_openai_embedding_dim = 1536
+
+cloud_openai_llm_base_url   = "https://llm.example.com/v1"
+cloud_openai_llm_api_key    = "..."
+cloud_openai_llm_model      = "qwen2.5-72b-instruct"
+
+cloud_openai_embed_base_url = "https://embed.example.com/v1"
+cloud_openai_embed_api_key  = "..."
+cloud_openai_embed_model    = "bge-large-en-v1.5"
+cloud_openai_embedding_dim  = 1024
 ```
 
-Then run:
+For a private Cloud Run service that expects Google tokens, set `cloud_openai_llm_auth_mode` and
+`cloud_openai_embed_auth_mode` to `"oidc_gcp"`. Other services use `"static"`, the default.
 
-```bash
-make apply-infra
-```
+Apply the change with `make apply-infra`. If documents are already stored, read
+[Changing the Embedding Model](#changing-the-embedding-model) first.
 
-The API key is stored in Secret Manager and exposed only to the API and worker
-service accounts. Non-secret values become Cloud Run environment variables.
+## Open Source Model in Google Cloud
 
-If the cloud endpoint is an internal IAM-protected Cloud Run service, use:
+Tride can run an open source model inside your own project. No document text goes to an outside model, and the
+[network is closed](/operations/cloud-security#network) to the internet. The model needs a GPU, which costs much more than
+the rest of Tride.
+
+Add this to `terraform.tfvars`:
 
 ```hcl
-cloud_openai_llm_auth_mode = "oidc_gcp"
-cloud_openai_embed_auth_mode = "oidc_gcp"
+use_private_inference = true
+inference_image_tag   = "latest"
+embed_image_tag       = "latest"
 ```
 
-External providers normally use `static`.
-
-## Cloud Private Open Source Model
-
-For Tride-managed open source inference in GCP, enable private inference instead
-of configuring an external OpenAI-compatible provider:
-
-```hcl
-use_private_inference        = true
-inference_image_tag          = "latest"
-embed_image_tag              = "latest"
-inference_model_repo         = "Qwen/Qwen2.5-72B-Instruct-AWQ"
-inference_served_model_name  = "qwen2.5-72b-instruct-awq"
-inference_quantization       = "awq_marlin"
-```
-
-Then build the model images and apply infrastructure:
+Then create the services and build the model images:
 
 ```bash
 make apply-infra
 make push-private-inference
 ```
 
-Private inference wires API and worker to internal Cloud Run services:
+This runs Qwen2.5 72B Instruct for chat and `bge-large` for embeddings. The first build downloads the model, which takes about 20
+to 30 minutes. Later builds take about 5. To use another model, set `inference_model_repo`,
+`inference_served_model_name` and `inference_quantization`.
 
-- LLM: vLLM serving the model named by `inference_model_repo` (default:
-  Qwen2.5 72B Instruct AWQ on RTX Pro 6000 Blackwell).
-- embeddings: `bge-large`.
-- auth: Google OIDC tokens minted by the API and worker service accounts.
+### Switching Between Gemini and the Private Model
 
-Model weights live in a Cloud Storage bucket (`<project>-<env>-models`)
-created by Terraform. The inference container downloads them at startup over
-Direct VPC + Private Google Access (~20-40s for a 72B AWQ model). The Cloud
-Build pipeline seeds the bucket from HuggingFace on the first build for a
-new `inference_model_repo` and skips the download on subsequent builds.
-Image size stays around 10 GB and a routine `make deploy-inference` finishes
-in 5-6 minutes (vs 45-90 minutes when weights were baked in).
-
-Cloud Run GPU constraints (CPU throttling off on the GPU revision, long
-`/health` startup probe, zonal redundancy off) are encoded by the
-`cloud-run-service` module — no manual configuration needed.
-
-### Switching providers without a destructive reset
-
-The pgvector column width is fixed at the first migration, so a single
-database cannot serve both 768-dim (Gemini, OpenAI text-embedding-3-small)
-and 1024-dim (bge-large) embeddings. Terraform creates one database per
-embedding width inside the same Cloud SQL instance and points the active
-mode at the right one:
-
-| `use_private_inference` | Database          | Embedding width |
-| ----------------------- | ----------------- | --------------- |
-| `false` (default)       | `tride_gemini`    | 768             |
-| `true`                  | `tride_private`   | 1024            |
-
-To flip provider modes:
+The two need embeddings of a different size, so each has its own database: `tride_gemini` and `tride_private`. Change
+`use_private_inference` and run `make apply-infra`. The first time, also create the tables:
 
 ```bash
-# 1. Edit infra/terraform/environments/dev/terraform.tfvars
-#    use_private_inference = true   # or false
-make apply-infra
-
-# 2. If the target DB has not been migrated yet, populate its schema once:
 gcloud run jobs execute migrate --region=<your-region> --project=<your-project> --wait
 ```
 
-The inactive database is preserved untouched, so switching back later is
-instant — no `DROP SCHEMA`, no re-ingest. Each database has its own
-users/projects/files, so you re-register the admin (and re-upload any
-testing data) the first time you use a given mode. After that, flipping
-modes is just a Terraform apply.
-
-Wiping a database is only needed if you change the embedding model
-*within* a mode in a way that changes the dimension (e.g. switching from
-`gemini-embedding-001` to `text-embedding-3-large` while staying on
-the same provider mode). In that case, connect to Cloud SQL via
-`cloud-sql-proxy --auto-iam-authn`, run `DROP SCHEMA IF EXISTS public
-CASCADE; CREATE SCHEMA public; GRANT ALL ON SCHEMA public TO
-"<api-sa>@<project>.iam"; GRANT USAGE ON SCHEMA public TO PUBLIC;`,
-then re-execute the migrate job. Mode flips never need this.
+The other database stays as it is, so you can switch back. Users, projects and files are not shared
+between the two.
 
 ## Recommended Agent Models
 

@@ -1,0 +1,106 @@
+---
+title: Network and Data Location
+description: Where data is in Google Cloud, and what can reach what.
+---
+
+# Network and Data Location
+
+## Region and EU Data
+
+`region` decides where the services, database, files, backups, and embeddings are. The
+language model needs a wider area, which Tride picks from the region:
+
+| `region` | Gemini language model runs in |
+| --- | --- |
+| `europe-*`, for example `europe-west1` | `eu` |
+| `us-*` | `us` |
+| Any other | `global`, which can be any country |
+
+Set `cloud_gemini_llm_location` to choose it yourself. Choose the region before the first
+deployment, because moving a database later means copying its data.
+
+With a `europe-*` region:
+
+| Data | Where |
+| --- | --- |
+| Database, backups, files, embeddings, document processing | The region |
+| Secrets, job queue, application logs (30 days), image builds | The region |
+| Gemini language model | Several regions in the EU |
+| Load balancer and Google sign-in | Global. Requests are decrypted at a Google location near the user |
+| Google's administrator audit logs | Global. They name who changed the cloud setup, not document content |
+
+Google may keep model requests that its safety checks flag as possible abuse, for up to
+90 days in the same area. Customers with a Google Cloud Master Agreement are exempt. See
+[abuse monitoring](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/learn/abuse-monitoring).
+
+The region covers where data is, not everything the GDPR asks for. The organization that runs
+Tride still needs to:
+
+- Review Google's [Cloud Data Processing Addendum](https://cloud.google.com/terms/data-processing-addendum).
+- Have a legal basis, tell people how their data is used, and record the processing.
+- Answer requests to see or delete personal data. Deleted data stays in daily
+  database backups for up to seven days. The backups made before the last three updates can keep it
+  longer. Delete them in Cloud SQL if you need to.
+- Check other services that it connects, such as Google Drive or an external model provider.
+
+## Network
+
+What can reach Tride does not depend on the model. The web app and the API need the Google
+sign-in, agents need a token, and the database has only a private address.
+
+What Tride can reach depends on where the model runs:
+
+| Model | API, agents and worker |
+| --- | --- |
+| Gemini or another outside provider | Can reach the internet. Only traffic to private addresses, like the database, uses the private network. |
+| Private inference | Cannot reach the internet. Everything uses the private network, which leads only to Google Cloud services. |
+
+**Why this difference:** an outside model needs an address outside of the private network, also
+Gemini in the EU or US. It receives text from the documents by design, so closing the way out
+adds little: Google's own services stay reachable in both cases. With private inference, document
+text is not meant to leave the project, and the closed network supports this.
+
+Two services are the same in every mode:
+
+- **Parse** reads uploaded files and never needs a model. It cannot reach the internet.
+- **Web** only delivers the files of the web app. It has no documents, keys or permissions, and no
+  way to the database, so it stays outside of the private network.
+
+If outgoing traffic must be closed with an outside model too, add your own egress rules, for
+example a [private endpoint for Gemini](https://cloud.google.com/vpc/docs/about-accessing-regional-google-apis-endpoints).
+
+## Agent Access
+
+Agents such as Codex and Claude Code have no browser, so they cannot pass IAP. Terraform
+runs a separate `agents` service for them. The load balancer sends these paths to it
+without IAP:
+
+| Path | Purpose |
+| --- | --- |
+| `/mcp` | The project tools. Every request needs a Tride token |
+| `/token`, `/revoke` | Get, renew and end a token |
+| `/.well-known/*` | Tell the agent where to sign in |
+
+Everything else stays behind IAP, including `/authorize` and the page where a person
+approves an agent. A token works for one project, and Tride checks on every request that
+the person is still a member.
+
+- **Registration is closed.** Agents use a [built-in client ID](/agents/mcp#cloud-deployment).
+- **Requests are limited** per IP address: 600 a minute for `/mcp` and `/.well-known`,
+  60 a minute for `/token` and `/revoke`. People in one office can share an address.
+- **Remove people in Tride too.** Taking someone off the IAP list does not stop their
+  agents. Remove them from their projects as well.
+
+`terraform output mcp_url` prints the address for agents.
+
+## Sign-in Attempt Limit
+
+A Cloud Armor rule on the load balancer allows about 10 password sign-in,
+registration or activation attempts a minute from one IP address. Further attempts
+get a 429 response until the rate drops. People behind the same office address share
+the limit. To change it, edit `google_compute_security_policy.api` in
+`infra/terraform/environments/dev/main.tf`. Google bills Cloud Armor separately.
+
+The limit exists only in this cloud setup. If you make Tride reachable another way,
+add a similar limit in your own proxy for `POST` requests to `/v1/auth/login`,
+`/v1/auth/register` and `/v1/auth/activate`.

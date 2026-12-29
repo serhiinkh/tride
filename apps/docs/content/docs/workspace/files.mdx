@@ -11,19 +11,38 @@ Files are the core knowledge source in Tride. You can upload direct files, organ
 
 Use the file browser to upload files into the current folder. Tride stores the original file, creates a project file record, and starts ingestion.
 
-Supported files depend on the parser pipeline, but the common path is:
+A file can have up to 50 MB. These types are supported:
 
-- Text and Markdown
-- PDF
-- Office documents
-- Other formats supported by the parse service
+| Type | File endings |
+| --- | --- |
+| Text | `.md`, `.txt`, `.html`, `.htm`, `.adoc`, `.tex` |
+| PDF | `.pdf` |
+| Office | `.docx`, `.xlsx`, `.pptx` |
+| Tables | `.csv` |
+| Images | `.png`, `.jpg`, `.jpeg`, `.tif`, `.tiff`, `.bmp`, `.webp` |
+
+Save older Office files such as `.doc` or `.xls` in the new format first. Google Docs, Sheets and Slides
+come in through [Google Drive](/workspace/google-drive).
+
+## What Tride Reads
+
+- **Text in pictures** is read too, also in scanned PDFs and in pictures inside Word and PowerPoint
+  files. In files with very many pictures, some can be skipped.
+- **PowerPoint speaker notes** are included. Comments are not.
+- **Excel sheets** keep their names, and rows keep their column names.
+- **Drawings and photos without text** are not described. A file without any readable text is marked
+  as **Failed**.
+
+Complicated tables in PDF files can be read wrongly. If you have the original Excel or Word file,
+upload that instead.
 
 ## Open a File
 
 Select a file's name to open it. Every file has its own address, so you can
 bookmark it or send the link to another project member. Text and Markdown files
-open in the editor. For other files the page shows the details, a download and
-the history.
+open in the editor. PDF files and most images are shown as they are.
+For other files the page shows the text that Tride has read. HTML is shown as text only, because it can
+contain scripts.
 
 ## Folder Organization
 

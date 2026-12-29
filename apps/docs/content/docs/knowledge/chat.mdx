@@ -9,21 +9,15 @@ Project chat lets you ask questions against uploaded and synced knowledge.
 
 ## Ask Specific Questions
 
-Specific questions produce better retrieval and clearer citations:
+Name the topic or the document. Files must be **Ready** before chat can find them.
 
 ```text
-What does the deployment guide say about Cloud SQL authentication?
+What does the deployment guide say about signing in to the database?
 ```
 
-```text
-Which documents mention Google Drive sync behavior?
-```
+Chat can find facts, compare documents, sum up a topic, or check if something is written down at all.
 
-Avoid asking broad questions before the relevant files have finished ingestion.
-
-## Read Citations
-
-Tride answers should include citations to source chunks. Use them to inspect the original material before acting on the answer.
+The numbers in an answer lead to the text it used. Your chats are private. Other project members cannot see them.
 
 ## Ask for a Diagram
 
@@ -99,68 +93,24 @@ Shortly after an answer appears, Tride checks each cited claim against its sourc
 
 The check is automatic and can be wrong. It compares the answer with its sources, so it
 cannot tell whether a source is outdated. Older and stopped answers are not checked.
-It uses the same Gemini decision model as [chat routing](/knowledge/agent-architecture#routing).
-Without that model, citations work as usual but show no highlight.
+It needs a Gemini API key, the same as [chat routing](/knowledge/agent-architecture#routing).
+Without it, citations work as usual but show no highlight.
 
 ## Follow Progress
 
-While Tride answers, a short status shows what it is doing. Expand it to see the
-actual actions in order. When the answer starts to appear, the heading changes to what
-was done, for example **Searched files, read 2 sources**. It names up to five
-actions and counts the rest, like **+1**. When the answer finishes, the list closes. You can reopen it to review the actions and any available file details. The list reflects each request without fixed stages.
-Expand an action to see its returned filenames or folders. Expand a filename
-to see that action’s excerpts, then select an excerpt to open it in the
-source panel. New answers save these results so they remain available after reload. Older answers may say that results
-weren’t saved.
+While Tride answers, it shows what it is doing. Expand the list to see each search and the files it found, also after
+the answer is finished. Select an excerpt to open it beside the chat.
 
-With direct Gemini in **Thinking** mode, provider reasoning summaries stream above
-the actions inside the activity list. They are saved separately from the answer
-and remain available after reload. Summaries describe the model’s approach and
-are not source evidence. Their availability depends on the model. If none are
-returned, the activity list shows the actions as usual. Gateway connections do
-not display reasoning summaries in this version.
+With Gemini in **Thinking** mode, the list can also show a short summary of how the model approached the question. It is
+not a source.
 
-## Stop an Answer
+## Stop or Continue an Answer
 
-Select **Stop generating** in the composer to stop an answer. While the backend
-finishes stopping, the control shows **Stopping**. Any text already received is
-saved with **Stopped**, along with its available sources and activity. The
-composer clears when the server accepts your question and stays empty after Stop.
-Use the question’s edit control in the conversation to revise it. Stopping does
-not show a Retry error. Stopped answers remain available after reload.
+Select **Stop generating** to stop. The text so far is saved with its sources. Ask **Continue please** to finish it
+from there. Closing the tab does not stop an answer.
 
-Stopping is cooperative. A provider call already waiting for its response may
-finish before the stop takes effect. No further actions start after the stop is
-observed. Navigating away or closing the tab does not request Stop and leaves
-the answer generating in the background. If completion wins the race with Stop,
-the completed answer is kept.
+## When an Answer Fails
 
-## Continue an Interrupted Answer
+Select **Retry** beside the question. If the question could not be sent, your text stays in the input field.
 
-If an interrupted answer has saved sources, ask **Continue please** to
-finish it using those sources. Tride carries the partial answer into the next
-call and reuses the saved evidence instead of searching again. An incomplete
-last sentence may be restated before the remaining answer continues.
-
-If you add a new question, Tride can search for additional information. If Stop
-happened before any sources were saved, retrieval may still be needed.
-Continuation uses saved text and sources in a new model call.
-
-## Retry a Failed Answer
-
-If an answer fails, select **Retry** beside the question. If sending fails before
-the server accepts the question, your draft stays in the composer. After acceptance,
-the input stays clear. Retrying uses the original question and answer mode.
-If the answer was saved after a connection problem, Tride recovers it without
-adding another question. A revised draft stays in the composer after a retry.
-
-## When to Use Chat
-
-Use chat for:
-
-- Finding facts across documents.
-- Comparing requirements.
-- Summarizing a focused source set.
-- Checking whether a topic is documented.
-
-- Preparing a small change to a file.
+[How Chat Works](/knowledge/agent-architecture) explains the steps behind an answer.

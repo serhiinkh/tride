@@ -1,0 +1,90 @@
+---
+title: Security and Privacy
+description: Where your documents go, who can see them and what agents may do.
+---
+
+# Security and Privacy
+
+Tride runs on your own computer, server or Google Cloud project. The people who make Tride cannot see
+your documents, and Tride sends them no usage data.
+
+## What Leaves Tride
+
+| Goes to | What | When |
+| --- | --- | --- |
+| Your [model provider](/operations/model-providers) | Text of your documents | To prepare each file for search, and to write its summary and tags |
+| Your model provider | Questions, and the text needed to answer them | For search and chat |
+| The company behind your agent | Everything the agent reads in Tride | When you use a connected agent |
+| Google Drive | Requests for the connected folders | Only if you connect Drive. Tride never changes files there |
+
+Reading PDF, Office and image files happens inside Tride, not at an outside service.
+
+Check the terms of your provider before you add confidential documents. Some free offers may use what you
+send to improve their products. This includes the unpaid use of the
+[Gemini API](https://ai.google.dev/gemini-api/terms) in many countries.
+
+To keep all document text on your own systems, use
+[your own model server](/operations/model-providers#example-fully-private-setup), also for your agents.
+
+## Who Can See What
+
+| | Visible to |
+| --- | --- |
+| Files, notes, suggestions and history | All members of the project |
+| Files from a connected Google Drive folder | All members of the project, **whatever their access in Drive is** |
+| Chats, and files that chat has drafted but nobody created yet | Only the person who started the chat |
+| Agent connections | Only the person who approved them |
+
+A change that chat prepares is a suggestion, so other members can see it. The question that led to it
+stays private. See [Members and Roles](/workspace/members) for what each person may do.
+
+The person who runs the server can reach the database and the stored files directly.
+
+## What Agents May Do
+
+- An agent gets access to one project, and only after you approve it.
+- With **Read only** it can read and suggest. It cannot change a document.
+- With **Read and change files** it can also create and edit text files, and apply suggestions. It can
+  never delete a file for good.
+- Changes appear in the history under the name of the person who approved the agent.
+- You can end the access at any time in **Preferences** under **MCP Apps**.
+
+See [Scopes and Safety](/agents/scopes) for the exact tools.
+
+## Instructions Hidden in Documents
+
+A document can contain text that tries to make an AI do something. Tride marks document text as data for the
+model, and chat can only prepare a change. A person has to apply it. This lowers the risk but cannot
+remove it, so be careful with files from people you don't know.
+
+HTML files are shown as text only, because they can contain scripts. Pictures inside Markdown files are not
+loaded, because that could tell somebody that you opened the file.
+
+## How Access Is Stored
+
+- Passwords and agent tokens are stored as hashes, so they cannot be read back.
+- Access to Google Drive is stored encrypted.
+- A sign-in lasts up to seven days.
+
+Tride does not encrypt documents itself. Use disk encryption on your own computer or server. Google
+Cloud encrypts stored data by default.
+
+## Deleting Data
+
+- **Archive** hides a file from search, chat and agents. It can be restored.
+- **Delete** removes a file with its saved versions. The history keeps the name of the file and who
+  deleted it.
+- **Delete project** removes everything in it, also the stored files.
+- Backups keep deleted data until they expire. See [Google Cloud](/operations/cloud-security#region-and-eu-data)
+  for the times there. Google Cloud can also restore deleted files for a few days.
+
+## Before Others Can Reach It
+
+A local installation only accepts connections from the same computer. If you open Tride to a network or the internet, set
+`JWT_SECRET`, use HTTPS and limit
+[sign-in attempts](/operations/cloud-security#sign-in-attempt-limit). The Google Cloud setup does this for you.
+
+## Report a Problem
+
+Please report security problems privately, as described in the
+[security policy](https://github.com/serhiinkh/tride/blob/main/SECURITY.md).

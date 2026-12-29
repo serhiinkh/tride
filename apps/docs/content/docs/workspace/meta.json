@@ -1,9 +1,9 @@
 {
   "pages": [
     "files",
-    "avatars",
     "google-drive",
-    "suggested-updates"
+    "suggested-updates",
+    "members"
   ],
   "title": "Workspace"
 }
