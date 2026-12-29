@@ -26,8 +26,11 @@ LONGEST_PAUSE_SECONDS = 600
 # The Google Cloud alert looks for this text, see `infra/terraform/environments/dev/alerts.tf`.
 GAVE_UP = "background job given up"
 
-_FILE_TASKS = {"ingest_job", "retry_ingest_job", "embed_batch_job"}
-_CRASHED = "The worker stopped during the job"
+FILE_TASKS = {"ingest_job", "retry_ingest_job", "embed_batch_job"}
+# The person who connected the folder has to fix these, and sees the error in the project. An
+# administrator may have no access to it, so they get no alert and no line in the status.
+PROJECT_TASKS = ["connected_source_sync_job", "connected_source_access_job"]
+CRASHED = "The worker stopped during the job"
 
 
 @dataclass(frozen=True)
@@ -60,7 +63,7 @@ def run_started(job: StartedJob) -> bool:
     done or was given up."""
     if job.tries > MAX_TRIES:
         # The last try started and never came back.
-        _give_up(job, job.last_error or _CRASHED)
+        _give_up(job, job.last_error or CRASHED)
         return True
     try:
         dispatch(job.task, job.payload)
@@ -73,7 +76,7 @@ def run_started(job: StartedJob) -> bool:
         seconds = min(FIRST_PAUSE_SECONDS * 2 ** (job.tries - 1), LONGEST_PAUSE_SECONDS)
         _save(job, lambda jobs: jobs.try_later(job.id, error, timedelta(seconds=seconds)))
         return False
-    _save(job, lambda jobs: jobs.finish(job.id))
+    _save(job, lambda jobs: jobs.finish(job.id, job.task, job.payload))
     return True
 
 
@@ -85,9 +88,12 @@ def _describe(error: Exception) -> str:
 
 
 def _give_up(job: StartedJob, error: str) -> None:
-    log.error("%s: %s (%s) after %d tries", GAVE_UP, job.task, job.id, MAX_TRIES)
-    _save(job, lambda jobs: jobs.give_up(job.id, error))
-    if job.task in _FILE_TASKS and "store_file_id" in job.payload:
+    if job.task in PROJECT_TASKS:
+        log.warning("%s (%s) stopped after %d tries", job.task, job.id, MAX_TRIES)
+    else:
+        log.error("%s: %s (%s) after %d tries", GAVE_UP, job.task, job.id, MAX_TRIES)
+    _save(job, lambda jobs: jobs.give_up(job.id, job.task, job.payload, error))
+    if job.task in FILE_TASKS and "store_file_id" in job.payload:
         # Otherwise the file would stay in progress, without a way to retry it.
         try:
             with get_sessionmaker()() as session:

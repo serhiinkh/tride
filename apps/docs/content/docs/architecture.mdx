@@ -73,7 +73,13 @@ PostgreSQL, and on Google Cloud Pub/Sub delivers it. Several workers can share t
 - If a worker stops during a job, another try starts.
 - A job with an error is tried up to 8 times with growing pauses, for about 20 minutes.
 - After that Tride gives up. A file shows as **Failed** and can be retried.
-- On Google Cloud, the admin also gets an email.
+- On Google Cloud, the admin also gets an email. A failed Drive sync shows only in its project.
+
+Tride tries to delete stored files again every day until it works, and to write a missing summary every
+day for a week. Drive folders and Google Groups have their own regular check.
+
+Under **Administration**, **System**, administrators see the installed version, whether a worker
+is running and which jobs failed. The page names the project but never a file, because an administrator may not be allowed to open it.
 
 Some file problems, such as a document that cannot be read, show as **Failed** after the first try.
 

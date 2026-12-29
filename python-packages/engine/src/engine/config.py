@@ -39,6 +39,8 @@ class Settings(BaseSettings):
     # logging
     log_level: str = "INFO"
     log_format: Literal["text", "json"] = "text"
+    # The commit of this code, set when the image is built. Ends in -dirty with local changes.
+    tride_commit: str = ""
 
     # providers
     embedding_provider: Literal["gemini", "openai_compat"] = "gemini"

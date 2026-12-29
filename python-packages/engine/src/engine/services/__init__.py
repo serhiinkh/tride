@@ -29,6 +29,7 @@ from engine.services.embedding_state_service import (
 )
 from engine.services.google_groups_service import GoogleGroupsDTO, GoogleGroupsService
 from engine.services.ingestion_service import EMBED_BATCH_SIZE, IngestionService
+from engine.services.job_retry import retry_failed_jobs
 from engine.services.summarization_service import SummarizationService
 
 __all__ = [
@@ -48,6 +49,7 @@ __all__ = [
     "can_disconnect",
     "can_reconnect",
     "readable_error",
+    "retry_failed_jobs",
     "check_embedding_setup",
     "ConnectedSourceService",
     "ConnectedSourceSyncError",

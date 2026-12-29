@@ -158,6 +158,7 @@ def test_first_run_plans_asks_and_then_creates(cloud: Cloud, capsys) -> None:
         assert "--region=europe-west1" in build
         assert "--substitutions=_REGION=europe-west1" in build
         assert "--project my-project" in build
+        assert ("_COMMIT=" in build) is ("apps/api/" in build)
     assert cloud.settings["iap_allowed_members"] == ["user:me@example.com"]
     assert cloud.settings["iap_oauth_client_secret"] == SECRET
     output = capsys.readouterr().out

@@ -1245,6 +1245,57 @@
         "title": "ExtractedTextOut",
         "type": "object"
       },
+      "FailedJobOut": {
+        "properties": {
+          "failed_at": {
+            "format": "date-time",
+            "title": "Failed At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "project_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Name"
+          },
+          "reason": {
+            "enum": [
+              "worker_stopped",
+              "no_answer",
+              "other"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "task": {
+            "title": "Task",
+            "type": "string"
+          },
+          "tries": {
+            "title": "Tries",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "task",
+          "project_name",
+          "tries",
+          "failed_at",
+          "reason"
+        ],
+        "title": "FailedJobOut",
+        "type": "object"
+      },
       "FileAttributesUpdate": {
         "properties": {
           "attributes": {
@@ -1702,6 +1753,31 @@
           "name"
         ],
         "title": "FolderRename",
+        "type": "object"
+      },
+      "GoogleClientCheckOut": {
+        "properties": {
+          "problem": {
+            "anyOf": [
+              {
+                "enum": [
+                  "refused",
+                  "unreadable"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`refused` by Google, or the saved secret is `unreadable`.",
+            "title": "Problem"
+          }
+        },
+        "required": [
+          "problem"
+        ],
+        "title": "GoogleClientCheckOut",
         "type": "object"
       },
       "GoogleDriveAppOut": {
@@ -2186,6 +2262,76 @@
           "assistant"
         ],
         "title": "MessagePairOut",
+        "type": "object"
+      },
+      "ModelStateOut": {
+        "properties": {
+          "failing": {
+            "title": "Failing",
+            "type": "boolean"
+          },
+          "failing_since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failing Since"
+          },
+          "failures": {
+            "description": "Failed requests since the last one that worked.",
+            "title": "Failures",
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "generation",
+              "embedding"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "last_request_at": {
+            "format": "date-time",
+            "title": "Last Request At",
+            "type": "string"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "access",
+                  "limit",
+                  "not_found",
+                  "other"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "kind",
+          "model",
+          "last_request_at",
+          "failing",
+          "failures",
+          "failing_since",
+          "reason"
+        ],
+        "title": "ModelStateOut",
         "type": "object"
       },
       "ModelUsageOut": {
@@ -3583,6 +3729,65 @@
         "title": "SuggestedUpdateStatusUpdate",
         "type": "object"
       },
+      "SystemStatusOut": {
+        "properties": {
+          "commit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The commit that the running code comes from.",
+            "title": "Commit"
+          },
+          "failed": {
+            "items": {
+              "$ref": "#/components/schemas/FailedJobOut"
+            },
+            "title": "Failed",
+            "type": "array"
+          },
+          "failed_count": {
+            "title": "Failed Count",
+            "type": "integer"
+          },
+          "local_changes": {
+            "title": "Local Changes",
+            "type": "boolean"
+          },
+          "longest_wait_seconds": {
+            "title": "Longest Wait Seconds",
+            "type": "integer"
+          },
+          "running": {
+            "title": "Running",
+            "type": "integer"
+          },
+          "waiting": {
+            "title": "Waiting",
+            "type": "integer"
+          },
+          "worker_missing": {
+            "title": "Worker Missing",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "commit",
+          "local_changes",
+          "waiting",
+          "running",
+          "longest_wait_seconds",
+          "worker_missing",
+          "failed_count",
+          "failed"
+        ],
+        "title": "SystemStatusOut",
+        "type": "object"
+      },
       "ToolEventOut": {
         "properties": {
           "arguments": {
@@ -4070,6 +4275,28 @@
         ]
       }
     },
+    "/v1/admin/apps/google-drive/check": {
+      "get": {
+        "description": "Asks Google. Without an answer the state is unknown, which is not a problem to show.",
+        "operationId": "check_google_client_v1_admin_apps_google_drive_check_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoogleClientCheckOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Check Google Client",
+        "tags": [
+          "administration"
+        ]
+      }
+    },
     "/v1/admin/apps/google-drive/groups": {
       "delete": {
         "operationId": "disconnect_google_groups_v1_admin_apps_google_drive_groups_delete",
@@ -4098,6 +4325,52 @@
           }
         },
         "summary": "Get Google Groups",
+        "tags": [
+          "administration"
+        ]
+      }
+    },
+    "/v1/admin/models": {
+      "get": {
+        "operationId": "get_model_states_v1_admin_models_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ModelStateOut"
+                  },
+                  "title": "Response Get Model States V1 Admin Models Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Model States",
+        "tags": [
+          "administration"
+        ]
+      }
+    },
+    "/v1/admin/system": {
+      "get": {
+        "operationId": "get_system_status_v1_admin_system_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemStatusOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get System Status",
         "tags": [
           "administration"
         ]

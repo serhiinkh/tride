@@ -142,8 +142,12 @@ def connected_sources_due_job(payload: dict[str, Any]) -> None:
     # The only job that always comes again, so it also looks after the others.
     get_queue().send_forgotten()
 
-    from engine.services import ConnectedSourceService  # lazy: see module docstring
+    from engine.services import (  # lazy: see module docstring
+        ConnectedSourceService,
+        retry_failed_jobs,
+    )
 
     sessionmaker = get_sessionmaker()
     with sessionmaker() as session:
+        retry_failed_jobs(session)
         ConnectedSourceService(session).enqueue_due_sources()

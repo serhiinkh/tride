@@ -30,6 +30,7 @@ from api.services import (
     SuggestedUpdateService,
     SearchService,
 )
+from api.services.system_status_service import SystemStatusService
 from api.services.usage_service import UsageService
 from engine.connectors import GoogleDriveProvider, GoogleGroupsProvider
 from engine.db import get_session
@@ -139,6 +140,10 @@ def get_connected_source_service(
     session: Session = Depends(get_session),
 ) -> ConnectedSourceService:
     return ConnectedSourceService(session)
+
+
+def get_system_status_service(session: Session = Depends(get_session)) -> SystemStatusService:
+    return SystemStatusService(session)
 
 
 def get_app_settings_service(session: Session = Depends(get_session)) -> AppSettingsService:

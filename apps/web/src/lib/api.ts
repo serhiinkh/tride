@@ -213,6 +213,38 @@ export type GoogleDriveApp = {
 };
 
 /** Reads who is in the groups that connected files are shared with. */
+export type FailedJob = {
+  id: string;
+  task: string;
+  project_name: string | null;
+  tries: number;
+  failed_at: string;
+  reason: "worker_stopped" | "no_answer" | "other";
+};
+
+export type ModelState = {
+  kind: "generation" | "embedding";
+  model: string;
+  last_request_at: string;
+  failing: boolean;
+  /** Failed requests since the last one that worked. */
+  failures: number;
+  failing_since: string | null;
+  reason: "access" | "limit" | "not_found" | "other" | null;
+};
+
+export type SystemStatus = {
+  /** The commit that the running code comes from. */
+  commit: string | null;
+  local_changes: boolean;
+  waiting: number;
+  running: number;
+  longest_wait_seconds: number;
+  worker_missing: boolean;
+  failed_count: number;
+  failed: FailedJob[];
+};
+
 export type GoogleGroups = {
   status: "not_connected" | "connected" | "error";
   account_email: string | null;
@@ -822,9 +854,13 @@ export const api = {
     },
     usageProjects: (): Promise<Array<{ id: string; name: string }>> =>
       apiFetch('/v1/admin/usage/projects'),
+    models: (): Promise<ModelState[]> => apiFetch("/v1/admin/models"),
+    system: (): Promise<SystemStatus> => apiFetch("/v1/admin/system"),
     googleDrive: (): Promise<GoogleDriveApp> => apiFetch("/v1/admin/apps/google-drive"),
     saveGoogleDrive: (input: GoogleDriveAppInput): Promise<GoogleDriveApp> =>
       apiFetch("/v1/admin/apps/google-drive", { method: "PUT", body: JSON.stringify(input) }),
+    checkGoogleClient: (): Promise<{ problem: "refused" | "unreadable" | null }> =>
+      apiFetch("/v1/admin/apps/google-drive/check"),
     googleGroups: (): Promise<GoogleGroups> => apiFetch("/v1/admin/apps/google-drive/groups"),
     /** Opened in a popup: starts Google consent. */
     googleGroupsConnectUrl: "/v1/admin/apps/google-drive/groups/connect",

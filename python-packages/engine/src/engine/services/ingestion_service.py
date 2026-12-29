@@ -26,6 +26,7 @@ from engine.repositories import (
     ChunkRepository,
     FileNoteRepository,
     FileRepository,
+    JobRepository,
     StoreFileRepository,
 )
 
@@ -213,6 +214,8 @@ class IngestionService:
         sf = self._store_files.lock_by_id(store_file_id)
         if sf is None or sf.status != "in_progress":
             return
+        # They would only repeat what starts over now.
+        JobRepository(self._session).forget_failed_file(store_file_id)
         if sf.pending_chunk_count is None:
             self._session.commit()
             self.parse_and_chunk_store_file(store_file_id)

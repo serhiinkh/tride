@@ -38,6 +38,11 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 RUN /workspace/.venv/bin/python -m compileall -q --invalidation-mode unchecked-hash \
     python-packages/engine/src apps/api/src
 
+# The commit that the code comes from, for the System page. Late, so that the layers above stay
+# in the cache.
+ARG TRIDE_COMMIT=""
+ENV TRIDE_COMMIT=$TRIDE_COMMIT
+
 EXPOSE 8080
 
 # Call the venv's uvicorn directly. `uv run` would re-check the workspace

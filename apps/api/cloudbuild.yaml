@@ -3,6 +3,7 @@ substitutions:
   _REPO: tride
   _IMAGE: api
   _TAG: latest
+  _COMMIT: ''
 
 options:
   logging: CLOUD_LOGGING_ONLY
@@ -23,6 +24,7 @@ steps:
       - build
       - --cache-from=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_IMAGE}:latest
       - --build-arg=BUILDKIT_INLINE_CACHE=1
+      - --build-arg=TRIDE_COMMIT=${_COMMIT}
       - --tag=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_IMAGE}:${_TAG}
       - --tag=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_IMAGE}:$BUILD_ID
       - --tag=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_IMAGE}:latest

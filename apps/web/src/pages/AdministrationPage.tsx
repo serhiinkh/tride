@@ -2,14 +2,16 @@ import { Link } from "react-router-dom";
 
 import { PageContainer } from "@/components/PageContainer";
 import { PageHeader } from "@/components/PageHeader";
-import { AIActivitySection } from "@/components/AIActivitySection";
 import { AppsSection } from "@/components/AppsSection";
+import { ModelsSection } from "@/components/ModelsSection";
+import { SystemStatusSection } from "@/components/SystemStatusSection";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { useAuth } from "@/hooks/useAuth";
 
 const SECTIONS = {
-  "ai-activity": { label: "AI activity", Content: AIActivitySection },
+  system: { label: "System", Content: SystemStatusSection },
+  models: { label: "Models", Content: ModelsSection },
   apps: { label: "Apps", Content: AppsSection },
 };
 
@@ -28,7 +30,7 @@ export function AdministrationPage({ section }: { section: keyof typeof SECTIONS
   const { Content } = SECTIONS[section];
   return <PageContainer>
     <div className="max-w-5xl space-y-4">
-      <PageHeader title="Administration" description="Activity and apps across Tride." />
+      <PageHeader title="Administration" description="System, models and apps across Tride." />
       <div className="grid gap-6 md:grid-cols-[12rem_1fr]">
         <nav className="flex flex-wrap gap-1 md:flex-col" aria-label="Administration sections">
           {Object.entries(SECTIONS).map(([id, { label }]) => (

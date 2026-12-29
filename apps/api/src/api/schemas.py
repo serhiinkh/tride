@@ -151,6 +151,37 @@ class UsageProjectOut(BaseModel):
     name: str
 
 
+class FailedJobOut(BaseModel):
+    id: str
+    task: str
+    project_name: str | None
+    tries: int
+    failed_at: datetime
+    # The details can name a file that the admin may not see, so they stay in the server log.
+    reason: Literal["worker_stopped", "no_answer", "other"]
+
+
+class ModelStateOut(BaseModel):
+    kind: Literal["generation", "embedding"]
+    model: str
+    last_request_at: datetime
+    failing: bool
+    failures: int = Field(description="Failed requests since the last one that worked.")
+    failing_since: datetime | None
+    reason: Literal["access", "limit", "not_found", "other"] | None
+
+
+class SystemStatusOut(BaseModel):
+    commit: str | None = Field(description="The commit that the running code comes from.")
+    local_changes: bool
+    waiting: int
+    running: int
+    longest_wait_seconds: int
+    worker_missing: bool
+    failed_count: int
+    failed: list[FailedJobOut]
+
+
 # --- Members ---
 
 
@@ -449,6 +480,12 @@ class GoogleDriveAppOut(BaseModel):
     client_id: str
     redirect_uri: str = Field(description="The redirect address that the Google client needs.")
     connected_folders: int = Field(description="Folders in all projects that use this app.")
+
+
+class GoogleClientCheckOut(BaseModel):
+    problem: Literal["refused", "unreadable"] | None = Field(
+        description="`refused` by Google, or the saved secret is `unreadable`."
+    )
 
 
 class GoogleGroupsOut(BaseModel):

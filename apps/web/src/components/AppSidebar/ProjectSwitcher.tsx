@@ -58,7 +58,7 @@ export function ProjectSwitcher({ collapsed = false }: { collapsed?: boolean }) 
             <p className="truncate text-xs text-muted-foreground" title={user?.email}>{user?.email}</p></div>
           </div>
           <DropdownMenuItem onSelect={() => navigate('/preferences')}>Preferences</DropdownMenuItem>
-          {user?.is_admin && <DropdownMenuItem onSelect={() => navigate('/admin/ai-activity')}>Administration</DropdownMenuItem>}
+          {user?.is_admin && <DropdownMenuItem onSelect={() => navigate('/admin/system')}>Administration</DropdownMenuItem>}
           <DropdownMenuItem disabled={logout.isPending} onSelect={() => logout.mutate()}>{logout.isPending ? 'Logging out…' : 'Log out'}</DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>

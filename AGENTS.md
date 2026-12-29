@@ -312,6 +312,14 @@ In Google Cloud, Pub/Sub delivers, repeats and paces them (`PubSubQueue`), and t
 - Do not use the dead letter limit of Pub/Sub. It is approximate, and deliveries refused by busy workers can use it up.
 - Every job must be safe to run twice. A handler raises to get another try.
 - A running job reports itself. Another worker takes it a minute after the reports stop.
+- `PROJECT_TASKS` are for people in the project to fix. They send no alert and are not on the status page.
+- `retry_failed_jobs` gives given-up jobs one more try a day when nothing else starts them again. Decide this for
+  every new job.
+- Administration, System (`SystemStatusService`) shows the queue and failed jobs to admins. They may
+  not see every file or project (D-099), so never return a file name, a payload or an error text there. Give a new job a name
+  in `apps/web/src/lib/systemStatus.ts`. The commit shown there is
+  `TRIDE_COMMIT`, which every build of the api image sets.
+- A failed row disappears when the same task with the same payload is done or fails again, and when its file is retried.
 
 ## Chat: model-directed research loop
 

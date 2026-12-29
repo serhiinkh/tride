@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type ApiError, type GoogleDriveApp, type GoogleDriveAppInput, type GoogleGroups } from "@/lib/api";
 
 const driveAppKey = ["admin", "apps", "google-drive"] as const;
+const clientCheckKey = ["admin", "apps", "google-client-check"] as const;
 const DRIVE_STATUS_KEY = "google-drive-status";
 
 export function useGoogleDriveApp() {
@@ -12,12 +13,23 @@ export function useGoogleDriveApp() {
   });
 }
 
+/** Asks Google whether it still accepts the client. */
+export function useGoogleClientCheck(enabled: boolean) {
+  return useQuery({
+    queryKey: clientCheckKey,
+    queryFn: api.admin.checkGoogleClient,
+    enabled,
+    retry: false,
+  });
+}
+
 export function useSaveGoogleDriveApp() {
   const qc = useQueryClient();
   return useMutation<GoogleDriveApp, ApiError, GoogleDriveAppInput>({
     mutationFn: api.admin.saveGoogleDrive,
     onSuccess: (saved) => {
       qc.setQueryData(driveAppKey, saved);
+      qc.resetQueries({ queryKey: clientCheckKey });
       qc.invalidateQueries({ queryKey: [DRIVE_STATUS_KEY] });
     },
   });

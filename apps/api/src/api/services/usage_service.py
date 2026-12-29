@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from sqlalchemy.orm import Session
@@ -17,6 +18,24 @@ from api.dto.usage import (
 from api.repositories.usage_repository import UsageRepository
 
 
+# A single failed request is normal, and Tride repeats it.
+_FAILURES_THAT_COUNT = 3
+_MODEL_KINDS = ("generation", "embedding")
+
+ModelReason = Literal["access", "limit", "not_found", "other"]
+
+
+@dataclass(frozen=True)
+class ModelState:
+    kind: str
+    model: str
+    last_request_at: datetime
+    failing: bool
+    failures: int
+    failing_since: datetime | None
+    reason: ModelReason | None
+
+
 class UsageService:
     def __init__(self, session: Session) -> None:
         self._usage = UsageRepository(session)
@@ -25,6 +44,26 @@ class UsageService:
         return [
             UsageProjectDTO(id=project.id, name=project.name) for project in self._usage.projects()
         ]
+
+    def model_states(self) -> list[ModelState]:
+        """Whether the models answer, for each kind that was used."""
+        return [state for kind in _MODEL_KINDS if (state := self._model_state(kind))]
+
+    def _model_state(self, kind: str) -> ModelState | None:
+        """From the requests that Tride made anyway, so looking at the page costs nothing."""
+        latest = self._usage.latest(kind)
+        if latest is None:
+            return None
+        failures, since = self._usage.failures_since_success(kind)
+        return ModelState(
+            kind=kind,
+            model=latest.model,
+            last_request_at=latest.started_at,
+            failing=failures >= _FAILURES_THAT_COUNT,
+            failures=failures,
+            failing_since=since,
+            reason=_model_reason(latest.error_status) if failures else None,
+        )
 
     def get(
         self, project_id: UUID | None, days: int, *, unattributed: bool = False
@@ -119,3 +158,11 @@ def _metrics(row: dict[str, Any]) -> dict[str, Any]:
     duration = values.pop("duration_ms_sum")
     values["avg_latency_ms"] = duration / row["request_count"] if row["request_count"] else None
     return values
+
+
+def _model_reason(status: int | None) -> ModelReason:
+    if status in (401, 403):
+        return "access"
+    if status in (402, 429):
+        return "limit"
+    return "not_found" if status == 404 else "other"

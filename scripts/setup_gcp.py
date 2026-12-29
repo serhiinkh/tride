@@ -1578,6 +1578,11 @@ def code_version() -> str:
 
 def build_command(app: str, tag: str, project_id: str, region: str) -> list[str]:
     """The build, its uploaded source code and the image all stay in the region."""
+    values = f"_REGION={region},_TAG={tag}"
+    if app == "api":
+        # Shown on the System page.
+        describe = ["git", "describe", "--always", "--dirty", "--abbrev=40", "--exclude=*"]
+        values += f",_COMMIT={capture(describe, cwd=ROOT) or ''}"
     return [
         "gcloud",
         "builds",
@@ -1585,7 +1590,7 @@ def build_command(app: str, tag: str, project_id: str, region: str) -> list[str]
         f"--config=apps/{app}/cloudbuild.yaml",
         f"--region={region}",
         "--default-buckets-behavior=regional-user-owned-bucket",
-        f"--substitutions=_REGION={region},_TAG={tag}",
+        f"--substitutions={values}",
         "--project",
         project_id,
         ".",

@@ -5,14 +5,17 @@ description: See how often Tride uses AI models and what it costs.
 
 # Model Usage
 
-Tride counts every request to an AI model. Admins see the totals under **AI activity** in **Administration**,
+Tride counts every request to an AI model. Admins see the totals under **Models** in **Administration**,
 for the last 7, 30 or 90 days. You don't need to set anything up.
 
 Agents such as Codex or Claude Code use their own model. That use is not part of these numbers.
 
 ## What You See
 
-The table shows the number of requests, the average time and the estimated cost for each activity:
+**Status** shows whether the models work. After three failed requests in a row it shows a warning and what to
+check, such as the API key or the credit at the provider.
+
+**Usage** shows the number of requests, the average time and the estimated cost for each activity:
 
 - Writing and planning chat answers
 - Checking citations

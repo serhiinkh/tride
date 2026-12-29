@@ -47,8 +47,8 @@ resource "google_monitoring_alert_policy" "failed_jobs" {
     mime_type = "text/markdown"
     content   = <<-EOT
       Tride tried a background job several times and stopped. The log entry names the job, and
-      the entries before it show the error. Fix the cause first. Then select **Retry** on a
-      failed file. Connected Drive folders sync again by themselves.
+      the entries before it show the error. Fix the cause first. A file can be retried in its
+      project. Tride repeats most other jobs by itself, see Administration, System.
     EOT
   }
 
