@@ -54,8 +54,10 @@ from engine.services import (
     ConnectedSourceItemNotFoundError,
     ConnectedSourceNotFoundError,
     ConnectedSourceOwnerRemovedError,
+    ConnectedSourceReconnectError,
     ConnectedSourceService,
     can_disconnect,
+    can_reconnect,
 )
 
 router = APIRouter(
@@ -264,6 +266,39 @@ def sync_connected_source(
 
 
 @router.post(
+    "/{source_id}/reconnect",
+    response_model=ConnectedSourceOut,
+    dependencies=[Depends(_require_google_drive_on)],
+)
+def reconnect_connected_source(
+    source_id: UUID,
+    response: Response,
+    member: MemberContext = Depends(require_project_member()),
+    sources: ConnectedSourceService = Depends(get_connected_source_service),
+    grant: str | None = Cookie(default=None, alias=DRIVE_GRANT_COOKIE),
+) -> ConnectedSourceOut:
+    """Continue a source that stopped syncing, with the Drive access the user just
+    granted in the popup."""
+    credentials = _grant_credentials(grant, member)
+    try:
+        dto = sources.reconnect_google_drive_source(
+            member.project_id,
+            source_id,
+            user_id=member.user.id,
+            is_project_owner=member.role == Role.owner,
+            credentials=credentials,
+        )
+    except ConnectedSourceNotFoundError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "connected source not found")
+    except ConnectedSourceReconnectError as e:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(e))
+    except GoogleDriveAPIError:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Google Drive could not be read.")
+    clear_drive_grant_cookie(response)
+    return _to_out(dto, member)
+
+
+@router.post(
     "/{source_id}/items/{item_id}/ignore",
     status_code=status.HTTP_204_NO_CONTENT,
 )
@@ -419,6 +454,9 @@ def _to_out(dto: ConnectedSourceDTO, member: MemberContext) -> ConnectedSourceOu
         next_sync_at=dto.next_sync_at,
         last_error=dto.last_error,
         can_disconnect=can_disconnect(
+            dto, user_id=member.user.id, is_project_owner=member.role == Role.owner
+        ),
+        can_reconnect=can_reconnect(
             dto, user_id=member.user.id, is_project_owner=member.role == Role.owner
         ),
         created_at=dto.created_at,

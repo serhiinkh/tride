@@ -566,6 +566,7 @@ export function ProjectFilesTab() {
                           }),
                       })
                     }
+                    onReconnect={() => navigate(`/projects/${projectId}/settings/sources`)}
                     onDisconnect={() => setDisconnectSourceTarget(source)}
                   />
                 ))}
@@ -759,6 +760,7 @@ function ConnectedSourceRootRow({
   isDisconnecting,
   onOpen,
   onSync,
+  onReconnect,
   onDisconnect,
 }: {
   source: ConnectedSource;
@@ -766,6 +768,8 @@ function ConnectedSourceRootRow({
   isDisconnecting: boolean;
   onOpen: () => void;
   onSync: () => void;
+  /** Opens Sources in the settings, where the Google window starts. */
+  onReconnect: () => void;
   onDisconnect: () => void;
 }) {
   const openInDriveHref = source.root_external_id
@@ -862,6 +866,17 @@ function ConnectedSourceRootRow({
 
             Sync
           </DropdownMenuItem>
+          {source.can_reconnect && (
+            <DropdownMenuItem
+              onSelect={(e) => {
+                e.stopPropagation();
+                onReconnect();
+              }}
+              className="gap-2"
+            >
+              Reconnect
+            </DropdownMenuItem>
+          )}
           {source.can_disconnect && (
             <DropdownMenuItem
               disabled={isDisconnecting}

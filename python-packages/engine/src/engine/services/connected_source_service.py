@@ -89,6 +89,10 @@ class ConnectedSourceDisconnectForbiddenError(PermissionError):
     pass
 
 
+class ConnectedSourceReconnectError(RuntimeError):
+    """The source cannot be reconnected by this person or with this Google account."""
+
+
 class ConnectedSourceSyncError(RuntimeError):
     pass
 
@@ -121,6 +125,16 @@ def can_disconnect(
     """Disconnecting archives the synced files and can end the connecting
     person's Google access, so other members cannot do it (D-064)."""
     return is_project_owner or source.owner_user_id == user_id
+
+
+def can_reconnect(
+    source: ConnectedSource | ConnectedSourceDTO, *, user_id: UUID | None, is_project_owner: bool
+) -> bool:
+    """A source without its person is open to every member, because nobody else keeps it
+    in sync. After a failed sync only its person or a project owner can take over."""
+    if source.status == PAUSED_STATUS:
+        return True
+    return source.status == "error" and (is_project_owner or source.owner_user_id == user_id)
 
 
 class ConnectedSourceService:
@@ -203,6 +217,53 @@ class ConnectedSourceService:
                 )
             )
         return rows
+
+    def reconnect_google_drive_source(
+        self,
+        project_id: UUID,
+        source_id: UUID,
+        *,
+        user_id: UUID,
+        is_project_owner: bool,
+        credentials: dict[str, Any],
+    ) -> ConnectedSourceDTO:
+        """Continue a source that stopped syncing, with new Google access. The same folder,
+        its files and their notes stay, and the source now belongs to this person."""
+        source = self._sources.get(project_id, source_id)
+        if source is None:
+            raise ConnectedSourceNotFoundError(str(source_id))
+        # Google is asked before the row is locked.
+        provider = self._providers[source.provider]
+        if not provider.can_open_folder(
+            credentials=credentials, folder_id=source.root_external_id or ""
+        ):
+            raise ConnectedSourceReconnectError(
+                "This Google account cannot open the folder. Try another account."
+            )
+        account_id = self._access.account_id(source.provider, credentials)
+
+        source = self._sources.lock(project_id, source_id)
+        if source is None:
+            raise ConnectedSourceNotFoundError(str(source_id))
+        if not can_reconnect(source, user_id=user_id, is_project_owner=is_project_owner):
+            raise ConnectedSourceReconnectError("This folder cannot be reconnected right now.")
+        previous = self._access.stored_access([source])
+        source.owner_user_id = user_id
+        source.encrypted_credentials = encrypt_text(json.dumps(credentials))
+        source.credential_metadata = _credential_metadata(credentials)
+        source.scopes = list(GOOGLE_DRIVE_SCOPES)
+        metadata = {k: v for k, v in source.provider_metadata.items() if k != "account_id"}
+        source.provider_metadata = (
+            {**metadata, "account_id": account_id} if account_id else metadata
+        )
+        source.status = "syncing"
+        source.last_error = None
+        source.next_sync_at = datetime.now(timezone.utc)
+        source.updated_at = datetime.now(timezone.utc)
+        self._session.commit()
+        self._queue.enqueue("connected_source_sync_job", {"connected_source_id": str(source.id)})
+        self._access.release(previous)
+        return self._to_dto(source)
 
     def release_unused_google_drive_access(
         self, *, user_id: UUID, credentials: dict[str, Any]
@@ -337,7 +398,7 @@ class ConnectedSourceService:
 
     def _can_use_access(self, source: ConnectedSource) -> bool:
         """False once the person who connected the source left. If they rejoin, they
-        connect the folder again, because Tride no longer has their credentials."""
+        reconnect the folder, because Tride no longer has their credentials."""
         return bool(source.encrypted_credentials) and self._owner_is_member(source)
 
     def _pause_for_owner_removal(self, source: ConnectedSource) -> None:

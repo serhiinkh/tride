@@ -36,8 +36,10 @@ from engine.services import (
     ConnectedSourceDisconnectForbiddenError,
     ConnectedSourceNotFoundError,
     ConnectedSourceOwnerRemovedError,
+    ConnectedSourceReconnectError,
     ConnectedSourceService,
     ConnectorAccessService,
+    can_reconnect,
 )
 
 pytestmark = pytest.mark.usefixtures("google_drive_on")
@@ -55,12 +57,16 @@ class FakeGoogle:
         self.revoked: list[str] = []
         self.revoke_result: bool | Exception = True
         self.identifies = True
+        self.opens_folder = True
         self.during_listing = lambda: None
 
     def account_id(self, credentials: dict) -> str:
         if not self.identifies:
             raise RuntimeError("google down")
         return credentials["refresh_token"].split(":")[0]
+
+    def can_open_folder(self, *, credentials: dict, folder_id: str) -> bool:
+        return self.opens_folder
 
     def revoke(self, credentials: dict) -> bool:
         self.revoked.append(credentials["refresh_token"])
@@ -383,3 +389,118 @@ def test_cancelling_survives_a_google_failure(env) -> None:
     )
 
     assert env.google.revoked == ["home:1"]
+
+
+def _reconnect(env, source_id, *, user_id, token="new:1", is_project_owner=False):
+    return env.sources.reconnect_google_drive_source(
+        env.one,
+        source_id,
+        user_id=user_id,
+        is_project_owner=is_project_owner,
+        credentials={"refresh_token": token},
+    )
+
+
+def test_a_member_continues_a_folder_whose_person_left(env) -> None:
+    source = env.connect(env.one, env.alex, "work:1")
+    file_id = uuid4()
+    env.session.add(
+        File(
+            id=file_id,
+            project_id=env.one,
+            filename="plan.md",
+            mime_type="text/markdown",
+            byte_size=1,
+            sha256="x",
+            storage_key="k",
+            source_type="google_drive",
+        )
+    )
+    env.session.flush()
+    env.session.add(
+        ConnectedSourceItem(
+            connected_source_id=source,
+            project_id=env.one,
+            file_id=file_id,
+            external_id="drive-file",
+            name="plan.md",
+        )
+    )
+    env.session.commit()
+    row = env.source(source)
+    row.status, row.encrypted_credentials = PAUSED_STATUS, None
+    env.session.commit()
+
+    _reconnect(env, source, user_id=env.sam)
+
+    env.session.expire_all()
+    row = env.source(source)
+    assert (row.status, row.last_error, row.owner_user_id) == ("syncing", None, env.sam)
+    assert json.loads(decrypt_text(row.encrypted_credentials)) == {"refresh_token": "new:1"}
+    assert row.provider_metadata == {"account_id": "new"}
+    assert env.queued == [{"connected_source_id": str(source)}]
+    assert env.session.get(File, file_id).archived_at is None
+    assert env.session.query(ConnectedSourceItem).one().file_id == file_id
+
+
+def test_reconnecting_with_the_same_account_keeps_its_access(env) -> None:
+    source = env.connect(env.one, env.sam, "work:1", status="error", last_error="expired")
+
+    _reconnect(env, source, user_id=env.sam, token="work:2")
+
+    assert env.google.revoked == []
+
+
+def test_reconnecting_with_another_account_ends_the_old_access(env) -> None:
+    source = env.connect(env.one, env.sam, "work:1", status="error")
+
+    _reconnect(env, source, user_id=env.sam, token="home:1")
+
+    assert env.google.revoked == ["work:1"]
+
+
+def test_an_account_that_cannot_open_the_folder_changes_nothing(env) -> None:
+    source = env.connect(env.one, env.sam, "work:1", status="error", last_error="expired")
+    env.google.opens_folder = False
+
+    with pytest.raises(ConnectedSourceReconnectError, match="cannot open the folder"):
+        _reconnect(env, source, user_id=env.sam)
+
+    row = env.source(source)
+    assert (row.status, row.last_error) == ("error", "expired")
+    assert json.loads(decrypt_text(row.encrypted_credentials)) == {"refresh_token": "work:1"}
+    assert (env.queued, env.google.revoked) == ([], [])
+
+
+@pytest.mark.parametrize(
+    ("status", "who", "is_project_owner", "allowed"),
+    [
+        ("error", "alex", False, True),
+        ("error", "sam", False, False),
+        ("error", "sam", True, True),
+        (PAUSED_STATUS, "sam", False, True),
+        ("active", "alex", True, False),
+        ("syncing", "alex", True, False),
+    ],
+)
+def test_who_can_reconnect(env, status, who, is_project_owner, allowed) -> None:
+    source = env.connect(env.one, env.alex, "work:1", status=status)
+    user_id = getattr(env, who)
+
+    assert (
+        can_reconnect(env.source(source), user_id=user_id, is_project_owner=is_project_owner)
+        is allowed
+    )
+    if allowed:
+        _reconnect(env, source, user_id=user_id, is_project_owner=is_project_owner)
+        return
+    with pytest.raises(ConnectedSourceReconnectError):
+        _reconnect(env, source, user_id=user_id, is_project_owner=is_project_owner)
+    assert env.source(source).owner_user_id == env.alex
+
+
+def test_a_source_of_another_project_is_not_found(env) -> None:
+    source = env.connect(env.two, env.sam, "work:1", status="error")
+
+    with pytest.raises(ConnectedSourceNotFoundError):
+        _reconnect(env, source, user_id=env.sam)

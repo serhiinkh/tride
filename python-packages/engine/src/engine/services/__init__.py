@@ -14,8 +14,10 @@ from engine.services.connected_source_service import (
     ConnectedSourceNotFoundError,
     ConnectedSourceDisconnectForbiddenError,
     ConnectedSourceOwnerRemovedError,
+    ConnectedSourceReconnectError,
     ConnectedSourceService,
     can_disconnect,
+    can_reconnect,
     ConnectedSourceSyncError,
 )
 from engine.services.connector_access import ConnectorAccessService
@@ -40,7 +42,9 @@ __all__ = [
     "ConnectedSourceNotFoundError",
     "ConnectedSourceDisconnectForbiddenError",
     "ConnectedSourceOwnerRemovedError",
+    "ConnectedSourceReconnectError",
     "can_disconnect",
+    "can_reconnect",
     "check_embedding_setup",
     "ConnectedSourceService",
     "ConnectedSourceSyncError",

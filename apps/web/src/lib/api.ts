@@ -230,6 +230,8 @@ export type ConnectedSource = {
   next_sync_at: string | null;
   last_error: string | null;
   can_disconnect: boolean;
+  /** It stopped syncing, and the caller may continue it with new Google access. */
+  can_reconnect: boolean;
   created_at: string;
   updated_at: string;
 };
@@ -937,6 +939,11 @@ export const api = {
       }),
     sync: (projectId: string, sourceId: string): Promise<ConnectedSource> =>
       apiFetch(`/v1/projects/${projectId}/connected-sources/${sourceId}/sync`, {
+        method: "POST",
+      }),
+    /** Uses the Drive access granted in the popup just before. */
+    reconnect: (projectId: string, sourceId: string): Promise<ConnectedSource> =>
+      apiFetch(`/v1/projects/${projectId}/connected-sources/${sourceId}/reconnect`, {
         method: "POST",
       }),
     ignoreItem: (

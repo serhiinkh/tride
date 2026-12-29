@@ -472,6 +472,9 @@ class ConnectedSourceOut(BaseModel):
     next_sync_at: datetime | None = None
     last_error: str | None = None
     can_disconnect: bool = Field(description="Whether the caller may disconnect this source.")
+    can_reconnect: bool = Field(
+        description="Whether the source stopped syncing and the caller may reconnect it."
+    )
     created_at: datetime
     updated_at: datetime
 

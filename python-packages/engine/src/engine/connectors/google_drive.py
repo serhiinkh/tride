@@ -67,6 +67,15 @@ class GoogleDriveAPIError(RuntimeError):
     pass
 
 
+class GoogleDriveAccessEndedError(GoogleDriveAPIError):
+    """Google no longer accepts the saved access. Only a new approval helps."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "Google no longer accepts this connection. Reconnect the folder to keep syncing."
+        )
+
+
 @dataclass(frozen=True)
 class OAuthClientCredentials:
     client_id: str
@@ -119,7 +128,8 @@ class GoogleDriveProvider:
                 "response_type": "code",
                 "scope": " ".join(self.scopes),
                 "access_type": "offline",
-                "prompt": "consent",
+                # People may need another account than the one they are signed in with.
+                "prompt": "select_account consent",
                 "include_granted_scopes": "true",
                 "state": state,
             }
@@ -351,14 +361,29 @@ class GoogleDriveProvider:
                 "grant_type": "refresh_token",
             },
         )
+        if response.status_code == 400 and "invalid_grant" in response.text:
+            raise GoogleDriveAccessEndedError()
         data = self._json_or_error(response, "refresh Google Drive token")
         refreshed = {**credentials, **self._with_expiry(data)}
         if "refresh_token" not in refreshed:
             refreshed["refresh_token"] = refresh_token
         return refreshed
 
+    def can_open_folder(self, *, credentials: dict[str, Any], folder_id: str) -> bool:
+        """Whether this Google account can open the folder. Drive answers 404 both for a
+        missing file and for one the account may not see."""
+        response = self._request_metadata(self._fresh_credentials(credentials), folder_id)
+        if response.status_code == 404:
+            return False
+        folder = self._json_or_error(response, "read Google Drive folder metadata")
+        return folder.get("mimeType") == GOOGLE_FOLDER_MIME_TYPE and not folder.get("trashed")
+
     def _get_metadata(self, credentials: dict[str, Any], file_id: str) -> dict[str, Any]:
-        response = self._client.get(
+        response = self._request_metadata(credentials, file_id)
+        return self._json_or_error(response, "read Google Drive folder metadata")
+
+    def _request_metadata(self, credentials: dict[str, Any], file_id: str) -> httpx.Response:
+        return self._client.get(
             f"{_DRIVE_URL}/files/{file_id}",
             headers=self._headers(credentials),
             params={
@@ -366,7 +391,6 @@ class GoogleDriveProvider:
                 "supportsAllDrives": "true",
             },
         )
-        return self._json_or_error(response, "read Google Drive folder metadata")
 
     def _to_connector_file(
         self,

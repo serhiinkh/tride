@@ -10,7 +10,7 @@ from engine.models import ConnectedSource, ConnectedSourceItem
 PAUSED_STATUS = "paused"
 OWNER_LEFT_REASON = (
     "Paused because the person who connected this source left the project. "
-    "Connect the folder again with your own Google account to keep syncing."
+    "Reconnect the folder with your own Google account to keep syncing."
 )
 
 # A source still "syncing" this long after its last update was interrupted, for example
@@ -35,6 +35,15 @@ class ConnectedSourceRepository:
 
     def get_by_id(self, source_id: UUID) -> ConnectedSource | None:
         return self._s.get(ConnectedSource, source_id)
+
+    def lock(self, project_id: UUID, source_id: UUID) -> ConnectedSource | None:
+        """Read the current row and hold it until commit."""
+        return self._s.execute(
+            select(ConnectedSource)
+            .where(ConnectedSource.id == source_id, ConnectedSource.project_id == project_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        ).scalar_one_or_none()
 
     def exists(self, source_id: UUID) -> bool:
         return (

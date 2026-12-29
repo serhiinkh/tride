@@ -145,6 +145,20 @@ export function useSyncConnectedSource(projectId: string) {
   });
 }
 
+export function useReconnectConnectedSource(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation<ConnectedSource, ApiError, string>({
+    mutationFn: (sourceId) => api.connectedSources.reconnect(projectId, sourceId),
+    onSuccess: (updatedSource) => {
+      qc.setQueryData<ConnectedSource[]>(connectedSourcesKey(projectId), (existing = []) =>
+        existing.map((source) => (source.id === updatedSource.id ? updatedSource : source)),
+      );
+      qc.invalidateQueries({ queryKey: connectedSourcesKey(projectId) });
+      qc.invalidateQueries({ queryKey: filesAllKey(projectId) });
+    },
+  });
+}
+
 export function useIgnoreConnectedSourceItem(projectId: string) {
   const qc = useQueryClient();
   return useMutation<void, ApiError, { sourceId: string; itemId: string }>({

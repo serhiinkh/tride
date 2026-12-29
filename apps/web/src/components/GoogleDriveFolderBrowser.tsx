@@ -17,8 +17,14 @@ import {
   useCreateGoogleDriveSources,
   useForgetGoogleDriveFolders,
   useGoogleDriveFolders,
+  useReconnectConnectedSource,
 } from "@/hooks/useConnectedSources";
-import { api, type GoogleDriveFolder, type GoogleDriveLocation } from "@/lib/api";
+import {
+  api,
+  type ConnectedSource,
+  type GoogleDriveFolder,
+  type GoogleDriveLocation,
+} from "@/lib/api";
 import { cn } from "@/lib/utils";
 import {
   googleDriveConsentError,
@@ -35,7 +41,10 @@ const LOCATIONS: { value: GoogleDriveLocation; label: string }[] = [
   { value: "shared_drives", label: "Shared drives" },
 ];
 
-type Phase = { kind: "consent"; error: string | null } | { kind: "browse" };
+type Phase =
+  | { kind: "consent"; error: string | null }
+  | { kind: "browse" }
+  | { kind: "reconnecting" };
 
 /** Start Google Drive consent from a click handler (popups must open on a
  *  user gesture), then show the browser while the popup is in progress. */
@@ -48,8 +57,10 @@ export function GoogleDriveFolderBrowser({
   projectUuid,
   open,
   popupBlocked,
+  reconnect,
   onOpenChange,
   onConnected,
+  onReconnected,
 }: {
   /** Project reference used in URLs (ID or slug). */
   projectId: string;
@@ -57,8 +68,11 @@ export function GoogleDriveFolderBrowser({
   projectUuid: string | undefined;
   open: boolean;
   popupBlocked: boolean;
+  /** A folder to continue with new access. No folder is chosen then. */
+  reconnect: ConnectedSource | null;
   onOpenChange: (open: boolean) => void;
   onConnected: (count: number) => void;
+  onReconnected: () => void;
 }) {
   const [phase, setPhase] = useState<Phase>({ kind: "consent", error: null });
   const [location, setLocation] = useState<GoogleDriveLocation>("my_drive");
@@ -67,11 +81,15 @@ export function GoogleDriveFolderBrowser({
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<Map<string, string>>(new Map());
   const createSources = useCreateGoogleDriveSources(projectId);
+  const reconnectSource = useReconnectConnectedSource(projectId);
+  const isPending = createSources.isPending || reconnectSource.isPending;
   const forgetFolders = useForgetGoogleDriveFolders(projectId);
   // Drive access this window holds but has not used, and whether a Google window
   // it opened may still grant some.
   const unusedGrant = useRef(false);
   const awaitingGrant = useRef(false);
+  // The Google window can report twice, but one approval reconnects only once.
+  const reconnectSent = useRef(false);
 
   // Closing without connecting ends the access at Google. If this fails, the
   // access is still unusable in Tride after 20 minutes.
@@ -101,6 +119,7 @@ export function GoogleDriveFolderBrowser({
     setQuery("");
     setSelected(new Map());
     awaitingGrant.current = !popupBlocked;
+    reconnectSent.current = false;
   }, [open, popupBlocked]);
 
   // Keeps listening after closing, because the Google window may still be open.
@@ -115,10 +134,28 @@ export function GoogleDriveFolderBrowser({
         }
         return;
       }
+      if (reconnectSent.current) return;
       if (result.status === "connected") {
         unusedGrant.current = true;
         // It may be another Google account than last time.
         forgetFolders();
+        if (reconnect) {
+          setPhase({ kind: "reconnecting" });
+          reconnectSent.current = true;
+          unusedGrant.current = false;
+          reconnectSource.mutate(reconnect.id, {
+            onSuccess: () => {
+              onReconnected();
+              onOpenChange(false);
+            },
+            onError: (err) => {
+              reconnectSent.current = false;
+              unusedGrant.current = true;
+              setPhase({ kind: "consent", error: err.detail() });
+            },
+          });
+          return;
+        }
       }
       setPhase(
         result.status === "connected"
@@ -126,7 +163,16 @@ export function GoogleDriveFolderBrowser({
           : { kind: "consent", error: googleDriveConsentError(result.reason) },
       );
     });
-  }, [open, projectId, projectUuid, forgetFolders]);
+  }, [
+    open,
+    projectId,
+    projectUuid,
+    forgetFolders,
+    reconnect,
+    reconnectSource.mutate,
+    onReconnected,
+    onOpenChange,
+  ]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setQuery(search.trim()), 300);
@@ -200,18 +246,24 @@ export function GoogleDriveFolderBrowser({
   };
 
   return (
-    <Dialog open={open} onOpenChange={(next) => !createSources.isPending && onOpenChange(next)}>
+    <Dialog open={open} onOpenChange={(next) => !isPending && onOpenChange(next)}>
       <DialogContent className="flex max-h-[85vh] flex-col sm:max-w-xl">
         <DialogHeader>
-          <DialogTitle>Connect Google Drive folders</DialogTitle>
+          <DialogTitle>
+            {reconnect ? `Reconnect ${reconnect.display_name}` : "Connect Google Drive folders"}
+          </DialogTitle>
           <DialogDescription>
-            {phase.kind === "consent"
-              ? "Allow read-only access to your Google Drive in the window that opened."
-              : "Choose the folders to sync into this project. Everyone in the project will be able to read everything in them, including files added later."}
+            {reconnect
+              ? "Allow read-only access in the window that opened. Use an account that can open this folder. Its files and notes stay."
+              : phase.kind === "consent"
+                ? "Allow read-only access to your Google Drive in the window that opened."
+                : "Choose the folders to sync into this project. Everyone in the project will be able to read everything in them, including files added later."}
           </DialogDescription>
         </DialogHeader>
 
-        {phase.kind === "consent" ? (
+        {phase.kind === "reconnecting" ? (
+          <p className="py-2 text-sm text-muted-foreground">Reconnecting…</p>
+        ) : phase.kind === "consent" ? (
           <div className="space-y-3 py-2">
             {phase.error ? (
               <p role="alert" className="text-sm text-destructive">
@@ -344,7 +396,7 @@ export function GoogleDriveFolderBrowser({
             <Button
               type="button"
               variant="ghost"
-              disabled={createSources.isPending}
+              disabled={isPending}
               onClick={() => onOpenChange(false)}
             >
               Cancel

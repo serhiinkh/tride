@@ -112,6 +112,19 @@ Use the source item menu to:
 - Sync now.
 - Disconnect the source.
 
+## Reconnect a Folder
+
+If Google no longer accepts the connection, the folder shows **Error** and stops syncing. In the
+project's **Settings**, open **Sources** and choose **Reconnect**. Allow access in the Google window
+with an account that can open this folder. Its files, notes and ignored items stay.
+
+The person who connected the folder and project owners can reconnect it. The folder then syncs with the
+Google account you used. Files that this account cannot open are archived.
+
+Google can end a connection when you withdraw the access in your Google account. It also ends
+after 7 days while the Google app is **External** and in **Testing**. An **Internal** app of a
+Google Workspace does not have this limit.
+
 ## When the Owner Leaves
 
 A source syncs with the Google account of the person who connected it. When
@@ -119,8 +132,8 @@ that person is removed from the project, Tride pauses their sources there and
 deletes the access it stored for them. Files already synced stay in the project.
 
 A paused source shows **Paused** with the reason. **Sync now** is refused while
-it is paused. To keep syncing, connect the folder again with your own Google
-account. If the person rejoins the project, they also need to connect the folder again.
+it is paused. To keep syncing, any member can choose **Reconnect** and use their own Google
+account. If the person rejoins the project, they also need to reconnect the folder.
 
 ## Ignore Files or Folders
 

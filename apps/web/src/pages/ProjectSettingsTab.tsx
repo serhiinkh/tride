@@ -2,7 +2,7 @@ import { AvatarUpload } from "@/components/AvatarUpload";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { MoreVertical } from "lucide-react";
 
-import { forwardRef, useEffect, useState } from "react";
+import { forwardRef, useCallback, useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
@@ -330,6 +330,7 @@ function ConnectedSourcesCard({
 }) {
   const [browserOpen, setBrowserOpen] = useState(false);
   const [popupBlocked, setPopupBlocked] = useState(false);
+  const [reconnectTarget, setReconnectTarget] = useState<ConnectedSource | null>(null);
   const syncSource = useSyncConnectedSource(projectId);
   const driveStatus = useGoogleDriveStatus(projectId);
   const driveIsOn = driveStatus.data?.is_on ?? false;
@@ -338,10 +339,19 @@ function ConnectedSourcesCard({
   const [disconnectTarget, setDisconnectTarget] = useState<ConnectedSource | null>(null);
 
   // The popup must open inside the click handler, before any await.
-  const connect = () => {
+  const openBrowser = (reconnect: ConnectedSource | null) => {
     setPopupBlocked(!startGoogleDriveConsent(projectId));
+    setReconnectTarget(reconnect);
     setBrowserOpen(true);
   };
+
+  const onReconnected = useCallback(
+    () =>
+      toast.success("Google Drive folder reconnected", {
+        description: "Sync is queued. Files and notes stay.",
+      }),
+    [],
+  );
 
   const onConnected = (count: number) =>
     toast.success(
@@ -359,7 +369,7 @@ function ConnectedSourcesCard({
           </p>
         </div>
         {driveIsOn && (
-          <Button type="button" size="sm" onClick={connect}>Connect Google Drive</Button>
+          <Button type="button" size="sm" onClick={() => openBrowser(null)}>Connect Google Drive</Button>
         )}
       </div>
       {driveStatus.isError && (
@@ -418,11 +428,16 @@ function ConnectedSourcesCard({
                 <Button asChild variant="ghost" size="sm">
                   <Link to={`/projects/${projectId}/files/c/${source.id}`}>View files</Link>
                 </Button>
+                {source.can_reconnect && driveIsOn && (
+                  <Button type="button" size="sm" onClick={() => openBrowser(source)}>
+                    Reconnect
+                  </Button>
+                )}
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
-                  disabled={!driveIsOn || source.status === "syncing" || (syncSource.isPending && syncSource.variables === source.id)}
+                  disabled={!driveIsOn || source.status === "paused" || source.status === "syncing" || (syncSource.isPending && syncSource.variables === source.id)}
                   onClick={() =>
                     syncSource.mutate(source.id, {
                       onSuccess: () =>
@@ -466,8 +481,10 @@ function ConnectedSourcesCard({
         projectUuid={projectUuid}
         open={browserOpen}
         popupBlocked={popupBlocked}
+        reconnect={reconnectTarget}
         onOpenChange={setBrowserOpen}
         onConnected={onConnected}
+        onReconnected={onReconnected}
       />
       <DisconnectConnectedSourceDialog
         source={disconnectTarget}

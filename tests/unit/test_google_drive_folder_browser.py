@@ -5,7 +5,12 @@ from __future__ import annotations
 import httpx
 import pytest
 
-from engine.connectors.google_drive import GoogleDriveProvider
+from engine.connectors.google_drive import (
+    GoogleDriveAccessEndedError,
+    GoogleDriveAPIError,
+    GoogleDriveProvider,
+    OAuthClientCredentials,
+)
 
 FOLDER = "mimeType = 'application/vnd.google-apps.folder' and trashed = false"
 CREDENTIALS = {"access_token": "token"}
@@ -102,3 +107,45 @@ def test_invalid_input_is_refused_before_calling_google(kwargs) -> None:
     with pytest.raises(ValueError):
         provider.list_folders(credentials=CREDENTIALS, **kwargs)
     assert requests == []
+
+
+FOLDER_TYPE = "application/vnd.google-apps.folder"
+
+
+def _answers(status: int, body: dict) -> GoogleDriveProvider:
+    transport = httpx.MockTransport(lambda request: httpx.Response(status, json=body))
+    return GoogleDriveProvider(
+        client=httpx.Client(transport=transport),
+        oauth_client=lambda: OAuthClientCredentials("id", "secret"),
+    )
+
+
+@pytest.mark.parametrize(
+    ("status", "body", "expected"),
+    [
+        (200, {"id": "f", "mimeType": FOLDER_TYPE, "trashed": False}, True),
+        (200, {"id": "f", "mimeType": FOLDER_TYPE, "trashed": True}, False),
+        (200, {"id": "f", "mimeType": "application/pdf"}, False),
+        (404, {"error": "not found"}, False),
+    ],
+)
+def test_can_open_folder(status, body, expected) -> None:
+    provider = _answers(status, body)
+
+    assert provider.can_open_folder(credentials=CREDENTIALS, folder_id="f") is expected
+
+
+def test_a_limit_at_google_is_not_a_missing_folder() -> None:
+    with pytest.raises(GoogleDriveAPIError):
+        _answers(403, {"error": "rate limit"}).can_open_folder(
+            credentials=CREDENTIALS, folder_id="f"
+        )
+
+
+def test_ended_access_says_what_to_do() -> None:
+    expired = {"access_token": "old", "refresh_token": "r", "expires_at": 1}
+
+    with pytest.raises(GoogleDriveAccessEndedError, match="Reconnect the folder"):
+        _answers(400, {"error": "invalid_grant"}).list_items(
+            credentials=expired, root_external_id="f"
+        )
