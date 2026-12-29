@@ -72,17 +72,24 @@ function GoogleApp({ app }: { app: GoogleDriveApp }) {
               ? "Lets people connect Google Drive folders. Works with personal accounts and Google Workspace."
               : "Google Drive and Google Groups use the same Google client."}
           </p>
-          {app.managed_by_server && (
-            <p className="mt-1 text-xs text-muted-foreground">
-              Set in the server configuration. It can only be changed there.
-            </p>
-          )}
         </div>
-        {!app.managed_by_server && (
-          <Button type="button" variant={isNew ? "default" : "outline"} size="sm" className="shrink-0" onClick={() => setSetupOpen(true)}>
+        <div className="flex shrink-0 items-center gap-1">
+          {app.managed_by_server && (
+            <HelpTooltip
+              label="Why the client cannot be changed here"
+              text="The Google client is set in the server configuration with GOOGLE_DRIVE_CLIENT_ID and GOOGLE_DRIVE_CLIENT_SECRET. To manage it here, remove both and restart Tride."
+            />
+          )}
+          <Button
+            type="button"
+            variant={isNew ? "default" : "outline"}
+            size="sm"
+            disabled={app.managed_by_server}
+            onClick={() => setSetupOpen(true)}
+          >
             {isNew ? "Set up" : "Change client"}
           </Button>
-        )}
+        </div>
       </div>
       {!isNew && (
         <div className="mx-4 mb-4 divide-y rounded-lg border bg-muted/30">
