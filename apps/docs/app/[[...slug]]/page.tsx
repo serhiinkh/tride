@@ -4,6 +4,7 @@ import { DocsBody, DocsPage, DocsTitle } from 'fumadocs-ui/layouts/docs/page';
 import { source } from '../../lib/source';
 import { getMDXComponents } from '../../mdx-components';
 import { OpenAPIPage } from '../../components/openapi-page';
+import { StartHeader } from '../../components/start-header';
 
 type Props = { params: Promise<{ slug?: string[] }> };
 
@@ -33,6 +34,7 @@ export default async function Page({ params }: Props) {
   const MDX = page.data.body;
   return (
     <DocsPage toc={page.data.toc}>
+      {!slug?.length && <StartHeader title={page.data.title} />}
       <DocsBody><MDX components={getMDXComponents()} /></DocsBody>
     </DocsPage>
   );
