@@ -1,5 +1,4 @@
 import { type FormEvent, useEffect, useState } from "react";
-import { Users } from "lucide-react";
 import { toast } from "sonner";
 
 import { GoogleDriveIcon, GoogleIcon } from "@/components/AppIcons";
@@ -86,8 +85,10 @@ function GoogleApp({ app }: { app: GoogleDriveApp }) {
       </div>
       {!isNew && (
         <div className="mx-4 mb-4 divide-y rounded-lg border bg-muted/30">
-          <GoogleDriveRow app={app} />
-          <GoogleGroupsRow driveIsOn={app.status === "on"} />
+          <div>
+            <GoogleDriveRow app={app} />
+            <GoogleGroupsSetting driveIsOn={app.status === "on"} />
+          </div>
         </div>
       )}
       <Dialog open={setupOpen} onOpenChange={setSetupOpen}>
@@ -178,8 +179,8 @@ const GROUPS_STATUS = {
   error: { label: "Needs attention", variant: "warning" },
 } as const;
 
-/** Without it, a file shared only through a group is hidden from the people in the group. */
-function GoogleGroupsRow({ driveIsOn }: { driveIsOn: boolean }) {
+/** Part of Google Drive. Without it, a file shared only through a group is hidden from the people in it. */
+function GoogleGroupsSetting({ driveIsOn }: { driveIsOn: boolean }) {
   const groups = useGoogleGroups();
   const disconnect = useDisconnectGoogleGroups();
   const [setupOpen, setSetupOpen] = useState(false);
@@ -201,24 +202,24 @@ function GoogleGroupsRow({ driveIsOn }: { driveIsOn: boolean }) {
   );
 
   if (groups.isError) {
-    return <p className="p-4 text-sm text-destructive">Failed to load Google groups: {groups.error.detail()}</p>;
+    return <p className="px-4 pb-4 text-sm text-destructive">Failed to load Google groups: {groups.error.detail()}</p>;
   }
   if (!groups.data) return <div className="h-20 animate-pulse bg-muted/20" />;
   const state = groups.data;
   const status = GROUPS_STATUS[state.status];
   const isConnected = state.status !== "not_connected";
+  const hidesFiles = !isConnected && state.groups > 0;
 
   return (
-    <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+    <div className="mb-4 ml-6 mr-4 flex flex-col gap-3 border-l-2 pl-4 sm:flex-row sm:items-center sm:justify-between">
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
-          <Users aria-hidden="true" className="mr-0.5 size-4 shrink-0 text-muted-foreground" />
-          <h4 className="text-sm font-medium">Google groups</h4>
+          <h5 className="text-sm font-medium">Google groups</h5>
           <Badge variant="secondary">Beta</Badge>
-          <Badge variant={status.variant}>{status.label}</Badge>
+          <Badge variant={hidesFiles ? "warning" : status.variant}>{status.label}</Badge>
         </div>
         <p className="mt-1 text-xs text-muted-foreground">
-          Optional, for Google Workspace. People also see Drive files that are shared with a group they are in.
+          Optional, for Google Workspace. Shows people the files that are shared with a group they are in.
         </p>
         {isConnected && (
           <p className="mt-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">
@@ -226,10 +227,11 @@ function GoogleGroupsRow({ driveIsOn }: { driveIsOn: boolean }) {
             {state.checked_at ? `Last checked ${new Date(state.checked_at).toLocaleString()}.` : "Not checked yet."}
           </p>
         )}
-        {!isConnected && state.groups > 0 && (
-          <p className="mt-1 text-xs">
-            Connected files are shared with {countGroups(state.groups)}. People who have access only through
-            a group do not see them.
+        {hidesFiles && (
+          <p className="mt-2 rounded-md border border-warning bg-warning/10 px-3 py-2 text-xs">
+            <span className="font-medium">Some people cannot see all their files.</span> Files in Tride are shared
+            with {countGroups(state.groups)}. People who have access only through a group will not see those files
+            until you connect Google groups.
           </p>
         )}
         {state.unreadable_groups > 0 && (
