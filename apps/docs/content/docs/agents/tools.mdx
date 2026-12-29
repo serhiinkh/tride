@@ -28,7 +28,8 @@ The MCP server exposes project-scoped tools.
 
 - `read_file`: Reads the text of any file, also PDF, Office and Google Drive files. Long files come
   in parts. Markdown and text files are returned as they are. For other files it is the
-  text that Tride extracted, as of the last sync.
+  text that Tride extracted, as of the last sync. All tools find only Google Drive files that
+  the person who connected the agent can open there.
 
 - `list_tree`: Browses the project tree without reading chunk text. It can list the project
   root, connected source roots, and nested folders inside a connected source.

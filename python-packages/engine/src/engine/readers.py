@@ -1,8 +1,9 @@
 """Which files a session may read.
 
 Uploaded files belong to the whole project. A connected file is visible only to people who can
-open it at its provider (D-099): it is shared with their email, their domain, a group they are in or everyone, and
-Tride read that list in the last 7 days. The person who connected the folder always sees it.
+open it at its provider (D-099): it is shared with their email, their domain, a group they are in
+or everyone, and Tride read that list in the last 7 days. The person who connected the folder
+always sees it.
 
 The rule is added here to every ORM read of a session that has a reader, so a new query cannot
 forget it. The API gives each request a reader. The worker has none and reads everything.

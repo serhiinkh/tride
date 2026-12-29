@@ -379,8 +379,8 @@ function ConnectedSourcesCard({
       )}
       {driveIsOff && sources.length > 0 && (
         <p className="text-sm text-muted-foreground">
-          Google Drive is turned off, so these folders do not sync. Their files stay and can still
-          be searched.
+          Google Drive is turned off, so these folders do not sync. After 7 days
+          only the person who connected a folder still sees its files.
         </p>
       )}
       <Card className="overflow-hidden p-0">

@@ -6,6 +6,7 @@ description: Connect and manage Google Drive folders.
 # Google Drive
 
 Google Drive connected sources let Tride sync files from selected Drive folders into a project.
+People see only the files that they can also open in Google Drive.
 
 ## Connect a Folder
 
@@ -37,11 +38,38 @@ in progress. The last successful sync time appears beneath the folder name.
 To disconnect, open the source's actions menu and choose **Disconnect**.
 Only a project owner or the person who connected the source sees that option.
 
+## Who Can See the Files
+
+Tride saves the sharing list of each file and compares it with the email address you use in Tride.
+You see a connected file when it is shared in Google Drive with:
+
+- your email address
+- everyone in your company
+- anyone with the link. Tride marks these files as **Public**
+- a Google group you are in, if an admin [connected groups](#connect-google-groups)
+
+The person who connected the folder sees all its files. Project owners and admins have no
+exception. The same rule applies to search, chat and connected agents. Other files are not shown
+at all, and Tride does not mention them.
+
+Your address in Tride has to be the one the file is shared with. You do not need to connect Google
+yourself.
+
+Tride checks the sharing lists about every hour and with each sync, so a change in Google Drive
+does not show up right away. If Tride cannot check a file for 7 days, only the person who connected the
+folder still sees it. After a successful check, the others see it again.
+
+Some things can still contain text from a file you cannot open:
+
+- Someone who can open a file, or their agent, can save its text in a project file. The whole project can
+  read that file.
+- Your old chat answers stay when you lose access to a file. The source no longer opens.
+
 ## Set Up Google Drive
 
 An admin does this once for the whole Tride installation.
 
-1. Open **Administration**, select **Apps** and choose **Set up** next to Google Drive.
+1. Open **Administration**, select **Apps** and choose **Set up** next to Google.
 2. Follow the link to enable the Google Drive API in a Google Cloud project.
 3. Follow the link to create an OAuth client of the type **Web application**. Use a client
    of its own, not the one for signing in.
@@ -50,11 +78,31 @@ An admin does this once for the whole Tride installation.
 
 Members can connect folders right away. The secret is stored encrypted and never shown again.
 
-**Turn off** hides the connect button and pauses syncing. Files that are already in Tride stay
-and can still be searched. Syncing continues after **Turn on**.
+**Turn off** hides the connect button and pauses syncing and the check of sharing lists. After 7 days
+only the person who connected a folder still sees its files. Everything continues after **Turn on**.
 
 **Change client** replaces the secret or the whole client. Google ties each person's access to one
 client. With another client ID, connected folders stop syncing until people connect them again.
+Google groups use the same client and have to be connected again too.
+
+### Connect Google Groups
+
+This is optional and in **Beta**. It has not been tested with many organizations yet. Without it, a file
+shared only through a group stays hidden from the people in that group.
+
+You need Google Workspace and an administrator account there that can read groups.
+
+1. Open **Administration** and select **Apps**.
+2. Next to **Access through Google groups**, choose **Connect**.
+3. Follow the link to enable the Admin SDK API in the same Google Cloud project.
+4. Choose **Continue with Google** and sign in with the administrator account.
+
+Tride can read groups but not change them. It saves the members of groups that connected
+files are shared with, also of groups inside them, and checks them about every hour. Groups of other
+companies usually cannot be read. The **Apps** page shows how many groups that affects.
+
+**Disconnect** deletes the saved members. Files shared only through a group are then hidden from the
+people in it right away.
 
 ### Who Can Connect
 
@@ -69,7 +117,8 @@ It applies to every OAuth client in that project, also to one for signing in.
 
 The **Data Access** page lists the permissions of an app for this review. Connecting works without
 it, because Tride asks for the permission when somebody connects. For a review, add
-`https://www.googleapis.com/auth/drive.readonly`. It is the only one Tride needs for Drive.
+`https://www.googleapis.com/auth/drive.readonly`. It is the only one Tride needs for Drive. Google groups
+also need `https://www.googleapis.com/auth/admin.directory.group.readonly`.
 
 ### In the Server Configuration
 
@@ -129,7 +178,8 @@ Google Workspace does not have this limit.
 
 A source syncs with the Google account of the person who connected it. When
 that person is removed from the project, Tride pauses their sources there and
-deletes the access it stored for them. Files already synced stay in the project.
+deletes the access it stored for them. Files already synced stay in the project. Without a new check of
+their sharing lists, they are hidden after 7 days until someone reconnects the folder.
 
 A paused source shows **Paused** with the reason. **Sync now** is refused while
 it is paused. To keep syncing, any member can choose **Reconnect** and use their own Google
@@ -143,8 +193,8 @@ Use the item action menu to ignore synced files or folders that should not becom
 
 Only a project owner or the person who connected a source can disconnect it.
 
-Disconnecting stops the sync and archives the files from this folder. Search, chat and agents no longer
-use them. Nothing changes in Google Drive.
+Disconnecting stops the sync and deletes the files from this folder in Tride, with their notes,
+suggestions and history. Excerpts from them are also removed from chats. Nothing changes in Google Drive, and you can connect the folder again.
 
 Tride's stored access covers your whole Drive in read-only mode, because Google
 has no folder-only permission. Tride revokes that access at Google when the last
@@ -156,6 +206,3 @@ stays, because revoking it would stop that source too.
 If Google cannot be reached at that moment, Tride still deletes what it stored
 but does not try again. You can also remove Tride's access yourself in your
 Google Account under third-party connections.
-
-Everything in a connected folder, including files added to it later, is
-readable by every member of the project, whatever their Drive sharing allows.

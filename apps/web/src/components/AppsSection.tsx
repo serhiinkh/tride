@@ -41,10 +41,7 @@ export function AppsSection() {
       </div>
       <Card className="overflow-hidden p-0">
         {drive.data ? (
-          <>
-            <GoogleDriveRow app={drive.data} />
-            {drive.data.status !== "not_set_up" && <GoogleGroupsRow driveIsOn={drive.data.status === "on"} />}
-          </>
+          <GoogleApp app={drive.data} />
         ) : drive.isError ? (
           <p className="p-4 text-sm text-destructive">Failed to load apps: {drive.error.detail()}</p>
         ) : (
@@ -55,9 +52,52 @@ export function AppsSection() {
   );
 }
 
+/** One Google client for everything that Tride reads from Google. */
+function GoogleApp({ app }: { app: GoogleDriveApp }) {
+  const [setupOpen, setSetupOpen] = useState(false);
+  const isNew = app.status === "not_set_up";
+  return (
+    <>
+      <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="text-sm font-medium">Google</h3>
+            {isNew && <Badge variant="outline">Not set up</Badge>}
+          </div>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {isNew
+              ? "Lets people connect Google Drive folders. Works with personal accounts and Google Workspace."
+              : "One Google client for everything below."}
+          </p>
+          {app.managed_by_server && (
+            <p className="mt-1 text-xs text-muted-foreground">
+              Set in the server configuration. It can only be changed there.
+            </p>
+          )}
+        </div>
+        {!app.managed_by_server && (
+          <Button type="button" variant={isNew ? "default" : "outline"} size="sm" onClick={() => setSetupOpen(true)}>
+            {isNew ? "Set up" : "Change client"}
+          </Button>
+        )}
+      </div>
+      {!isNew && (
+        <div className="border-t">
+          <GoogleDriveRow app={app} />
+          <GoogleGroupsRow driveIsOn={app.status === "on"} />
+        </div>
+      )}
+      <Dialog open={setupOpen} onOpenChange={setSetupOpen}>
+        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
+          <GoogleSetup app={app} onClose={() => setSetupOpen(false)} />
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
 function GoogleDriveRow({ app }: { app: GoogleDriveApp }) {
   const save = useSaveGoogleDriveApp();
-  const [setupOpen, setSetupOpen] = useState(false);
   const [turnOffOpen, setTurnOffOpen] = useState(false);
   const status = STATUS[app.status];
 
@@ -77,17 +117,12 @@ function GoogleDriveRow({ app }: { app: GoogleDriveApp }) {
     <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
-          <h3 className="text-sm font-medium">Google Drive</h3>
+          <h4 className="text-sm font-medium">Google Drive</h4>
           <Badge variant={status.variant}>{status.label}</Badge>
         </div>
         <p className="mt-1 text-xs text-muted-foreground">
           People connect their folders. Tride keeps a copy of the files and never changes them in Drive.
         </p>
-        {app.managed_by_server && (
-          <p className="mt-1 text-xs text-muted-foreground">
-            Set in the server configuration. It can only be changed there.
-          </p>
-        )}
         {app.connected_folders > 0 && (
           <p className="mt-1 text-xs text-muted-foreground">
             {folders(app.connected_folders)}
@@ -107,21 +142,8 @@ function GoogleDriveRow({ app }: { app: GoogleDriveApp }) {
               Turn on
             </Button>
           )}
-          <Button
-            type="button"
-            variant={app.status === "not_set_up" ? "default" : "outline"}
-            size="sm"
-            onClick={() => setSetupOpen(true)}
-          >
-            {app.status === "not_set_up" ? "Set up" : "Change client"}
-          </Button>
         </div>
       )}
-      <Dialog open={setupOpen} onOpenChange={setSetupOpen}>
-        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
-          <GoogleDriveSetup app={app} onClose={() => setSetupOpen(false)} />
-        </DialogContent>
-      </Dialog>
       <Dialog open={turnOffOpen} onOpenChange={(open) => !save.isPending && setTurnOffOpen(open)}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
@@ -147,7 +169,7 @@ function GoogleDriveRow({ app }: { app: GoogleDriveApp }) {
 }
 
 const GROUPS_STATUS = {
-  not_connected: { label: "Optional", variant: "outline" },
+  not_connected: { label: "Not connected", variant: "outline" },
   connected: { label: "Connected", variant: "success" },
   error: { label: "Needs attention", variant: "warning" },
 } as const;
@@ -175,22 +197,23 @@ function GoogleGroupsRow({ driveIsOn }: { driveIsOn: boolean }) {
   );
 
   if (groups.isError) {
-    return <p className="border-t p-4 text-sm text-destructive">Failed to load Google groups: {groups.error.detail()}</p>;
+    return <p className="px-4 pb-4 text-sm text-destructive sm:pl-8">Failed to load Google groups: {groups.error.detail()}</p>;
   }
-  if (!groups.data) return <div className="h-20 animate-pulse border-t bg-muted/20" />;
+  if (!groups.data) return <div className="mx-4 mb-4 h-14 animate-pulse rounded-md bg-muted/20 sm:ml-8" />;
   const state = groups.data;
   const status = GROUPS_STATUS[state.status];
   const isConnected = state.status !== "not_connected";
 
   return (
-    <div className="flex flex-col gap-3 border-t p-4 sm:flex-row sm:items-center sm:justify-between">
+    <div className="mx-4 mb-4 flex flex-col gap-3 border-l pl-4 sm:flex-row sm:items-center sm:justify-between">
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
-          <h3 className="text-sm font-medium">Google groups</h3>
+          <h5 className="text-sm font-medium">Access through Google groups</h5>
+          <Badge variant="secondary">Beta</Badge>
           <Badge variant={status.variant}>{status.label}</Badge>
         </div>
         <p className="mt-1 text-xs text-muted-foreground">
-          Lets people see Drive files that are shared with a group they are in.
+          Optional, for Google Workspace. People see files that are shared with a group they are in.
         </p>
         {isConnected && (
           <p className="mt-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">
@@ -287,7 +310,7 @@ function GoogleGroupsRow({ driveIsOn }: { driveIsOn: boolean }) {
   );
 }
 
-function GoogleDriveSetup({ app, onClose }: { app: GoogleDriveApp; onClose: () => void }) {
+function GoogleSetup({ app, onClose }: { app: GoogleDriveApp; onClose: () => void }) {
   const save = useSaveGoogleDriveApp();
   const [clientId, setClientId] = useState(app.client_id);
   const [clientSecret, setClientSecret] = useState("");
@@ -305,7 +328,7 @@ function GoogleDriveSetup({ app, onClose }: { app: GoogleDriveApp; onClose: () =
       },
       {
         onSuccess: () => {
-          toast.success(isNew ? "Google Drive is on" : "Google Drive client saved");
+          toast.success(isNew ? "Google Drive is on" : "Google client saved");
           onClose();
         },
       },
@@ -324,7 +347,7 @@ function GoogleDriveSetup({ app, onClose }: { app: GoogleDriveApp; onClose: () =
   return (
     <form onSubmit={submit} className="min-w-0 space-y-5">
       <DialogHeader>
-        <DialogTitle>{isNew ? "Set up Google Drive" : "Change Google Drive client"}</DialogTitle>
+        <DialogTitle>{isNew ? "Set up Google" : "Change Google client"}</DialogTitle>
         <DialogDescription>
           Google needs an OAuth client, so people can allow Tride to read their folders.
         </DialogDescription>
@@ -371,7 +394,7 @@ function GoogleDriveSetup({ app, onClose }: { app: GoogleDriveApp; onClose: () =
       {isOtherClient && app.connected_folders > 0 && (
         <p role="alert" className="rounded-md border border-warning p-3 text-sm">
           With another client, {folders(app.connected_folders)} will stop syncing. People have to
-          connect their folders again. Files that are already in Tride stay.
+          connect their folders again. Until then, others stop seeing the files after 7 days.
         </p>
       )}
       {save.isError && <p role="alert" className="text-sm text-destructive">{save.error.detail()}</p>}

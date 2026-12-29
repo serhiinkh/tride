@@ -134,6 +134,8 @@ Uploaded files belong to the whole project. A Google Drive file is visible only 
 open it in Google Drive, by the sharing list saved in `file_access` (D-099). `engine/readers.py`
 holds the rule and adds it to every ORM read of a session that has a reader.
 
+- Google groups are optional and off until an admin connects them (`GoogleGroupsService`). Only
+  groups on a saved sharing list are read. An unreadable group opens nothing.
 - `require_project_member` and the MCP server's `_session()` set the reader. A session without
   one reads everything, so use it only in the worker. `get_session()` starts with nobody, who
   sees only uploaded files.
