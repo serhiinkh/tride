@@ -1,6 +1,8 @@
 import { type FormEvent, useEffect, useState } from "react";
+import { Users } from "lucide-react";
 import { toast } from "sonner";
 
+import { GoogleDriveIcon, GoogleIcon } from "@/components/AppIcons";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -59,6 +61,7 @@ function GoogleApp({ app }: { app: GoogleDriveApp }) {
   return (
     <>
       <div className="flex items-center justify-between gap-3 p-4">
+        <GoogleIcon className="size-7 shrink-0" />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="text-base font-semibold">Google</h3>
@@ -117,6 +120,7 @@ function GoogleDriveRow({ app }: { app: GoogleDriveApp }) {
     <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
+          <GoogleDriveIcon className="mr-0.5 size-4 shrink-0" />
           <h4 className="text-sm font-medium">Google Drive</h4>
           <Badge variant={status.variant}>{status.label}</Badge>
         </div>
@@ -208,6 +212,7 @@ function GoogleGroupsRow({ driveIsOn }: { driveIsOn: boolean }) {
     <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
+          <Users aria-hidden="true" className="mr-0.5 size-4 shrink-0 text-muted-foreground" />
           <h4 className="text-sm font-medium">Google groups</h4>
           <Badge variant="secondary">Beta</Badge>
           <Badge variant={status.variant}>{status.label}</Badge>

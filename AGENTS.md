@@ -15,6 +15,7 @@ This file is the single source of truth for backend/frontend conventions. It is 
   More. Preserve functional selection, disclosure, and status indicators.
 - Exception: the bottom Tride logo dropdown may use icons beside its menu items,
   as explicitly requested by the user.
+- Exception: the Apps page shows the logo of each app (`AppIcons.tsx`), also requested by the user.
 
 ## Contribution workflow
 
