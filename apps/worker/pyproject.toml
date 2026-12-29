@@ -1,7 +1,7 @@
 [project]
 name = "worker"
 version = "0.1.0"
-description = "Local Redis-queue worker for Tride"
+description = "Worker that takes background jobs from PostgreSQL"
 requires-python = ">=3.12"
 dependencies = [
     "engine",

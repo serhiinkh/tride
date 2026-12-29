@@ -34,7 +34,9 @@ OLD, NEW = "The notice period is 30 days.\n", "The notice period is 60 days.\n"
 @pytest.fixture
 def queue(monkeypatch):
     jobs: list = []
-    fake = SimpleNamespace(enqueue=lambda name, payload: jobs.append((name, payload)))
+    fake = SimpleNamespace(
+        enqueue=lambda *job: jobs.append(job), enqueue_with=lambda session, *job: jobs.append(job)
+    )
     monkeypatch.setattr(file_note_service, "get_queue", lambda: fake)
     monkeypatch.setattr(ingestion_service, "get_queue", lambda: fake)
     return jobs

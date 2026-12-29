@@ -121,16 +121,16 @@ class ConnectedSourceRepository:
             )
         ).scalar_one()
 
-    def list_due(self, now: datetime, *, include_failed: bool = False) -> list[ConnectedSource]:
-        """Sources whose sync time has come, and any whose sync was interrupted."""
-        statuses = ["active", "error"] if include_failed else ["active"]
+    def list_due(self, now: datetime) -> list[ConnectedSource]:
+        """Sources whose sync time has come, also after a failed sync, and any whose sync was
+        interrupted."""
         return list(
             self._s.execute(
                 select(ConnectedSource)
                 .where(
                     or_(
                         and_(
-                            ConnectedSource.status.in_(statuses),
+                            ConnectedSource.status.in_(["active", "error"]),
                             ConnectedSource.next_sync_at.is_not(None),
                             ConnectedSource.next_sync_at <= now,
                         ),

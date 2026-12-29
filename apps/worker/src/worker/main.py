@@ -11,7 +11,7 @@ import time
 from engine.config import get_settings
 from engine.logging import configure_logging
 from engine.queues import get_queue
-from engine.queues.redis_queue import RedisQueue
+from engine.queues.postgres_queue import PostgresQueue
 from engine.ingestion import handlers  # noqa: F401  -- registers task handlers
 from engine.services import check_embedding_setup
 
@@ -24,16 +24,15 @@ log = logging.getLogger(__name__)
 _DUE_CHECK_SECONDS = 30 * 60
 
 
-def _start_connected_source_scheduler(queue: RedisQueue) -> None:
+def _start_connected_source_scheduler(queue: PostgresQueue) -> None:
     sync_seconds = get_settings().google_drive_sync_interval_minutes * 60
     check_seconds = max(60, min(_DUE_CHECK_SECONDS, sync_seconds))
 
     def _loop() -> None:
         while True:
             try:
-                # Nothing else retries a failed sync here. In cloud, Pub/Sub does.
-                queue.enqueue("connected_sources_due_job", {"include_failed": True})
-            except Exception:  # noqa: BLE001 — keep checking after a Redis restart
+                queue.enqueue("connected_sources_due_job", {})
+            except Exception:  # noqa: BLE001 — keep checking after a database restart
                 log.exception("could not queue the check for due connected sources")
             time.sleep(check_seconds)
 
@@ -45,8 +44,8 @@ def main() -> None:
     get_settings().require_secrets(sessions=False)
     check_embedding_setup()
     queue = get_queue()
-    if not isinstance(queue, RedisQueue):
-        raise RuntimeError("local worker only supports the redis queue backend")
+    if not isinstance(queue, PostgresQueue):
+        raise RuntimeError("this worker only takes jobs from PostgreSQL")
     _start_connected_source_scheduler(queue)
     queue.run_worker()
 

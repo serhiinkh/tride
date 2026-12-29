@@ -33,10 +33,10 @@ All operator workflows go through the root `Makefile`. The Makefile auto-loads `
 
 ```bash
 make install              # uv sync + pnpm install + restore agent skills
-make up / make down       # Postgres + Redis + parse (docker compose)
+make up / make down       # Postgres + parse (docker compose)
 make migrate              # alembic upgrade head (run from python-packages/engine/)
 make dev                  # API on :18000 with autoreload (depends on: up, migrate)
-make worker               # Redis-queue worker
+make worker               # Takes background jobs from PostgreSQL
 make web                  # Vite dev server on :15173 (proxies /v1, /healthz to :18000)
 make docs                 # Fumadocs docs dev server on :15174
 make smoke                # Run smoke tests against the running stack (needs make dev + make worker)
@@ -299,6 +299,20 @@ Deleting a project queues `delete_project_files_job` before the commit. It locks
 
 The handlers in `engine/ingestion/handlers.py` are thin shims — they open a session, construct `IngestionService`, and call a method. **`IngestionService` is imported lazily inside each handler** to avoid an import cycle (`engine.services` → `IngestionService` → `engine.ingestion` → `__init__` → `handlers` → `engine.services`).
 
+### Background jobs
+
+The `jobs` table holds every job until it is done. Outside Google Cloud, workers take jobs from it (`PostgresQueue`).
+In Google Cloud, Pub/Sub delivers, repeats and paces them (`PubSubQueue`), and the row counts the tries.
+
+- Use `enqueue_with(session, ...)` before the commit when a saved change needs its job. `enqueue` is for the rest. With
+  Pub/Sub the message goes out after the commit, and `connected_sources_due_job` sends what was forgotten.
+- `queues/runner.py` has one rule for both. Every try is counted before it starts, so a crash counts too. After
+  `MAX_TRIES` the job is given up: the row keeps the error, a file still in progress becomes `failed`, and the log
+  line `GAVE_UP` sends the alert email in Google Cloud.
+- Do not use the dead letter limit of Pub/Sub. It is approximate, and deliveries refused by busy workers can use it up.
+- Every job must be safe to run twice. A handler raises to get another try.
+- A running job reports itself. Another worker takes it a minute after the reports stop.
+
 ## Chat: model-directed research loop
 
 Chat is a **LangGraph state graph** in `apps/api/src/api/agents/graph/`. The
@@ -501,13 +515,13 @@ For project MCP tools, prefer:
 - Single `uv.lock` at repo root covers all Python packages. Per-app Dockerfiles use `uv sync --package <name> --frozen` to install only that app's deps.
 - Per-app Dockerfiles (`apps/api/Dockerfile`, `apps/worker/Dockerfile`, `apps/parse/Dockerfile`, `apps/web/Dockerfile`) build with **repo root as build context** so they can copy workspace packages and the workspace lock.
 - The api does not serve the Vite bundle. Run `make web` for the UI; Vite dev server proxies `/v1` and `/healthz` to `:18000`. Tride lives on the `1xxxx` port range so it doesn't collide with other side projects (8000/5173/5432/6379 are typically taken). See `docs/PORTS.md` for the full table.
-- `INTERNAL_JOBS_ONLY=true` on the api process exposes only `/_internal/jobs` (Pub/Sub push handler, which has no app-level auth and is mounted only in this mode) — used in cloud where api and worker are separate Cloud Run services pointing at the same API image. Locally, `make worker` runs `apps/worker` as a Redis pull worker instead.
+- `INTERNAL_JOBS_ONLY=true` on the api process exposes only `/_internal/jobs` (Pub/Sub push handler, which has no app-level auth and is mounted only in this mode) — used in cloud where api and worker are separate Cloud Run services pointing at the same API image. Elsewhere `make worker` runs `apps/worker`, which takes jobs from PostgreSQL.
 - `AGENTS_ONLY=true` serves only MCP and the OAuth routes that agents call themselves. In cloud it runs as the public `agents` service, because agents cannot pass IAP. Never add other routes to it. `/authorize` and consent stay on `api`, behind IAP. `MCP_OPEN_REGISTRATION=false` (cloud) closes `/register`, and agents use the client IDs in `api/auth/agent_clients.py`, which may only redirect to the person's own computer.
 - Without a database the API answers 503 with the code `tride_unavailable` (`api/unavailable.py`), also
   for `/mcp` and `/token`, where a 401 would make agents drop a good login. The web app then covers
   itself with `UnavailableGuard` and keeps unsaved text. A service also starts without a database, and
   runs `check_embedding_setup` before its first request instead.
-- Backends behind protocols: storage (`LOCAL_STORAGE_DIR` by default, `GCS_BUCKET` when set) and queue (`QUEUE_BACKEND=redis|pubsub`). Secrets are plain env vars; Terraform wires Secret Manager values into Cloud Run env vars. Adding a third backend means implementing the protocol in `engine/<area>/<name>.py` and wiring it in `engine/<area>/__init__.py`.
+- Backends behind protocols: storage (`LOCAL_STORAGE_DIR` by default, `GCS_BUCKET` when set) and queue (`QUEUE_BACKEND=postgres|pubsub`). Secrets are plain env vars; Terraform wires Secret Manager values into Cloud Run env vars. Adding a third backend means implementing the protocol in `engine/<area>/<name>.py` and wiring it in `engine/<area>/__init__.py`.
 - **Apps** (`app_settings`, `AppSettingsService`): admins set up Google Drive under Administration → Apps.
   `GOOGLE_DRIVE_CLIENT_ID` and its secret win when set. Ask the service for the client each time,
   never cache it, so a change applies right away in every process. Never return the secret.
@@ -531,7 +545,7 @@ For project MCP tools, prefer:
 
 ## Reusable utilities to know about
 
-- `engine/queues/__init__.py` — `register("task_name")` decorator for handlers; `dispatch(name, payload)` for Pub/Sub push handler. Both `RedisQueue.run_worker()` and `pubsub_push` route through these.
+- `engine/queues/__init__.py` — `register("task_name")` decorator for handlers; `dispatch(name, payload)` for Pub/Sub push handler. Both `PostgresQueue.run_worker()` and `pubsub_push` route through `runner.py`.
 - `engine/providers/registry.py` — `get_embedding_provider()` and `get_llm_provider()` are the universal factories; both gated on `EMBEDDING_PROVIDER` / `LLM_PROVIDER`. Adding a new provider (e.g. Ollama, Anthropic) means subclassing the protocols in `engine/providers/base.py` and registering in `registry.py`.
 - `engine/storage/__init__.py` — `get_file_storage()` returns the configured `FileStorage`. Used by both `FileService.upload` (api) and `IngestionService` (worker).
 - `engine/db.py` — `get_session()` is the FastAPI dependency; `get_sessionmaker()` is for worker handlers and CLI commands that need to manage their own session lifetime.

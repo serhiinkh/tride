@@ -54,4 +54,4 @@ def test_a_photo_with_a_note_stays_searchable(service: IngestionService) -> None
     service.parse_and_chunk_store_file(uuid4())
 
     service._store_files.mark_completed.assert_called_once()
-    assert service._queue.enqueue.call_args.args[0] == "index_file_notes_job"
+    assert service._queue.enqueue_with.call_args.args[1] == "index_file_notes_job"

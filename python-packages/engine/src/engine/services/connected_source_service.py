@@ -455,9 +455,9 @@ class ConnectedSourceService:
         ):
             raise ConnectedSourceItemNotFoundError(str(item.id))
 
-    def enqueue_due_sources(self, *, include_failed: bool = False) -> int:
-        """`include_failed` also retries sources whose last sync failed. Leave it off
-        where the queue redelivers failed jobs, or retries pile up."""
+    def enqueue_due_sources(self) -> int:
+        """Also sources whose last sync failed, because the queue gives up after some tries.
+        Their next sync time is a whole interval later, so the two never overlap."""
         now = datetime.now(timezone.utc)
         # Sources paused before Tride forgot credentials on removal.
         for source in self._sources.list_paused_with_access():
@@ -465,7 +465,7 @@ class ConnectedSourceService:
         # Their sync time stays, so they sync soon after the app is on again.
         if not self._apps.google_drive_is_on():
             return 0
-        due = self._sources.list_due(now, include_failed=include_failed)
+        due = self._sources.list_due(now)
         for source in due:
             self._queue.enqueue(
                 "connected_source_sync_job", {"connected_source_id": str(source.id)}
@@ -591,7 +591,6 @@ class ConnectedSourceService:
         source.updated_at = now
         self._session.commit()
 
-        ingest_store_file_ids: list[UUID] = []
         # Recorded together at the end. Recording locks the project's change
         # sequence, which must not be held while files download.
         changes: list[FileChange] = []
@@ -674,7 +673,9 @@ class ConnectedSourceService:
                     changes=changes,
                 )
                 if store_file_id is not None:
-                    ingest_store_file_ids.append(store_file_id)
+                    self._queue.enqueue_with(
+                        self._session, "ingest_job", {"store_file_id": str(store_file_id)}
+                    )
                 item = self._items.get_by_external_id(source.id, connector_file.external_id)
                 file = self._files.get_by_id(item.file_id) if item and item.file_id else None
                 if file is not None:
@@ -714,8 +715,6 @@ class ConnectedSourceService:
                 self._session.commit()
             raise ConnectedSourceSyncError(str(exc)) from exc
 
-        for store_file_id in ingest_store_file_ids:
-            self._queue.enqueue("ingest_job", {"store_file_id": str(store_file_id)})
         return self._to_dto(source)
 
     def _raise_if_source_removed(self, source: ConnectedSource) -> None:

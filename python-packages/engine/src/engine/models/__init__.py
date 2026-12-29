@@ -19,6 +19,7 @@ from engine.models.file import File
 from engine.models.file_access import FileAccess
 from engine.models.file_note import FileNote
 from engine.models.folder import Folder
+from engine.models.job import Job
 from engine.models.model_usage import ModelUsage
 from engine.models.oauth import (
     OAuthAccessToken,
@@ -56,6 +57,7 @@ __all__ = [
     "FileAccess",
     "FileNote",
     "Folder",
+    "Job",
     "ModelUsage",
     "OAuthAccessToken",
     "OAuthAuthorizationCode",

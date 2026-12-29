@@ -69,6 +69,7 @@ resource "google_project_service" "apis" {
     "aiplatform.googleapis.com", # Vertex AI Gemini via service accounts
     "iam.googleapis.com",
     "logging.googleapis.com",
+    "monitoring.googleapis.com", # Email when a background job is given up
     "iamcredentials.googleapis.com",
     "compute.googleapis.com", # LB
     "iap.googleapis.com",     # IAP

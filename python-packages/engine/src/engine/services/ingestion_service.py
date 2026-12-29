@@ -114,9 +114,9 @@ class IngestionService:
                 return
             self._store_files.set_pending_chunk_count(store_file_id, 0)
             self._store_files.mark_completed(store_file_id, datetime.now(timezone.utc))
-            self._session.commit()
             if notes:
-                self._queue.enqueue("index_file_notes_job", {"file_id": str(sf.file_id)})
+                self._enqueue("index_file_notes_job", file_id=sf.file_id)
+            self._session.commit()
             return
 
         chunk_ids: list[UUID] = []
@@ -133,11 +133,11 @@ class IngestionService:
             chunk_ids.append(self._chunks.add_and_flush(row))
 
         self._store_files.set_pending_chunk_count(store_file_id, len(chunk_ids))
-        self._session.commit()
-
+        # In the same commit, because the next try would skip a file that has its count.
         self._enqueue_embedding_batches(store_file_id, chunk_ids)
         if self._notes.list_by_files(sf.project_id, [sf.file_id]):
-            self._queue.enqueue("index_file_notes_job", {"file_id": str(sf.file_id)})
+            self._enqueue("index_file_notes_job", file_id=sf.file_id)
+        self._session.commit()
 
     def index_file_notes(self, file_id: UUID) -> None:
         """Make every note on the file searchable. Safe to run again.
@@ -191,24 +191,22 @@ class IngestionService:
             chunk.embedding = vector
         self._session.commit()
 
+    def _enqueue(self, task: str, **ids: UUID) -> None:
+        """Part of the next commit."""
+        payload = {name: str(value) for name, value in ids.items()}
+        self._queue.enqueue_with(self._session, task, payload)
+
     def _enqueue_embedding_batches(self, store_file_id: UUID, chunk_ids: list[UUID]) -> None:
-        try:
-            for offset in range(0, len(chunk_ids), EMBED_BATCH_SIZE):
-                self._queue.enqueue(
-                    "embed_batch_job",
-                    {
-                        "store_file_id": str(store_file_id),
-                        "chunk_ids": [
-                            str(value) for value in chunk_ids[offset : offset + EMBED_BATCH_SIZE]
-                        ],
-                    },
-                )
-        except Exception:  # noqa: BLE001
-            log.exception("embedding batches could not be queued for %s", store_file_id)
-            self._store_files.mark_failed(
-                store_file_id, "queue failed: indexing could not be scheduled"
+        for offset in range(0, len(chunk_ids), EMBED_BATCH_SIZE):
+            batch = chunk_ids[offset : offset + EMBED_BATCH_SIZE]
+            self._queue.enqueue_with(
+                self._session,
+                "embed_batch_job",
+                {
+                    "store_file_id": str(store_file_id),
+                    "chunk_ids": [str(value) for value in batch],
+                },
             )
-            self._session.commit()
 
     def retry_store_file(self, store_file_id: UUID) -> None:
         """Resume an explicitly requested retry, preserving finished chunks."""
@@ -223,10 +221,9 @@ class IngestionService:
         self._store_files.set_pending_chunk_count(store_file_id, len(chunk_ids))
         if not chunk_ids:
             self._store_files.mark_completed(store_file_id, datetime.now(timezone.utc))
-        self._session.commit()
-        if not chunk_ids:
-            self._queue.enqueue("summarize_job", {"store_file_id": str(store_file_id)})
+            self._enqueue("summarize_job", store_file_id=store_file_id)
         self._enqueue_embedding_batches(store_file_id, chunk_ids)
+        self._session.commit()
 
     def embed_chunks(self, store_file_id: UUID, chunk_ids: list[UUID]) -> None:
         """Stage N: embed up to EMBED_BATCH_SIZE chunks and update progress."""
@@ -251,12 +248,9 @@ class IngestionService:
 
     def _finish_batch(self, store_file_id: UUID, n: int) -> None:
         remaining = self._store_files.decrement_pending(store_file_id, n)
-        just_completed = remaining == 0
-        if just_completed:
+        if remaining == 0:
             self._store_files.mark_completed(store_file_id, datetime.now(timezone.utc))
+            # Once, on the batch that finishes the file. The handler skips a file that has
+            # its summary, so a second delivery is harmless.
+            self._enqueue("summarize_job", store_file_id=store_file_id)
         self._session.commit()
-        # Fire summarization once, on the batch that finishes ingestion.
-        # Idempotent on the worker side (handler skips if already
-        # summarized), so a duplicate Pub/Sub redelivery is harmless.
-        if just_completed:
-            self._queue.enqueue("summarize_job", {"store_file_id": str(store_file_id)})

@@ -130,6 +130,12 @@ variable "iap_allowed_members" {
 
 # --- Bootstrap admin ---
 
+variable "alert_email" {
+  description = "Gets an email when Tride gives up on a background job. Empty uses bootstrap_admin_email. Without both, no alert is created."
+  type        = string
+  default     = ""
+}
+
 variable "bootstrap_admin_email" {
   description = <<-EOT
     Email that may claim the first admin account by visiting the app

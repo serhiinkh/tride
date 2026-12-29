@@ -15,6 +15,7 @@ from engine.repositories.file_access_repository import FileAccessRepository
 from engine.repositories.file_note_repository import FileNoteRepository
 from engine.repositories.file_repository import FileRepository
 from engine.repositories.folder_repository import FolderRepository
+from engine.repositories.job_repository import JobRepository
 from engine.repositories.project_change_repository import ProjectChangeRepository
 from engine.repositories.project_member_repository import ProjectMemberRepository
 from engine.repositories.project_repository import ProjectRepository
@@ -37,6 +38,7 @@ __all__ = [
     "FileNoteRepository",
     "FileRepository",
     "FolderRepository",
+    "JobRepository",
     "ProjectChangeRepository",
     "ProjectMemberRepository",
     "ProjectRepository",

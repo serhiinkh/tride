@@ -1019,7 +1019,10 @@ def build_world(database_url, monkeypatch) -> Iterator:
                 yield TurnToolCall(call=ToolCall(id=uuid4().hex, name=name, arguments=arguments))
 
     embedding = SimpleNamespace(embed=lambda texts: [[0.1] * 768 for _ in texts])
-    queue = SimpleNamespace(enqueue=lambda name, job: current["world"].jobs.append((name, job)))
+    queue = SimpleNamespace(
+        enqueue=lambda *job: current["world"].jobs.append(job),
+        enqueue_with=lambda session, *job: current["world"].jobs.append(job),
+    )
     for module in (search_service, orchestrator, synthesizer, project_brief_service):
         monkeypatch.setattr(module, "get_llm_provider", Llm)
     monkeypatch.setattr(search_service, "get_embedding_provider", lambda: embedding)

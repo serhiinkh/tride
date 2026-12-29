@@ -26,7 +26,7 @@ These values can be used locally and in cloud.
 - `CLOUD_SQL_CONNECTION_NAME`: Enables the Cloud SQL Python Connector with IAM database authentication over
   private IP. If this is empty, the app falls back to `DATABASE_URL`.
 
-- `QUEUE_BACKEND`: Selects the queue adapter. Local development uses `redis`; cloud uses
+- `QUEUE_BACKEND`: Selects the queue adapter. `postgres` is the default, and Google Cloud uses
   `pubsub`.
 
 - `LOCAL_STORAGE_DIR`, `GCS_BUCKET`: File byte storage. When `GCS_BUCKET` is set, Tride uses Google Cloud Storage.

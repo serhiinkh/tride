@@ -146,8 +146,8 @@ after its last sync, or when you choose **Sync now**. Change the interval with
 from Drive and never changes files there.
 
 The local worker (`make worker`) looks for due folders when it starts and every 30
-minutes while it runs. A failed sync is tried again after the interval. In cloud,
-Cloud Scheduler does the same check, and Pub/Sub retries a failed sync sooner.
+minutes while it runs. In cloud, Cloud Scheduler does the same check. A failed sync is
+tried again for about 20 minutes, and then again after the interval.
 
 If a sync is interrupted, for example because the worker restarted, the folder keeps
 showing **Syncing**. The first check more than an hour later starts the sync again.

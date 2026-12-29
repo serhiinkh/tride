@@ -84,7 +84,7 @@ def env(monkeypatch, tmp_path):
     monkeypatch.setattr(
         file_service,
         "get_queue",
-        lambda: SimpleNamespace(enqueue=lambda name, payload: queued.append(name)),
+        lambda: SimpleNamespace(enqueue_with=lambda session, name, payload: queued.append(name)),
     )
     with Session(engine, expire_on_commit=False) as session:
         alex = User(id=uuid4(), email="alex@example.com", name="Alex")

@@ -117,7 +117,7 @@ def test_retry_job_ignores_rolled_back_or_completed_requests(status):
     service = ingestion_service(status=status)
     service.retry_store_file(uuid4())
     service._chunks.list_unembedded_ids.assert_not_called()
-    service._queue.enqueue.assert_not_called()
+    service._queue.enqueue_with.assert_not_called()
 
 
 def test_embedding_retry_only_schedules_missing_chunks_in_batches():
@@ -127,9 +127,9 @@ def test_embedding_retry_only_schedules_missing_chunks_in_batches():
     store_file_id = uuid4()
     service.retry_store_file(store_file_id)
     service._store_files.set_pending_chunk_count.assert_called_once_with(store_file_id, 101)
-    jobs = service._queue.enqueue.call_args_list
-    assert [len(call.args[1]["chunk_ids"]) for call in jobs] == [100, 1]
-    assert [value for call in jobs for value in call.args[1]["chunk_ids"]] == list(map(str, ids))
+    jobs = service._queue.enqueue_with.call_args_list
+    assert [len(call.args[2]["chunk_ids"]) for call in jobs] == [100, 1]
+    assert [value for call in jobs for value in call.args[2]["chunk_ids"]] == list(map(str, ids))
 
 
 def test_retry_finishes_when_all_chunks_are_already_embedded():
@@ -138,8 +138,8 @@ def test_retry_finishes_when_all_chunks_are_already_embedded():
     store_file_id = uuid4()
     service.retry_store_file(store_file_id)
     service._store_files.mark_completed.assert_called_once()
-    service._queue.enqueue.assert_called_once_with(
-        "summarize_job", {"store_file_id": str(store_file_id)}
+    service._queue.enqueue_with.assert_called_once_with(
+        service._session, "summarize_job", {"store_file_id": str(store_file_id)}
     )
 
 
@@ -161,17 +161,6 @@ def test_embedding_counts_only_the_locked_unfinished_rows():
     service.embed_chunks(store_file_id, [uuid4(), uuid4()])
     assert chunk.embedding == [0.1, 0.2]
     service._store_files.decrement_pending.assert_called_once_with(store_file_id, 1)
-
-
-def test_retry_returns_to_failed_if_embedding_queue_is_unavailable():
-    service = ingestion_service(pending=1)
-    service._chunks.list_unembedded_ids.return_value = [uuid4()]
-    service._queue.enqueue.side_effect = RuntimeError("queue offline")
-    store_file_id = uuid4()
-    service.retry_store_file(store_file_id)
-    service._store_files.mark_failed.assert_called_once_with(
-        store_file_id, "queue failed: indexing could not be scheduled"
-    )
 
 
 def test_retry_endpoint_requires_authentication():

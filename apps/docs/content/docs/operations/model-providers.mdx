@@ -44,7 +44,7 @@ flowchart LR
   subgraph server["Private server"]
     tride["Tride<br/>web app and MCP"]
     model["Open-source models<br/>for example with vLLM"]
-    data["PostgreSQL, Redis,<br/>files and parsing"]
+    data["PostgreSQL,<br/>files and parsing"]
   end
   user -->|VPN| tride
   user -->|VPN| model

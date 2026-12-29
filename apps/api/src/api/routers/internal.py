@@ -14,7 +14,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request, status
 
 from engine.logging import bind_trace_context, clear_trace_context, trace_context_from_dict
-from engine.queues.base import dispatch
+from engine.queues.runner import run_delivered
 from engine.ingestion import handlers  # noqa: F401  -- registers task handlers
 
 log = logging.getLogger(__name__)
@@ -26,7 +26,7 @@ router = APIRouter(prefix="/_internal", tags=["internal"], include_in_schema=Fal
 async def pubsub_push(request: Request):
     body = await request.json()
     msg = body.get("message")
-    if not msg or "data" not in msg:
+    if not msg or "data" not in msg or "messageId" not in msg:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "missing pubsub message")
 
     try:
@@ -37,18 +37,20 @@ async def pubsub_push(request: Request):
         trace_context = trace_context_from_dict(
             payload.get("trace_context") or _trace_context_from_attributes(msg.get("attributes"))
         )
-    except (ValueError, KeyError) as e:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"malformed payload: {e}")
+    except (ValueError, KeyError, TypeError, AttributeError):
+        # Another try cannot help, so Pub/Sub must not send it again.
+        log.exception("dropped a job that cannot be read")
+        return
 
     try:
         bind_trace_context(trace_context)
-        dispatch(task_name, task_payload)
-    except Exception:
-        log.exception("task %s failed", task_name)
-        # Returning 5xx triggers Pub/Sub redelivery; let it retry.
-        raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, "task failed")
+        # Both are the same for every delivery of a message.
+        done = run_delivered(payload.get("id") or msg["messageId"], task_name, task_payload)
     finally:
         clear_trace_context()
+    if not done:
+        # Pub/Sub sends it again, with its own growing pauses (`retry_policy` in Terraform).
+        raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, "task failed")
 
 
 def _trace_context_from_attributes(attributes: Any) -> dict[str, Any] | None:

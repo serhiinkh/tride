@@ -24,17 +24,6 @@ services:
       timeout: 3s
       retries: 10
 
-  redis:
-    image: redis:7-alpine
-    ports:
-      # Host port from REDIS_PORT (derived from REDIS_URL by Makefile).
-      - "127.0.0.1:${REDIS_PORT:-16379}:6379"
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 3s
-      retries: 10
-
   parse:
     build:
       context: .

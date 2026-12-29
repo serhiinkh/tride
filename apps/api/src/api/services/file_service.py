@@ -323,9 +323,8 @@ class FileService:
                 ),
             ),
         )
+        self._queue_ingest(store_file)
         self._session.commit()
-
-        self._queue.enqueue("ingest_job", {"store_file_id": str(store_file.id)})
         return self._to_dto(file_row, [store_file])
 
     def create_text_file(
@@ -656,15 +655,15 @@ class FileService:
                 reason=reason,
             ),
         )
+        self._queue_ingest(store_file)
         # Last, so a database error leaves the current content untouched.
         self._storage.put(row.storage_key, data, row.mime_type)
         return StagedText(file=row, store_file=store_file)
 
     def finish_editable_text(self, staged: StagedText) -> FileDTO:
-        """Queue processing for committed content."""
+        """What to answer after the commit."""
         if staged.store_file is None:
             return self.get(staged.file.project_id, staged.file.id)
-        self._queue.enqueue("ingest_job", {"store_file_id": str(staged.store_file.id)})
         return self._to_dto(staged.file, [staged.store_file])
 
     def replace(
@@ -712,9 +711,13 @@ class FileService:
         )
         # Last, so a database error leaves the current content untouched.
         self._storage.put(row.storage_key, data, mime_type)
+        self._queue_ingest(store_file)
         self._session.commit()
-        self._queue.enqueue("ingest_job", {"store_file_id": str(store_file.id)})
         return self._to_dto(row, [store_file])
+
+    def _queue_ingest(self, store_file: StoreFile) -> None:
+        self._session.flush()
+        self._queue.enqueue_with(self._session, "ingest_job", {"store_file_id": str(store_file.id)})
 
     def _renew_attachment(self, row: File) -> StoreFile:
         """Start over with the text of a file, keeping its settings."""
