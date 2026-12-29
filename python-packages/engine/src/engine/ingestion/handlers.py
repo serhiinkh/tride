@@ -99,6 +99,15 @@ def connected_source_sync_job(payload: dict[str, Any]) -> None:
             log.info("skipping sync for deleted connected source %s", connected_source_id)
 
 
+@register("connected_source_access_job")
+def connected_source_access_job(payload: dict[str, Any]) -> None:
+    from engine.services import ConnectedSourceService  # lazy: see module docstring
+
+    sessionmaker = get_sessionmaker()
+    with sessionmaker() as session:
+        ConnectedSourceService(session).check_access(UUID(payload["connected_source_id"]))
+
+
 @register("connected_sources_due_job")
 def connected_sources_due_job(payload: dict[str, Any]) -> None:
     from engine.services import ConnectedSourceService  # lazy: see module docstring

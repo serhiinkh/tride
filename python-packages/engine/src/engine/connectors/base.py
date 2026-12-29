@@ -17,6 +17,15 @@ class ConnectorFolder:
 
 
 @dataclass(frozen=True)
+class AccessEntry:
+    """Who can open a file: a `user` or `group` by email, a `domain`, or `anyone`."""
+
+    kind: str
+    value: str = ""
+    expires_at: datetime | None = None
+
+
+@dataclass(frozen=True)
 class ConnectorFile:
     external_id: str
     parent_external_id: str | None
@@ -29,6 +38,8 @@ class ConnectorFile:
     external_modified_at: datetime | None
     trashed: bool
     provider_metadata: dict[str, Any]
+    # None when the connected account may not see who can open the file.
+    access: tuple[AccessEntry, ...] | None = None
 
 
 @dataclass(frozen=True)

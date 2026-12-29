@@ -56,6 +56,7 @@ def test_sync_source_creates_connector_file_and_queues_ingestion() -> None:
     service._files = files  # noqa: SLF001
     service._stores = FakeStoreRepository()  # noqa: SLF001
     service._store_files = store_files  # noqa: SLF001
+    service._file_access = FakeFileAccess()  # noqa: SLF001
     service._storage = FakeStorage()  # noqa: SLF001
     service._queue = queue  # noqa: SLF001
 
@@ -205,6 +206,7 @@ def test_sync_source_skips_files_inside_ignored_folder() -> None:
     service._files = files  # noqa: SLF001
     service._stores = FakeStoreRepository()  # noqa: SLF001
     service._store_files = store_files  # noqa: SLF001
+    service._file_access = FakeFileAccess()  # noqa: SLF001
     service._storage = FakeStorage()  # noqa: SLF001
     service._queue = queue  # noqa: SLF001
 
@@ -237,6 +239,7 @@ def test_sync_source_aborts_if_source_is_deleted_after_provider_listing() -> Non
     service._files = files  # noqa: SLF001
     service._stores = FakeStoreRepository()  # noqa: SLF001
     service._store_files = store_files  # noqa: SLF001
+    service._file_access = FakeFileAccess()  # noqa: SLF001
     service._storage = FakeStorage()  # noqa: SLF001
     service._queue = queue  # noqa: SLF001
 
@@ -296,6 +299,11 @@ class FakeProvider:
             content=b"# Plan\n",
             mime_type=file.content_mime_type,
         )
+
+
+class FakeFileAccess:
+    def replace(self, file_id, entries) -> None:
+        pass
 
 
 class FakeRecorder:
@@ -482,6 +490,7 @@ def test_an_edit_in_drive_removes_the_notes_of_the_file(edited, actions, left) -
     service._files = FakeFileRepository([file])  # noqa: SLF001
     service._stores = FakeStoreRepository()  # noqa: SLF001
     service._store_files = FakeStoreFileRepository()  # noqa: SLF001
+    service._file_access = FakeFileAccess()  # noqa: SLF001
     service._storage = FakeStorage()  # noqa: SLF001
     service._queue = FakeQueue()  # noqa: SLF001
 
@@ -535,6 +544,7 @@ def test_resync_records_what_changed_under_the_sync() -> None:
     service._files = FakeFileRepository([changed, removed])  # noqa: SLF001
     service._stores = FakeStoreRepository()  # noqa: SLF001
     service._store_files = FakeStoreFileRepository()  # noqa: SLF001
+    service._file_access = FakeFileAccess()  # noqa: SLF001
     service._storage = FakeStorage()  # noqa: SLF001
     service._queue = FakeQueue()  # noqa: SLF001
 

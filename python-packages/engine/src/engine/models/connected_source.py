@@ -29,6 +29,8 @@ class ConnectedSource(Base):
     provider_metadata: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
     last_sync_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     next_sync_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    # When Tride last read the sharing lists of its files.
+    access_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_error: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = now_column()
     updated_at: Mapped[datetime] = mapped_column(

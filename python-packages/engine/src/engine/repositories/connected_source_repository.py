@@ -17,6 +17,10 @@ OWNER_LEFT_REASON = (
 # by a worker restart. Keep it well above the worker's 10 minute request limit in cloud.
 INTERRUPTED_SYNC_AFTER = timedelta(hours=1)
 
+# Sharing lists are read again every hour. The checks for due folders run every 30 minutes, so
+# a full hour here would often mean one and a half.
+ACCESS_CHECK_AFTER = timedelta(minutes=50)
+
 
 class ConnectedSourceRepository:
     def __init__(self, session: Session) -> None:
@@ -137,6 +141,21 @@ class ConnectedSourceRepository:
                     )
                 )
                 .order_by(ConnectedSource.next_sync_at.asc())
+            ).scalars()
+        )
+
+    def list_access_due(self, now: datetime) -> list[ConnectedSource]:
+        """Sources in use whose sharing lists were not read for a while."""
+        return list(
+            self._s.execute(
+                select(ConnectedSource).where(
+                    ConnectedSource.status == "active",
+                    ConnectedSource.encrypted_credentials.is_not(None),
+                    or_(
+                        ConnectedSource.access_checked_at.is_(None),
+                        ConnectedSource.access_checked_at <= now - ACCESS_CHECK_AFTER,
+                    ),
+                )
             ).scalars()
         )
 

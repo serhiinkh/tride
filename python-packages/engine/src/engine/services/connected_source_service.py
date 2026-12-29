@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -17,6 +18,7 @@ from engine.connectors import (
     ConnectorFile,
     ConnectorFolder,
     ConnectorProvider,
+    GoogleDriveAccessEndedError,
     GoogleDriveProvider,
 )
 from engine.connectors.crypto import decrypt_text, encrypt_text
@@ -26,6 +28,7 @@ from engine.queues import get_queue
 from engine.repositories import (
     ConnectedSourceItemRepository,
     ConnectedSourceRepository,
+    FileAccessRepository,
     FileNoteRepository,
     FileRepository,
     ProjectMemberRepository,
@@ -39,6 +42,8 @@ from engine.services.outdated_notes import remove_outdated_notes
 from engine.services.connector_access import ConnectorAccessService, StoredAccess
 from engine.storage import get_file_storage
 
+
+log = logging.getLogger(__name__)
 
 ALLOWED_CONNECTOR_EXTENSIONS = frozenset(
     {
@@ -150,6 +155,7 @@ class ConnectedSourceService:
         self._members = ProjectMemberRepository(session)
         self._files = FileRepository(session)
         self._notes = FileNoteRepository(session)
+        self._file_access = FileAccessRepository(session)
         self._stores = StoreRepository(session)
         self._store_files = StoreFileRepository(session)
         self._storage = get_file_storage()
@@ -390,8 +396,76 @@ class ConnectedSourceService:
             source.next_sync_at = now + self._sync_interval()
             # Restarts the wait for an interrupted sync, so the next check skips it.
             source.updated_at = now
+        # A sync reads the sharing lists too.
+        syncing = {source.id for source in due}
+        for source in self._sources.list_access_due(now):
+            if source.id not in syncing:
+                self._queue.enqueue(
+                    "connected_source_access_job", {"connected_source_id": str(source.id)}
+                )
         self._session.commit()
         return len(due)
+
+    def check_access(self, connected_source_id: UUID) -> None:
+        """Read again who can open each file, without syncing the files. If Google does not
+        answer, the saved lists and the time of the last check stay as they are."""
+        source = self._sources.get_by_id(connected_source_id)
+        if (
+            source is None
+            or source.status != "active"
+            or not self._can_use_access(source)
+            or not self._apps.google_drive_is_on()
+        ):
+            return
+        project_id, root, used = (
+            source.project_id,
+            source.root_external_id,
+            source.encrypted_credentials,
+        )
+        provider = self._providers[source.provider]
+        # Listing a large folder takes a while, so no transaction stays open meanwhile.
+        self._session.commit()
+        error: str | None = None
+        files: list[ConnectorFile] = []
+        try:
+            credentials, _, files = provider.list_items(
+                credentials=json.loads(decrypt_text(used)), root_external_id=root
+            )
+        except GoogleDriveAccessEndedError as exc:
+            error = str(exc)
+        except Exception:
+            log.warning(
+                "could not read who can open files of source=%s", connected_source_id, exc_info=True
+            )
+            return
+
+        source = self._sources.lock(project_id, connected_source_id)
+        # A sync or a reconnect that came in between has newer lists.
+        if source is None or source.status != "active" or source.encrypted_credentials != used:
+            self._session.rollback()
+            return
+        now = datetime.now(timezone.utc)
+        if error:
+            source.status = "error"
+            source.last_error = error
+            source.updated_at = now
+            self._session.commit()
+            return
+        by_external_id = {file.external_id: file for file in files}
+        for item in self._items.list_by_source(source.id):
+            file = self._files.get_by_id(item.file_id) if item.file_id else None
+            if file is not None:
+                # No longer listed means that this account cannot open it here any more.
+                self._save_access(file, by_external_id.get(item.external_id), now)
+        source.encrypted_credentials = encrypt_text(json.dumps(credentials))
+        source.credential_metadata = _credential_metadata(credentials)
+        source.access_checked_at = now
+        self._session.commit()
+
+    def _save_access(self, file: File, connector_file: ConnectorFile | None, now: datetime) -> None:
+        entries = connector_file.access if connector_file else None
+        self._file_access.replace(file.id, entries or ())
+        file.access_checked_at = now
 
     def _owner_is_member(self, source: ConnectedSource) -> bool:
         return self._members.find(source.project_id, source.owner_user_id) is not None
@@ -520,6 +594,10 @@ class ConnectedSourceService:
                 )
                 if store_file_id is not None:
                     ingest_store_file_ids.append(store_file_id)
+                item = self._items.get_by_external_id(source.id, connector_file.external_id)
+                file = self._files.get_by_id(item.file_id) if item and item.file_id else None
+                if file is not None:
+                    self._save_access(file, connector_file, now)
                 latest = json.loads(decrypt_text(source.encrypted_credentials))
                 if latest != credentials:
                     credentials = latest
@@ -529,6 +607,7 @@ class ConnectedSourceService:
             source.credential_metadata = _credential_metadata(credentials)
             source.status = "active"
             source.last_sync_at = now
+            source.access_checked_at = now
             source.next_sync_at = now + self._sync_interval()
             source.last_error = None
             source.updated_at = now
