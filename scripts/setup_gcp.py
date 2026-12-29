@@ -148,6 +148,7 @@ REQUIRED = (
 
 
 def main(version: str = "") -> int:
+    """With a version, a setup that exists goes directly to the plan of that version."""
     console.print(
         Panel(
             "Answer a few questions, check the plan, and Tride is set up for you.\n"
@@ -173,10 +174,13 @@ def main(version: str = "") -> int:
     choice, installed = "ask", False
     parts = list(PARTS)
     if is_complete(saved):
-        choice, installed, parts = ask_what_now(saved)
+        choice, installed = install_directly(saved, version) if version else ("", False)
+        if not choice:
+            choice, installed, parts = ask_what_now(saved)
         if choice.startswith("v"):
             # This starts again from that version, unless the folder already has it.
-            use_version(choice.removeprefix("v"))
+            version = choice.removeprefix("v")
+            use_version(version)
             choice = "continue"
         if choice in ("stop", "start"):
             return switch_database(str(saved["project_id"]), start=choice == "start")
@@ -238,7 +242,8 @@ def main(version: str = "") -> int:
             "Next, Terraform compares these settings with your project. Then you see what would "
             "change, and decide if it is applied."
         )
-    if not yes_no("Show the plan?", default=True):
+    # Choosing a version already means yes. Changes still need a yes after the plan.
+    if not version and not yes_no("Show the plan?", default=True):
         print("Stopped. Run `make gcp` to continue.")
         return 0
 
@@ -264,6 +269,23 @@ def main(version: str = "") -> int:
 
 
 # --- A setup that already runs ---
+
+
+def install_directly(saved: dict, version: str) -> tuple[str, bool]:
+    """Skips the menu for a chosen version. Empty if Google does not say what is installed."""
+    project_id = str(saved["project_id"])
+    with console.status("Checking previous installations"):
+        state = installation(project_id)[0]
+        installed = installed_version(project_id) if state == "installed" else None
+        paused = state == "installed" and database_policy(project_id) == "NEVER"
+    if state == "unknown":
+        return "", False
+    now = f" Installed now: {escape(short_name(installed))}." if installed else ""
+    name = escape(version.removeprefix("v"))
+    console.print(f"\nVersion [bold]{name}[/] for [bold]{project_id}[/] ({saved['region']}).{now}")
+    if paused:
+        warn("The database is paused. Installing changes also resumes it.")
+    return "continue", state == "installed"
 
 
 def ask_what_now(saved: dict) -> tuple[str, bool, list[str]]:
@@ -469,10 +491,11 @@ def use_version(version: str) -> None:
     if not Step(f"Switch to version {version}", ["git", "switch", "--detach", tag], cwd=ROOT).run():
         raise SystemExit("The folder could not be switched. Nothing was installed.")
     print("Starting the setup of this version.\n", flush=True)
+    # With the number, it goes on with the plan. The setups of 0.1.0 and 0.1.1 show their menu.
     os.chdir(ROOT)
     # A version can need other packages, so this does not only start Python again.
     command = ["uv", "run", "--quiet", "--frozen", "--only-group", "setup"]
-    os.execvp("uv", [*command, "python", "scripts/setup_gcp.py"])
+    os.execvp("uv", [*command, "python", "scripts/setup_gcp.py", version])
 
 
 def version_file(project_id: str) -> str:
