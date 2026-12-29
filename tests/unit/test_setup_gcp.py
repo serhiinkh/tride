@@ -772,13 +772,17 @@ def test_the_version_in_the_folder_is_listed_once(cloud: Cloud, published: list[
 def test_the_last_line_names_the_installed_version(cloud: Cloud, capsys) -> None:
     cloud.run([*FIRST_RUN, "n"])
     old = {"commit": "a" * 40, "name": "0.1.0-rc.1"}
-    new = {"commit": "b" * 40, "name": "0.1.0-rc.2"}
+    new = {"commit": "b" * 40, "name": "0.1.0-rc.2", "local_changes": False}
     capsys.readouterr()
     for previous, version, expected in (
-        (old, new, "✓ Version 0.1.0-rc.2 is installed. Before: 0.1.0-rc.1."),
-        (None, new, "✓ Version 0.1.0-rc.2 is installed."),
+        (old, new, "✓ Tride was updated from 0.1.0-rc.1 to 0.1.0-rc.2."),
+        (None, new, "✓ Tride 0.1.0-rc.2 is installed."),
         (new, new, "Tride is up to date. Installed version: 0.1.0-rc.2"),
-        (old, {"commit": "c" * 40}, "✓ Version ccccccc is installed. Before: 0.1.0-rc.1."),
+        (
+            old,
+            {"commit": "c" * 40, "local_changes": False},
+            "✓ Tride was updated from 0.1.0-rc.1 to ccccccc.",
+        ),
         (old, None, "Tride is up to date."),
     ):
         cloud.script.show_installed(previous, version)
@@ -803,6 +807,16 @@ def test_a_candidate_in_the_folder_is_not_announced(
     cloud.script.ask_what_now(cloud.settings)
     assert options[0] == "Update to version 0.2.0-rc.1"
     assert "is available" not in capsys.readouterr().out
+
+
+def test_the_last_line_says_if_tride_went_back(cloud: Cloud, history: list[dict], capsys) -> None:
+    one, _, three = history
+    names = one["commit"][:7], three["commit"][:7]
+    capsys.readouterr()
+    cloud.script.show_installed(three, one)
+    assert f"✓ Tride went back from {names[1]} to {names[0]}." in capsys.readouterr().out
+    cloud.script.show_installed(one, three)
+    assert f"✓ Tride was updated from {names[0]} to {names[1]}." in capsys.readouterr().out
 
 
 class Started(Exception):
@@ -855,7 +869,7 @@ def test_a_named_version_goes_directly_to_its_plan(
     assert not cloud.called("terraform apply")
     assert cloud.run(["y"], *rules, version="v0.2.0-rc.1") == 0
     assert cloud.called("services update web")
-    assert "Version 0.2.0-rc.1 is installed. Before: 0.1.0." in capsys.readouterr().out
+    assert "✓ Tride was updated from 0.1.0 to 0.2.0-rc.1." in capsys.readouterr().out
 
 
 def test_a_named_version_shows_the_menu_if_the_state_is_unknown(
