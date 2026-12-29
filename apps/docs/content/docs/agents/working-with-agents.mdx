@@ -1,0 +1,101 @@
+---
+title: Working With Agents
+description: What to ask an agent that is connected to Tride, and what to expect.
+---
+
+# Working With Agents
+
+A connected agent, such as Codex or Claude Code, can look things up in Tride while it does its normal
+work. You ask in your own words. The agent decides which [tools](/agents/tools) it needs.
+[Connect your agent](/agents/mcp) first.
+
+## Ask About Your Documents
+
+Name Tride in the request, so the agent looks there and not only in the folder it works in:
+
+```text
+Check in Tride why we moved the launch to May, and who decided it.
+```
+
+A good answer names the documents it used. If it doesn't, ask for them:
+
+```text
+Which files in Tride say this? Quote the sentence.
+```
+
+## Use Them While You Work
+
+This is where Tride helps most. The agent reads the background before it starts:
+
+```text
+Read our decisions about sign-in in Tride. Then review this change and
+tell me if it goes against any of them.
+```
+
+```text
+Continue the work on the import. Look in Tride for the current plan and
+open questions first.
+```
+
+## Check the Whole Project
+
+Search returns the best matches, not every match. When you need all of them, say so. The agent can
+then look for an exact word in every file:
+
+```text
+Find every document in Tride that mentions the old support address.
+```
+
+## See What Changed
+
+```text
+What changed in Tride since Monday, and who changed it?
+```
+
+## Correct Outdated Documents
+
+Tell the agent when something is no longer true, or ask it to compare:
+
+```text
+The Pro plan costs 40 euros now. Does Tride still say something else?
+```
+
+Tride asks agents to show you the old and the new statement, and to suggest a change only after you
+agree. The suggestion then waits under **Suggestions**, where any project member can compare and apply
+it. The document stays as it is until then. This also works with **Read only** access.
+
+For PDF, Office and Google Drive files the correction becomes a
+[note](/workspace/suggested-updates#files-tride-cannot-edit).
+
+## Save Something New
+
+An agent with **Read and change files** can also create and edit Markdown and text files:
+
+```text
+Save the result of this discussion in Tride as a decision, with the reason.
+Check first if a file for decisions already exists.
+```
+
+## Make It a Habit
+
+Agents read an instruction file in your repository, such as `AGENTS.md` for Codex or `CLAUDE.md` for
+Claude Code. Add a few lines, so you don't have to mention Tride every time:
+
+```md
+## Project knowledge
+
+- Search Tride first for decisions, plans and requirements.
+- Name the Tride files you used.
+- If a document in Tride is outdated, show me both statements and offer
+  to suggest an update.
+```
+
+## Good to Know
+
+- An agent works with one project. Connect it again to use another one.
+- Agents can make mistakes and can overlook a document. Check the source before you rely on an
+  important answer.
+- Text inside a document could try to give the agent instructions. Tride marks document text as
+  data, but this cannot stop every attempt. Keep **Read only** unless the agent has to change files.
+- What the agent reads goes to the company that runs its model. See
+  [Security and Privacy](/security#what-leaves-tride).

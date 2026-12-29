@@ -1,25 +1,52 @@
 ---
 title: Search and Citations
-description: Understand how Tride retrieves and cites source material.
+description: How Tride finds text in your documents and shows where it comes from.
 ---
 
 # Search and Citations
 
-Tride combines semantic and lexical retrieval so agent answers can use both meaning and exact terms.
+Chat and agents use the same search. It only covers the active files of the current project. Archived
+files are left out.
 
-## Retrieval Scope
+## Two Searches in One
 
-Search is scoped to the current project. A user or MCP client can only search projects where it has access.
+Every search looks in two ways and merges the results:
+
+- **By meaning:** finds text that says the same in other words, also in another language if your
+  embedding model supports it.
+- **By words:** finds names, codes and exact terms. Rare words count more than common ones.
+
+The search by words is made for English. In other languages it finds exact words, but often misses
+other forms of the same word. The search by meaning helps there.
+
+Search returns the best matches, not all of them. To find every place that mentions something, ask a
+connected agent. It can go through [every file](/agents/working-with-agents#check-the-whole-project).
+
+## When Documents Disagree
+
+An older and a newer document can say different things. Results therefore show what is known about
+the age of a file:
+
+- **Dated:** the date of the document, for example of a meeting.
+- **Valid from:** the day from which it applies.
+- **Last changed:** when the file changed. Shown when no other date is known.
+
+Agents and chat are told to use these dates and to mention that another file differs. The dates do
+not change the order of the results. A model reads the first two from the document, so they can be wrong.
+
+The upload day is never shown, because it would make an old document look new.
+
+If a document is outdated, [correct it](/workspace/suggested-updates), or archive it.
 
 ## Citations
 
-Citations point back to source chunks. They are part of the answer contract: if a claim matters, inspect the citation.
+Numbers in an answer lead to the text it used. Open them before you rely on something important.
+[Check a Source](/knowledge/chat#check-a-source) explains what Tride checks by itself.
 
 ## Better Results
 
-To improve answer quality:
-
-- Keep file names clear.
-- Use folders to group related material.
-- Upload source-of-truth docs instead of derived summaries when possible.
-- Ask about concrete topics, files, or decisions.
+- Give files clear names.
+- Write the date into documents that will change later.
+- Use headings. Tride keeps text together with its heading.
+- Upload the original and not a summary of it.
+- Ask about a specific topic, file or decision.
