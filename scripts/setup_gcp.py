@@ -274,7 +274,7 @@ def ask_what_now(saved: dict) -> tuple[str, bool, list[str]]:
         installed = installed_version(project_id) if state == "installed" else None
         folder = folder_version()
         versions = published_versions() if state == "installed" and folder else {}
-        release = newest_release(versions, installed)
+        release = newest_release(versions, installed, folder)
         new_files = has_new_files(installed, folder)
         policy = database_policy(project_id) if state == "installed" else ""
     place = f"[bold]{project_id}[/] ({saved['region']})"
@@ -286,6 +286,8 @@ def ask_what_now(saved: dict) -> tuple[str, bool, list[str]]:
         to_update = ", ".join(outdated)
         if new_files and not outdated:
             to_update = "only the setup files, because the same images already run"
+        elif not outdated and installed and folder and installed["commit"] != folder["commit"]:
+            to_update = "nothing from this folder, the changes are not part of the running Tride"
         show_versions(installed, folder, since, difference, to_update)
         options = {"check": "Run diagnostics", **options}
         if (outdated or new_files) and is_older:
@@ -374,17 +376,19 @@ def published_versions() -> dict[str, str]:
     return {tag: tags[tag] for tag in names}
 
 
-def newest_release(versions: dict[str, str], installed: dict | None) -> str:
-    """The tag of the newest release, or empty if this folder or the setup already has it."""
+def newest_release(versions: dict[str, str], installed: dict | None, folder: dict | None) -> str:
+    """The tag of the newest release, or empty if the setup already has it."""
     # A candidate is not offered by itself. People find it under "Choose a version".
     newest = next((tag for tag in versions if "-" not in tag), "")
     if not newest:
         return ""
-    for commit in ("HEAD", installed["commit"] if installed else ""):
-        contained = ["git", "merge-base", "--is-ancestor", versions[newest], commit]
-        if commit and capture(contained, cwd=ROOT) is not None:
-            return ""
-    return newest
+    # The menu offers the version of the folder anyway.
+    if folder and folder.get("name") == newest.removeprefix("v"):
+        return ""
+    # The folder can be newer than the release and still have an old setup.
+    commit = installed["commit"] if installed else "HEAD"
+    contained = ["git", "merge-base", "--is-ancestor", versions[newest], commit]
+    return "" if capture(contained, cwd=ROOT) is not None else newest
 
 
 SHOWN_VERSIONS = 8

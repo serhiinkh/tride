@@ -631,11 +631,16 @@ def test_only_a_newer_release_is_offered(cloud: Cloud, published: list[dict]) ->
     one, two, three = published
 
     def newest_release(installed: dict | None) -> str:
-        return cloud.script.newest_release(cloud.script.published_versions(), installed)
+        script = cloud.script
+        return script.newest_release(
+            script.published_versions(), installed, script.folder_version()
+        )
 
-    assert newest_release(None) == ""  # The folder is newer.
+    assert newest_release(None) == ""  # Not known, but the folder is newer.
+    assert newest_release(one) == "v0.1.0"  # The folder is newer, the setup is not.
     go_to(cloud, two)
-    assert newest_release(one) == ""  # The folder has it.
+    subprocess.run(["git", "tag", "v0.1.0"], cwd=cloud.repo, check=True)
+    assert newest_release(one) == ""  # The menu offers the folder.
     go_to(cloud, one)
     assert newest_release(one) == "v0.1.0"
     assert newest_release(three) == ""  # The installed version is newer.
@@ -665,6 +670,7 @@ def test_the_menu_offers_a_new_release_first(cloud: Cloud, published: list[dict]
         ("a published version", "Update to version 0.1.0"),
         ("the installed version", "Run diagnostics"),
         ("other code", "Run diagnostics"),
+        ("other code after an old release", "Update to version 0.1.0"),
         ("other Terraform files", "Update to the code in this folder"),
     ],
 )
@@ -679,7 +685,7 @@ def test_a_version_with_the_same_images_is_offered(
         (cloud.repo / name).write_text("new")
         subprocess.run(["git", "add", name], cwd=cloud.repo, check=True)
         subprocess.run([*git, "commit", "-qm", "four"], cwd=cloud.repo, check=True)
-        installed = published[2]
+        installed = published[0 if "old release" in case else 2]
     else:
         subprocess.run(["git", "tag", "v0.1.0", published[1]["commit"]], cwd=cloud.repo, check=True)
         go_to(cloud, published[1])
@@ -699,7 +705,9 @@ def test_a_version_with_the_same_images_is_offered(
     cloud.script.ask_what_now(cloud.settings)
     assert options[0].startswith(first)
     output = " ".join(capsys.readouterr().out.split())
-    assert ("only the setup files" in output) is first.startswith("Update")
+    setup_only = case in ("a published version", "other Terraform files")
+    assert ("only the setup files" in output) is setup_only
+    assert ("nothing from this folder" in output) is case.startswith("other code")
 
 
 @pytest.mark.parametrize(
