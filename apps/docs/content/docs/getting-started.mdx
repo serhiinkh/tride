@@ -1,70 +1,113 @@
 ---
 title: Getting Started
-description: First steps for using Tride.
+description: Install Tride, add documents and connect an agent.
 ---
 
 # Getting Started
 
+## Choose Where to Run Tride
+
+- **Your own computer:** the quickest way to try Tride. Follow the steps below.
+- **Google Cloud:** for a team. A guided setup creates everything in your own Google Cloud
+  project. Follow [Cloud Deployment](/operations/cloud#guided-setup), then continue with
+  [Create a Project](#create-a-project).
+
 ## Run Locally
 
-Copy the example environment file and install dependencies:
+You need:
+
+- Git and [Docker](https://docs.docker.com/get-started/get-docker/), with Docker running
+- Python 3.12 or newer and [uv](https://docs.astral.sh/uv/getting-started/installation/) 0.14 or newer
+- [Node.js](https://nodejs.org) 22.19 or newer, and pnpm 12.30.1
+- A Gemini API key from [Google AI Studio](https://aistudio.google.com/apikey), or another
+  [model provider](/operations/model-providers)
+
+Download Tride and install its dependencies:
 
 ```bash
+git clone https://github.com/serhiinkh/tride.git
+cd tride
 cp .env.example .env
 make install
 ```
 
-For the default local model path, add `GEMINI_API_KEY` to `.env`. See
-[Environment Configuration](/operations/environment) for details.
+Open the new `.env` file and enter your key after `GEMINI_API_KEY=`.
 
-Run the app in separate terminals:
+Start each of these in its own terminal and keep them open:
 
 ```bash
 make dev
+```
+
+```bash
 make worker
+```
+
+```bash
 make web
 ```
 
-`make dev` starts Postgres, Redis, the local parse service, and database
-migrations before launching the API.
+The first start takes longer, because it prepares the database and the service that reads documents.
+Then open [http://localhost:15173](http://localhost:15173).
 
-Open [http://localhost:15173](http://localhost:15173).
+[Local Installation](/operations/local) explains how to stop, update and back up Tride.
 
 ## Sign In
 
-Open the Tride web app and sign in. In a fresh local setup, the first user becomes the admin. In cloud deployments, Google IAP controls who can reach the app before Tride authentication starts.
+On a new local installation, register in the browser. The first person becomes the admin.
+In Google Cloud, sign in with your Google account.
 
-To let people sign in with Google or Microsoft and accept invitations without an activation link, see [Sign-In and Invitations](/operations/sign-in).
+To invite other people, see [Sign-In and Invitations](/operations/sign-in).
 
 ## Create a Project
 
-A project is the top-level container for everything you add to Tride. Create one project per product, client, team, or knowledge boundary.
+Everything in Tride belongs to a project: files, chats, connected folders and agent access.
+Only its members can see it. Create one project for each team, client or product.
 
-Use project slugs that are stable and readable. The slug appears in URLs and is used by project-scoped API routes.
+The **Slug** appears in the address of the project, so choose one that is easy to read.
 
-## Add Knowledge
+## Add Documents
 
-Start with a small, useful corpus:
+Upload files, or connect a [Google Drive folder](/workspace/google-drive). Start with a few documents
+that people often ask about, such as:
 
-- Product requirements
-- Architecture notes
-- Technical design docs
-- Runbooks
-- Decision records
-- Team onboarding material
+- Requirements and plans
+- Decisions and the reasons for them
+- Guides and instructions
+- Architecture and design notes
 
-After upload or sync, Tride parses the file and indexes chunks for search. Large PDFs and office files may take longer because parsing happens asynchronously.
+A file can be searched when its status is **Ready**. Large PDF and Office files take longer.
 
 ## Ask Your First Question
 
-Open a project chat and ask a concrete question. Good questions name the artifact or topic:
+Open a chat and ask something specific:
 
 ```text
-What are the deployment prerequisites for this project?
+What do we need to do before a deployment?
 ```
+
+The answer links to the text it used. Select a citation number to check it.
+
+## Connect Your Agent
+
+Codex, Claude Code and other agents can use the same documents while they work. For a local
+installation, run one of these:
+
+```bash
+codex mcp add tride --url http://localhost:18000/mcp
+```
+
+```bash
+claude mcp add --transport http tride http://localhost:18000/mcp
+```
+
+Codex opens the approval in your browser. In Claude Code, run `/mcp` first. Choose the project and
+approve. **Read only** is selected, so the agent can read and suggest changes, but not change files.
+
+Then ask your agent something that is in your documents, for example:
 
 ```text
-Which documents describe MCP write access?
+Check in Tride which decisions we made about sign-in, and why.
 ```
 
-Tride answers with citations so you can inspect the source material instead of trusting a detached summary.
+See [MCP](/agents/mcp) for Google Cloud and other agents.

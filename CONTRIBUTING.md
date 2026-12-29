@@ -5,21 +5,39 @@ workflows; it loads `.env` and keeps local commands consistent.
 
 ## Local Setup
 
+[Getting Started](apps/docs/content/docs/getting-started.mdx#run-locally) lists the requirements
+and the installation. Run these in separate terminals while developing:
+
 ```bash
-make install
-cp .env.example .env
-make up
-make migrate
 make dev
-```
-
-Run these in separate terminals while developing:
-
-```bash
 make worker
 make web
 make docs
 ```
+
+`make seed-admin` creates a local admin for development and smoke tests. `make help` lists all
+commands, and [docs/PORTS.md](docs/PORTS.md) lists all local ports.
+
+## Repository Layout
+
+```text
+apps/api/       FastAPI HTTP app and MCP server
+apps/web/       Vite React product UI
+apps/docs/      Fumadocs documentation site
+apps/site/      Landing page
+apps/worker/    Local Redis queue worker
+apps/parse/     Docling parse service wrapper
+apps/cli/       Operator CLI stub
+
+python-packages/engine/  Shared models, repositories, ingestion, providers,
+                         storage, queues, auth, and migrations
+
+infra/terraform/         GCP infrastructure
+packages/                Shared JS workspace packages
+```
+
+`engine` holds code that two or more Python apps use. App-specific routers, services, UI and process
+entry points stay inside their app. See [AGENTS.md](AGENTS.md) for the details.
 
 ## Checks
 
@@ -33,6 +51,9 @@ make unit
 
 Use `make smoke` when the change affects end-to-end API, ingestion, auth, or
 chat behavior. It requires `make dev` and `make worker` to be running.
+
+`make eval` checks the quality of chat answers with the questions in `tests/eval/questions.yaml`.
+Adjust them to the documents in your project first. It uses model credits, so it is not a routine check.
 
 ## Pull Requests
 

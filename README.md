@@ -115,7 +115,7 @@ Open [http://localhost:15174](http://localhost:15174) locally.
 
 Key docs:
 
-- [Local Development and Commands](apps/docs/content/docs/operations/local.mdx)
+- [Local Installation](apps/docs/content/docs/operations/local.mdx)
 - [Environment Configuration](apps/docs/content/docs/operations/environment.mdx)
 - [Google Drive](apps/docs/content/docs/workspace/google-drive.mdx)
 - [Suggested Updates](apps/docs/content/docs/workspace/suggested-updates.mdx)
@@ -126,8 +126,7 @@ Key docs:
 - [Optional AI Gateway](apps/docs/content/docs/operations/ai-gateway.mdx)
 - [Built-in Model Usage](apps/docs/content/docs/operations/model-usage.mdx)
 - [Cloud Deployment](apps/docs/content/docs/operations/cloud.mdx)
-- [Runtime Architecture](apps/docs/content/docs/operations/runtime.mdx)
-- [Repository Layout](apps/docs/content/docs/operations/repository.mdx)
+- [Architecture](apps/docs/content/docs/architecture.mdx)
 
 Engineering rules for agents live in [AGENTS.md](AGENTS.md).
 

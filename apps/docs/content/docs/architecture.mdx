@@ -1,13 +1,20 @@
 ---
 title: Architecture
-description: How Tride's local services connect and process an uploaded document.
+description: How the parts of Tride connect and what happens to a document.
 ---
 
 # Architecture
 
-Tride separates the browser UI, HTTP API, background ingestion worker, and parser.
-This diagram shows their logical connections in local development. Cloud deployment
-uses Cloud Run, Cloud SQL, Pub/Sub, and Cloud Storage for the corresponding roles.
+Tride has a web app, an API, a worker that prepares documents, and a parser that reads
+them. The same parts run on your own computer and in Google Cloud. Only the services
+around them differ:
+
+| Role | Own computer | Google Cloud |
+| --- | --- | --- |
+| Web app, API, worker, parser | Local processes and Docker | Cloud Run |
+| Database | PostgreSQL in Docker | Cloud SQL |
+| Files | A folder on disk | Cloud Storage |
+| Queue | Redis | Pub/Sub |
 
 ## Service connections
 
@@ -54,5 +61,21 @@ sequenceDiagram
   UI->>API: Refresh file status
 ```
 
-See [Local Development](/operations/local) for startup commands and
-[API Reference](/api-reference) for the HTTP contract.
+A file is prepared in two steps. First it is parsed and split into parts, then the parts
+get embeddings in batches. If a step is interrupted, it can run again without creating
+duplicates. The file can be searched when the last batch is done.
+
+## Reading documents
+
+PDF, Office and image files are read by [Docling](https://github.com/docling-project/docling),
+which runs as a part of Tride. The parser needs no outside service, so reading a file does not send
+it anywhere. The text is sent to your [model provider](/operations/model-providers) afterwards, to
+create embeddings, summaries and tags.
+
+## Searching
+
+Every search looks for the same meaning with embeddings (pgvector) and for the same words with
+BM25 (pg_textsearch), then merges both lists. All of it runs inside PostgreSQL, so there is no separate search
+service. [Search and Citations](/knowledge/search) describes the results.
+
+See [API Reference](/api-reference) for the HTTP endpoints.
