@@ -610,8 +610,12 @@ def show_installed(previous: dict | None, version: dict | None) -> None:
     if previous and previous["commit"] == version["commit"]:
         console.print(f"\nTride is up to date. Installed version: [bold]{name}[/]")
         return
-    before = f" Before: {escape(short_name(previous))}." if previous else ""
-    console.print(f"\n[green]✓ Version [bold]{name}[/] is installed.[/]{before}")
+    if not previous:
+        console.print(f"\n[green]✓ Tride [bold]{name}[/] is installed.[/]")
+        return
+    verb = "went back" if compare_versions(previous, version)[1] else "was updated"
+    before = escape(short_name(previous))
+    console.print(f"\n[green]✓ Tride {verb} from {before} to [bold]{name}[/].[/]")
 
 
 def show_new_version(new: str, installed: dict | None) -> None:
