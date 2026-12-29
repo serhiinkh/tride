@@ -143,8 +143,8 @@ security or cover OS/container packages, external model images, or private code.
 
 ## Releases
 
-Merging publishes nothing. A maintainer starts the **Release** workflow on GitHub (**Actions →
-Release → Run workflow**) with a version and its notes.
+Merging publishes nothing. A maintainer starts the **Release** workflow on GitHub (**Run workflow** under
+**Actions**, **Release**) with a version and its notes.
 
 For a small change:
 
