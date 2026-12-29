@@ -2,6 +2,7 @@ import { type FormEvent, useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { GoogleDriveIcon, GoogleIcon } from "@/components/AppIcons";
+import { HelpTooltip } from "@/components/HelpTooltip";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -228,11 +229,13 @@ function GoogleGroupsSetting({ driveIsOn }: { driveIsOn: boolean }) {
           </p>
         )}
         {hidesFiles && (
-          <p className="mt-2 rounded-md border border-warning bg-warning/10 px-3 py-2 text-xs">
-            <span className="font-medium">Some people cannot see all their files.</span> Files in Tride are shared
-            with {countGroups(state.groups)}. People who have access only through a group will not see those files
-            until you connect Google groups.
-          </p>
+          <div className="mt-2 inline-flex items-center gap-1 rounded-md border border-warning bg-warning/10 py-1 pl-3 pr-1 text-xs">
+            Files shared with groups are not visible
+            <HelpTooltip
+              label="Why files are not visible"
+              text={`Files in Tride are shared with ${countGroups(state.groups)}. Tride does not know who is in a group until you connect Google groups. People who have access only through a group cannot see those files. Everyone else with access sees them.`}
+            />
+          </div>
         )}
         {state.unreadable_groups > 0 && (
           <p className="mt-1 text-xs">
