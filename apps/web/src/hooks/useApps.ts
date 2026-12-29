@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { api, type ApiError, type GoogleDriveApp, type GoogleDriveAppInput } from "@/lib/api";
+import { api, type ApiError, type GoogleDriveApp, type GoogleDriveAppInput, type GoogleGroups } from "@/lib/api";
 
 const driveAppKey = ["admin", "apps", "google-drive"] as const;
 const DRIVE_STATUS_KEY = "google-drive-status";
@@ -28,5 +28,25 @@ export function useGoogleDriveStatus(projectId: string) {
   return useQuery<{ is_on: boolean }, ApiError>({
     queryKey: [DRIVE_STATUS_KEY, projectId],
     queryFn: () => api.connectedSources.googleDriveStatus(projectId),
+  });
+}
+
+const groupsKey = ["admin", "apps", "google-groups"] as const;
+
+export function useGoogleGroups() {
+  return useQuery<GoogleGroups, ApiError>({
+    queryKey: groupsKey,
+    queryFn: api.admin.googleGroups,
+    // The first check runs right after connecting.
+    refetchInterval: ({ state }) =>
+      state.data?.status === "connected" && !state.data.checked_at ? 3000 : false,
+  });
+}
+
+export function useDisconnectGoogleGroups() {
+  const qc = useQueryClient();
+  return useMutation<void, ApiError, void>({
+    mutationFn: api.admin.disconnectGoogleGroups,
+    onSuccess: () => qc.invalidateQueries({ queryKey: groupsKey }),
   });
 }

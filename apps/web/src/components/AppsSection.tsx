@@ -1,4 +1,4 @@
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
@@ -7,8 +7,14 @@ import { Card } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { useGoogleDriveApp, useSaveGoogleDriveApp } from "@/hooks/useApps";
-import type { GoogleDriveApp } from "@/lib/api";
+import { useDisconnectGoogleGroups, useGoogleDriveApp, useGoogleGroups, useSaveGoogleDriveApp } from "@/hooks/useApps";
+import { api, type GoogleDriveApp } from "@/lib/api";
+import {
+  GOOGLE_GROUPS,
+  googleGroupsConsentError,
+  listenForGoogleDriveConsent,
+  openGoogleDriveConsent,
+} from "@/lib/googleDriveConsent";
 
 const STATUS = {
   not_set_up: { label: "Not set up", variant: "outline" },
@@ -17,8 +23,10 @@ const STATUS = {
 } as const;
 
 const DRIVE_API_URL = "https://console.cloud.google.com/apis/library/drive.googleapis.com";
+const ADMIN_API_URL = "https://console.cloud.google.com/apis/library/admin.googleapis.com";
 const GOOGLE_CLIENTS_URL = "https://console.cloud.google.com/auth/clients";
 
+const countGroups = (count: number) => (count === 1 ? "1 group" : `${count} groups`);
 const folders = (count: number) => (count === 1 ? "1 connected folder" : `${count} connected folders`);
 
 export function AppsSection() {
@@ -33,7 +41,10 @@ export function AppsSection() {
       </div>
       <Card className="overflow-hidden p-0">
         {drive.data ? (
-          <GoogleDriveRow app={drive.data} />
+          <>
+            <GoogleDriveRow app={drive.data} />
+            {drive.data.status !== "not_set_up" && <GoogleGroupsRow driveIsOn={drive.data.status === "on"} />}
+          </>
         ) : drive.isError ? (
           <p className="p-4 text-sm text-destructive">Failed to load apps: {drive.error.detail()}</p>
         ) : (
@@ -127,6 +138,147 @@ function GoogleDriveRow({ app }: { app: GoogleDriveApp }) {
             </Button>
             <Button type="button" disabled={save.isPending} onClick={() => setEnabled(false)}>
               {save.isPending ? "Turning off…" : "Turn off"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
+const GROUPS_STATUS = {
+  not_connected: { label: "Optional", variant: "outline" },
+  connected: { label: "Connected", variant: "success" },
+  error: { label: "Needs attention", variant: "warning" },
+} as const;
+
+/** Without it, a file shared only through a group is hidden from the people in the group. */
+function GoogleGroupsRow({ driveIsOn }: { driveIsOn: boolean }) {
+  const groups = useGoogleGroups();
+  const disconnect = useDisconnectGoogleGroups();
+  const [setupOpen, setSetupOpen] = useState(false);
+  const [disconnectOpen, setDisconnectOpen] = useState(false);
+  const { refetch } = groups;
+
+  useEffect(
+    () =>
+      listenForGoogleDriveConsent(GOOGLE_GROUPS, (result) => {
+        if (result.status === "connected") {
+          setSetupOpen(false);
+          toast.success("Google groups are connected");
+          void refetch();
+        } else {
+          toast.error("Google groups were not connected", { description: googleGroupsConsentError(result.reason) });
+        }
+      }),
+    [refetch],
+  );
+
+  if (groups.isError) {
+    return <p className="border-t p-4 text-sm text-destructive">Failed to load Google groups: {groups.error.detail()}</p>;
+  }
+  if (!groups.data) return <div className="h-20 animate-pulse border-t bg-muted/20" />;
+  const state = groups.data;
+  const status = GROUPS_STATUS[state.status];
+  const isConnected = state.status !== "not_connected";
+
+  return (
+    <div className="flex flex-col gap-3 border-t p-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="text-sm font-medium">Google groups</h3>
+          <Badge variant={status.variant}>{status.label}</Badge>
+        </div>
+        <p className="mt-1 text-xs text-muted-foreground">
+          Lets people see Drive files that are shared with a group they are in.
+        </p>
+        {isConnected && (
+          <p className="mt-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">
+            Connected with {state.account_email}.{" "}
+            {state.checked_at ? `Last checked ${new Date(state.checked_at).toLocaleString()}.` : "Not checked yet."}
+          </p>
+        )}
+        {!isConnected && state.groups > 0 && (
+          <p className="mt-1 text-xs">
+            Connected files are shared with {countGroups(state.groups)}. People who have access only through
+            a group do not see them.
+          </p>
+        )}
+        {state.unreadable_groups > 0 && (
+          <p className="mt-1 text-xs">
+            Google does not show the members of {countGroups(state.unreadable_groups)} to this account, for example
+            because another company owns them.
+          </p>
+        )}
+        {state.last_error && <p role="alert" className="mt-1 text-xs text-destructive">{state.last_error}</p>}
+      </div>
+      <div className="flex shrink-0 flex-wrap items-center gap-2">
+        {isConnected && (
+          <Button type="button" variant="ghost" size="sm" onClick={() => setDisconnectOpen(true)}>
+            Disconnect
+          </Button>
+        )}
+        {state.status !== "connected" && (
+          <Button type="button" variant="outline" size="sm" disabled={!driveIsOn} onClick={() => setSetupOpen(true)}>
+            {isConnected ? "Connect again" : "Connect"}
+          </Button>
+        )}
+      </div>
+      <Dialog open={setupOpen} onOpenChange={setSetupOpen}>
+        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Connect Google groups</DialogTitle>
+            <DialogDescription>
+              Tride reads who is in the groups that connected files are shared with. It cannot change groups.
+            </DialogDescription>
+          </DialogHeader>
+          <ol className="list-decimal space-y-2 pl-5 text-sm">
+            <li>
+              Enable the <ExternalLink href={ADMIN_API_URL}>Admin SDK API</ExternalLink> in the Google Cloud
+              project of your Google client.
+            </li>
+            <li>Continue with a Google Workspace administrator who may read groups.</li>
+          </ol>
+          <DialogFooter>
+            <Button type="button" variant="ghost" onClick={() => setSetupOpen(false)}>Cancel</Button>
+            <Button
+              type="button"
+              onClick={() => {
+                if (!openGoogleDriveConsent(api.admin.googleGroupsConnectUrl)) {
+                  toast.error("The Google window was blocked", { description: "Allow pop-ups for Tride and try again." });
+                }
+              }}
+            >
+              Continue with Google
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={disconnectOpen} onOpenChange={(open) => !disconnect.isPending && setDisconnectOpen(open)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Disconnect Google groups?</DialogTitle>
+            <DialogDescription>
+              People who can open a Drive file only through a group stop seeing it in Tride right away.
+              Nothing is deleted, and you can connect groups again.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button type="button" variant="ghost" disabled={disconnect.isPending} onClick={() => setDisconnectOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={disconnect.isPending}
+              onClick={() =>
+                disconnect.mutate(undefined, {
+                  onSuccess: () => setDisconnectOpen(false),
+                  onError: (error) => toast.error("Could not disconnect Google groups", { description: error.detail() }),
+                })
+              }
+            >
+              {disconnect.isPending ? "Disconnecting…" : "Disconnect"}
             </Button>
           </DialogFooter>
         </DialogContent>

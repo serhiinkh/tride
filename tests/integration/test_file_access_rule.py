@@ -24,6 +24,8 @@ from api.routers import avatars, projects
 from engine.auth.tokens import issue_jwt
 from engine.config import get_settings
 from engine.models import (
+    AccessGroup,
+    AccessGroupMember,
     Chat,
     ChatMessage,
     Chunk,
@@ -272,6 +274,29 @@ def test_a_domain_must_match_completely(world) -> None:
             )
             assert session.scalar(otter) is None, email
         session.rollback()
+
+
+def test_a_group_opens_a_file_for_the_people_in_it(world) -> None:
+    now = datetime.now(timezone.utc)
+    walnut = select(File.id).where(File.id == world.files["WALNUT"])
+    old = now - timedelta(days=8)
+    for kind, value, checked_at, people in (
+        ("user", "sam@example.com", now, {"alex", "sam"}),
+        ("domain", "partner.example.com", now, {"alex", "pat"}),
+        ("user", "sam@example.com", old, {"alex"}),
+    ):
+        with Session(world.engine) as session:
+            session.add(AccessGroup(email="team@example.com", readable=True, checked_at=checked_at))
+            session.flush()
+            session.add(AccessGroupMember(group_email="team@example.com", kind=kind, value=value))
+            session.flush()
+            found = set()
+            for person, user_id in world.people.items():
+                read_as(session, Reader(user_id, world.project))
+                if session.scalar(walnut):
+                    found.add(person)
+            assert found == people, (kind, checked_at)
+            session.rollback()
 
 
 # --- Disconnecting ---

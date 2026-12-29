@@ -451,6 +451,17 @@ class GoogleDriveAppOut(BaseModel):
     connected_folders: int = Field(description="Folders in all projects that use this app.")
 
 
+class GoogleGroupsOut(BaseModel):
+    """Whether Tride can read who is in the groups that connected files are shared with."""
+
+    status: Literal["not_connected", "connected", "error"]
+    account_email: str | None = None
+    last_error: str | None = None
+    checked_at: datetime | None = None
+    groups: int = Field(description="Groups that connected files are shared with.")
+    unreadable_groups: int = Field(description="Groups that Google does not show to the account.")
+
+
 class GoogleDriveAppUpdate(BaseModel):
     enabled: bool
     client_id: str = Field(min_length=1, max_length=255)

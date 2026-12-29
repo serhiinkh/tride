@@ -88,6 +88,7 @@ def connected_source_sync_job(payload: dict[str, Any]) -> None:
     from engine.services import (  # lazy: see module docstring
         ConnectedSourceNotFoundError,
         ConnectedSourceService,
+        GoogleGroupsService,
     )
 
     connected_source_id = UUID(payload["connected_source_id"])
@@ -95,17 +96,30 @@ def connected_source_sync_job(payload: dict[str, Any]) -> None:
     with sessionmaker() as session:
         try:
             ConnectedSourceService(session).sync_source(connected_source_id)
+            GoogleGroupsService(session).enqueue_if_due()
         except ConnectedSourceNotFoundError:
             log.info("skipping sync for deleted connected source %s", connected_source_id)
 
 
 @register("connected_source_access_job")
 def connected_source_access_job(payload: dict[str, Any]) -> None:
-    from engine.services import ConnectedSourceService  # lazy: see module docstring
+    from engine.services import (  # lazy: see module docstring
+        ConnectedSourceService,
+        GoogleGroupsService,
+    )
 
     sessionmaker = get_sessionmaker()
     with sessionmaker() as session:
         ConnectedSourceService(session).check_access(UUID(payload["connected_source_id"]))
+        GoogleGroupsService(session).enqueue_if_due()
+
+
+@register("google_groups_job")
+def google_groups_job(payload: dict[str, Any]) -> None:
+    from engine.services import GoogleGroupsService  # lazy: see module docstring
+
+    with get_sessionmaker()() as session:
+        GoogleGroupsService(session).refresh()
 
 
 @register("delete_source_files_job")

@@ -27,6 +27,7 @@ from engine.services.embedding_state_service import (
     EmbeddingStateService,
     check_embedding_setup,
 )
+from engine.services.google_groups_service import GoogleGroupsDTO, GoogleGroupsService
 from engine.services.ingestion_service import EMBED_BATCH_SIZE, IngestionService
 from engine.services.summarization_service import SummarizationService
 
@@ -56,6 +57,8 @@ __all__ = [
     "EmbeddingStateService",
     "FileChange",
     "GoogleDriveAppDTO",
+    "GoogleGroupsDTO",
+    "GoogleGroupsService",
     "IngestionService",
     "SummarizationService",
     "UNKNOWN_ACTOR",

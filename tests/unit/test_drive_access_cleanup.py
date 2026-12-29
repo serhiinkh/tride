@@ -23,6 +23,7 @@ from engine.models import (
     ConnectedSourceItem,
     File,
     Folder,
+    GroupConnection,
     OAuthClient,
     Project,
     ProjectChange,
@@ -60,6 +61,9 @@ class FakeGoogle:
         self.opens_folder = True
         self.during_listing = lambda: None
 
+    def account_email(self, credentials: dict) -> str:
+        return f"{self.account_id(credentials)}@example.com"
+
     def account_id(self, credentials: dict) -> str:
         if not self.identifies:
             raise RuntimeError("google down")
@@ -85,7 +89,7 @@ def env():
     event.listen(engine, "connect", lambda conn, _: conn.execute("PRAGMA foreign_keys=ON"))
     for model in (
         User, Project, ProjectMember, OAuthClient, Folder, File, SuggestedUpdate,
-        ProjectChange, ConnectedSource, ConnectedSourceItem,
+        ProjectChange, ConnectedSource, ConnectedSourceItem, GroupConnection,
     ):  # fmt: skip
         model.__table__.create(engine)
     google = FakeGoogle()
@@ -161,6 +165,23 @@ def test_last_source_revokes_access(env) -> None:
 
     env.disconnect(env.two, second)
     assert env.google.revoked == ["work:2"]
+
+
+@pytest.mark.parametrize(("groups_account", "revoked"), [("work", []), ("home", ["work:1"])])
+def test_access_that_also_reads_groups_is_kept(env, groups_account, revoked) -> None:
+    source = env.connect(env.one, env.sam, "work:1")
+    env.session.add(
+        GroupConnection(
+            provider="google",
+            account_email=f"{groups_account}@example.com",
+            encrypted_credentials="x",
+        )
+    )
+    env.session.commit()
+
+    env.disconnect(env.one, source)
+
+    assert env.google.revoked == revoked
 
 
 def test_each_google_account_is_revoked_on_its_own(env) -> None:

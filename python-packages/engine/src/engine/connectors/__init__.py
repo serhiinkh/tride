@@ -11,8 +11,18 @@ from engine.connectors.google_drive import (
     GoogleDriveAccessEndedError,
     GoogleDriveProvider,
 )
+from engine.connectors.google_groups import (
+    GOOGLE_GROUPS_SCOPE,
+    GoogleGroupsAPIOffError,
+    GoogleGroupsForbiddenError,
+    GoogleGroupsProvider,
+)
 
 __all__ = [
+    "GOOGLE_GROUPS_SCOPE",
+    "GoogleGroupsAPIOffError",
+    "GoogleGroupsForbiddenError",
+    "GoogleGroupsProvider",
     "AccessEntry",
     "ConnectorFile",
     "ConnectorFolder",

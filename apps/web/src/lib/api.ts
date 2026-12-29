@@ -212,6 +212,16 @@ export type GoogleDriveApp = {
   connected_folders: number;
 };
 
+/** Reads who is in the Google groups that connected files are shared with. */
+export type GoogleGroups = {
+  status: "not_connected" | "connected" | "error";
+  account_email: string | null;
+  last_error: string | null;
+  checked_at: string | null;
+  groups: number;
+  unreadable_groups: number;
+};
+
 export type GoogleDriveAppInput = {
   enabled: boolean;
   client_id: string;
@@ -815,6 +825,11 @@ export const api = {
     googleDrive: (): Promise<GoogleDriveApp> => apiFetch("/v1/admin/apps/google-drive"),
     saveGoogleDrive: (input: GoogleDriveAppInput): Promise<GoogleDriveApp> =>
       apiFetch("/v1/admin/apps/google-drive", { method: "PUT", body: JSON.stringify(input) }),
+    googleGroups: (): Promise<GoogleGroups> => apiFetch("/v1/admin/apps/google-drive/groups"),
+    /** Opened in a popup: starts Google consent. */
+    googleGroupsConnectUrl: "/v1/admin/apps/google-drive/groups/connect",
+    disconnectGoogleGroups: (): Promise<void> =>
+      apiFetch("/v1/admin/apps/google-drive/groups", { method: "DELETE" }),
   },
   changes: {
     list: (

@@ -64,6 +64,22 @@ const CONSENT_ERRORS: Record<string, string> = {
   not_configured: "Google Drive is turned off. An administrator can turn it on.",
 };
 
+/** Stands for the project when an administrator connects Google groups. */
+export const GOOGLE_GROUPS = "google-groups";
+
+const GROUPS_ERRORS: Record<string, string> = {
+  cancelled: "Access to Google groups was not granted.",
+  not_admin: "Only administrators of Tride can connect Google groups.",
+  api_off: "The Admin SDK API is not enabled in your Google Cloud project.",
+  no_group_access:
+    "This Google account may not read groups, or the permission was left out. Use a Google Workspace administrator.",
+  exchange_failed: "Google groups could not be connected. Try again.",
+};
+
+export function googleGroupsConsentError(reason: string | null): string {
+  return (reason && (GROUPS_ERRORS[reason] ?? CONSENT_ERRORS[reason])) || "Google groups could not be connected.";
+}
+
 export function googleDriveConsentError(reason: string | null): string {
   return (reason && CONSENT_ERRORS[reason]) ?? "Google Drive could not be connected.";
 }

@@ -1,7 +1,7 @@
 """Which files a session may read.
 
 Uploaded files belong to the whole project. A connected file is visible only to people who can
-open it at its provider (D-099): it is shared with their email, their domain or everyone, and
+open it at its provider (D-099): it is shared with their email, their domain, a group they are in or everyone, and
 Tride read that list in the last 7 days. The person who connected the folder always sees it.
 
 The rule is added here to every ORM read of a session that has a reader, so a new query cannot
@@ -23,6 +23,8 @@ from sqlalchemy import ColumnElement, and_, event, func, or_, select
 from sqlalchemy.orm import ORMExecuteState, Session, with_loader_criteria
 
 from engine.models import (
+    AccessGroup,
+    AccessGroupMember,
     Chunk,
     ConnectedSource,
     ConnectedSourceItem,
@@ -104,6 +106,8 @@ _files = File.__table__.alias("reader_files")
 _items = ConnectedSourceItem.__table__.alias("reader_items")
 _sources = ConnectedSource.__table__.alias("reader_sources")
 _access = FileAccess.__table__.alias("reader_access")
+_groups = AccessGroup.__table__.alias("reader_groups")
+_members = AccessGroupMember.__table__.alias("reader_group_members")
 _users = User.__table__.alias("reader_users")
 _attachments = StoreFile.__table__.alias("reader_store_files")
 _syncs = ProjectChange.__table__.alias("reader_syncs")
@@ -170,12 +174,25 @@ def _can_read(reader: Reader, file: Any) -> ColumnElement[bool]:
         select(func.lower(_users.c.email)).where(_users.c.id == reader.user_id).scalar_subquery()
     )
     ending = func.substr(address, func.length(address) - func.length(_access.c.value))
+    member_ending = func.substr(address, func.length(address) - func.length(_members.c.value))
+    groups = (
+        select(_members.c.group_email)
+        .select_from(_members.join(_groups, _groups.c.email == _members.c.group_email))
+        .where(
+            _groups.c.checked_at > now - ACCESS_VALID_FOR,
+            or_(
+                and_(_members.c.kind == "user", _members.c.value == address),
+                and_(_members.c.kind == "domain", member_ending == "@" + _members.c.value),
+            ),
+        )
+    )
     shared_with_reader = select(_access.c.file_id).where(
         or_(_access.c.expires_at.is_(None), _access.c.expires_at > now),
         or_(
             _access.c.kind == "anyone",
             and_(_access.c.kind == "user", _access.c.value == address),
             and_(_access.c.kind == "domain", ending == "@" + _access.c.value),
+            and_(_access.c.kind == "group", _access.c.value.in_(groups)),
         ),
     )
     return or_(

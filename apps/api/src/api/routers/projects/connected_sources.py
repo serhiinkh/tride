@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import hmac
 import json
-import secrets
+import logging
 from datetime import datetime, timedelta, timezone
 from typing import Any
 from urllib.parse import urlencode
@@ -18,12 +18,22 @@ from api.auth.cookie import (
     set_drive_grant_cookie,
 )
 from api.auth.membership import MemberContext, Role, require_project_member
+from api.connector_consent import (
+    CONNECTOR_NONCE_COOKIE,
+    CONNECTOR_NONCE_PATH,
+    consent_redirect,
+    decode_state,
+    groups_done_url,
+)
 from api.dependencies import (
     get_app_settings_service,
     get_connected_source_browser_service,
     get_connected_source_service,
     get_google_drive_provider,
+    get_google_groups_provider,
+    get_google_groups_service,
     get_project_member_repository,
+    get_user_repository,
 )
 from api.routers.projects.file_out import file_out
 from api.schemas import (
@@ -41,10 +51,15 @@ from api.services import (
     ConnectedSourceBrowserService,
 )
 from engine.config import get_settings
-from engine.connectors import GoogleDriveProvider
+from engine.connectors import (
+    GoogleDriveProvider,
+    GoogleGroupsAPIOffError,
+    GoogleGroupsForbiddenError,
+    GoogleGroupsProvider,
+)
 from engine.connectors.google_drive import GoogleDriveAPIError
 from engine.connectors.crypto import decrypt_text, encrypt_text
-from engine.repositories import ProjectMemberRepository
+from engine.repositories import ProjectMemberRepository, UserRepository
 from engine.services import (
     Actor,
     AppSettingsService,
@@ -56,9 +71,12 @@ from engine.services import (
     ConnectedSourceOwnerRemovedError,
     ConnectedSourceReconnectError,
     ConnectedSourceService,
+    GoogleGroupsService,
     can_disconnect,
     can_reconnect,
 )
+
+log = logging.getLogger(__name__)
 
 router = APIRouter(
     prefix="/v1/projects/{project_id}/connected-sources",
@@ -66,15 +84,6 @@ router = APIRouter(
 )
 
 callback_router = APIRouter(prefix="/v1/connectors", tags=["connected sources"])
-
-# Binds the Google consent round trip to the browser that started it, so a
-# consent link started by someone else cannot attach the victim's Drive to the
-# initiator's project (OAuth CSRF). SameSite=Lax because the return from
-# Google is a cross-site top-level navigation; the Strict session cookie is
-# not sent on it.
-CONNECTOR_NONCE_COOKIE = "tride_connector_nonce"
-CONNECTOR_NONCE_PATH = "/v1/connectors"
-CONNECTOR_STATE_MINUTES = 20
 
 
 def _require_google_drive_on(
@@ -147,25 +156,12 @@ def connect_google_drive(
     (SI-006). Google returns to `/v1/connectors/google-drive/callback`."""
     if not apps.google_drive_is_on():
         return RedirectResponse(_done_url(member.project_id, "error", "not_configured"))
-    nonce = secrets.token_urlsafe(32)
-    state = _encode_state(
-        {"project_id": str(member.project_id), "user_id": str(member.user.id), "nonce": nonce}
-    )
     try:
-        url = drive.authorization_url(state=state)
+        return consent_redirect(
+            drive, {"project_id": str(member.project_id), "user_id": str(member.user.id)}
+        )
     except Exception:
         return RedirectResponse(_done_url(member.project_id, "error", "not_configured"))
-    response = RedirectResponse(url, status_code=status.HTTP_302_FOUND)
-    response.set_cookie(
-        key=CONNECTOR_NONCE_COOKIE,
-        value=nonce,
-        max_age=CONNECTOR_STATE_MINUTES * 60,
-        httponly=True,
-        secure=get_settings().jwt_cookie_secure,
-        samesite="lax",
-        path=CONNECTOR_NONCE_PATH,
-    )
-    return response
 
 
 @router.get(
@@ -372,12 +368,19 @@ def google_drive_callback(
     nonce_cookie: str | None = Cookie(default=None, alias=CONNECTOR_NONCE_COOKIE),
     members: ProjectMemberRepository = Depends(get_project_member_repository),
     drive: GoogleDriveProvider = Depends(get_google_drive_provider),
+    users: UserRepository = Depends(get_user_repository),
+    groups: GoogleGroupsService = Depends(get_google_groups_service),
+    google_groups: GoogleGroupsProvider = Depends(get_google_groups_provider),
 ) -> RedirectResponse:
     """Finish consent in the popup. The Drive credentials go into a short-lived
     HttpOnly grant cookie that the folder browser's requests carry, and the
     popup lands on a page that notifies the app and closes."""
     try:
-        payload = _decode_state(state or "")
+        payload = decode_state(state or "")
+        if payload.get("purpose") == "groups":
+            return _clear_nonce(
+                _finish_groups(payload, code, error, nonce_cookie, users, groups, google_groups)
+            )
         project_id = UUID(str(payload["project_id"]))
         user_id = UUID(str(payload["user_id"]))
         state_nonce = str(payload["nonce"])
@@ -405,6 +408,35 @@ def google_drive_callback(
     response = RedirectResponse(_done_url(project_id, "connected"))
     set_drive_grant_cookie(response, grant)
     return _clear_nonce(response)
+
+
+def _finish_groups(
+    payload: dict[str, Any],
+    code: str | None,
+    error: str | None,
+    nonce_cookie: str | None,
+    users: UserRepository,
+    groups: GoogleGroupsService,
+    google: GoogleGroupsProvider,
+) -> RedirectResponse:
+    if error:
+        reason = "cancelled" if error == "access_denied" else "denied"
+        return RedirectResponse(groups_done_url("error", reason))
+    if not code or not nonce_cookie or not hmac.compare_digest(nonce_cookie, str(payload["nonce"])):
+        return RedirectResponse(groups_done_url("error", "invalid_state"))
+    user = users.find_by_id(UUID(str(payload["user_id"])))
+    if user is None or not user.is_admin:
+        return RedirectResponse(groups_done_url("error", "not_admin"))
+    try:
+        groups.connect(google.exchange_code(code), user_id=user.id)
+    except GoogleGroupsAPIOffError:
+        return RedirectResponse(groups_done_url("error", "api_off"))
+    except GoogleGroupsForbiddenError:
+        return RedirectResponse(groups_done_url("error", "no_group_access"))
+    except Exception:
+        log.warning("could not connect Google groups", exc_info=True)
+        return RedirectResponse(groups_done_url("error", "exchange_failed"))
+    return RedirectResponse(groups_done_url("connected"))
 
 
 def _done_url(project_id: UUID | None, outcome: str, reason: str | None = None) -> str:
@@ -493,25 +525,6 @@ def _item_to_out(dto) -> ConnectedSourceItemOut:
         created_at=dto.created_at,
         updated_at=dto.updated_at,
     )
-
-
-def _encode_state(payload: dict[str, Any]) -> str:
-    settings = get_settings()
-    secret = settings.connector_token_secret or settings.jwt_secret or "tride-local-oauth-state"
-    return jwt.encode(
-        {
-            **payload,
-            "exp": datetime.now(timezone.utc) + timedelta(minutes=CONNECTOR_STATE_MINUTES),
-        },
-        secret,
-        algorithm="HS256",
-    )
-
-
-def _decode_state(token: str) -> dict[str, Any]:
-    settings = get_settings()
-    secret = settings.connector_token_secret or settings.jwt_secret or "tride-local-oauth-state"
-    return jwt.decode(token, secret, algorithms=["HS256"])
 
 
 def _encode_credential_token(payload: dict[str, Any]) -> str:

@@ -111,12 +111,14 @@ def google_drive_redirect_uri() -> str:
     return f"{settings.web_base_url.rstrip('/')}/v1/connectors/google-drive/callback"
 
 
-class GoogleDriveProvider:
-    """`oauth_client` is asked only when Google needs it, and again each time, so a change
+class GoogleAccess:
+    """Access that a person gives Tride to their Google account.
+
+    `oauth_client` is asked only when Google needs it, and again each time, so a change
     by an admin applies right away. Without it, the server configuration is used."""
 
-    provider = GOOGLE_DRIVE_PROVIDER
-    scopes = GOOGLE_DRIVE_SCOPES
+    scopes: tuple[str, ...]
+    extra_authorization: dict[str, str] = {}
 
     def __init__(
         self,
@@ -137,8 +139,8 @@ class GoogleDriveProvider:
                 "access_type": "offline",
                 # People may need another account than the one they are signed in with.
                 "prompt": "select_account consent",
-                "include_granted_scopes": "true",
                 "state": state,
+                **self.extra_authorization,
             }
         )
         return f"{_AUTH_URL}?{query}"
@@ -158,16 +160,6 @@ class GoogleDriveProvider:
         data = self._json_or_error(response, "exchange Google Drive OAuth code")
         return self._with_expiry(data)
 
-    def account_id(self, credentials: dict[str, Any]) -> str | None:
-        """A stable ID of the Google account, the same for every grant it gives."""
-        response = self._client.get(
-            f"{_DRIVE_URL}/about",
-            headers=self._headers(self._fresh_credentials(credentials)),
-            params={"fields": "user(permissionId)"},
-        )
-        user = self._json_or_error(response, "identify the Google account").get("user") or {}
-        return user.get("permissionId")
-
     def revoke(self, credentials: dict[str, Any]) -> bool:
         """Revoke Tride's Drive access at Google. Revoking ends the whole grant
         for this user and OAuth client, so callers do this only when no other
@@ -182,6 +174,84 @@ class GoogleDriveProvider:
         if response.status_code == 400 and "invalid_token" in response.text:
             return True
         return False
+
+    def _fresh_credentials(self, credentials: dict[str, Any]) -> dict[str, Any]:
+        expires_at = credentials.get("expires_at")
+        if not expires_at:
+            return credentials
+        expires = datetime.fromtimestamp(float(expires_at), tz=timezone.utc)
+        if expires > datetime.now(timezone.utc) + timedelta(minutes=2):
+            return credentials
+        refresh_token = credentials.get("refresh_token")
+        if not refresh_token:
+            return credentials
+        oauth_client = self._oauth_client()
+        response = self._client.post(
+            _TOKEN_URL,
+            data={
+                "client_id": oauth_client.client_id,
+                "client_secret": oauth_client.client_secret,
+                "refresh_token": refresh_token,
+                "grant_type": "refresh_token",
+            },
+        )
+        if response.status_code == 400 and "invalid_grant" in response.text:
+            raise GoogleDriveAccessEndedError()
+        data = self._json_or_error(response, "refresh Google Drive token")
+        refreshed = {**credentials, **self._with_expiry(data)}
+        if "refresh_token" not in refreshed:
+            refreshed["refresh_token"] = refresh_token
+        return refreshed
+
+    def _headers(self, credentials: dict[str, Any]) -> dict[str, str]:
+        return {"Authorization": f"Bearer {credentials['access_token']}"}
+
+    @staticmethod
+    def _json_or_error(response: httpx.Response, action: str) -> dict[str, Any]:
+        if response.status_code >= 400:
+            raise GoogleDriveAPIError(
+                f"failed to {action}: {response.status_code} {response.text[:500]}"
+            )
+        data = response.json()
+        if not isinstance(data, dict):
+            raise GoogleDriveAPIError(f"failed to {action}: invalid JSON response")
+        return data
+
+    @staticmethod
+    def _with_expiry(data: dict[str, Any]) -> dict[str, Any]:
+        if "expires_in" not in data:
+            return data
+        return {
+            **data,
+            "expires_at": (
+                datetime.now(timezone.utc) + timedelta(seconds=int(data["expires_in"]))
+            ).timestamp(),
+        }
+
+
+class GoogleDriveProvider(GoogleAccess):
+    provider = GOOGLE_DRIVE_PROVIDER
+    scopes = GOOGLE_DRIVE_SCOPES
+    extra_authorization = {"include_granted_scopes": "true"}
+
+    def account_id(self, credentials: dict[str, Any]) -> str | None:
+        """A stable ID of the Google account, the same for every grant it gives."""
+        response = self._client.get(
+            f"{_DRIVE_URL}/about",
+            headers=self._headers(self._fresh_credentials(credentials)),
+            params={"fields": "user(permissionId)"},
+        )
+        user = self._json_or_error(response, "identify the Google account").get("user") or {}
+        return user.get("permissionId")
+
+    def account_email(self, credentials: dict[str, Any]) -> str | None:
+        response = self._client.get(
+            f"{_DRIVE_URL}/about",
+            headers=self._headers(self._fresh_credentials(credentials)),
+            params={"fields": "user(emailAddress)"},
+        )
+        user = self._json_or_error(response, "identify the Google account").get("user") or {}
+        return user.get("emailAddress")
 
     def list_folders(
         self,
@@ -350,34 +420,6 @@ class GoogleDriveProvider:
             mime_type=file.content_mime_type,
         )
 
-    def _fresh_credentials(self, credentials: dict[str, Any]) -> dict[str, Any]:
-        expires_at = credentials.get("expires_at")
-        if not expires_at:
-            return credentials
-        expires = datetime.fromtimestamp(float(expires_at), tz=timezone.utc)
-        if expires > datetime.now(timezone.utc) + timedelta(minutes=2):
-            return credentials
-        refresh_token = credentials.get("refresh_token")
-        if not refresh_token:
-            return credentials
-        oauth_client = self._oauth_client()
-        response = self._client.post(
-            _TOKEN_URL,
-            data={
-                "client_id": oauth_client.client_id,
-                "client_secret": oauth_client.client_secret,
-                "refresh_token": refresh_token,
-                "grant_type": "refresh_token",
-            },
-        )
-        if response.status_code == 400 and "invalid_grant" in response.text:
-            raise GoogleDriveAccessEndedError()
-        data = self._json_or_error(response, "refresh Google Drive token")
-        refreshed = {**credentials, **self._with_expiry(data)}
-        if "refresh_token" not in refreshed:
-            refreshed["refresh_token"] = refresh_token
-        return refreshed
-
     def _access(
         self, credentials: dict[str, Any], item: dict[str, Any]
     ) -> tuple[AccessEntry, ...] | None:
@@ -475,31 +517,6 @@ class GoogleDriveProvider:
                 "original_name": item.get("name"),
             },
         )
-
-    def _headers(self, credentials: dict[str, Any]) -> dict[str, str]:
-        return {"Authorization": f"Bearer {credentials['access_token']}"}
-
-    @staticmethod
-    def _json_or_error(response: httpx.Response, action: str) -> dict[str, Any]:
-        if response.status_code >= 400:
-            raise GoogleDriveAPIError(
-                f"failed to {action}: {response.status_code} {response.text[:500]}"
-            )
-        data = response.json()
-        if not isinstance(data, dict):
-            raise GoogleDriveAPIError(f"failed to {action}: invalid JSON response")
-        return data
-
-    @staticmethod
-    def _with_expiry(data: dict[str, Any]) -> dict[str, Any]:
-        if "expires_in" not in data:
-            return data
-        return {
-            **data,
-            "expires_at": (
-                datetime.now(timezone.utc) + timedelta(seconds=int(data["expires_in"]))
-            ).timestamp(),
-        }
 
 
 def _access_entries(permissions: list[dict[str, Any]]) -> tuple[AccessEntry, ...]:

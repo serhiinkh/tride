@@ -5,6 +5,7 @@ each table on `Base.metadata`. Alembic's env.py imports this package so every
 model participates in autogeneration.
 """
 
+from engine.models.access_group import AccessGroup, AccessGroupMember, GroupConnection
 from engine.models.app_setting import AppSetting
 from engine.models.base import Base
 from engine.models.chat_stop_request import ChatStopRequest
@@ -37,6 +38,9 @@ from engine.models.user import User
 from engine.models.user_identity import UserIdentity
 
 __all__ = [
+    "AccessGroup",
+    "AccessGroupMember",
+    "GroupConnection",
     "AppSetting",
     "Base",
     "Chat",

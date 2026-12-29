@@ -31,7 +31,7 @@ from api.services import (
     SearchService,
 )
 from api.services.usage_service import UsageService
-from engine.connectors import GoogleDriveProvider
+from engine.connectors import GoogleDriveProvider, GoogleGroupsProvider
 from engine.db import get_session
 from engine.repositories import (
     ChunkRepository,
@@ -42,7 +42,7 @@ from engine.repositories import (
     StoreFileRepository,
     UserRepository,
 )
-from engine.services import AppSettingsService, ConnectedSourceService
+from engine.services import AppSettingsService, ConnectedSourceService, GoogleGroupsService
 
 
 # --- repositories ---
@@ -143,6 +143,19 @@ def get_connected_source_service(
 
 def get_app_settings_service(session: Session = Depends(get_session)) -> AppSettingsService:
     return AppSettingsService(session)
+
+
+def get_google_groups_provider(
+    apps: AppSettingsService = Depends(get_app_settings_service),
+) -> GoogleGroupsProvider:
+    return GoogleGroupsProvider(oauth_client=apps.google_drive_client)
+
+
+def get_google_groups_service(
+    session: Session = Depends(get_session),
+    provider: GoogleGroupsProvider = Depends(get_google_groups_provider),
+) -> GoogleGroupsService:
+    return GoogleGroupsService(session, provider=provider)
 
 
 def get_google_drive_provider(
