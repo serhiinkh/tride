@@ -58,16 +58,16 @@ function GoogleApp({ app }: { app: GoogleDriveApp }) {
   const isNew = app.status === "not_set_up";
   return (
     <>
-      <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex items-center justify-between gap-3 p-4">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h3 className="text-sm font-medium">Google</h3>
+            <h3 className="text-base font-semibold">Google</h3>
             {isNew && <Badge variant="outline">Not set up</Badge>}
           </div>
           <p className="mt-1 text-xs text-muted-foreground">
             {isNew
               ? "Lets people connect Google Drive folders. Works with personal accounts and Google Workspace."
-              : "One Google client for everything below."}
+              : "Google Drive and Google groups use the same Google client."}
           </p>
           {app.managed_by_server && (
             <p className="mt-1 text-xs text-muted-foreground">
@@ -76,13 +76,13 @@ function GoogleApp({ app }: { app: GoogleDriveApp }) {
           )}
         </div>
         {!app.managed_by_server && (
-          <Button type="button" variant={isNew ? "default" : "outline"} size="sm" onClick={() => setSetupOpen(true)}>
+          <Button type="button" variant={isNew ? "default" : "outline"} size="sm" className="shrink-0" onClick={() => setSetupOpen(true)}>
             {isNew ? "Set up" : "Change client"}
           </Button>
         )}
       </div>
       {!isNew && (
-        <div className="border-t">
+        <div className="mx-4 mb-4 divide-y rounded-lg border bg-muted/30">
           <GoogleDriveRow app={app} />
           <GoogleGroupsRow driveIsOn={app.status === "on"} />
         </div>
@@ -133,7 +133,7 @@ function GoogleDriveRow({ app }: { app: GoogleDriveApp }) {
       {!app.managed_by_server && (
         <div className="flex shrink-0 flex-wrap items-center gap-2">
           {app.status === "on" && (
-            <Button type="button" variant="ghost" size="sm" onClick={() => setTurnOffOpen(true)}>
+            <Button type="button" variant="outline" size="sm" onClick={() => setTurnOffOpen(true)}>
               Turn off
             </Button>
           )}
@@ -197,23 +197,23 @@ function GoogleGroupsRow({ driveIsOn }: { driveIsOn: boolean }) {
   );
 
   if (groups.isError) {
-    return <p className="px-4 pb-4 text-sm text-destructive sm:pl-8">Failed to load Google groups: {groups.error.detail()}</p>;
+    return <p className="p-4 text-sm text-destructive">Failed to load Google groups: {groups.error.detail()}</p>;
   }
-  if (!groups.data) return <div className="mx-4 mb-4 h-14 animate-pulse rounded-md bg-muted/20 sm:ml-8" />;
+  if (!groups.data) return <div className="h-20 animate-pulse bg-muted/20" />;
   const state = groups.data;
   const status = GROUPS_STATUS[state.status];
   const isConnected = state.status !== "not_connected";
 
   return (
-    <div className="mx-4 mb-4 flex flex-col gap-3 border-l pl-4 sm:flex-row sm:items-center sm:justify-between">
+    <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
-          <h5 className="text-sm font-medium">Access through Google groups</h5>
+          <h4 className="text-sm font-medium">Google groups</h4>
           <Badge variant="secondary">Beta</Badge>
           <Badge variant={status.variant}>{status.label}</Badge>
         </div>
         <p className="mt-1 text-xs text-muted-foreground">
-          Optional, for Google Workspace. People see files that are shared with a group they are in.
+          Optional, for Google Workspace. People also see Drive files that are shared with a group they are in.
         </p>
         {isConnected && (
           <p className="mt-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">
@@ -237,7 +237,7 @@ function GoogleGroupsRow({ driveIsOn }: { driveIsOn: boolean }) {
       </div>
       <div className="flex shrink-0 flex-wrap items-center gap-2">
         {isConnected && (
-          <Button type="button" variant="ghost" size="sm" onClick={() => setDisconnectOpen(true)}>
+          <Button type="button" variant="outline" size="sm" onClick={() => setDisconnectOpen(true)}>
             Disconnect
           </Button>
         )}
