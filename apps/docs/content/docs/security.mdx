@@ -74,19 +74,15 @@ Cloud encrypts stored data by default.
 - **Archive** hides a file from search, chat and agents. It can be restored.
 - **Delete** removes a file with its saved versions. The history keeps the name of the file and who
   deleted it.
-- **Before you delete a project**, delete its files. Deleting only the project removes it from Tride,
-  but the original files stay in the file storage.
-- Backups keep deleted data until they expire. See [Google Cloud](/operations/cloud#region-and-eu-data)
-  for the times there.
+- **Delete project** removes everything in it, also the stored files.
+- Backups keep deleted data until they expire. See [Google Cloud](/operations/cloud-security#region-and-eu-data)
+  for the times there. Google Cloud can also restore deleted files for a few days.
 
 ## Before Others Can Reach It
 
-A local installation is made for one computer. Its API still accepts connections from your network, so block
-port `18000` in your firewall when you use a network you don't trust.
-
-If you open Tride to a network or the internet, set
+A local installation only accepts connections from the same computer. If you open Tride to a network or the internet, set
 `JWT_SECRET`, use HTTPS and limit
-[sign-in attempts](/operations/cloud#sign-in-attempt-limit). The Google Cloud setup does this for you.
+[sign-in attempts](/operations/cloud-security#sign-in-attempt-limit). The Google Cloud setup does this for you.
 
 ## Report a Problem
 

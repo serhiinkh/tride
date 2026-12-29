@@ -1,213 +1,65 @@
 ---
 title: Cloud Deployment
-description: Operate Tride in Google Cloud.
+description: Install Tride for a team in your own Google Cloud project.
 ---
 
 # Cloud Deployment
 
-Cloud deployment uses Terraform for infrastructure and Make targets for image rollouts.
+A guided setup creates everything in one Google Cloud project that belongs to you. People open Tride
+with their Google account. Agents use a separate address and need a token.
 
-The dev stack deploys to one GCP project behind a Google-managed HTTPS load
-balancer with IAP. API and web are reachable through it. Agents use a separate
-[public service](#agent-access) that needs a Tride token. Worker
-and parse are private Cloud Run services.
+- [Updates and Maintenance](/operations/cloud-maintenance): new versions, backups, pausing and removing
+- [Network and Data Location](/operations/cloud-security): where data is, and what can reach what
 
-## Deployment Modes
+## Before You Start
 
-- **Default:** Uses Vertex AI Gemini from Cloud Run service accounts. No Gemini API key is
-  needed in cloud.
+You need:
 
-- **Custom OpenAI-Compatible:** Uses an external or self-hosted OpenAI-compatible endpoint configured through
-  Terraform variables. Use this for OpenAI, OpenRouter, Together, Groq, vLLM,
-  Ollama behind a gateway, or a company-hosted model service.
+- A Google Cloud account with billing. The setup can create the project for you.
+- Git and [uv](https://docs.astral.sh/uv/getting-started/installation/)
+- The [Google Cloud CLI](https://cloud.google.com/sdk/docs/install) and
+  [Terraform](https://developer.hashicorp.com/terraform/install)
 
-- **Private:** Uses internal OpenAI-compatible inference and embedding services. This is for
-  environments where model traffic should stay in the customer's cloud boundary.
-  This deploys Tride-managed inference and embedding Cloud Run services and
-  takes precedence over the custom provider setting.
-
-Tride keeps one database per embedding dimension (`tride_gemini` at 768-dim
-for Vertex/OpenAI providers, `tride_private` at 1024-dim for bge-large),
-so flipping `use_private_inference` between modes is non-destructive — see
-[Switching providers](/operations/model-providers#switching-providers-without-a-destructive-reset).
-A within-mode embedding model change that alters the dimension is still
-destructive and requires a manual schema reset.
-
-## Network
-
-What can reach Tride does not depend on the model. The web app and the API need the Google
-sign-in, agents need a token, and the database has only a private address.
-
-What Tride can reach depends on where the model runs:
-
-| Model | API, agents and worker |
-| --- | --- |
-| Gemini or another outside provider | Can reach the internet. Only traffic to private addresses, like the database, uses the private network. |
-| Private inference | Cannot reach the internet. Everything uses the private network, which leads only to Google Cloud services. |
-
-**Why this difference:** an outside model needs an address outside of the private network, also
-Gemini in the EU or US. It receives text from the documents by design, so closing the way out
-adds little: Google's own services stay reachable in both cases. With private inference, document
-text is not meant to leave the project, and the closed network supports this.
-
-Two services are the same in every mode:
-
-- **Parse** reads uploaded files and never needs a model. It cannot reach the internet.
-- **Web** only delivers the files of the web app. It has no documents, keys or permissions, and no
-  way to the database, so it stays outside of the private network.
-
-If outgoing traffic must be closed with an outside model too, add your own egress rules, for
-example a [private endpoint for Gemini](https://cloud.google.com/vpc/docs/about-accessing-regional-google-apis-endpoints).
-
-## Region and EU Data
-
-`region` decides where the services, database, files, backups, and embeddings are. The
-language model needs a wider area, which Tride picks from the region:
-
-| `region` | Gemini language model runs in |
-| --- | --- |
-| `europe-*`, for example `europe-west1` | `eu` |
-| `us-*` | `us` |
-| Any other | `global`, which can be any country |
-
-Set `cloud_gemini_llm_location` to choose it yourself. Choose the region before the first
-deployment, because moving a database later means copying its data.
-
-With a `europe-*` region:
-
-| Data | Where |
-| --- | --- |
-| Database, backups, files, embeddings, document processing | The region |
-| Secrets, job queue, application logs (30 days), image builds | The region |
-| Gemini language model | Several regions in the EU |
-| Load balancer and Google sign-in | Global. Requests are decrypted at a Google location near the user |
-| Google's administrator audit logs | Global. They name who changed the cloud setup, not document content |
-
-Google may keep model requests that its safety checks flag as possible abuse, for up to
-90 days in the same area. Customers with a Google Cloud Master Agreement are exempt. See
-[abuse monitoring](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/learn/abuse-monitoring).
-
-The region covers where data is, not everything the GDPR asks for. The organization that runs
-Tride still needs to:
-
-- Review Google's [Cloud Data Processing Addendum](https://cloud.google.com/terms/data-processing-addendum).
-- Have a legal basis, tell people how their data is used, and record the processing.
-- Answer requests to see or delete personal data. Deleted data stays in daily
-  database backups for up to seven days. The backups made before the last three updates can keep it
-  longer. Delete them in Cloud SQL if you need to.
-- Check other services that it connects, such as Google Drive or an external model provider.
-
-## Database
-
-The default database has 2 vCPUs and 8 GB of memory. It keeps daily backups for seven days
-and can be restored to any moment in that time. Storage starts at 20 GB and grows by itself.
-
-`make gcp` also makes a backup right before new code updates the database, in the same region. If
-the backup fails, the update stops and the old version keeps running. The last three of these backups
-are kept. Your own backups are never deleted. To go back to one, follow Google's guide to
-[restore an instance](https://cloud.google.com/sql/docs/postgres/backup-recovery/restoring).
-
-| Setting | Default | Use |
-| --- | --- | --- |
-| `database_tier` | `db-custom-2-8192` | `db-g1-small` is cheaper, for a short trial only |
-| `database_high_availability` | `false` | `true` keeps a standby and doubles the instance price |
-| `deletion_protection` | `true` | Set to `false` and apply before you remove the setup |
-
-Search needs more memory as projects grow, so choose a larger `database_tier` for many documents.
-
-File storage has no backup of its own.
-
-## One-Time Prerequisites
-
-1. Pick a domain. For development, leave `app_domain` empty and Terraform uses
-   `tride-<lb-ip>.nip.io`.
-2. Create the Terraform state bucket in the target project. The state bucket is
-   a bootstrap prerequisite and should be separate from the app file bucket.
-3. Configure the OAuth consent screen. Choose **Internal** if the project belongs to a Google
-   organization, otherwise **External**.
-4. Create a dedicated IAP OAuth client manually and put the client ID and secret
-   in local `terraform.tfvars`.
-
-Terraform cannot create the IAP OAuth client. Treat it as a manual pre-step.
-Terraform consumes its ID and secret, stores the secret in Secret Manager, and
-wires Cloud Run environment variables. [Google Drive](/workspace/google-drive) is
-set up later in Tride itself.
+If your company has a Google Workspace, use a project that belongs to its organization. Then you can let
+in everybody from the company at once.
 
 ## Guided Setup
 
 ```bash
+git clone https://github.com/serhiinkh/tride.git
+cd tride
 make gcp
 ```
 
-It asks a few questions with numbered choices, writes the Terraform settings and applies them:
+It asks a few questions and explains each choice:
 
-1. Project and billing. It can create a project.
-2. Region
-3. Size, with a comparison of what each choice gives and costs
-4. Options: your own domain
-5. Google sign-in (IAP), with links to the pages where you create its client
-6. People who may open Tride, and the admin
-7. Model
+1. **Project and billing**
+2. **Region.** It cannot be changed later. See [Region and EU Data](/operations/cloud-security#region-and-eu-data).
+3. **Size**, with what each choice gives and costs
+4. **Options:** your own domain. Without one, Tride gets a free address like `tride-1-2-3-4.nip.io`.
+5. **Google sign-in**, with links to the pages where you create its client. Choose **Internal** for a
+   project of a Google organization, otherwise **External**.
+6. **People** who may open Tride, and the admin
+7. **Model:** Gemini in your own project, or another service. See [Model Providers](/operations/model-providers).
 
-Then it shows what Terraform would create and the estimated Google Cloud cost. It creates it after you say yes.
+Then it shows what will be created and the estimated cost. Nothing is created before you say yes.
 
-While it works, it shows the current step, the progress and the time. The full output is in
-`infra/terraform/environments/dev/setup.log`.
+While it works, you see the current step and the time. The full output is in
+`infra/terraform/environments/dev/setup.log`. If something stops it, run `make gcp` again and choose
+**Continue installation**.
 
-### Update, change or continue a setup
+The settings file on your computer holds secrets. It is not in Git.
 
-Run `make gcp` again. It checks the project and offers what fits:
+## After the Setup
 
-- **Continue installation**, if it did not finish.
-- **Update to version 0.1.0**, if there is a newer release or this folder has another version. If the
-  folder is older, it says **Go back**.
-- **Choose a version**. Lists the published versions and the code in this folder. A release candidate
-  such as `0.2.0-rc.1` is for testing before the release.
-- **Run diagnostics**. Tests the Tride that is installed: the services, the database, the certificate,
-  both addresses and the model with one tiny request. It changes nothing. The same tests run after
-  each update. To compare the settings with Google Cloud, choose the installed version under
-  **Choose a version** and look at the plan.
-- **Change settings**. Select only what you want to change. **Esc** goes back to the menu.
-- **Pause database** to save money while nobody uses Tride, and **Resume database** later. All
-  data stays. A paused setup still costs about 30 USD a month for the disk and the load balancer.
-  There are no new backups until it runs again. Until then, people see a page that says Tride is not
-  available, and agents get the same answer without losing their login.
-- **Set up another project**.
+1. Open the address that the setup shows and sign in with Google. The first person becomes the admin. The
+   setup limits this to the email you entered.
+2. [Invite people](/operations/sign-in#invite-people-in-google-cloud). They need access to the address
+   and an invitation in Tride.
+3. [Connect an agent](/agents/mcp#cloud-deployment).
+4. Turn on [Google Drive](/workspace/google-drive#set-up-google-drive) if you need it.
 
-It also shows the installed version and the version of your folder, and which one is newer.
-
-When a newer release exists, the menu offers it first. You can also name a version right away:
-
-```bash
-make gcp VERSION=0.1.0
-```
-
-Both switch this folder to the version, after a question, and go on with its plan. Your settings stay. This stops if you
-changed files of Tride. To go back to the newest code, run `git switch main`.
-
-You can also install the code of your folder, for example after `git pull` or with your own
-changes. Check the branch it shows.
-
-An update prepares only the images that changed, makes a backup, updates the database and then
-switches the services. If the code of an image is part of a published version, the setup copies
-the image from GitHub into your private registry. Otherwise it builds it. Before you confirm, you see
-where each image comes from. A running Tride does not
-need GitHub.
-
-It protects a setup that already runs:
-
-- It starts from the settings of the running setup, also on another computer. A private copy
-  is kept in the Terraform state bucket, which already holds the same secrets.
-- It lists every changed setting, with the old and new value, before it saves anything.
-- It never deletes or replaces the database, the file storage or the generated keys. It stops
-  if Terraform plans to. Deleting anything else needs a separate confirmation.
-- The region cannot change. Turning off an option that is in use needs a second answer.
-- Settings for another project are kept in their own file.
-
-If the database is paused, an update or new settings start it first, as a separate step of about
-5 minutes.
-
-To add your own domain later:
+## Add Your Own Domain Later
 
 1. Add a DNS record of type A for the domain, with the IP address of Tride as the value. The
    free address contains it: `tride-1-2-3-4.nip.io` means `1.2.3.4`.
@@ -217,228 +69,15 @@ To add your own domain later:
 4. Connect agents again with the new address. If Google Drive is on, add the redirect
    address with the new domain to its client. The **Apps** page in **Administration** shows it.
 
-An admin turns on [Google Drive](/workspace/google-drive) in Tride, on the **Apps** page in **Administration**.
-If an older setup already has its Google Drive client in the settings, it keeps working.
+## What Gets Created
 
-The settings file on your computer holds secrets. It is not in Git.
-
-### Remove a setup
-
-The database cannot be deleted by accident, also not in the Google console. Terraform also
-refuses to delete the file storage while it holds files. To remove everything on purpose:
-
-1. Set `deletion_protection = false` in `infra/terraform/environments/dev/terraform.tfvars`.
-2. Run `make apply-infra`.
-3. Run `terraform destroy` in `infra/terraform/environments/dev`. This deletes all documents
-   and the database with its backups.
-
-## Custom Cloud Model
-
-For cloud deployments, model configuration belongs in
-`infra/terraform/environments/dev/terraform.tfvars`. Terraform passes non-secret
-values as Cloud Run environment variables and stores API keys in Secret Manager.
-
-Use the guided setup:
-
-```bash
-make gcp
-```
-
-In the Model step, choose the service with an OpenAI-compatible API.
-
-Manual `terraform.tfvars` example:
-
-```hcl
-cloud_model_provider = "openai_compat"
-
-cloud_openai_base_url      = "https://api.openai.com/v1"
-cloud_openai_api_key       = "..."
-cloud_openai_llm_model     = "gpt-4o-mini"
-cloud_openai_embed_model   = "text-embedding-3-small"
-cloud_openai_embedding_dim = 1536
-cloud_openai_llm_auth_mode   = "static"
-cloud_openai_embed_auth_mode = "static"
-```
-
-If chat and embeddings are served by different endpoints:
-
-```hcl
-cloud_openai_base_url = "https://gateway.example.com/v1"
-
-cloud_openai_llm_base_url   = "https://llm.example.com/v1"
-cloud_openai_llm_api_key    = "..."
-cloud_openai_llm_model      = "qwen2.5-72b-instruct"
-
-cloud_openai_embed_base_url = "https://embed.example.com/v1"
-cloud_openai_embed_api_key  = "..."
-cloud_openai_embed_model    = "bge-large-en-v1.5"
-cloud_openai_embedding_dim  = 1024
-```
-
-Use `oidc_gcp` auth mode only when the target is an IAM-protected internal
-Cloud Run service that accepts Google OIDC tokens. External providers normally
-use `static`.
-
-## Private Open Source Model
-
-Use private inference when Tride should run an open source model inside the
-same GCP project instead of calling Vertex AI or an external provider.
-
-`terraform.tfvars`:
-
-```hcl
-use_private_inference = true
-inference_image_tag   = "latest"
-embed_image_tag       = "latest"
-```
-
-This deploys:
-
-- `inference`: private vLLM OpenAI-compatible chat service using
-  Qwen2.5 72B Instruct AWQ.
-- `embed`: private OpenAI-compatible embedding service using `bge-large`.
-- API and worker environment variables pointing to those internal services with
-  `OPENAI_LLM_AUTH_MODE=oidc_gcp` and `OPENAI_EMBED_AUTH_MODE=oidc_gcp`.
-
-Apply infrastructure first (Terraform creates the GPU Cloud Run shape, a
-models GCS bucket, and a 1024-dim companion database `tride_private`),
-then build images:
-
-```bash
-make apply-infra
-make push-private-inference
-```
-
-The private inference service follows the Cloud Run GPU requirements that
-matter for vLLM startup: GPU CPU throttling is disabled, the RTX Pro 6000 CPU
-limit uses an accepted value, and the service has a long `/health` startup
-probe so traffic is held until the model is ready.
-
-Model weights live in GCS (`<project>-<env>-models`) and are downloaded by
-the container on startup over Direct VPC + Private Google Access. The first
-`make deploy-inference` for a new `inference_model_repo` seeds the bucket
-from HuggingFace inside the Cloud Build pipeline (~20-30 min one-time);
-subsequent builds detect existing weights and skip the seed step
-(~5 min total).
-
-After the services exist, targeted rollouts are available:
-
-```bash
-make deploy-inference
-make deploy-embed
-```
-
-Provider mode determines which database the app uses — `tride_gemini`
-(768-dim) when `use_private_inference = false`, `tride_private` (1024-dim)
-when `true`. Both databases live in the same Cloud SQL instance and are
-created by Terraform; the inactive one is preserved across switches so
-flipping modes does not require dropping a schema. See
-[Model Providers — Switching providers without a destructive reset](/operations/model-providers#switching-providers-without-a-destructive-reset)
-for the full flip runbook.
-
-## Apply Infrastructure
-
-Use Terraform through the Makefile:
-
-```bash
-make apply-infra
-```
-
-Infrastructure includes Cloud Run services, Cloud SQL, storage, Pub/Sub, IAP, and related service accounts.
-
-## Deploy Images
-
-Deploy all app images:
-
-```bash
-make deploy
-```
-
-Targeted deploys are available for faster iteration:
-
-```bash
-make deploy-api
-make deploy-web
-make deploy-parse
-make deploy-inference
-make deploy-embed
-```
-
-Image deploys do not run Terraform. Terraform owns infrastructure shape; deploy
-targets build current code with a git-SHA-plus-timestamp tag and update Cloud
-Run revisions.
-
-## Migrations and Bootstrap
-
-After the API image is live, run:
-
-```bash
-gcloud run jobs execute migrate --region <your-region> --wait
-```
-
-Then read the app URL:
-
-```bash
-terraform -chdir=infra/terraform/environments/dev output app_url
-```
-
-Open the app URL and sign in with Google. The first person becomes the admin, and
-`bootstrap_admin_email` limits this to one email. No Tride password is needed. Only
-identities in the IAP allow-list can reach the app, and everybody except the first admin
-also needs an [invitation](/operations/sign-in#invite-people-in-google-cloud).
-
-## Agent Access
-
-Agents such as Codex and Claude Code have no browser, so they cannot pass IAP. Terraform
-runs a separate `agents` service for them. The load balancer sends these paths to it
-without IAP:
-
-| Path | Purpose |
+| Part | Google Cloud service |
 | --- | --- |
-| `/mcp` | The project tools. Every request needs a Tride token |
-| `/token`, `/revoke` | Get, renew and end a token |
-| `/.well-known/*` | Tell the agent where to sign in |
-
-Everything else stays behind IAP, including `/authorize` and the page where a person
-approves an agent. A token works for one project, and Tride checks on every request that
-the person is still a member.
-
-- **Registration is closed.** Agents use a [built-in client ID](/agents/mcp#cloud-deployment).
-- **Requests are limited** per IP address: 600 a minute for `/mcp` and `/.well-known`,
-  60 a minute for `/token` and `/revoke`. People in one office can share an address.
-- **Remove people in Tride too.** Taking someone off the IAP list does not stop their
-  agents. Remove them from their projects as well.
-
-`terraform output mcp_url` prints the address for agents.
-
-## Sign-in Attempt Limit
-
-A Cloud Armor rule on the load balancer allows about 10 password sign-in,
-registration or activation attempts a minute from one IP address. Further attempts
-get a 429 response until the rate drops. People behind the same office address share
-the limit. To change it, edit `google_compute_security_policy.api` in
-`infra/terraform/environments/dev/main.tf`. Google bills Cloud Armor separately.
-
-The limit exists only in this cloud setup. If you make Tride reachable another way,
-add a similar limit in your own proxy for `POST` requests to `/v1/auth/login`,
-`/v1/auth/register` and `/v1/auth/activate`.
-
-## What Gets Deployed
-
-| Resource | Default |
-| --- | --- |
-| Cloud SQL PostgreSQL 18 with pgvector and pg_textsearch, private IP only | Yes |
-| Private VPC and Private Service Access | Yes |
-| GCS bucket for files | Yes |
-| Pub/Sub topic and push subscription | Yes |
-| Cloud Scheduler connected-source sync trigger | Yes |
-| Secret Manager values | Yes |
-| Artifact Registry repositories | Yes |
-| API, agents, worker, parse, and web Cloud Run services | Yes |
-| External HTTPS load balancer, managed cert, and IAP | Yes |
-| Cloud Armor limit on sign-in attempts | Yes |
-| Service accounts and IAM bindings | Yes |
-
-## Logs
-
-Cloud deploys emit JSON logs with `jsonPayload.traceId`. Use that trace ID to correlate API, worker, Pub/Sub, and parse logs for one user action.
+| Web app, API, agent access, worker and parser | Cloud Run |
+| Database with a private address | Cloud SQL for PostgreSQL 18 |
+| Files | Cloud Storage |
+| Job queue and the regular check for Drive changes | Pub/Sub and Cloud Scheduler |
+| Address, certificate and Google sign-in | Load balancer with IAP |
+| Limit for sign-in attempts | Cloud Armor |
+| Keys and passwords | Secret Manager |
+| Copies of the Tride images | Artifact Registry |

@@ -6,7 +6,9 @@
     "model-providers",
     "ai-gateway",
     "model-usage",
-    "cloud"
+    "cloud",
+    "cloud-maintenance",
+    "cloud-security"
   ],
   "title": "Operations"
 }
