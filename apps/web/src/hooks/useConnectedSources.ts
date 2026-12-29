@@ -145,6 +145,20 @@ export function useSyncConnectedSource(projectId: string) {
   });
 }
 
+export function useReconnectConnectedSource(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation<ConnectedSource, ApiError, string>({
+    mutationFn: (sourceId) => api.connectedSources.reconnect(projectId, sourceId),
+    onSuccess: (updatedSource) => {
+      qc.setQueryData<ConnectedSource[]>(connectedSourcesKey(projectId), (existing = []) =>
+        existing.map((source) => (source.id === updatedSource.id ? updatedSource : source)),
+      );
+      qc.invalidateQueries({ queryKey: connectedSourcesKey(projectId) });
+      qc.invalidateQueries({ queryKey: filesAllKey(projectId) });
+    },
+  });
+}
+
 export function useIgnoreConnectedSourceItem(projectId: string) {
   const qc = useQueryClient();
   return useMutation<void, ApiError, { sourceId: string; itemId: string }>({
@@ -178,8 +192,8 @@ export function useDisconnectConnectedSource(projectId: string) {
         connectedSourcesKey(projectId),
         (existing = []) => existing.filter((source) => source.id !== sourceId),
       );
-      qc.invalidateQueries({ queryKey: connectedSourcesKey(projectId) });
-      qc.invalidateQueries({ queryKey: filesAllKey(projectId) });
+      // Its files, notes, suggestions, history and sources in chats are gone too.
+      qc.invalidateQueries();
     },
   });
 }

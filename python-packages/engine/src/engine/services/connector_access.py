@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from engine.connectors import GOOGLE_DRIVE_PROVIDER, ConnectorProvider, GoogleDriveProvider
 from engine.connectors.crypto import decrypt_text
 from engine.models import ConnectedSource
-from engine.repositories import ConnectedSourceRepository
+from engine.repositories import AccessGroupRepository, ConnectedSourceRepository
 from engine.services.app_settings_service import AppSettingsService
 
 log = logging.getLogger(__name__)
@@ -88,12 +88,25 @@ class ConnectorAccessService:
             provider=access.provider, account_id=account_id, owner_user_id=access.owner_user_id
         ):
             return
+        if self._reads_groups(access.provider, credentials):
+            return
         if self._provider(access.provider).revoke(credentials):
             log.info("revoked %s access for user=%s", access.provider, access.owner_user_id)
         else:
             log.warning(
                 "%s refused to revoke access for user=%s", access.provider, access.owner_user_id
             )
+
+    def _reads_groups(self, provider_name: str, credentials: dict[str, Any]) -> bool:
+        """The same Google account can also read groups for Tride, and revoking ends that too."""
+        connection = AccessGroupRepository(self._session).connection("google")
+        if connection is None:
+            return False
+        try:
+            email = self._provider(provider_name).account_email(credentials)
+        except Exception:
+            return True
+        return email is None or email.lower() == connection.account_email
 
     def _provider(self, name: str) -> ConnectorProvider:
         if self._providers is None:

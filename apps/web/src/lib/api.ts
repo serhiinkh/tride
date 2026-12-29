@@ -169,6 +169,8 @@ export type ProjectFile = {
   document_kind?: string | null;
   /** Optional for older API versions. */
   note_count?: number;
+  /** Anyone with the link can open it in Google Drive. */
+  is_public?: boolean;
   id: string;
   project_id: string;
   folder_id: string | null;
@@ -210,6 +212,16 @@ export type GoogleDriveApp = {
   connected_folders: number;
 };
 
+/** Reads who is in the groups that connected files are shared with. */
+export type GoogleGroups = {
+  status: "not_connected" | "connected" | "error";
+  account_email: string | null;
+  last_error: string | null;
+  checked_at: string | null;
+  groups: number;
+  unreadable_groups: number;
+};
+
 export type GoogleDriveAppInput = {
   enabled: boolean;
   client_id: string;
@@ -229,7 +241,11 @@ export type ConnectedSource = {
   last_sync_at: string | null;
   next_sync_at: string | null;
   last_error: string | null;
+  /** False when the caller can open none of its files. */
+  in_files?: boolean;
   can_disconnect: boolean;
+  /** It stopped syncing, and the caller may continue it with new Google access. */
+  can_reconnect: boolean;
   created_at: string;
   updated_at: string;
 };
@@ -809,6 +825,11 @@ export const api = {
     googleDrive: (): Promise<GoogleDriveApp> => apiFetch("/v1/admin/apps/google-drive"),
     saveGoogleDrive: (input: GoogleDriveAppInput): Promise<GoogleDriveApp> =>
       apiFetch("/v1/admin/apps/google-drive", { method: "PUT", body: JSON.stringify(input) }),
+    googleGroups: (): Promise<GoogleGroups> => apiFetch("/v1/admin/apps/google-drive/groups"),
+    /** Opened in a popup: starts Google consent. */
+    googleGroupsConnectUrl: "/v1/admin/apps/google-drive/groups/connect",
+    disconnectGoogleGroups: (): Promise<void> =>
+      apiFetch("/v1/admin/apps/google-drive/groups", { method: "DELETE" }),
   },
   changes: {
     list: (
@@ -937,6 +958,11 @@ export const api = {
       }),
     sync: (projectId: string, sourceId: string): Promise<ConnectedSource> =>
       apiFetch(`/v1/projects/${projectId}/connected-sources/${sourceId}/sync`, {
+        method: "POST",
+      }),
+    /** Uses the Drive access granted in the popup just before. */
+    reconnect: (projectId: string, sourceId: string): Promise<ConnectedSource> =>
+      apiFetch(`/v1/projects/${projectId}/connected-sources/${sourceId}/reconnect`, {
         method: "POST",
       }),
     ignoreItem: (

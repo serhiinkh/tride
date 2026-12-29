@@ -247,6 +247,7 @@ class CitationOut(BaseModel):
 class ToolResultItemOut(BaseModel):
     kind: Literal["passage", "file", "folder"]
     title: str
+    file_id: UUID | None = None
     excerpt: str = ""
     path: str | None = None
     source: CitationOut | None = None
@@ -384,6 +385,9 @@ class FileOut(BaseModel):
     tags: list[str] = Field(default_factory=list)
     document_kind: str | None = None
     note_count: int = 0
+    is_public: bool = Field(
+        default=False, description="Whether anyone with the link can open it in Google Drive."
+    )
 
 
 class FileAttributesUpdate(BaseModel):
@@ -447,6 +451,17 @@ class GoogleDriveAppOut(BaseModel):
     connected_folders: int = Field(description="Folders in all projects that use this app.")
 
 
+class GoogleGroupsOut(BaseModel):
+    """Whether Tride can read who is in the groups that connected files are shared with."""
+
+    status: Literal["not_connected", "connected", "error"]
+    account_email: str | None = None
+    last_error: str | None = None
+    checked_at: datetime | None = None
+    groups: int = Field(description="Groups that connected files are shared with.")
+    unreadable_groups: int = Field(description="Groups that Google does not show to the account.")
+
+
 class GoogleDriveAppUpdate(BaseModel):
     enabled: bool
     client_id: str = Field(min_length=1, max_length=255)
@@ -471,7 +486,13 @@ class ConnectedSourceOut(BaseModel):
     last_sync_at: datetime | None = None
     next_sync_at: datetime | None = None
     last_error: str | None = None
+    in_files: bool = Field(
+        default=True, description="Whether it holds files that the caller can see."
+    )
     can_disconnect: bool = Field(description="Whether the caller may disconnect this source.")
+    can_reconnect: bool = Field(
+        description="Whether the source stopped syncing and the caller may reconnect it."
+    )
     created_at: datetime
     updated_at: datetime
 

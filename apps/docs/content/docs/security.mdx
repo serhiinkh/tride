@@ -15,7 +15,7 @@ your documents, and Tride sends them no usage data.
 | Your [model provider](/operations/model-providers) | Text of your documents | To prepare each file for search, and to write its summary and tags |
 | Your model provider | Questions, and the text needed to answer them | For search and chat |
 | The company behind your agent | Everything the agent reads in Tride | When you use a connected agent |
-| Google Drive | Requests for the connected folders | Only if you connect Drive. Tride never changes files there |
+| Google | Requests for the connected folders and, if an admin connects Google Groups, for the members of groups | Only if you connect Drive. Tride never changes anything there |
 
 Reading PDF, Office and image files happens inside Tride, not at an outside service.
 
@@ -30,8 +30,8 @@ To keep all document text on your own systems, use
 
 | | Visible to |
 | --- | --- |
-| Files, notes, suggestions and history | All members of the project |
-| Files from a connected Google Drive folder | All members of the project, **whatever their access in Drive is** |
+| Uploaded files, and their notes, suggestions and history | All members of the project |
+| Files from a connected Google Drive folder | Members who [can open the file in Google Drive](/workspace/google-drive#who-can-see-the-files), and the person who connected the folder |
 | Chats, and files that chat has drafted but nobody created yet | Only the person who started the chat |
 | Agent connections | Only the person who approved them |
 
@@ -42,7 +42,7 @@ The person who runs the server can reach the database and the stored files direc
 
 ## What Agents May Do
 
-- An agent gets access to one project, and only after you approve it.
+- An agent gets access to one project, and only after you approve it. It sees the same files as you.
 - With **Read only** it can read and suggest. It cannot change a document.
 - With **Read and change files** it can also create and edit text files, and apply suggestions. It can
   never delete a file for good.
@@ -63,7 +63,7 @@ loaded, because that could tell somebody that you opened the file.
 ## How Access Is Stored
 
 - Passwords and agent tokens are stored as hashes, so they cannot be read back.
-- Access to Google Drive is stored encrypted.
+- Access to Google Drive and Google Groups is stored encrypted.
 - A sign-in lasts up to seven days.
 
 Tride does not encrypt documents itself. Use disk encryption on your own computer or server. Google
@@ -74,6 +74,7 @@ Cloud encrypts stored data by default.
 - **Archive** hides a file from search, chat and agents. It can be restored.
 - **Delete** removes a file with its saved versions. The history keeps the name of the file and who
   deleted it.
+- **Disconnect** on a Google Drive folder deletes its files in Tride, not in Google Drive.
 - **Delete project** removes everything in it, also the stored files.
 - Backups keep deleted data until they expire. See [Google Cloud](/operations/cloud-security#region-and-eu-data)
   for the times there. Google Cloud can also restore deleted files for a few days.

@@ -2,7 +2,8 @@
 
 from uuid import UUID
 
-from sqlalchemy import func, select, text
+from sqlalchemy import Uuid, bindparam, func, select, text
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.engine import Row
 from sqlalchemy.orm import Session
 
@@ -19,6 +20,7 @@ _MATCHED_LINES = r"""
         JOIN files f ON f.id = sf.file_id
         WHERE c.project_id = :project_id
           AND f.archived_at IS NULL
+          AND f.id = ANY (:visible)
           AND (CAST(:file_id AS uuid) IS NULL OR f.id = CAST(:file_id AS uuid))
           AND strpos(lower(f.filename), lower(:filename)) > 0
           AND regexp_like(c.content, :pattern, :flags)
@@ -39,6 +41,8 @@ _MATCHED_LINES = r"""
     )
 """
 
+_VISIBLE = bindparam("visible", type_=ARRAY(Uuid))
+
 _LINES = text(
     _MATCHED_LINES
     + r"""
@@ -57,7 +61,7 @@ _LINES = text(
     ORDER BY filename, file_id, ordinal, number
     LIMIT :limit
     """
-)
+).bindparams(_VISIBLE)
 
 # A pattern with parentheses gives what they matched, otherwise the whole match.
 _DIFFERENT_MATCHES = text(
@@ -84,7 +88,7 @@ _DIFFERENT_MATCHES = text(
     ORDER BY files DESC, matches DESC, value
     LIMIT :limit
     """
-)
+).bindparams(_VISIBLE)
 
 
 class TextMatchRepository:
@@ -94,6 +98,14 @@ class TextMatchRepository:
     def limit_time(self, milliseconds: int) -> None:
         """Until the end of the transaction."""
         self._s.execute(select(func.set_config("statement_timeout", str(milliseconds), True)))
+
+    def _visible(self, project_id: UUID) -> list[UUID]:
+        """The rule about who reads a file does not reach SQL written as text."""
+        return list(
+            self._s.scalars(
+                select(File.id).where(File.project_id == project_id, File.archived_at.is_(None))
+            )
+        )
 
     def find(
         self,
@@ -112,6 +124,7 @@ class TextMatchRepository:
             self._s.execute(
                 _LINES,
                 {
+                    "visible": self._visible(project_id),
                     "project_id": project_id,
                     "pattern": pattern,
                     # n: `^`, `$` and `.` work on single lines.
@@ -141,6 +154,7 @@ class TextMatchRepository:
             self._s.execute(
                 _DIFFERENT_MATCHES,
                 {
+                    "visible": self._visible(project_id),
                     "project_id": project_id,
                     "pattern": pattern,
                     "flags": "n" if case_sensitive else "ni",

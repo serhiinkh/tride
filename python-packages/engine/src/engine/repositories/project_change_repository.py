@@ -1,10 +1,11 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from engine.models import OAuthClient, Project, ProjectChange, User
+from engine.readers import all_files
 
 
 class ProjectChangeRepository:
@@ -18,10 +19,8 @@ class ProjectChangeRepository:
         number N never misses a lower one. `FOR NO KEY UPDATE` does not block
         inserts that reference the project."""
         self.lock_project(project_id)
-        latest = self._s.execute(
-            select(func.max(ProjectChange.number)).where(ProjectChange.project_id == project_id)
-        ).scalar_one()
-        return (latest or 0) + 1
+        with all_files(self._s):
+            return self.latest_number(project_id) + 1
 
     def lock_project(self, project_id: UUID) -> None:
         self._s.execute(
@@ -191,6 +190,17 @@ class ProjectChangeRepository:
             .limit(1)
         ).scalar_one_or_none()
 
+    def version_keys_of(self, project_id: UUID, file_ids: list[UUID]) -> list[str]:
+        return [
+            key
+            for key in self._s.scalars(
+                select(ProjectChange.version_key).where(
+                    ProjectChange.project_id == project_id, ProjectChange.file_id.in_(file_ids)
+                )
+            )
+            if key
+        ]
+
     def version_keys(self, project_id: UUID, file_id: UUID) -> list[str]:
         return list(
             self._s.execute(
@@ -207,6 +217,27 @@ class ProjectChangeRepository:
             update(ProjectChange)
             .where(ProjectChange.project_id == project_id, ProjectChange.file_id == file_id)
             .values(version_key=None)
+        )
+
+    def forget_files(self, project_id: UUID, file_ids: list[UUID]) -> None:
+        """Remove the records of files, including their names. The newest number of the project
+        stays taken, because agents ask for changes after the last number they saw."""
+        with all_files(self._s):
+            newest = self.next_number(project_id) - 1
+        ours = (ProjectChange.project_id == project_id, ProjectChange.file_id.in_(file_ids))
+        self._s.execute(delete(ProjectChange).where(*ours, ProjectChange.number < newest))
+        self._s.execute(
+            update(ProjectChange)
+            .where(*ours)
+            .values(
+                filename="",
+                via="sync",
+                reason=None,
+                proposal_title=None,
+                proposal_rationale=None,
+                details={},
+                version_key=None,
+            )
         )
 
     def user_name(self, user_id: UUID | None) -> str | None:

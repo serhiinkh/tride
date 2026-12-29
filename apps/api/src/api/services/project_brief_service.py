@@ -100,7 +100,10 @@ class ProjectBriefService:
 
     def get(self, project_id: UUID) -> ProjectBriefDTO:
         files = [f for f in self._files.list(project_id, active_only=True) if f.archived_at is None]
-        ready = _ready_files(files)
+        # Everyone in the project reads the same introduction, so it uses only files that
+        # everyone can read.
+        uploaded = [f for f in files if f.source_type == "direct_upload"]
+        ready = _ready_files(uploaded)
         base = {
             "file_count": len(files),
             "ready_file_count": len(ready),
@@ -108,6 +111,8 @@ class ProjectBriefService:
         }
         if not files:
             return ProjectBriefDTO(status="empty", **base)
+        if not uploaded:
+            return ProjectBriefDTO(status="unavailable", **base)
         if not ready:
             return ProjectBriefDTO(status="pending", **base)
 

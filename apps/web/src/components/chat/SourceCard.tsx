@@ -3,7 +3,7 @@ import { type PointerEvent, type ReactNode, useEffect, useRef, useState } from "
 
 import { DocumentText } from "@/components/DocumentText";
 import type { Citation, CitationCheck } from "@/lib/api";
-import { readableDates } from "@/lib/citations";
+import { isAvailable, readableDates, UNAVAILABLE_SOURCE } from "@/lib/citations";
 
 const OPEN_DELAY_MS = 300;
 /** Long enough to move the mouse from the badge into the card. */
@@ -92,7 +92,11 @@ function CitedText({ citation, check }: { citation: Citation; check?: CitationCh
             <strong className="font-medium">Not confirmed.</strong> Compare the text with this claim.
           </p>
         )}
-        <DocumentText filename={citation.filename} content={citation.content} quote={check?.quote} size="base" />
+        {isAvailable(citation) ? (
+          <DocumentText filename={citation.filename} content={citation.content} quote={check?.quote} size="base" />
+        ) : (
+          <p className="text-sm text-muted-foreground">{UNAVAILABLE_SOURCE}</p>
+        )}
       </div>
     </>
   );

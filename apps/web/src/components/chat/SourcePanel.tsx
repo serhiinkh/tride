@@ -7,7 +7,7 @@ import { SideDrawer } from "@/components/SideDrawer";
 import { Button } from "@/components/ui/button";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { type Citation, type CitationCheck } from "@/lib/api";
-import { readableDates } from "@/lib/citations";
+import { isAvailable, readableDates, UNAVAILABLE_SOURCE } from "@/lib/citations";
 
 type Props = {
   projectId: string;
@@ -56,6 +56,7 @@ function SourceContent({ projectId, citation, index, truncated = false, check, o
   }, [quote, citation.chunk_id]);
 
   // The session cookie authorizes this, and the API answers with the original file.
+  const available = isAvailable(citation);
   const downloadHref = `/v1/projects/${projectId}/files/${citation.file_id}/download`;
 
   return (
@@ -65,23 +66,29 @@ function SourceContent({ projectId, citation, index, truncated = false, check, o
           <span className="flex-1 text-xs font-medium text-muted-foreground">
             {index != null ? `Source ${index}` : "Source"}
           </span>
-          <Button variant="ghost" size="icon" className="size-8" asChild>
-            <a href={downloadHref} download={citation.filename} aria-label="Download file" title="Download file">
-              <Download aria-hidden="true" className="size-4" />
-            </a>
-          </Button>
+          {available && (
+            <Button variant="ghost" size="icon" className="size-8" asChild>
+              <a href={downloadHref} download={citation.filename} aria-label="Download file" title="Download file">
+                <Download aria-hidden="true" className="size-4" />
+              </a>
+            </Button>
+          )}
           <Button variant="ghost" size="icon" className="size-8" onClick={onClose} aria-label="Close source" title="Close">
             <X aria-hidden="true" className="size-4" />
           </Button>
         </div>
         <h2 className="text-sm font-semibold leading-6 [overflow-wrap:anywhere]">
-          <Link
-            to={`/projects/${projectId}/files/${citation.file_id}`}
-            title="Open file"
-            className="underline-offset-4 hover:underline"
-          >
-            {citation.filename}
-          </Link>
+          {available ? (
+            <Link
+              to={`/projects/${projectId}/files/${citation.file_id}`}
+              title="Open file"
+              className="underline-offset-4 hover:underline"
+            >
+              {citation.filename}
+            </Link>
+          ) : (
+            citation.filename
+          )}
         </h2>
         {citation.page_no != null && <p className="text-xs text-muted-foreground">Page {citation.page_no}</p>}
         {citation.dates && <p className="text-xs text-muted-foreground">{readableDates(citation.dates)}</p>}
@@ -93,10 +100,16 @@ function SourceContent({ projectId, citation, index, truncated = false, check, o
             cited text. Compare them before you rely on it.
           </p>
         )}
-        <h3 className="mb-3 text-xs font-medium text-muted-foreground">
-          {truncated ? "Cited text, shortened" : "Cited text"}
-        </h3>
-        <DocumentText filename={citation.filename} content={citation.content} quote={quote} />
+        {available ? (
+          <>
+            <h3 className="mb-3 text-xs font-medium text-muted-foreground">
+              {truncated ? "Cited text, shortened" : "Cited text"}
+            </h3>
+            <DocumentText filename={citation.filename} content={citation.content} quote={quote} />
+          </>
+        ) : (
+          <p className="text-sm text-muted-foreground">{UNAVAILABLE_SOURCE}</p>
+        )}
       </div>
     </div>
   );

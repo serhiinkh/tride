@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -11,7 +11,12 @@ from urllib.parse import urlencode
 import httpx
 
 from engine.config import get_settings
-from engine.connectors.base import ConnectorFile, ConnectorFolder, DownloadedConnectorFile
+from engine.connectors.base import (
+    AccessEntry,
+    ConnectorFile,
+    ConnectorFolder,
+    DownloadedConnectorFile,
+)
 from engine.names import single_line
 
 
@@ -23,6 +28,8 @@ _AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 _TOKEN_URL = "https://oauth2.googleapis.com/token"
 _REVOKE_URL = "https://oauth2.googleapis.com/revoke"
 _DRIVE_URL = "https://www.googleapis.com/drive/v3"
+
+_PERMISSION_FIELDS = "type,emailAddress,domain,expirationTime,deleted,view"
 
 _EXPORTS: dict[str, tuple[str, str]] = {
     "application/vnd.google-apps.document": (
@@ -67,6 +74,15 @@ class GoogleDriveAPIError(RuntimeError):
     pass
 
 
+class GoogleDriveAccessEndedError(GoogleDriveAPIError):
+    """Google no longer accepts the saved access. Only a new approval helps."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "Google no longer accepts this connection. Reconnect the folder to keep syncing."
+        )
+
+
 @dataclass(frozen=True)
 class OAuthClientCredentials:
     client_id: str
@@ -95,12 +111,14 @@ def google_drive_redirect_uri() -> str:
     return f"{settings.web_base_url.rstrip('/')}/v1/connectors/google-drive/callback"
 
 
-class GoogleDriveProvider:
-    """`oauth_client` is asked only when Google needs it, and again each time, so a change
+class GoogleAccess:
+    """Access that a person gives Tride to their Google account.
+
+    `oauth_client` is asked only when Google needs it, and again each time, so a change
     by an admin applies right away. Without it, the server configuration is used."""
 
-    provider = GOOGLE_DRIVE_PROVIDER
-    scopes = GOOGLE_DRIVE_SCOPES
+    scopes: tuple[str, ...]
+    extra_authorization: dict[str, str] = {}
 
     def __init__(
         self,
@@ -119,9 +137,10 @@ class GoogleDriveProvider:
                 "response_type": "code",
                 "scope": " ".join(self.scopes),
                 "access_type": "offline",
-                "prompt": "consent",
-                "include_granted_scopes": "true",
+                # People may need another account than the one they are signed in with.
+                "prompt": "select_account consent",
                 "state": state,
+                **self.extra_authorization,
             }
         )
         return f"{_AUTH_URL}?{query}"
@@ -141,16 +160,6 @@ class GoogleDriveProvider:
         data = self._json_or_error(response, "exchange Google Drive OAuth code")
         return self._with_expiry(data)
 
-    def account_id(self, credentials: dict[str, Any]) -> str | None:
-        """A stable ID of the Google account, the same for every grant it gives."""
-        response = self._client.get(
-            f"{_DRIVE_URL}/about",
-            headers=self._headers(self._fresh_credentials(credentials)),
-            params={"fields": "user(permissionId)"},
-        )
-        user = self._json_or_error(response, "identify the Google account").get("user") or {}
-        return user.get("permissionId")
-
     def revoke(self, credentials: dict[str, Any]) -> bool:
         """Revoke Tride's Drive access at Google. Revoking ends the whole grant
         for this user and OAuth client, so callers do this only when no other
@@ -165,6 +174,84 @@ class GoogleDriveProvider:
         if response.status_code == 400 and "invalid_token" in response.text:
             return True
         return False
+
+    def _fresh_credentials(self, credentials: dict[str, Any]) -> dict[str, Any]:
+        expires_at = credentials.get("expires_at")
+        if not expires_at:
+            return credentials
+        expires = datetime.fromtimestamp(float(expires_at), tz=timezone.utc)
+        if expires > datetime.now(timezone.utc) + timedelta(minutes=2):
+            return credentials
+        refresh_token = credentials.get("refresh_token")
+        if not refresh_token:
+            return credentials
+        oauth_client = self._oauth_client()
+        response = self._client.post(
+            _TOKEN_URL,
+            data={
+                "client_id": oauth_client.client_id,
+                "client_secret": oauth_client.client_secret,
+                "refresh_token": refresh_token,
+                "grant_type": "refresh_token",
+            },
+        )
+        if response.status_code == 400 and "invalid_grant" in response.text:
+            raise GoogleDriveAccessEndedError()
+        data = self._json_or_error(response, "refresh Google Drive token")
+        refreshed = {**credentials, **self._with_expiry(data)}
+        if "refresh_token" not in refreshed:
+            refreshed["refresh_token"] = refresh_token
+        return refreshed
+
+    def _headers(self, credentials: dict[str, Any]) -> dict[str, str]:
+        return {"Authorization": f"Bearer {credentials['access_token']}"}
+
+    @staticmethod
+    def _json_or_error(response: httpx.Response, action: str) -> dict[str, Any]:
+        if response.status_code >= 400:
+            raise GoogleDriveAPIError(
+                f"failed to {action}: {response.status_code} {response.text[:500]}"
+            )
+        data = response.json()
+        if not isinstance(data, dict):
+            raise GoogleDriveAPIError(f"failed to {action}: invalid JSON response")
+        return data
+
+    @staticmethod
+    def _with_expiry(data: dict[str, Any]) -> dict[str, Any]:
+        if "expires_in" not in data:
+            return data
+        return {
+            **data,
+            "expires_at": (
+                datetime.now(timezone.utc) + timedelta(seconds=int(data["expires_in"]))
+            ).timestamp(),
+        }
+
+
+class GoogleDriveProvider(GoogleAccess):
+    provider = GOOGLE_DRIVE_PROVIDER
+    scopes = GOOGLE_DRIVE_SCOPES
+    extra_authorization = {"include_granted_scopes": "true"}
+
+    def account_id(self, credentials: dict[str, Any]) -> str | None:
+        """A stable ID of the Google account, the same for every grant it gives."""
+        response = self._client.get(
+            f"{_DRIVE_URL}/about",
+            headers=self._headers(self._fresh_credentials(credentials)),
+            params={"fields": "user(permissionId)"},
+        )
+        user = self._json_or_error(response, "identify the Google account").get("user") or {}
+        return user.get("permissionId")
+
+    def account_email(self, credentials: dict[str, Any]) -> str | None:
+        response = self._client.get(
+            f"{_DRIVE_URL}/about",
+            headers=self._headers(self._fresh_credentials(credentials)),
+            params={"fields": "user(emailAddress)"},
+        )
+        user = self._json_or_error(response, "identify the Google account").get("user") or {}
+        return user.get("emailAddress")
 
     def list_folders(
         self,
@@ -261,7 +348,8 @@ class GoogleDriveProvider:
                         "corpora": "allDrives",
                         "fields": (
                             "nextPageToken,files(id,name,mimeType,modifiedTime,"
-                            "md5Checksum,version,trashed,webViewLink,size)"
+                            "md5Checksum,version,trashed,webViewLink,size,driveId,"
+                            f"permissions({_PERMISSION_FIELDS}))"
                         ),
                         "pageSize": 1000,
                         "pageToken": page_token,
@@ -297,7 +385,8 @@ class GoogleDriveProvider:
                         display_path=f"/{root_name}{folder_path}",
                     )
                     if connector_file is not None:
-                        files.append(connector_file)
+                        access = self._access(credentials, item)
+                        files.append(replace(connector_file, access=access))
                 page_token = payload.get("nextPageToken")
                 if not page_token:
                     break
@@ -331,34 +420,61 @@ class GoogleDriveProvider:
             mime_type=file.content_mime_type,
         )
 
-    def _fresh_credentials(self, credentials: dict[str, Any]) -> dict[str, Any]:
-        expires_at = credentials.get("expires_at")
-        if not expires_at:
-            return credentials
-        expires = datetime.fromtimestamp(float(expires_at), tz=timezone.utc)
-        if expires > datetime.now(timezone.utc) + timedelta(minutes=2):
-            return credentials
-        refresh_token = credentials.get("refresh_token")
-        if not refresh_token:
-            return credentials
-        oauth_client = self._oauth_client()
-        response = self._client.post(
-            _TOKEN_URL,
-            data={
-                "client_id": oauth_client.client_id,
-                "client_secret": oauth_client.client_secret,
-                "refresh_token": refresh_token,
-                "grant_type": "refresh_token",
-            },
-        )
-        data = self._json_or_error(response, "refresh Google Drive token")
-        refreshed = {**credentials, **self._with_expiry(data)}
-        if "refresh_token" not in refreshed:
-            refreshed["refresh_token"] = refresh_token
-        return refreshed
+    def _access(
+        self, credentials: dict[str, Any], item: dict[str, Any]
+    ) -> tuple[AccessEntry, ...] | None:
+        """Who can open the file, or None if this account may not see that. Drive leaves the
+        list out for files in shared drives, so those need a request of their own."""
+        if item.get("driveId"):
+            permissions = self._list_permissions(credentials, str(item["id"]))
+        else:
+            permissions = item.get("permissions")
+        return None if permissions is None else _access_entries(permissions)
+
+    def _list_permissions(
+        self, credentials: dict[str, Any], file_id: str
+    ) -> list[dict[str, Any]] | None:
+        permissions: list[dict[str, Any]] = []
+        page_token: str | None = None
+        while True:
+            params = {
+                "fields": f"nextPageToken,permissions({_PERMISSION_FIELDS})",
+                "pageSize": 100,
+                "supportsAllDrives": "true",
+            }
+            if page_token:
+                params["pageToken"] = page_token
+            response = self._client.get(
+                f"{_DRIVE_URL}/files/{file_id}/permissions",
+                headers=self._headers(credentials),
+                params=params,
+            )
+            # Drive also answers 403 when Tride asks too often. That says nothing about access.
+            if response.status_code == 404 or (
+                response.status_code == 403 and "LimitExceeded" not in response.text
+            ):
+                return None
+            data = self._json_or_error(response, "read who can open a Google Drive file")
+            permissions.extend(data.get("permissions") or [])
+            page_token = data.get("nextPageToken")
+            if not page_token:
+                return permissions
+
+    def can_open_folder(self, *, credentials: dict[str, Any], folder_id: str) -> bool:
+        """Whether this Google account can open the folder. Drive answers 404 both for a
+        missing file and for one the account may not see."""
+        response = self._request_metadata(self._fresh_credentials(credentials), folder_id)
+        if response.status_code == 404:
+            return False
+        folder = self._json_or_error(response, "read Google Drive folder metadata")
+        return folder.get("mimeType") == GOOGLE_FOLDER_MIME_TYPE and not folder.get("trashed")
 
     def _get_metadata(self, credentials: dict[str, Any], file_id: str) -> dict[str, Any]:
-        response = self._client.get(
+        response = self._request_metadata(credentials, file_id)
+        return self._json_or_error(response, "read Google Drive folder metadata")
+
+    def _request_metadata(self, credentials: dict[str, Any], file_id: str) -> httpx.Response:
+        return self._client.get(
             f"{_DRIVE_URL}/files/{file_id}",
             headers=self._headers(credentials),
             params={
@@ -366,7 +482,6 @@ class GoogleDriveProvider:
                 "supportsAllDrives": "true",
             },
         )
-        return self._json_or_error(response, "read Google Drive folder metadata")
 
     def _to_connector_file(
         self,
@@ -403,30 +518,31 @@ class GoogleDriveProvider:
             },
         )
 
-    def _headers(self, credentials: dict[str, Any]) -> dict[str, str]:
-        return {"Authorization": f"Bearer {credentials['access_token']}"}
 
-    @staticmethod
-    def _json_or_error(response: httpx.Response, action: str) -> dict[str, Any]:
-        if response.status_code >= 400:
-            raise GoogleDriveAPIError(
-                f"failed to {action}: {response.status_code} {response.text[:500]}"
-            )
-        data = response.json()
-        if not isinstance(data, dict):
-            raise GoogleDriveAPIError(f"failed to {action}: invalid JSON response")
-        return data
-
-    @staticmethod
-    def _with_expiry(data: dict[str, Any]) -> dict[str, Any]:
-        if "expires_in" not in data:
-            return data
-        return {
-            **data,
-            "expires_at": (
-                datetime.now(timezone.utc) + timedelta(seconds=int(data["expires_in"]))
-            ).timestamp(),
-        }
+def _access_entries(permissions: list[dict[str, Any]]) -> tuple[AccessEntry, ...]:
+    entries: dict[tuple[str, str], AccessEntry] = {}
+    for permission in permissions:
+        # A `view` entry covers only a published copy or the file's name.
+        if permission.get("deleted") or permission.get("view"):
+            continue
+        kind = str(permission.get("type"))
+        if kind in ("user", "group"):
+            value = str(permission.get("emailAddress") or "").strip().lower()
+        elif kind == "domain":
+            value = str(permission.get("domain") or "").strip().lower()
+        elif kind == "anyone":
+            value = ""
+        else:
+            continue
+        if kind != "anyone" and not value:
+            continue
+        expires_at = _parse_google_datetime(permission.get("expirationTime"))
+        known = entries.get((kind, value))
+        # The same person can be listed twice, once from a folder. The longer access counts.
+        if known and (known.expires_at is None or (expires_at and expires_at <= known.expires_at)):
+            continue
+        entries[kind, value] = AccessEntry(kind, value, expires_at)
+    return tuple(entries.values())
 
 
 def _escape_query(value: str) -> str:

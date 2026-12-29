@@ -1,19 +1,20 @@
 import { Link } from "react-router-dom";
 
-import { badgeVariants } from "@/components/ui/badge";
+import { Badge, badgeVariants } from "@/components/ui/badge";
 import { useSuggestedUpdates } from "@/hooks/useSuggestedUpdates";
 import type { ProjectFile } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
-/** Shows that a file has notes, or suggestions waiting, and opens them. The row around it
+/** Shows that a file is public, has notes, or suggestions waiting, and opens them. The row around it
  *  may select or drag, so the links keep their own clicks and keys. */
 export function FileBadges({ projectId, file }: { projectId: string; file: ProjectFile }) {
   const open = useSuggestedUpdates(projectId, "open");
   const waiting = (open.data ?? []).filter((item) => item.target_file_id === file.id);
   const notes = file.note_count ?? 0;
-  if (waiting.length === 0 && notes === 0) return null;
+  if (waiting.length === 0 && notes === 0 && !file.is_public) return null;
   return (
     <div className="order-last flex basis-full flex-wrap items-center gap-2 pl-12 @xl/file-row:order-none @xl/file-row:basis-auto @xl/file-row:pl-0">
+      {file.is_public && <PublicBadge />}
       {notes > 0 && (
         <CountBadge to={`/projects/${projectId}/files/${file.id}`} label="Notes" count={notes} />
       )}
@@ -26,6 +27,14 @@ export function FileBadges({ projectId, file }: { projectId: string; file: Proje
         />
       )}
     </div>
+  );
+}
+
+export function PublicBadge() {
+  return (
+    <Badge variant="secondary" className="shrink-0" title="Anyone with the link can open this file in Google Drive">
+      Public
+    </Badge>
   );
 }
 

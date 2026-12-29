@@ -32,3 +32,5 @@ class FileDTO(BaseModel):
     tags: list[str] = Field(default_factory=list)
     document_kind: str | None = None
     note_count: int = 0
+    # Anyone with the link can open it at its source.
+    is_public: bool = False

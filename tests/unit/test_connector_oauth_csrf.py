@@ -7,12 +7,14 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from http.cookies import SimpleCookie
 from urllib.parse import parse_qs, urlparse
+from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
 from fastapi import HTTPException, Response
 
 import api.routers.projects.connected_sources as connectors
+from api.connector_consent import decode_state, encode_state
 from api.routers.auth import logout
 from api.schemas import GoogleDriveCreateSourcesRequest
 from api.auth.membership import MemberContext, Role
@@ -31,7 +33,7 @@ def test_connect_redirects_to_google_with_lax_nonce_cookie(
 
     assert response.status_code == 302
     state = parse_qs(urlparse(response.headers["location"]).query)["state"][0]
-    payload = connectors._decode_state(state)
+    payload = decode_state(state)
     cookie = _cookies(response)[connectors.CONNECTOR_NONCE_COOKIE]
     assert cookie.value == payload["nonce"]
     assert payload["project_id"] == str(member.project_id)
@@ -154,18 +156,20 @@ def test_members_see_and_get_refused_what_they_cannot_disconnect() -> None:
     member = _member(project_id)
     sources = FakeSources(project_id, uuid4())
 
-    [source] = connectors.list_connected_sources(member=member, sources=sources)
+    [source] = connectors.list_connected_sources(member=member, sources=sources, browser=NO_FILES)
     assert not source.can_disconnect
     with pytest.raises(HTTPException) as exc:
         connectors.disconnect_connected_source(uuid4(), member=member, sources=sources)
     assert exc.value.status_code == 403
 
     owner = MemberContext(user=member.user, project_id=project_id, role=Role.owner)
-    [source] = connectors.list_connected_sources(member=owner, sources=sources)
+    [source] = connectors.list_connected_sources(member=owner, sources=sources, browser=NO_FILES)
     assert source.can_disconnect
 
 
 # --- helpers ---
+
+NO_FILES = SimpleNamespace(visible_source_ids=lambda project_id: set())
 
 
 def _assert_grant_cleared(response: Response) -> None:
@@ -219,7 +223,7 @@ def _callback(
         payload["nonce"] = state_nonce
     return connectors.google_drive_callback(
         code="auth-code",
-        state=connectors._encode_state(payload),
+        state=encode_state(payload),
         error=error,
         nonce_cookie=cookie,
         members=FakeMembers(member=member),

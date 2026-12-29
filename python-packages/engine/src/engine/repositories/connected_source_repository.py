@@ -10,12 +10,16 @@ from engine.models import ConnectedSource, ConnectedSourceItem
 PAUSED_STATUS = "paused"
 OWNER_LEFT_REASON = (
     "Paused because the person who connected this source left the project. "
-    "Connect the folder again with your own Google account to keep syncing."
+    "Reconnect the folder with your own Google account to keep syncing."
 )
 
 # A source still "syncing" this long after its last update was interrupted, for example
 # by a worker restart. Keep it well above the worker's 10 minute request limit in cloud.
 INTERRUPTED_SYNC_AFTER = timedelta(hours=1)
+
+# Sharing lists are read again every hour. The checks for due folders run every 30 minutes, so
+# a full hour here would often mean one and a half.
+ACCESS_CHECK_AFTER = timedelta(minutes=50)
 
 
 class ConnectedSourceRepository:
@@ -35,6 +39,15 @@ class ConnectedSourceRepository:
 
     def get_by_id(self, source_id: UUID) -> ConnectedSource | None:
         return self._s.get(ConnectedSource, source_id)
+
+    def lock(self, project_id: UUID, source_id: UUID) -> ConnectedSource | None:
+        """Read the current row and hold it until commit."""
+        return self._s.execute(
+            select(ConnectedSource)
+            .where(ConnectedSource.id == source_id, ConnectedSource.project_id == project_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        ).scalar_one_or_none()
 
     def exists(self, source_id: UUID) -> bool:
         return (
@@ -131,6 +144,21 @@ class ConnectedSourceRepository:
             ).scalars()
         )
 
+    def list_access_due(self, now: datetime) -> list[ConnectedSource]:
+        """Sources in use whose sharing lists were not read for a while."""
+        return list(
+            self._s.execute(
+                select(ConnectedSource).where(
+                    ConnectedSource.status == "active",
+                    ConnectedSource.encrypted_credentials.is_not(None),
+                    or_(
+                        ConnectedSource.access_checked_at.is_(None),
+                        ConnectedSource.access_checked_at <= now - ACCESS_CHECK_AFTER,
+                    ),
+                )
+            ).scalars()
+        )
+
     def pause_owned_by(self, *, project_id: UUID, owner_user_id: UUID, reason: str) -> int:
         """Pause every source in the project that this user connected, and forget its
         credentials. Returns the number of sources changed. Synced files stay."""
@@ -189,6 +217,42 @@ class ConnectedSourceItemRepository:
                 ConnectedSourceItem.id == item_id,
             )
         ).scalar_one_or_none()
+
+    def folders_with_files(self, connected_source_id: UUID) -> set[str]:
+        """External ids of the folders that hold a file this session may read, at any depth.
+        The root of the source is one of them."""
+        rows = self._s.execute(
+            select(
+                ConnectedSourceItem.external_id,
+                ConnectedSourceItem.parent_external_id,
+                ConnectedSourceItem.item_type,
+            ).where(
+                ConnectedSourceItem.connected_source_id == connected_source_id,
+                ConnectedSourceItem.sync_status != "deleted",
+            )
+        ).all()
+        parents = {row.external_id: row.parent_external_id for row in rows}
+        found: set[str] = set()
+        for row in rows:
+            folder = row.parent_external_id if row.item_type != "folder" else None
+            while folder and folder not in found:
+                found.add(folder)
+                folder = parents.get(folder)
+        return found
+
+    def sources_with_files(self, project_id: UUID) -> set[UUID]:
+        """Sources that hold a file this session may read."""
+        return set(
+            self._s.scalars(
+                select(ConnectedSourceItem.connected_source_id)
+                .where(
+                    ConnectedSourceItem.project_id == project_id,
+                    ConnectedSourceItem.item_type != "folder",
+                    ConnectedSourceItem.sync_status != "deleted",
+                )
+                .distinct()
+            )
+        )
 
     def modified_at_by_files(self, file_ids: list[UUID]) -> dict[UUID, datetime]:
         """When the source last changed each file. Files without that date are left out."""

@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from engine.config import Settings, get_settings
 from engine.models.base import Base  # re-exported for alembic env.py compat
+from engine.readers import NOBODY, read_as
 
 __all__ = [
     "Base",
@@ -113,5 +114,8 @@ def get_sessionmaker() -> sessionmaker[Session]:
 
 
 def get_session() -> Iterator[Session]:
+    """The session of a request. Until the request says who reads (`read_as`), connected
+    files stay hidden."""
     with get_sessionmaker()() as session:
+        read_as(session, NOBODY)
         yield session

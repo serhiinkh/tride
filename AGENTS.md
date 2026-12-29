@@ -15,6 +15,7 @@ This file is the single source of truth for backend/frontend conventions. It is 
   More. Preserve functional selection, disclosure, and status indicators.
 - Exception: the bottom Tride logo dropdown may use icons beside its menu items,
   as explicitly requested by the user.
+- Exception: the Apps page shows the logo of each app (`AppIcons.tsx`), also requested by the user.
 
 ## Contribution workflow
 
@@ -127,6 +128,27 @@ Key invariants:
 - Each project has exactly one row in `stores` with `is_default = true` (enforced by partial unique index `uq_stores_project_default`). Created atomically by `ProjectService.create()`.
 - A `store_files` row owns its chunks (cascade delete). Attaching the same file twice creates two store_files rows with two independent chunk sets.
 - API URL surface uses `/v1/projects/{project_id}/...` — the store is implicit (default) but `?store_id=` is reserved as an optional override for the multi-store-per-project future.
+
+### Who can read a file
+
+Uploaded files belong to the whole project. A Google Drive file is visible only to people who can
+open it in Google Drive, by the sharing list saved in `file_access` (D-099). `engine/readers.py`
+holds the rule and adds it to every ORM read of a session that has a reader.
+
+- Google Groups is optional and off until an admin connects it (`GoogleGroupsService`). Only
+  groups on a saved sharing list are read. An unreadable group opens nothing.
+- `require_project_member` and the MCP server's `_session()` set the reader. A session without
+  one reads everything, so use it only in the worker. `get_session()` starts with nobody, who
+  sees only uploaded files.
+- SQL written as text and writes that do not start from a row that was read are not covered.
+  Get the visible ids first, as `TextMatchRepository` does.
+- `all_files(session)` lifts the rule for work on a whole folder. Never return what it read.
+- Never tell a member that something is hidden, also not through a count, a folder name, an
+  error message or a different status code. A hidden file answers 404.
+- What everyone in a project shares, such as its introduction, may use only uploaded files.
+- `tests/integration/test_file_access_rule.py` asks every project route and MCP tool for hidden
+  files. A new one fails there until you add it. Run it with `make integration`.
+- Conditions on files must stay fast without table statistics, right after a large sync.
 
 ### Change history
 

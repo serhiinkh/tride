@@ -1,9 +1,9 @@
 from uuid import UUID
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session
 
-from engine.models import ChatMessage
+from engine.models import Chat, ChatMessage
 
 
 class ChatMessageRepository:
@@ -17,6 +17,19 @@ class ChatMessageRepository:
                 .where(ChatMessage.chat_id == chat_id)
                 .order_by(ChatMessage.created_at.asc(), ChatMessage.id.asc())
             ).scalars()
+        )
+
+    def list_with_sources(self, project_id: UUID) -> list[ChatMessage]:
+        """Answers in all chats of a project that saved excerpts of files."""
+        return list(
+            self._s.scalars(
+                select(ChatMessage)
+                .join(Chat, Chat.id == ChatMessage.chat_id)
+                .where(
+                    Chat.project_id == project_id,
+                    or_(ChatMessage.citations.is_not(None), ChatMessage.tool_events.is_not(None)),
+                )
+            )
         )
 
     def find_by_id(self, message_id: UUID) -> ChatMessage | None:

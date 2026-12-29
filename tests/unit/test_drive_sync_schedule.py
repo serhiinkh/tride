@@ -86,6 +86,7 @@ def test_folder_syncs_once_per_interval() -> None:
     service._queue = SimpleNamespace(enqueue=lambda *job: jobs.append(job))
     service._sources = SimpleNamespace(
         list_paused_with_access=lambda: [],
+        list_access_due=lambda now: [],
         list_due=lambda now, include_failed: [source] if source.next_sync_at <= now else [],
     )
 
@@ -121,6 +122,7 @@ def test_interrupted_sync_is_queued_once_per_wait() -> None:
     service._queue = SimpleNamespace(enqueue=lambda *job: jobs.append(job))
     service._sources = SimpleNamespace(
         list_paused_with_access=lambda: [],
+        list_access_due=lambda now: [],
         list_due=lambda now, include_failed: (
             [source] if source.updated_at <= now - INTERRUPTED_SYNC_AFTER else []
         ),

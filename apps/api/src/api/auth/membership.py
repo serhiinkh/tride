@@ -24,8 +24,9 @@ from fastapi import Depends, HTTPException, status
 
 from api.auth.cookie import current_user
 from api.auth.project_ref import resolve_project_ref_or_404
-from api.dependencies import get_project_member_repository, get_project_repository
+from api.dependencies import DbSession, get_project_member_repository, get_project_repository
 from engine.dto import UserDTO
+from engine.readers import Reader, read_as
 from engine.repositories import ProjectMemberRepository, ProjectRepository
 
 
@@ -49,6 +50,7 @@ def require_project_member(*allowed_roles: Role):
 
     def _dep(
         project_id: str,
+        session: DbSession,
         user: UserDTO = Depends(current_user),
         members: ProjectMemberRepository = Depends(get_project_member_repository),
         projects: ProjectRepository = Depends(get_project_repository),
@@ -68,6 +70,7 @@ def require_project_member(*allowed_roles: Role):
                 status.HTTP_403_FORBIDDEN,
                 f"requires role: {[r.value for r in allowed_roles]}",
             )
+        read_as(session, Reader(user.id, project.id))
         return MemberContext(user=user, project_id=project.id, role=role)
 
     return _dep

@@ -33,3 +33,5 @@ class File(Base):
     external_id: Mapped[str | None] = mapped_column(String(512), nullable=True)
     created_at: Mapped[datetime] = now_column()
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # When Tride last read who can open a connected file (`file_access`).
+    access_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

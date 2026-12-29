@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -10,6 +11,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy.orm import Session
 
+from engine.chat_sources import without_files
 from engine.config import get_settings
 from engine.connectors import (
     GOOGLE_DRIVE_PROVIDER,
@@ -17,17 +19,22 @@ from engine.connectors import (
     ConnectorFile,
     ConnectorFolder,
     ConnectorProvider,
+    GoogleDriveAccessEndedError,
     GoogleDriveProvider,
 )
 from engine.connectors.crypto import decrypt_text, encrypt_text
 from engine.models import ConnectedSource, ConnectedSourceItem, File, StoreFile
 from engine.names import single_line
 from engine.queues import get_queue
+from engine.readers import all_files, is_connected_by_reader, sees_whole_source
 from engine.repositories import (
+    ChatMessageRepository,
     ConnectedSourceItemRepository,
     ConnectedSourceRepository,
+    FileAccessRepository,
     FileNoteRepository,
     FileRepository,
+    ProjectChangeRepository,
     ProjectMemberRepository,
     StoreFileRepository,
     StoreRepository,
@@ -39,6 +46,10 @@ from engine.services.outdated_notes import remove_outdated_notes
 from engine.services.connector_access import ConnectorAccessService, StoredAccess
 from engine.storage import get_file_storage
 
+
+log = logging.getLogger(__name__)
+
+_KEYS_PER_JOB = 1000
 
 ALLOWED_CONNECTOR_EXTENSIONS = frozenset(
     {
@@ -89,6 +100,10 @@ class ConnectedSourceDisconnectForbiddenError(PermissionError):
     pass
 
 
+class ConnectedSourceReconnectError(RuntimeError):
+    """The source cannot be reconnected by this person or with this Google account."""
+
+
 class ConnectedSourceSyncError(RuntimeError):
     pass
 
@@ -118,9 +133,32 @@ class ConnectedSourceDTO:
 def can_disconnect(
     source: ConnectedSource | ConnectedSourceDTO, *, user_id: UUID | None, is_project_owner: bool
 ) -> bool:
-    """Disconnecting archives the synced files and can end the connecting
+    """Disconnecting deletes the synced files and can end the connecting
     person's Google access, so other members cannot do it (D-064)."""
     return is_project_owner or source.owner_user_id == user_id
+
+
+def can_reconnect(
+    source: ConnectedSource | ConnectedSourceDTO, *, user_id: UUID | None, is_project_owner: bool
+) -> bool:
+    """A source without its person is open to every member, because nobody else keeps it
+    in sync. After a failed sync only its person or a project owner can take over."""
+    if source.status == PAUSED_STATUS:
+        return True
+    return source.status == "error" and (is_project_owner or source.owner_user_id == user_id)
+
+
+def readable_error(session: Session, source: ConnectedSource) -> str | None:
+    """An unexpected error can name a file, which only the person who connected the folder may
+    see. The messages about a reconnect are written for everyone."""
+    if (
+        source.last_error is None
+        or source.status == PAUSED_STATUS
+        or source.last_error == str(GoogleDriveAccessEndedError())
+        or is_connected_by_reader(session, source)
+    ):
+        return source.last_error
+    return "The last sync failed."
 
 
 class ConnectedSourceService:
@@ -136,6 +174,9 @@ class ConnectedSourceService:
         self._members = ProjectMemberRepository(session)
         self._files = FileRepository(session)
         self._notes = FileNoteRepository(session)
+        self._file_access = FileAccessRepository(session)
+        self._history = ProjectChangeRepository(session)
+        self._chat_messages = ChatMessageRepository(session)
         self._stores = StoreRepository(session)
         self._store_files = StoreFileRepository(session)
         self._storage = get_file_storage()
@@ -204,6 +245,59 @@ class ConnectedSourceService:
             )
         return rows
 
+    def reconnect_google_drive_source(
+        self,
+        project_id: UUID,
+        source_id: UUID,
+        *,
+        user_id: UUID,
+        is_project_owner: bool,
+        credentials: dict[str, Any],
+    ) -> ConnectedSourceDTO:
+        """Continue a source that stopped syncing, with new Google access. The same folder,
+        its files and their notes stay, and the source now belongs to this person."""
+        source = self._sources.get(project_id, source_id)
+        if source is None:
+            raise ConnectedSourceNotFoundError(str(source_id))
+        # Google is asked before the row is locked.
+        provider = self._providers[source.provider]
+        if not provider.can_open_folder(
+            credentials=credentials, folder_id=source.root_external_id or ""
+        ):
+            raise ConnectedSourceReconnectError(
+                "This Google account cannot open the folder. Try another account."
+            )
+        account_id = self._access.account_id(source.provider, credentials)
+
+        source = self._sources.lock(project_id, source_id)
+        if source is None:
+            raise ConnectedSourceNotFoundError(str(source_id))
+        if not can_reconnect(source, user_id=user_id, is_project_owner=is_project_owner):
+            raise ConnectedSourceReconnectError("This folder cannot be reconnected right now.")
+        previous = self._access.stored_access([source])
+        if (
+            source.owner_user_id != user_id
+            or account_id is None
+            or source.provider_metadata.get("account_id") != account_id
+        ):
+            source.taken_over_at = datetime.now(timezone.utc)
+        source.owner_user_id = user_id
+        source.encrypted_credentials = encrypt_text(json.dumps(credentials))
+        source.credential_metadata = _credential_metadata(credentials)
+        source.scopes = list(GOOGLE_DRIVE_SCOPES)
+        metadata = {k: v for k, v in source.provider_metadata.items() if k != "account_id"}
+        source.provider_metadata = (
+            {**metadata, "account_id": account_id} if account_id else metadata
+        )
+        source.status = "syncing"
+        source.last_error = None
+        source.next_sync_at = datetime.now(timezone.utc)
+        source.updated_at = datetime.now(timezone.utc)
+        self._session.commit()
+        self._queue.enqueue("connected_source_sync_job", {"connected_source_id": str(source.id)})
+        self._access.release(previous)
+        return self._to_dto(source)
+
     def release_unused_google_drive_access(
         self, *, user_id: UUID, credentials: dict[str, Any]
     ) -> None:
@@ -246,16 +340,48 @@ class ConnectedSourceService:
             raise ConnectedSourceDisconnectForbiddenError(
                 "Only a project owner or the person who connected this source can disconnect it."
             )
-        now = datetime.now(timezone.utc)
-        changes: list[FileChange] = []
-        for item in self._items.list_by_source(source.id):
-            if item.file_id:
-                self._archive_file(item.file_id, now, changes)
-        self._changes.record(project_id, actor, *changes)
         access = self._access.stored_access([source])
-        self._sources.delete(source)
-        self._session.commit()
+        with all_files(self._session):
+            keys = self._delete_files(source)
+            self._sources.delete(source)
+            self._session.flush()
+            # Before the commit, so a queue that is down stops the deletion instead of
+            # leaving the stored files behind. The job waits for the commit.
+            for start in range(0, len(keys), _KEYS_PER_JOB):
+                self._queue.enqueue(
+                    "delete_source_files_job",
+                    {
+                        "project_id": str(project_id),
+                        "connected_source_id": str(source_id),
+                        "keys": keys[start : start + _KEYS_PER_JOB],
+                    },
+                )
+            self._session.commit()
         self._access.release(access)
+
+    def _delete_files(self, source: ConnectedSource) -> list[str]:
+        """Everything saved from the source: files, notes, history and the excerpts in chats.
+        It can be connected again, so nothing is kept. Returns the keys of the stored files."""
+        files = [
+            file
+            for item in self._items.list_by_source(source.id)
+            if item.file_id and (file := self._files.get_by_id(item.file_id)) is not None
+        ]
+        if not files:
+            return []
+        ids = [file.id for file in files]
+        keys = [file.storage_key for file in files]
+        keys += self._history.version_keys_of(source.project_id, ids)
+
+        gone = {str(file_id) for file_id in ids}
+        names = {file.filename for file in files}
+        for message in self._chat_messages.list_with_sources(source.project_id):
+            citations, events = without_files(message.citations, message.tool_events, gone, names)
+            if citations != message.citations or events != message.tool_events:
+                message.citations, message.tool_events = citations, events
+        self._history.forget_files(source.project_id, ids)
+        self._files.delete_many(ids)
+        return keys
 
     def ignore_item(
         self,
@@ -271,9 +397,16 @@ class ConnectedSourceService:
         item = self._items.get(project_id, source_id, item_id)
         if item is None or item.sync_status == "deleted" or item.trashed:
             raise ConnectedSourceItemNotFoundError(str(item_id))
+        self._raise_if_folder_hidden(source, item)
+        affected = self._item_and_descendants(source, item)
+        with all_files(self._session):
+            everything = self._item_and_descendants(source, item)
+        if _file_count(everything) > _file_count(affected):
+            # Some files in this folder are not theirs to leave out, so the folder stays.
+            affected = [row for row in affected if row.item_type != "folder"]
         now = datetime.now(timezone.utc)
         changes: list[FileChange] = []
-        for affected_item in self._item_and_descendants(source, item):
+        for affected_item in affected:
             affected_item.ignored_at = now
             affected_item.ignored_by_user_id = actor.user_id
             affected_item.sync_status = "ignored"
@@ -297,19 +430,30 @@ class ConnectedSourceService:
         item = self._items.get(project_id, source_id, item_id)
         if item is None or item.sync_status == "deleted" or item.trashed:
             raise ConnectedSourceItemNotFoundError(str(item_id))
+        self._raise_if_folder_hidden(source, item)
         changes: list[FileChange] = []
-        for affected_item in self._item_and_descendants(source, item):
-            affected_item.ignored_at = None
-            affected_item.ignored_by_user_id = None
-            affected_item.sync_status = "synced"
-            affected_item.last_error = None
-            if affected_item.file_id:
-                file_row = self._files.get_by_id(affected_item.file_id)
-                if file_row is not None and file_row.archived_at is not None:
-                    file_row.archived_at = None
-                    changes.append(FileChange(file_row.id, file_row.filename, "unarchived"))
+        # All of a folder comes back. Who can see each file does not change.
+        with all_files(self._session):
+            for affected_item in self._item_and_descendants(source, item):
+                affected_item.ignored_at = None
+                affected_item.ignored_by_user_id = None
+                affected_item.sync_status = "synced"
+                affected_item.last_error = None
+                if affected_item.file_id:
+                    file_row = self._files.get_by_id(affected_item.file_id)
+                    if file_row is not None and file_row.archived_at is not None:
+                        file_row.archived_at = None
+                        changes.append(FileChange(file_row.id, file_row.filename, "unarchived"))
         self._changes.record(project_id, actor, *changes)
         self._session.commit()
+
+    def _raise_if_folder_hidden(self, source: ConnectedSource, item: ConnectedSourceItem) -> None:
+        if (
+            item.item_type == "folder"
+            and not sees_whole_source(self._session, source)
+            and item.external_id not in self._items.folders_with_files(source.id)
+        ):
+            raise ConnectedSourceItemNotFoundError(str(item.id))
 
     def enqueue_due_sources(self, *, include_failed: bool = False) -> int:
         """`include_failed` also retries sources whose last sync failed. Leave it off
@@ -329,15 +473,83 @@ class ConnectedSourceService:
             source.next_sync_at = now + self._sync_interval()
             # Restarts the wait for an interrupted sync, so the next check skips it.
             source.updated_at = now
+        # A sync reads the sharing lists too.
+        syncing = {source.id for source in due}
+        for source in self._sources.list_access_due(now):
+            if source.id not in syncing:
+                self._queue.enqueue(
+                    "connected_source_access_job", {"connected_source_id": str(source.id)}
+                )
         self._session.commit()
         return len(due)
+
+    def check_access(self, connected_source_id: UUID) -> None:
+        """Read again who can open each file, without syncing the files. If Google does not
+        answer, the saved lists and the time of the last check stay as they are."""
+        source = self._sources.get_by_id(connected_source_id)
+        if (
+            source is None
+            or source.status != "active"
+            or not self._can_use_access(source)
+            or not self._apps.google_drive_is_on()
+        ):
+            return
+        project_id, root, used = (
+            source.project_id,
+            source.root_external_id,
+            source.encrypted_credentials,
+        )
+        provider = self._providers[source.provider]
+        # Listing a large folder takes a while, so no transaction stays open meanwhile.
+        self._session.commit()
+        error: str | None = None
+        files: list[ConnectorFile] = []
+        try:
+            credentials, _, files = provider.list_items(
+                credentials=json.loads(decrypt_text(used)), root_external_id=root
+            )
+        except GoogleDriveAccessEndedError as exc:
+            error = str(exc)
+        except Exception:
+            log.warning(
+                "could not read who can open files of source=%s", connected_source_id, exc_info=True
+            )
+            return
+
+        source = self._sources.lock(project_id, connected_source_id)
+        # A sync or a reconnect that came in between has newer lists.
+        if source is None or source.status != "active" or source.encrypted_credentials != used:
+            self._session.rollback()
+            return
+        now = datetime.now(timezone.utc)
+        if error:
+            source.status = "error"
+            source.last_error = error
+            source.updated_at = now
+            self._session.commit()
+            return
+        by_external_id = {file.external_id: file for file in files}
+        for item in self._items.list_by_source(source.id):
+            file = self._files.get_by_id(item.file_id) if item.file_id else None
+            if file is not None:
+                # No longer listed means that this account cannot open it here any more.
+                self._save_access(file, by_external_id.get(item.external_id), now)
+        source.encrypted_credentials = encrypt_text(json.dumps(credentials))
+        source.credential_metadata = _credential_metadata(credentials)
+        source.access_checked_at = now
+        self._session.commit()
+
+    def _save_access(self, file: File, connector_file: ConnectorFile | None, now: datetime) -> None:
+        entries = connector_file.access if connector_file else None
+        self._file_access.replace(file.id, entries or ())
+        file.access_checked_at = now
 
     def _owner_is_member(self, source: ConnectedSource) -> bool:
         return self._members.find(source.project_id, source.owner_user_id) is not None
 
     def _can_use_access(self, source: ConnectedSource) -> bool:
         """False once the person who connected the source left. If they rejoin, they
-        connect the folder again, because Tride no longer has their credentials."""
+        reconnect the folder, because Tride no longer has their credentials."""
         return bool(source.encrypted_credentials) and self._owner_is_member(source)
 
     def _pause_for_owner_removal(self, source: ConnectedSource) -> None:
@@ -448,6 +660,10 @@ class ConnectedSourceService:
                         existing_item=item,
                         changes=changes,
                     )
+                    # It can be restored before the next check.
+                    file = self._files.get_by_id(item.file_id) if item and item.file_id else None
+                    if file is not None:
+                        self._save_access(file, connector_file, now)
                     continue
                 store_file_id = self._sync_file(
                     source=source,
@@ -459,6 +675,10 @@ class ConnectedSourceService:
                 )
                 if store_file_id is not None:
                     ingest_store_file_ids.append(store_file_id)
+                item = self._items.get_by_external_id(source.id, connector_file.external_id)
+                file = self._files.get_by_id(item.file_id) if item and item.file_id else None
+                if file is not None:
+                    self._save_access(file, connector_file, now)
                 latest = json.loads(decrypt_text(source.encrypted_credentials))
                 if latest != credentials:
                     credentials = latest
@@ -468,6 +688,7 @@ class ConnectedSourceService:
             source.credential_metadata = _credential_metadata(credentials)
             source.status = "active"
             source.last_sync_at = now
+            source.access_checked_at = now
             source.next_sync_at = now + self._sync_interval()
             source.last_error = None
             source.updated_at = now
@@ -784,9 +1005,11 @@ class ConnectedSourceService:
                 continue
             item.sync_status = "deleted"
             item.trashed = True
-            item.last_seen_at = now
             if item.file_id:
                 self._archive_file(item.file_id, now, changes)
+                file = self._files.get_by_id(item.file_id)
+                if file is not None:
+                    self._save_access(file, None, now)
 
     def _archive_file(self, file_id: UUID, now: datetime, changes: list[FileChange]) -> None:
         file_row = self._files.get_by_id(file_id)
@@ -844,8 +1067,7 @@ class ConnectedSourceService:
         item.last_seen_at = now
         item.last_error = None
 
-    @staticmethod
-    def _to_dto(row: ConnectedSource) -> ConnectedSourceDTO:
+    def _to_dto(self, row: ConnectedSource) -> ConnectedSourceDTO:
         return ConnectedSourceDTO(
             id=row.id,
             project_id=row.project_id,
@@ -858,7 +1080,7 @@ class ConnectedSourceService:
             scopes=list(row.scopes or []),
             last_sync_at=row.last_sync_at,
             next_sync_at=row.next_sync_at,
-            last_error=row.last_error,
+            last_error=readable_error(self._session, row),
             created_at=row.created_at,
             updated_at=row.updated_at,
         )
@@ -907,3 +1129,7 @@ def _location_changes(file: File, connector_file: ConnectorFile) -> list[FileCha
 def _safe_filename(filename: str) -> str:
     cleaned = filename.replace("/", "_").replace("\\", "_").replace("\x00", "")
     return cleaned[:512] or "untitled"
+
+
+def _file_count(items: list[ConnectedSourceItem]) -> int:
+    return sum(item.file_id is not None for item in items)

@@ -34,12 +34,15 @@ from api.services import (
 )
 from api.services.file_service import FileConflictError
 from engine.models import (
+    AccessGroup,
+    AccessGroupMember,
     Chat,
     ChatMessage,
     ConnectedSource,
     ConnectedSourceItem,
     DocumentMetadata,
     File,
+    FileAccess,
     FileNote,
     Folder,
     OAuthClient,
@@ -69,7 +72,7 @@ def env(monkeypatch, tmp_path):
     engine = create_engine("sqlite://")
     event.listen(engine, "connect", lambda conn, _: conn.execute("PRAGMA foreign_keys=ON"))
     for model in (
-        User, Project, OAuthClient, Store, Folder, File, StoreFile,
+        User, Project, AccessGroup, AccessGroupMember, OAuthClient, Store, Folder, File, FileAccess, StoreFile,
         DocumentMetadata, SuggestedUpdate, FileNote, ProjectChange, Chat, ChatMessage,
         ConnectedSource, ConnectedSourceItem,
     ):  # fmt: skip

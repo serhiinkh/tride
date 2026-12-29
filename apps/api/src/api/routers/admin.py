@@ -1,22 +1,32 @@
 from dataclasses import asdict
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.responses import RedirectResponse
 
 from api.auth.admin import require_admin
-from api.dependencies import get_app_settings_service, get_usage_service
+from api.connector_consent import consent_redirect, groups_done_url
+from api.dependencies import (
+    get_app_settings_service,
+    get_google_groups_provider,
+    get_google_groups_service,
+    get_usage_service,
+)
 from api.schemas import (
     GoogleDriveAppOut,
     GoogleDriveAppUpdate,
+    GoogleGroupsOut,
     UsageProjectOut,
     UsageReportOut,
 )
 from api.services.usage_service import UsageService
+from engine.connectors import GoogleGroupsProvider
 from engine.dto import UserDTO
 from engine.services import (
     AppManagedByServerError,
     AppSettingsInvalidError,
     AppSettingsService,
+    GoogleGroupsService,
 )
 
 router = APIRouter(
@@ -69,3 +79,33 @@ def save_google_drive_app(
     except AppSettingsInvalidError as error:
         raise HTTPException(422, str(error))
     return GoogleDriveAppOut(**asdict(saved))
+
+
+@router.get("/apps/google-drive/groups", response_model=GoogleGroupsOut)
+def get_google_groups(
+    groups: GoogleGroupsService = Depends(get_google_groups_service),
+) -> GoogleGroupsOut:
+    return GoogleGroupsOut(**asdict(groups.state()))
+
+
+@router.get("/apps/google-drive/groups/connect", include_in_schema=False)
+def connect_google_groups(
+    admin: UserDTO = Depends(require_admin),
+    apps: AppSettingsService = Depends(get_app_settings_service),
+    google: GoogleGroupsProvider = Depends(get_google_groups_provider),
+) -> RedirectResponse:
+    """Opened in a popup. Google returns to the address that connecting a folder uses, so the
+    Google client needs no second one."""
+    if not apps.google_drive_is_on():
+        return RedirectResponse(groups_done_url("error", "not_configured"))
+    try:
+        return consent_redirect(google, {"purpose": "groups", "user_id": str(admin.id)})
+    except Exception:
+        return RedirectResponse(groups_done_url("error", "not_configured"))
+
+
+@router.delete("/apps/google-drive/groups", status_code=status.HTTP_204_NO_CONTENT)
+def disconnect_google_groups(
+    groups: GoogleGroupsService = Depends(get_google_groups_service),
+) -> None:
+    groups.disconnect()

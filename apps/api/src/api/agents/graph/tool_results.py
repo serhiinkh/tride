@@ -54,6 +54,7 @@ def build_tool_result(name: str, result: dict, sources: list[CitationDTO]) -> To
                 ToolResultItemDTO(
                     kind="passage",
                     title=source.filename or "Source text",
+                    file_id=source.file_id,
                     excerpt=_clip(" ".join(source.content.split()), MAX_EXCERPT_CHARS),
                     path=source.folder_path,
                     source=snapshot,
@@ -70,6 +71,7 @@ def build_tool_result(name: str, result: dict, sources: list[CitationDTO]) -> To
                 ToolResultItemDTO(
                     kind="file",
                     title=row.get("filename") or "File",
+                    file_id=row.get("id") if name == "list_files" else None,
                     path=row.get("folder_path"),
                     excerpt=_clip(
                         " ".join((row.get("summary") or row.get("content") or "").split()),
@@ -86,6 +88,7 @@ def build_tool_result(name: str, result: dict, sources: list[CitationDTO]) -> To
                 ToolResultItemDTO(
                     kind="file",
                     title=result["filename"],
+                    file_id=result.get("file_id"),
                     path=result.get("folder_path"),
                     excerpt=result.get("title", ""),
                 )
@@ -100,7 +103,12 @@ def build_tool_result(name: str, result: dict, sources: list[CitationDTO]) -> To
         rows = result["suggested_updates"]
         return ToolResultDTO(
             items=[
-                ToolResultItemDTO(kind="file", title=row["filename"], excerpt=row["title"])
+                ToolResultItemDTO(
+                    kind="file",
+                    title=row["filename"],
+                    file_id=row["file_id"],
+                    excerpt=row["title"],
+                )
                 for row in rows[:MAX_RESULT_ITEMS]
             ],
             total=result["total"],

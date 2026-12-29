@@ -42,6 +42,8 @@ class CitationDTO(BaseModel):
 class ToolResultItemDTO(BaseModel):
     kind: Literal["passage", "file", "folder"]
     title: str
+    # Not saved before Drive files had their own access rule.
+    file_id: UUID | None = None
     excerpt: str = ""
     path: str | None = None
     source: CitationDTO | None = None

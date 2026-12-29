@@ -210,7 +210,7 @@ export function ProjectFilesTab() {
     [files.data, isConnectedView],
   );
   const connectedRootSources =
-    !isConnectedView && !folderId ? (connectedSources.data ?? []) : [];
+    !isConnectedView && !folderId ? (connectedSources.data ?? []).filter((source) => source.in_files !== false) : [];
   const connectedFolders = connectedBrowser.data?.folders ?? [];
   const connectedFileEntries = connectedBrowser.data?.file_entries ?? [];
 
@@ -566,6 +566,7 @@ export function ProjectFilesTab() {
                           }),
                       })
                     }
+                    onReconnect={() => navigate(`/projects/${projectId}/settings/sources`)}
                     onDisconnect={() => setDisconnectSourceTarget(source)}
                   />
                 ))}
@@ -759,6 +760,7 @@ function ConnectedSourceRootRow({
   isDisconnecting,
   onOpen,
   onSync,
+  onReconnect,
   onDisconnect,
 }: {
   source: ConnectedSource;
@@ -766,6 +768,8 @@ function ConnectedSourceRootRow({
   isDisconnecting: boolean;
   onOpen: () => void;
   onSync: () => void;
+  /** Opens Sources in the settings, where the Google window starts. */
+  onReconnect: () => void;
   onDisconnect: () => void;
 }) {
   const openInDriveHref = source.root_external_id
@@ -862,6 +866,17 @@ function ConnectedSourceRootRow({
 
             Sync
           </DropdownMenuItem>
+          {source.can_reconnect && (
+            <DropdownMenuItem
+              onSelect={(e) => {
+                e.stopPropagation();
+                onReconnect();
+              }}
+              className="gap-2"
+            >
+              Reconnect
+            </DropdownMenuItem>
+          )}
           {source.can_disconnect && (
             <DropdownMenuItem
               disabled={isDisconnecting}
@@ -1220,8 +1235,8 @@ function DisconnectSourceDialog({
             <span className="font-semibold text-foreground">
               "{source?.display_name}"
             </span>{" "}
-            and archive its synced files from active search, chat, and MCP
-            retrieval. The original Google Drive folder is not changed.
+            and delete its files from this project, with their notes, suggestions and history.
+            The folder in Google Drive is not changed, and you can connect it again.
           </DialogDescription>
         </DialogHeader>
         <DialogFooter className="mt-4">

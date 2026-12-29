@@ -46,6 +46,7 @@ from api.services.chat_service import StreamEvent
 from api.services.chat_cancellation import ChatCancellation
 from api.services.file_service import FolderNotFoundError
 from engine.dto import ChatDTO, ChatMessageDTO
+from engine.readers import Reader, read_as
 
 router = APIRouter(
     prefix="/v1/projects/{project_id}/chats",
@@ -165,6 +166,7 @@ def send_message_stream(
     def producer():
         try:
             with get_sessionmaker()() as session:
+                read_as(session, Reader(ctx.user.id, ctx.project_id))
                 worker_svc = ChatService(session)
                 for ev in worker_svc.send_message_stream(
                     project_id=ctx.project_id,
