@@ -660,6 +660,49 @@ def test_the_menu_offers_a_new_release_first(cloud: Cloud, published: list[dict]
 
 
 @pytest.mark.parametrize(
+    ("case", "first"),
+    [
+        ("a published version", "Update to version 0.1.0"),
+        ("the installed version", "Run diagnostics"),
+        ("other code", "Run diagnostics"),
+        ("other Terraform files", "Update to the code in this folder"),
+    ],
+)
+def test_a_version_with_the_same_images_is_offered(
+    cloud: Cloud, published: list[dict], capsys, case: str, first: str
+) -> None:
+    git = ["git", "-c", "user.name=Test", "-c", "user.email=test@example.com"]
+    git += ["-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"]
+    installed = published[0]
+    if case.startswith("other"):
+        name = "infra/new.tf" if "Terraform" in case else "other.txt"
+        (cloud.repo / name).write_text("new")
+        subprocess.run(["git", "add", name], cwd=cloud.repo, check=True)
+        subprocess.run([*git, "commit", "-qm", "four"], cwd=cloud.repo, check=True)
+        installed = published[2]
+    else:
+        subprocess.run(["git", "tag", "v0.1.0", published[1]["commit"]], cwd=cloud.repo, check=True)
+        go_to(cloud, published[1])
+        if case == "the installed version":
+            installed = published[1]
+    rules = [
+        ("version.json", 0, json.dumps(installed)),
+        ("run services list", 0, services(cloud)),
+        ("run jobs list", 0, "migrate\tEXECUTION_SUCCEEDED"),
+    ]
+    (cloud.home / "rules.json").write_text(json.dumps(rules))
+    options: list[str] = []
+    cloud.monkeypatch.setattr(
+        cloud.script, "choose", lambda label, shown, default: options.extend(shown) or 0
+    )
+    capsys.readouterr()
+    cloud.script.ask_what_now(cloud.settings)
+    assert options[0].startswith(first)
+    output = " ".join(capsys.readouterr().out.split())
+    assert ("only the setup files" in output) is first.startswith("Update")
+
+
+@pytest.mark.parametrize(
     ("keys", "expected"), [("", "continue"), (DOWN, "v0.2.0-rc.1"), (DOWN * 2, "v0.1.0")]
 )
 def test_every_version_can_be_chosen(
@@ -795,7 +838,7 @@ def test_the_menu_compares_both_versions(cloud: Cloud, history: list[dict], caps
     assert script.compare_versions(three, edited)[0] == "Same version, with local changes"
 
     capsys.readouterr()
-    script.show_versions(one, three, "2026-12-27", "Your folder is newer by 2 changes", ["web"])
+    script.show_versions(one, three, "2026-12-27", "Your folder is newer by 2 changes", "web")
     output = capsys.readouterr().out
     assert one["commit"][:7] in output
     assert "three [bold]" in output
