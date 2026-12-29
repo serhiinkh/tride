@@ -480,11 +480,14 @@ For project MCP tools, prefer:
   With `list_matches` it lists the different matches, for example which names or versions exist
 - `context` to expand around a chunk returned by search
 - `read_file` for the whole text of any file, `read_text_file` only before a change
-- `suggest_update` when an agent should propose a reviewable file change, also for an outdated
-  statement, after the user agreed
+- `apply_text_patch` for a change that the user asked for or agreed to in the conversation. One yes
+  is enough. For files Tride cannot edit, `suggest_update` and then `apply_suggested_update`
+- `suggest_update` alone only without write access, when somebody else should check the change, or
+  when nobody can answer
 - `list_suggested_updates` to inspect pending suggested updates
 - `list_changes` to catch up since the last number you saw, and `read_change` for a diff
-- `reason` on write tools only as the user gave it, never invented
+- `reason` on write tools when the conversation shows why: what the user said, or the newer
+  document they saw before they agreed. Never invented
 - `apply_suggested_update` / `dismiss_suggested_update` only when the MCP client has `files:write` and the user intentionally confirmed the action
 
 ## Conventions worth knowing before editing

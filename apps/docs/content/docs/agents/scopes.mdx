@@ -9,7 +9,7 @@ Tride separates reading, suggesting, and writing.
 
 ## Read Access
 
-Read-scoped clients can inspect project knowledge and create suggested updates. This is the default posture for agent workflows.
+Read-scoped clients can inspect project knowledge and create suggested updates. They cannot change a document.
 
 Read scopes are enough for `search`, `query`, `grep`, `context`, `read_file`, `snapshot`,
 `suggest_update`, `list_suggested_updates`, `list_changes`, and `read_change`.
@@ -18,7 +18,7 @@ Read scopes are enough for `search`, `query`, `grep`, `context`, `read_file`, `s
 
 The `files:write` scope is required for tools that apply changes. Clients must request it explicitly during OAuth. The approval page then says that the client can create and change files.
 
-Write scope does not make every file editable. Direct patching is limited to editable direct-upload text and Markdown files. PDF, DOCX, and connected-source documents remain suggestion-first.
+Write scope does not make every file editable. Direct patching is limited to editable direct-upload text and Markdown files. PDF, DOCX, and connected-source documents get a note instead.
 
 Write scope is required for `apply_suggested_update`,
 `dismiss_suggested_update`, `read_text_file`, `apply_text_patch`, and
@@ -34,4 +34,9 @@ Agents should create a file only when the user asked for one or agreed to it. Th
 new file appears in **Recent activity** with the name of the person who controls the
 agent.
 
-Agents should not apply suggested updates unless the user has intentionally confirmed the action. The UI exists so humans can review diffs before writes happen.
+Agents should change a document only after the user agreed in the conversation. One yes is enough, so the change
+does not wait for a second approval in Tride. Tride relies on the agent to ask and cannot check it. Each change is
+in the history, and the earlier text of a Markdown or text file can be restored.
+
+A suggestion that waits for review is for agents with read access, and for changes that somebody else should check
+first.

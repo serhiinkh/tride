@@ -56,11 +56,11 @@ The MCP server exposes project-scoped tools.
 
 ## Suggested Update Tools
 
-- `suggest_update`: Creates a reviewable suggested update for a target file. Use it for PDFs,
-  Office documents, Google Drive files, and any case where direct editing is not
-  appropriate. The reply lists earlier suggestions for the same file that were
-  dismissed, and why. Agents are told to offer an update when two documents
-  disagree or you correct something that a document says, and to ask you first.
+- `suggest_update`: Creates a reviewable suggested update for a target file. Agents use it with read
+  access, when somebody else should check a change, and as the first step of a note for PDFs, Office
+  documents and Google Drive files. The reply lists earlier suggestions for the same file that were
+  dismissed, and why. Agents are told to ask you when two documents
+  disagree or you correct something that a document says.
 
 - `apply_suggested_update`: Applies a user-confirmed suggested update when the client has write scope.
   A file that Tride cannot edit gets the update as a note.
@@ -73,6 +73,7 @@ The MCP server exposes project-scoped tools.
   current content plus SHA. To only read a file, use `read_file`.
 
 - `apply_text_patch`: Applies a unified diff to editable direct-upload text or Markdown files with an optimistic SHA check.
+  Agents are told to use it right after you agreed to a change.
 
 - `create_text_file`: Creates a new `.md` or `.txt` file at the top level or in an existing project
   folder. It refuses a name that an uploaded file in that folder already has and
@@ -84,7 +85,7 @@ The MCP server exposes project-scoped tools.
 
 `apply_suggested_update`, `dismiss_suggested_update`, `apply_text_patch` and
 `create_text_file` accept an optional `reason`. Project members see it as the reason of the person who
-controls the agent. Agents are told to pass on only what that person said, and to
-leave it out otherwise.
+controls the agent. Agents are told to pass on what that person said, or for a corrected document the newer
+source they showed before the change. Without either, they leave it out.
 
-Prefer suggested updates for normal agent workflows. Use direct patch tools only when the user intentionally grants write access and the file is editable.
+See [Correct Outdated Documents](/agents/working-with-agents#correct-outdated-documents) for how agents ask before a change.
