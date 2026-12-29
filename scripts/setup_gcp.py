@@ -289,6 +289,13 @@ def ask_what_now(saved: dict) -> tuple[str, bool, list[str]]:
         elif not outdated and installed and folder and installed["commit"] != folder["commit"]:
             to_update = "nothing from this folder, the changes are not part of the running Tride"
         show_versions(installed, folder, since, difference, to_update)
+        new = release.removeprefix("v")
+        if not new and new_files and not is_older:
+            # The folder already has the new version.
+            new = str((folder or {}).get("name", ""))
+        # Candidates are not announced.
+        if new and "-" not in new:
+            show_new_version(new, installed)
         options = {"check": "Run diagnostics", **options}
         if (outdated or new_files) and is_older:
             warn("Get the newest code first, for example with `git pull`.")
@@ -582,6 +589,15 @@ def show_installed(previous: dict | None, version: dict | None) -> None:
         return
     before = f" Before: {escape(short_name(previous))}." if previous else ""
     console.print(f"\n[green]✓ Version [bold]{name}[/] is installed.[/]{before}")
+
+
+def show_new_version(new: str, installed: dict | None) -> None:
+    text = f"[bold]Tride {escape(new)} is available.[/]"
+    if installed:
+        text += f" You have {escape(short_name(installed))}."
+    text += f"\nWhat is new: {REPOSITORY}/releases/tag/v{escape(new)}"
+    console.print(Panel(text, border_style="green", expand=False, padding=(0, 2)))
+    print()
 
 
 def installation(project_id: str) -> tuple[str, list[str], str]:

@@ -708,6 +708,9 @@ def test_a_version_with_the_same_images_is_offered(
     setup_only = case in ("a published version", "other Terraform files")
     assert ("only the setup files" in output) is setup_only
     assert ("nothing from this folder" in output) is case.startswith("other code")
+    announced = case in ("a published version", "other code after an old release")
+    assert ("Tride 0.1.0 is available. You have" in output) is announced
+    assert ("/releases/tag/v0.1.0" in output) is announced
 
 
 @pytest.mark.parametrize(
@@ -780,6 +783,26 @@ def test_the_last_line_names_the_installed_version(cloud: Cloud, capsys) -> None
     ):
         cloud.script.show_installed(previous, version)
         assert capsys.readouterr().out.strip() == expected
+
+
+def test_a_candidate_in_the_folder_is_not_announced(
+    cloud: Cloud, published: list[dict], capsys
+) -> None:
+    subprocess.run(["git", "tag", "v0.2.0-rc.1"], cwd=cloud.repo, check=True)
+    rules = [
+        ("version.json", 0, json.dumps(published[1])),
+        ("run services list", 0, services(cloud)),
+        ("run jobs list", 0, "migrate\tEXECUTION_SUCCEEDED"),
+    ]
+    (cloud.home / "rules.json").write_text(json.dumps(rules))
+    options: list[str] = []
+    cloud.monkeypatch.setattr(
+        cloud.script, "choose", lambda label, shown, default: options.extend(shown) or 0
+    )
+    capsys.readouterr()
+    cloud.script.ask_what_now(cloud.settings)
+    assert options[0] == "Update to version 0.2.0-rc.1"
+    assert "is available" not in capsys.readouterr().out
 
 
 class Started(Exception):
