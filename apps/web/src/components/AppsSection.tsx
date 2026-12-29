@@ -116,8 +116,9 @@ function GoogleDriveRow({ app }: { app: GoogleDriveApp }) {
           <DialogHeader>
             <DialogTitle>Turn off Google Drive?</DialogTitle>
             <DialogDescription>
-              Nobody can connect new folders, and syncing pauses. Files that are already in Tride
-              stay and can still be searched. Syncing continues when you turn it on again.
+              Nobody can connect new folders, and syncing pauses. Tride also stops checking who
+              can open the files, so after 7 days only the person who connected a folder still sees them.
+              Syncing continues when you turn it on again.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

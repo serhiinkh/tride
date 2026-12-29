@@ -88,8 +88,13 @@ def _require_google_drive_on(
 def list_connected_sources(
     member: MemberContext = Depends(require_project_member()),
     sources: ConnectedSourceService = Depends(get_connected_source_service),
+    browser: ConnectedSourceBrowserService = Depends(get_connected_source_browser_service),
 ) -> list[ConnectedSourceOut]:
-    return [_to_out(dto, member) for dto in sources.list(member.project_id)]
+    shown = browser.visible_source_ids(member.project_id)
+    return [
+        _to_out(dto, member).model_copy(update={"in_files": dto.id in shown})
+        for dto in sources.list(member.project_id)
+    ]
 
 
 @router.get("/{source_id}/items", response_model=ConnectedSourceBrowserOut)

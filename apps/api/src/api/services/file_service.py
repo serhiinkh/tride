@@ -28,6 +28,7 @@ from engine.repositories import (
     ChunkRepository,
     DocumentMetadataRepository,
     ConnectedSourceItemRepository,
+    FileAccessRepository,
     FileNoteRepository,
     FileRepository,
     FolderRepository,
@@ -202,6 +203,8 @@ class FileService:
         self._document_metadata = DocumentMetadataRepository(session)
         self._notes = FileNoteRepository(session)
         self._labels: dict[UUID, tuple[str | None, list[str]]] = {}
+        self._file_access = FileAccessRepository(session)
+        self._public: dict[UUID, bool] = {}
 
     def retry_processing(self, project_id: UUID, file_id: UUID) -> FileDTO:
         row = self._files.get(project_id, file_id)
@@ -425,11 +428,8 @@ class FileService:
             files = all_files
         labels = self._document_metadata.kinds_and_topics(project_id, [f.id for f in files])
         self._labels.update({f.id: labels.get(f.id, (None, [])) for f in files})
-        # batch-fetch all attachments for these files
-        attachments_by_file: dict[UUID, list[StoreFile]] = {f.id: [] for f in files}
-        for f in files:
-            for sf in self._store_files.list_by_file(project_id, f.id):
-                attachments_by_file[f.id].append(sf)
+        self._load_public(files)
+        attachments_by_file = self._store_files.list_by_files(project_id, [f.id for f in files])
         notes = self._notes.count_by_files(project_id, [f.id for f in files])
         return [self._to_dto(f, attachments_by_file[f.id], notes.get(f.id, 0)) for f in files]
 
@@ -830,6 +830,8 @@ class FileService:
             found = self._document_metadata.kinds_and_topics(file_row.project_id, [file_row.id])
             self._labels[file_row.id] = found.get(file_row.id, (None, []))
         document_kind, topics = self._labels[file_row.id]
+        if file_row.id not in self._public:
+            self._load_public([file_row])
         source_type = getattr(file_row, "source_type", "direct_upload")
         folder_display_path = self._file_display_path(file_row)
         return FileDTO(
@@ -852,7 +854,13 @@ class FileService:
             tags=normalize_tags(topics),
             document_kind=document_kind,
             note_count=note_count,
+            is_public=self._public[file_row.id],
         )
+
+    def _load_public(self, files: list[File]) -> None:
+        connected = [f.id for f in files if f.source_type != "direct_upload"]
+        public = self._file_access.public_file_ids(connected) if connected else set()
+        self._public.update({f.id: f.id in public for f in files})
 
     def list_file_origins(self, project_id: UUID, file_ids: list[UUID]) -> dict[UUID, FileOrigin]:
         """Where passages come from, for many files at once. Files of another project are

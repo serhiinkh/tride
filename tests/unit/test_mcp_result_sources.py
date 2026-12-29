@@ -94,7 +94,7 @@ def call(monkeypatch):
     monkeypatch.setattr(mcp_server, "MCPServer", Server)
     monkeypatch.setattr(mcp_server, "SearchService", Search)
     monkeypatch.setattr(mcp_server, "FileService", Files)
-    monkeypatch.setattr(mcp_server, "get_sessionmaker", lambda: lambda: nullcontext(None))
+    monkeypatch.setattr(mcp_server, "_session", lambda: nullcontext(None))
     monkeypatch.setattr(mcp_server, "_current_project_id", lambda: PROJECT_ID)
     mcp_server.create_mcp_app()
 

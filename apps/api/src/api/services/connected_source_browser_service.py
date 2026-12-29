@@ -9,8 +9,9 @@ from sqlalchemy.orm import Session
 from api.dto import FileDTO
 from api.services.file_service import FileService
 from engine.models import ConnectedSource, ConnectedSourceItem
+from engine.readers import sees_whole_source
 from engine.repositories import ConnectedSourceItemRepository, ConnectedSourceRepository
-from engine.services import ConnectedSourceDTO
+from engine.services import ConnectedSourceDTO, readable_error
 
 
 class ConnectedSourceBrowserNotFoundError(LookupError):
@@ -60,9 +61,19 @@ class ConnectedSourceBrowserDTO:
 
 class ConnectedSourceBrowserService:
     def __init__(self, session: Session) -> None:
+        self._session = session
         self._sources = ConnectedSourceRepository(session)
         self._items = ConnectedSourceItemRepository(session)
         self._files = FileService(session)
+
+    def visible_source_ids(self, project_id: UUID) -> set[UUID]:
+        """Sources to show among the files. One without a file for this person is left out."""
+        with_files = self._items.sources_with_files(project_id)
+        return {
+            source.id
+            for source in self._sources.list_by_project(project_id)
+            if source.id in with_files or sees_whole_source(self._session, source)
+        }
 
     def list_items(
         self,
@@ -74,6 +85,14 @@ class ConnectedSourceBrowserService:
         source = self._sources.get(project_id, source_id)
         if source is None or source.root_external_id is None:
             raise ConnectedSourceBrowserNotFoundError(str(source_id))
+        # Folders without a file for this person are treated as if they were not there.
+        shown = (
+            None
+            if sees_whole_source(self._session, source)
+            else self._items.folders_with_files(source_id)
+        )
+        if shown is not None and source.root_external_id not in shown:
+            raise ConnectedSourceBrowserNotFoundError(str(source_id))
 
         current_folder: ConnectedSourceItem | None = None
         parent_external_id = source.root_external_id
@@ -83,6 +102,8 @@ class ConnectedSourceBrowserService:
                 raise ConnectedSourceBrowserNotFoundError(str(parent_item_id))
             if current_folder.sync_status == "deleted" or current_folder.trashed:
                 raise ConnectedSourceBrowserNotFoundError(str(parent_item_id))
+            if shown is not None and current_folder.external_id not in shown:
+                raise ConnectedSourceBrowserNotFoundError(str(parent_item_id))
             parent_external_id = current_folder.external_id
 
         child_folders = self._items.list_children(
@@ -90,6 +111,8 @@ class ConnectedSourceBrowserService:
             parent_external_id,
             item_type="folder",
         )
+        if shown is not None:
+            child_folders = [item for item in child_folders if item.external_id in shown]
         child_file_items = self._items.list_children(
             source_id,
             parent_external_id,
@@ -108,7 +131,7 @@ class ConnectedSourceBrowserService:
             file_entries.append(ConnectedSourceFileEntryDTO(item=_item_to_dto(item), file=file))
 
         return ConnectedSourceBrowserDTO(
-            source=_source_to_dto(source),
+            source=_source_to_dto(self._session, source),
             current_folder=_item_to_dto(current_folder) if current_folder else None,
             breadcrumbs=_folder_breadcrumbs(source, current_folder, self._items),
             folders=[_item_to_dto(item) for item in child_folders],
@@ -137,7 +160,7 @@ def _folder_breadcrumbs(
     return [_item_to_dto(item) for item in reversed(by_external_id)]
 
 
-def _source_to_dto(row: ConnectedSource) -> ConnectedSourceDTO:
+def _source_to_dto(session: Session, row: ConnectedSource) -> ConnectedSourceDTO:
     return ConnectedSourceDTO(
         id=row.id,
         project_id=row.project_id,
@@ -150,7 +173,7 @@ def _source_to_dto(row: ConnectedSource) -> ConnectedSourceDTO:
         scopes=list(row.scopes or []),
         last_sync_at=row.last_sync_at,
         next_sync_at=row.next_sync_at,
-        last_error=row.last_error,
+        last_error=readable_error(session, row),
         created_at=row.created_at,
         updated_at=row.updated_at,
     )

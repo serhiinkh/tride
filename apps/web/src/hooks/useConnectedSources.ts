@@ -192,8 +192,8 @@ export function useDisconnectConnectedSource(projectId: string) {
         connectedSourcesKey(projectId),
         (existing = []) => existing.filter((source) => source.id !== sourceId),
       );
-      qc.invalidateQueries({ queryKey: connectedSourcesKey(projectId) });
-      qc.invalidateQueries({ queryKey: filesAllKey(projectId) });
+      // Its files, notes, suggestions, history and sources in chats are gone too.
+      qc.invalidateQueries();
     },
   });
 }

@@ -1,10 +1,10 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
-from engine.models import File
+from engine.models import File, StoreFile
 
 
 class FileRepository:
@@ -95,6 +95,21 @@ class FileRepository:
 
     def set_archived_at(self, file: File, archived_at: datetime | None) -> None:
         file.archived_at = archived_at
+
+    def delete_many(self, file_ids: list[UUID]) -> None:
+        """Their notes, metadata, sharing lists and suggested updates go with them."""
+        self._s.execute(delete(StoreFile).where(StoreFile.file_id.in_(file_ids)))
+        self._s.execute(delete(File).where(File.id.in_(file_ids)))
+
+    def visible_ids(self, project_id: UUID, *, among: list[UUID]) -> set[UUID]:
+        """Those of these files that this session may read."""
+        if not among:
+            return set()
+        return set(
+            self._s.scalars(
+                select(File.id).where(File.project_id == project_id, File.id.in_(among))
+            )
+        )
 
     def delete(self, file: File) -> None:
         self._s.delete(file)

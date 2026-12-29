@@ -150,6 +150,7 @@ def _service(monkeypatch, decider, **changes):
         commit=lambda: log.append("commit"), rollback=lambda: log.append("rollback")
     )
     svc._load_owned = lambda *args: None
+    svc._readable = lambda project_id, messages: messages
     svc._messages = SimpleNamespace(
         list_by_chat=lambda _: rows, lock=lambda *_: rows[1] if len(rows) > 1 else None
     )

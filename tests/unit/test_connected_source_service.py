@@ -316,6 +316,7 @@ class FakeRecorder:
 
 class FakeSession:
     def __init__(self) -> None:
+        self.info: dict = {}
         self.commit_count = 0
         self.rollback_count = 0
         self.flush_count = 0

@@ -40,6 +40,7 @@ from engine.models import (
     ConnectedSourceItem,
     DocumentMetadata,
     File,
+    FileAccess,
     FileNote,
     Folder,
     OAuthClient,
@@ -69,7 +70,7 @@ def env(monkeypatch, tmp_path):
     engine = create_engine("sqlite://")
     event.listen(engine, "connect", lambda conn, _: conn.execute("PRAGMA foreign_keys=ON"))
     for model in (
-        User, Project, OAuthClient, Store, Folder, File, StoreFile,
+        User, Project, OAuthClient, Store, Folder, File, FileAccess, StoreFile,
         DocumentMetadata, SuggestedUpdate, FileNote, ProjectChange, Chat, ChatMessage,
         ConnectedSource, ConnectedSourceItem,
     ):  # fmt: skip

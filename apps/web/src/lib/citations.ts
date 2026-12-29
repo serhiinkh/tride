@@ -1,3 +1,5 @@
+import type { Citation } from "@/lib/api";
+
 /** Keep distinct passages from the same file and retain their original [N] IDs. */
 export function uniqueCitationRefs(
   refs: readonly number[],
@@ -168,4 +170,12 @@ export function readableDates(dates: string): string {
     return name ? [day && Number(day), name, year].filter(Boolean).join(" ") : match;
   });
   return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+export const UNAVAILABLE_SOURCE = "This source is no longer available to you.";
+
+/** The API empties a source that the person can no longer open, and one from a disconnected
+ *  folder. It keeps its place, because `[N]` in the answer counts the sources. */
+export function isAvailable(citation: Citation): boolean {
+  return citation.content !== "";
 }

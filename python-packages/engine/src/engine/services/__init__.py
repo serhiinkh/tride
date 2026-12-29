@@ -18,6 +18,7 @@ from engine.services.connected_source_service import (
     ConnectedSourceService,
     can_disconnect,
     can_reconnect,
+    readable_error,
     ConnectedSourceSyncError,
 )
 from engine.services.connector_access import ConnectorAccessService
@@ -45,6 +46,7 @@ __all__ = [
     "ConnectedSourceReconnectError",
     "can_disconnect",
     "can_reconnect",
+    "readable_error",
     "check_embedding_setup",
     "ConnectedSourceService",
     "ConnectedSourceSyncError",

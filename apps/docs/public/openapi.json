@@ -1019,6 +1019,11 @@
             "title": "Can Disconnect",
             "type": "boolean"
           },
+          "can_reconnect": {
+            "description": "Whether the source stopped syncing and the caller may reconnect it.",
+            "title": "Can Reconnect",
+            "type": "boolean"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -1032,6 +1037,12 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "in_files": {
+            "default": true,
+            "description": "Whether it holds files that the caller can see.",
+            "title": "In Files",
+            "type": "boolean"
           },
           "last_error": {
             "anyOf": [
@@ -1124,6 +1135,7 @@
           "status",
           "scopes",
           "can_disconnect",
+          "can_reconnect",
           "created_at",
           "updated_at"
         ],
@@ -1470,6 +1482,12 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "is_public": {
+            "default": false,
+            "description": "Whether anyone with the link can open it in Google Drive.",
+            "title": "Is Public",
+            "type": "boolean"
           },
           "mime_type": {
             "title": "Mime Type",
@@ -3545,6 +3563,18 @@
             "default": "",
             "title": "Excerpt",
             "type": "string"
+          },
+          "file_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File Id"
           },
           "kind": {
             "enum": [
@@ -6476,6 +6506,75 @@
           }
         },
         "summary": "Restore Connected Source Item",
+        "tags": [
+          "connected sources"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/connected-sources/{source_id}/reconnect": {
+      "post": {
+        "description": "Continue a source that stopped syncing, with the Drive access the user just\ngranted in the popup.",
+        "operationId": "reconnect_connected_source_v1_projects__project_id__connected_sources__source_id__reconnect_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "source_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Source Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "tride_drive_grant",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tride Drive Grant"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectedSourceOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reconnect Connected Source",
         "tags": [
           "connected sources"
         ]

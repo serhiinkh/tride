@@ -86,6 +86,8 @@ def test_file_listing_shows_the_kind_and_topics_but_not_the_category():
     service._files = Mock()
     service._files.list_by_project.return_value = [row]
     service._store_files = Mock()
+    service._public = {}
+    service._file_access = Mock(public_file_ids=lambda ids: set())
     # Use a validated DTO-shaped attachment so conversion preserves its label.
     from engine.models import StoreFile
 
@@ -100,7 +102,7 @@ def test_file_listing_shows_the_kind_and_topics_but_not_the_category():
         created_at=row.created_at,
         label="Meeting Notes",
     )
-    service._store_files.list_by_file.return_value = [attachment]
+    service._store_files.list_by_files.return_value = {file_id: [attachment]}
     service._document_metadata = Mock()
     service._document_metadata.kinds_and_topics.return_value = {
         file_id: ("meeting_notes", ["Planning", "Marketing / sales", "CI/CD"])

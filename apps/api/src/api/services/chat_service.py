@@ -16,12 +16,14 @@ import logging
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from types import SimpleNamespace
 from typing import Any
 from uuid import UUID, uuid4
 
 from sqlalchemy.orm import Session
 
 from engine.dto import ChatDTO, ChatMessageDTO, CitationDTO, ToolEventDTO
+from engine.chat_sources import cited_file_ids, without_files
 from engine.models import Chat, ChatMessage
 from engine.providers.cancellation import cancellation_scope
 from api.agents.citation_check import check_citations
@@ -31,7 +33,8 @@ from api.services.chat_cancellation import ChatCancellation
 from api.services.file_service import FileService
 from engine.providers.base import LlmMessage
 from engine.providers.decisions import get_decision_provider
-from engine.repositories import ChatMessageRepository, ChatRepository
+from engine.readers import all_files
+from engine.repositories import ChatMessageRepository, ChatRepository, FileRepository
 from engine.services import Actor
 
 log = logging.getLogger(__name__)
@@ -102,6 +105,7 @@ class ChatService:
         self._session = session
         self._chats = ChatRepository(session)
         self._messages = ChatMessageRepository(session)
+        self._files = FileRepository(session)
 
     # --- CRUD ---
 
@@ -128,7 +132,7 @@ class ChatService:
         messages = self._messages.list_by_chat(chat_id)
         return (
             ChatDTO.model_validate(chat),
-            [_message_to_dto(m) for m in messages],
+            [_message_to_dto(m) for m in self._readable(project_id, messages)],
         )
 
     def delete(self, *, project_id: UUID, chat_id: UUID, requester_user_id: UUID) -> None:
@@ -162,7 +166,7 @@ class ChatService:
         index = next((i for i, m in enumerate(history) if m.id == message_id), None)
         if index is None:
             raise ChatNotFoundError(str(message_id))
-        message = _message_to_dto(history[index])
+        message = _message_to_dto(self._readable(project_id, [history[index]])[0])
         question = history[index - 1].content if index else ""
         decider = get_decision_provider()
         if (
@@ -170,7 +174,8 @@ class ChatService:
             or message.role != "assistant"
             or message.status != "completed"
             or not message.citations
-            or all(citation.checks is not None for citation in message.citations)
+            # Also true when a source is hidden from this person. The saved one must stay.
+            or any(citation.checks is not None for citation in message.citations)
         ):
             return message
 
@@ -237,7 +242,7 @@ class ChatService:
                 actor=Actor.web(requester_user_id),
                 file_id=file_id,
             )
-        return _message_to_dto(message)
+        return _message_to_dto(self._readable(project_id, [message])[0])
 
     # --- send message (agent-backed retrieval) ---
 
@@ -337,7 +342,8 @@ class ChatService:
                     )
                     return
                 yield StreamEvent("user", _message_dict(existing))
-                yield StreamEvent("assistant", _message_dict(reply))
+                shown = self._readable(project_id, [reply])[0]
+                yield StreamEvent("assistant", _message_dict(shown))
                 return
 
         # 0. Edit-and-resend: clear the message we're replacing + everything
@@ -377,7 +383,7 @@ class ChatService:
         from api.agents.graph.runner import GraphChatAgent
 
         history = self._messages.list_by_chat(chat.id)
-        prior = [m for m in history if m.id != user_message.id]
+        prior = self._readable(project_id, [m for m in history if m.id != user_message.id])
         agent = GraphChatAgent(
             project_id=chat.project_id,
             session=self._session,
@@ -461,6 +467,42 @@ class ChatService:
         if chat is None or chat.project_id != project_id or chat.user_id != requester_user_id:
             raise ChatNotFoundError(str(chat_id))
         return chat
+
+    def _readable(self, project_id: UUID, messages: list[ChatMessage]) -> list[Any]:
+        """The messages as the person may read them now. Answers stay as they were written, but
+        the saved text of a file they can no longer open is left out. Files that were deleted
+        keep their excerpts."""
+        cited = {
+            UUID(file_id)
+            for m in messages
+            for file_id in cited_file_ids(m.citations, m.tool_events)
+        }
+        if not cited:
+            return messages
+        among = list(cited)
+        with all_files(self._session):
+            existing = self._files.visible_ids(project_id, among=among)
+        hidden = {
+            str(file_id) for file_id in existing - self._files.visible_ids(project_id, among=among)
+        }
+        if not hidden:
+            return messages
+        shown = []
+        for m in messages:
+            citations, tool_events = without_files(m.citations, m.tool_events, hidden)
+            shown.append(
+                SimpleNamespace(
+                    id=m.id,
+                    chat_id=m.chat_id,
+                    role=m.role,
+                    content=m.content,
+                    status=m.status,
+                    created_at=m.created_at,
+                    citations=citations,
+                    tool_events=tool_events,
+                )
+            )
+        return shown
 
     @staticmethod
     def _validate_title(title: str) -> None:

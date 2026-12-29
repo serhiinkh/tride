@@ -169,6 +169,8 @@ export type ProjectFile = {
   document_kind?: string | null;
   /** Optional for older API versions. */
   note_count?: number;
+  /** Anyone with the link can open it in Google Drive. */
+  is_public?: boolean;
   id: string;
   project_id: string;
   folder_id: string | null;
@@ -229,6 +231,8 @@ export type ConnectedSource = {
   last_sync_at: string | null;
   next_sync_at: string | null;
   last_error: string | null;
+  /** False when the caller can open none of its files. */
+  in_files?: boolean;
   can_disconnect: boolean;
   /** It stopped syncing, and the caller may continue it with new Google access. */
   can_reconnect: boolean;

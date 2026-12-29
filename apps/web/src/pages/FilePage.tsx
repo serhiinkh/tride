@@ -8,6 +8,7 @@ import { FileColumns } from "@/components/files/FileColumns";
 import { FileHistoryDialog } from "@/components/files/FileHistoryDialog";
 import { FileMoreMenu } from "@/components/files/FileMoreMenu";
 import { FilePreview } from "@/components/files/FilePreview";
+import { PublicBadge } from "@/components/files/FileBadges";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -125,6 +126,7 @@ function FileDetails({
           <Badge variant="secondary" className="shrink-0">
             Read only
           </Badge>
+          {file.is_public && <PublicBadge />}
         </div>
         <div className="flex items-center gap-2">
           {driveUrl && (

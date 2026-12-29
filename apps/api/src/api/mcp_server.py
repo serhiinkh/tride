@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import difflib
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime
 from typing import Any
 from uuid import UUID
@@ -15,6 +17,7 @@ from mcp.server.auth.settings import (
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult, TextContent
+from sqlalchemy.orm import Session
 from starlette.applications import Starlette
 from starlette.responses import JSONResponse
 from starlette.routing import Route
@@ -60,6 +63,7 @@ from engine.document_kinds import DocumentKind
 from engine.config import get_settings
 from engine.db import get_sessionmaker
 from engine.document_text import document_block, new_block_id
+from engine.readers import Reader, read_as
 from engine.services import Actor
 
 JsonObject = dict[str, Any]
@@ -131,7 +135,7 @@ def create_mcp_app() -> Starlette:
         name, ID or phrase, or to check that nothing does, use `grep`.
         """
         project_id = _current_project_id()
-        with get_sessionmaker()() as session:
+        with _session() as session:
             hits = SearchService(session).search(
                 project_id=project_id,
                 query=query,
@@ -177,7 +181,7 @@ def create_mcp_app() -> Starlette:
         project_id = _current_project_id()
         requested_file_id = _parse_uuid(file_id, "file_id") if file_id else None
         try:
-            with get_sessionmaker()() as session:
+            with _session() as session:
                 if list_matches:
                     different = GrepService(session).different_matches(
                         project_id=project_id,
@@ -218,7 +222,7 @@ def create_mcp_app() -> Starlette:
         chunks to reason over yourself.
         """
         project_id = _current_project_id()
-        with get_sessionmaker()() as session:
+        with _session() as session:
             service = SearchService(session)
             hits = service.search(project_id=project_id, query=question, top_k=top_k)
             structured_hits = _normalise_hits(session, project_id, hits)
@@ -248,7 +252,7 @@ def create_mcp_app() -> Starlette:
         project_id = _current_project_id()
         requested_file_id = UUID(file_id)
         try:
-            with get_sessionmaker()() as session:
+            with _session() as session:
                 files = FileService(session)
                 chunks = files.get_chunk_context(
                     project_id=project_id,
@@ -289,7 +293,7 @@ def create_mcp_app() -> Starlette:
         project_id = _current_project_id()
         requested_file_id = _parse_uuid(file_id, "file_id")
         try:
-            with get_sessionmaker()() as session:
+            with _session() as session:
                 part = FileTextService(session).read(project_id, requested_file_id, offset=offset)
                 origin = (
                     FileService(session)
@@ -316,7 +320,7 @@ def create_mcp_app() -> Starlette:
         retrieval, use `search` or `query`.
         """
         project_id = _current_project_id()
-        with get_sessionmaker()() as session:
+        with _session() as session:
             dto = ProjectSnapshotService(session).build(project_id)
         result = {
             "markdown": dto.markdown,
@@ -379,7 +383,7 @@ def create_mcp_app() -> Starlette:
         if requested_source_id is None and requested_parent_item_id is not None:
             raise ToolError("parent_item_id requires source_id")
         try:
-            with get_sessionmaker()() as session:
+            with _session() as session:
                 service = DocumentDiscoveryService(session)
                 if requested_source_id is None:
                     dto = service.list_project_tree(project_id, limit=limit)
@@ -421,7 +425,7 @@ def create_mcp_app() -> Starlette:
         project_id = _current_project_id()
         requested_file_id = _parse_uuid(file_id, "file_id")
         try:
-            with get_sessionmaker()() as session:
+            with _session() as session:
                 dto = DocumentDiscoveryService(session).read_document_card(
                     project_id=project_id,
                     file_id=requested_file_id,
@@ -461,7 +465,7 @@ def create_mcp_app() -> Starlette:
         """
         project_id = _current_project_id()
         try:
-            with get_sessionmaker()() as session:
+            with _session() as session:
                 dto = DocumentDiscoveryService(session).search_documents(
                     project_id=project_id,
                     query=query,
@@ -540,7 +544,7 @@ def create_mcp_app() -> Starlette:
             else None
         )
         try:
-            with get_sessionmaker()() as session:
+            with _session() as session:
                 dto = SuggestedUpdateService(session).create(
                     project_id=project_id,
                     target_file_id=target_file_id,
@@ -615,7 +619,7 @@ def create_mcp_app() -> Starlette:
             else None
         )
         try:
-            with get_sessionmaker()() as session:
+            with _session() as session:
                 dto = KnowledgeReviewService(session).run(
                     project_id=project_id,
                     change_summary=change_summary,
@@ -655,7 +659,7 @@ def create_mcp_app() -> Starlette:
         project_id = _current_project_id()
         status_filter = _suggested_update_status_filter(status)
         try:
-            with get_sessionmaker()() as session:
+            with _session() as session:
                 service = SuggestedUpdateService(session)
                 rows = service.list(project_id, status=status_filter)
                 conflicts = service.conflicting_ids(project_id, rows)
@@ -699,7 +703,7 @@ def create_mcp_app() -> Starlette:
             "suggested_update_id",
         )
         try:
-            with get_sessionmaker()() as session:
+            with _session() as session:
                 dto = SuggestedUpdateService(session).apply(
                     project_id=project_id,
                     suggested_update_id=requested_suggested_update_id,
@@ -753,7 +757,7 @@ def create_mcp_app() -> Starlette:
             "suggested_update_id",
         )
         try:
-            with get_sessionmaker()() as session:
+            with _session() as session:
                 dto = SuggestedUpdateService(session).set_status(
                     project_id=project_id,
                     suggested_update_id=requested_suggested_update_id,
@@ -785,7 +789,7 @@ def create_mcp_app() -> Starlette:
         project_id = _current_project_id()
         requested_file_id = _parse_uuid(file_id, "file_id")
         try:
-            with get_sessionmaker()() as session:
+            with _session() as session:
                 content, sha256 = FileService(session).read_editable_text(
                     project_id,
                     requested_file_id,
@@ -833,7 +837,7 @@ def create_mcp_app() -> Starlette:
         project_id = _current_project_id()
         requested_file_id = _parse_uuid(file_id, "file_id")
         try:
-            with get_sessionmaker()() as session:
+            with _session() as session:
                 files = FileService(session)
                 content, current_sha256 = files.read_editable_text(
                     project_id,
@@ -902,7 +906,7 @@ def create_mcp_app() -> Starlette:
         if len(content.encode("utf-8")) > MAX_NEW_FILE_BYTES:
             raise ToolError("content must be at most 1 MB. Split it into smaller files by topic")
         try:
-            with get_sessionmaker()() as session:
+            with _session() as session:
                 files = FileService(session)
                 dto = files.create_text_file(
                     project_id=project_id,
@@ -955,7 +959,7 @@ def create_mcp_app() -> Starlette:
         if since_number is not None and since_number < 0:
             raise ToolError("since_number must not be negative")
         requested_file_id = _parse_uuid(file_id, "file_id") if file_id else None
-        with get_sessionmaker()() as session:
+        with _session() as session:
             page = ProjectChangeService(session).since(
                 project_id,
                 since_number=since_number,
@@ -978,7 +982,7 @@ def create_mcp_app() -> Starlette:
         """
         project_id = _current_project_id()
         try:
-            with get_sessionmaker()() as session:
+            with _session() as session:
                 content = ProjectChangeService(session).content(project_id, number)
         except ProjectChangeNotFoundError as e:
             raise ToolError("this change has no saved text to compare") from e
@@ -1019,6 +1023,18 @@ def create_mcp_app() -> Starlette:
     # This app answers its own errors, so the one around it never sees them.
     app.add_middleware(DatabaseUnavailableMiddleware)
     return app
+
+
+@contextmanager
+def _session() -> Iterator[Session]:
+    """Reads files as the person the agent acts for."""
+    token = _current_access_token()
+    user_id = getattr(token, "user_id", None)
+    if user_id is None:
+        raise ToolError("OAuth token is missing user binding")
+    with get_sessionmaker()() as session:
+        read_as(session, Reader(user_id, _current_project_id()))
+        yield session
 
 
 def _current_project_id() -> UUID:

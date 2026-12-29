@@ -23,6 +23,7 @@ def file_out(dto: FileDTO) -> FileOut:
         tags=dto.tags,
         document_kind=dto.document_kind,
         note_count=dto.note_count,
+        is_public=dto.is_public,
         attachments=[
             AttachmentOut(
                 id=a.id,

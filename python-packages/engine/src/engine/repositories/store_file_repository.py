@@ -53,6 +53,17 @@ class StoreFileRepository:
             ).scalars()
         )
 
+    def list_by_files(self, project_id: UUID, file_ids: list[UUID]) -> dict[UUID, list[StoreFile]]:
+        found: dict[UUID, list[StoreFile]] = {file_id: [] for file_id in file_ids}
+        if file_ids:
+            for row in self._s.scalars(
+                select(StoreFile).where(
+                    StoreFile.project_id == project_id, StoreFile.file_id.in_(file_ids)
+                )
+            ):
+                found[row.file_id].append(row)
+        return found
+
     def lock_by_file(self, project_id: UUID, file_id: UUID) -> list[StoreFile]:
         return list(
             self._s.scalars(

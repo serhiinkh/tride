@@ -21,7 +21,7 @@ from engine.repositories import (
     DocumentCandidate,
     DocumentMetadataRepository,
 )
-from engine.services import ConnectedSourceDTO
+from engine.services import ConnectedSourceDTO, readable_error
 
 _DISCOVERY_STOPWORDS = frozenset(
     {
@@ -92,6 +92,7 @@ class DocumentSearchDTO:
 
 class DocumentDiscoveryService:
     def __init__(self, session: Session) -> None:
+        self._session = session
         self._files = FileService(session)
         self._chunks = ChunkRepository(session)
         self._sources = ConnectedSourceRepository(session)
@@ -107,8 +108,11 @@ class DocumentDiscoveryService:
     ) -> ProjectDocumentTreeDTO:
         bounded_limit = _bounded_limit(limit, default=100, maximum=500)
         files = self._files.list(project_id, active_only=True)
+        shown = self._connected_browser.visible_source_ids(project_id)
         sources = [
-            _normalise_source(source) for source in self._sources.list_by_project(project_id)
+            {**_normalise_source(source), "last_error": readable_error(self._session, source)}
+            for source in self._sources.list_by_project(project_id)
+            if source.id in shown
         ]
         folders = _folder_summaries(files)
         return ProjectDocumentTreeDTO(
@@ -302,7 +306,6 @@ def _normalise_source(source) -> dict:
         "root_name": source.root_name,
         "last_sync_at": source.last_sync_at.isoformat() if source.last_sync_at else None,
         "next_sync_at": source.next_sync_at.isoformat() if source.next_sync_at else None,
-        "last_error": source.last_error,
     }
 
 

@@ -11,6 +11,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy.orm import Session
 
+from engine.chat_sources import without_files
 from engine.config import get_settings
 from engine.connectors import (
     GOOGLE_DRIVE_PROVIDER,
@@ -25,12 +26,15 @@ from engine.connectors.crypto import decrypt_text, encrypt_text
 from engine.models import ConnectedSource, ConnectedSourceItem, File, StoreFile
 from engine.names import single_line
 from engine.queues import get_queue
+from engine.readers import all_files, is_connected_by_reader, sees_whole_source
 from engine.repositories import (
+    ChatMessageRepository,
     ConnectedSourceItemRepository,
     ConnectedSourceRepository,
     FileAccessRepository,
     FileNoteRepository,
     FileRepository,
+    ProjectChangeRepository,
     ProjectMemberRepository,
     StoreFileRepository,
     StoreRepository,
@@ -44,6 +48,8 @@ from engine.storage import get_file_storage
 
 
 log = logging.getLogger(__name__)
+
+_KEYS_PER_JOB = 1000
 
 ALLOWED_CONNECTOR_EXTENSIONS = frozenset(
     {
@@ -127,7 +133,7 @@ class ConnectedSourceDTO:
 def can_disconnect(
     source: ConnectedSource | ConnectedSourceDTO, *, user_id: UUID | None, is_project_owner: bool
 ) -> bool:
-    """Disconnecting archives the synced files and can end the connecting
+    """Disconnecting deletes the synced files and can end the connecting
     person's Google access, so other members cannot do it (D-064)."""
     return is_project_owner or source.owner_user_id == user_id
 
@@ -140,6 +146,19 @@ def can_reconnect(
     if source.status == PAUSED_STATUS:
         return True
     return source.status == "error" and (is_project_owner or source.owner_user_id == user_id)
+
+
+def readable_error(session: Session, source: ConnectedSource) -> str | None:
+    """An unexpected error can name a file, which only the person who connected the folder may
+    see. The messages about a reconnect are written for everyone."""
+    if (
+        source.last_error is None
+        or source.status == PAUSED_STATUS
+        or source.last_error == str(GoogleDriveAccessEndedError())
+        or is_connected_by_reader(session, source)
+    ):
+        return source.last_error
+    return "The last sync failed."
 
 
 class ConnectedSourceService:
@@ -156,6 +175,8 @@ class ConnectedSourceService:
         self._files = FileRepository(session)
         self._notes = FileNoteRepository(session)
         self._file_access = FileAccessRepository(session)
+        self._history = ProjectChangeRepository(session)
+        self._chat_messages = ChatMessageRepository(session)
         self._stores = StoreRepository(session)
         self._store_files = StoreFileRepository(session)
         self._storage = get_file_storage()
@@ -254,6 +275,12 @@ class ConnectedSourceService:
         if not can_reconnect(source, user_id=user_id, is_project_owner=is_project_owner):
             raise ConnectedSourceReconnectError("This folder cannot be reconnected right now.")
         previous = self._access.stored_access([source])
+        if (
+            source.owner_user_id != user_id
+            or account_id is None
+            or source.provider_metadata.get("account_id") != account_id
+        ):
+            source.taken_over_at = datetime.now(timezone.utc)
         source.owner_user_id = user_id
         source.encrypted_credentials = encrypt_text(json.dumps(credentials))
         source.credential_metadata = _credential_metadata(credentials)
@@ -313,16 +340,48 @@ class ConnectedSourceService:
             raise ConnectedSourceDisconnectForbiddenError(
                 "Only a project owner or the person who connected this source can disconnect it."
             )
-        now = datetime.now(timezone.utc)
-        changes: list[FileChange] = []
-        for item in self._items.list_by_source(source.id):
-            if item.file_id:
-                self._archive_file(item.file_id, now, changes)
-        self._changes.record(project_id, actor, *changes)
         access = self._access.stored_access([source])
-        self._sources.delete(source)
-        self._session.commit()
+        with all_files(self._session):
+            keys = self._delete_files(source)
+            self._sources.delete(source)
+            self._session.flush()
+            # Before the commit, so a queue that is down stops the deletion instead of
+            # leaving the stored files behind. The job waits for the commit.
+            for start in range(0, len(keys), _KEYS_PER_JOB):
+                self._queue.enqueue(
+                    "delete_source_files_job",
+                    {
+                        "project_id": str(project_id),
+                        "connected_source_id": str(source_id),
+                        "keys": keys[start : start + _KEYS_PER_JOB],
+                    },
+                )
+            self._session.commit()
         self._access.release(access)
+
+    def _delete_files(self, source: ConnectedSource) -> list[str]:
+        """Everything saved from the source: files, notes, history and the excerpts in chats.
+        It can be connected again, so nothing is kept. Returns the keys of the stored files."""
+        files = [
+            file
+            for item in self._items.list_by_source(source.id)
+            if item.file_id and (file := self._files.get_by_id(item.file_id)) is not None
+        ]
+        if not files:
+            return []
+        ids = [file.id for file in files]
+        keys = [file.storage_key for file in files]
+        keys += self._history.version_keys_of(source.project_id, ids)
+
+        gone = {str(file_id) for file_id in ids}
+        names = {file.filename for file in files}
+        for message in self._chat_messages.list_with_sources(source.project_id):
+            citations, events = without_files(message.citations, message.tool_events, gone, names)
+            if citations != message.citations or events != message.tool_events:
+                message.citations, message.tool_events = citations, events
+        self._history.forget_files(source.project_id, ids)
+        self._files.delete_many(ids)
+        return keys
 
     def ignore_item(
         self,
@@ -338,9 +397,16 @@ class ConnectedSourceService:
         item = self._items.get(project_id, source_id, item_id)
         if item is None or item.sync_status == "deleted" or item.trashed:
             raise ConnectedSourceItemNotFoundError(str(item_id))
+        self._raise_if_folder_hidden(source, item)
+        affected = self._item_and_descendants(source, item)
+        with all_files(self._session):
+            everything = self._item_and_descendants(source, item)
+        if _file_count(everything) > _file_count(affected):
+            # Some files in this folder are not theirs to leave out, so the folder stays.
+            affected = [row for row in affected if row.item_type != "folder"]
         now = datetime.now(timezone.utc)
         changes: list[FileChange] = []
-        for affected_item in self._item_and_descendants(source, item):
+        for affected_item in affected:
             affected_item.ignored_at = now
             affected_item.ignored_by_user_id = actor.user_id
             affected_item.sync_status = "ignored"
@@ -364,19 +430,30 @@ class ConnectedSourceService:
         item = self._items.get(project_id, source_id, item_id)
         if item is None or item.sync_status == "deleted" or item.trashed:
             raise ConnectedSourceItemNotFoundError(str(item_id))
+        self._raise_if_folder_hidden(source, item)
         changes: list[FileChange] = []
-        for affected_item in self._item_and_descendants(source, item):
-            affected_item.ignored_at = None
-            affected_item.ignored_by_user_id = None
-            affected_item.sync_status = "synced"
-            affected_item.last_error = None
-            if affected_item.file_id:
-                file_row = self._files.get_by_id(affected_item.file_id)
-                if file_row is not None and file_row.archived_at is not None:
-                    file_row.archived_at = None
-                    changes.append(FileChange(file_row.id, file_row.filename, "unarchived"))
+        # All of a folder comes back. Who can see each file does not change.
+        with all_files(self._session):
+            for affected_item in self._item_and_descendants(source, item):
+                affected_item.ignored_at = None
+                affected_item.ignored_by_user_id = None
+                affected_item.sync_status = "synced"
+                affected_item.last_error = None
+                if affected_item.file_id:
+                    file_row = self._files.get_by_id(affected_item.file_id)
+                    if file_row is not None and file_row.archived_at is not None:
+                        file_row.archived_at = None
+                        changes.append(FileChange(file_row.id, file_row.filename, "unarchived"))
         self._changes.record(project_id, actor, *changes)
         self._session.commit()
+
+    def _raise_if_folder_hidden(self, source: ConnectedSource, item: ConnectedSourceItem) -> None:
+        if (
+            item.item_type == "folder"
+            and not sees_whole_source(self._session, source)
+            and item.external_id not in self._items.folders_with_files(source.id)
+        ):
+            raise ConnectedSourceItemNotFoundError(str(item.id))
 
     def enqueue_due_sources(self, *, include_failed: bool = False) -> int:
         """`include_failed` also retries sources whose last sync failed. Leave it off
@@ -583,6 +660,10 @@ class ConnectedSourceService:
                         existing_item=item,
                         changes=changes,
                     )
+                    # It can be restored before the next check.
+                    file = self._files.get_by_id(item.file_id) if item and item.file_id else None
+                    if file is not None:
+                        self._save_access(file, connector_file, now)
                     continue
                 store_file_id = self._sync_file(
                     source=source,
@@ -924,9 +1005,11 @@ class ConnectedSourceService:
                 continue
             item.sync_status = "deleted"
             item.trashed = True
-            item.last_seen_at = now
             if item.file_id:
                 self._archive_file(item.file_id, now, changes)
+                file = self._files.get_by_id(item.file_id)
+                if file is not None:
+                    self._save_access(file, None, now)
 
     def _archive_file(self, file_id: UUID, now: datetime, changes: list[FileChange]) -> None:
         file_row = self._files.get_by_id(file_id)
@@ -984,8 +1067,7 @@ class ConnectedSourceService:
         item.last_seen_at = now
         item.last_error = None
 
-    @staticmethod
-    def _to_dto(row: ConnectedSource) -> ConnectedSourceDTO:
+    def _to_dto(self, row: ConnectedSource) -> ConnectedSourceDTO:
         return ConnectedSourceDTO(
             id=row.id,
             project_id=row.project_id,
@@ -998,7 +1080,7 @@ class ConnectedSourceService:
             scopes=list(row.scopes or []),
             last_sync_at=row.last_sync_at,
             next_sync_at=row.next_sync_at,
-            last_error=row.last_error,
+            last_error=readable_error(self._session, row),
             created_at=row.created_at,
             updated_at=row.updated_at,
         )
@@ -1047,3 +1129,7 @@ def _location_changes(file: File, connector_file: ConnectorFile) -> list[FileCha
 def _safe_filename(filename: str) -> str:
     cleaned = filename.replace("/", "_").replace("\\", "_").replace("\x00", "")
     return cleaned[:512] or "untitled"
+
+
+def _file_count(items: list[ConnectedSourceItem]) -> int:
+    return sum(item.file_id is not None for item in items)

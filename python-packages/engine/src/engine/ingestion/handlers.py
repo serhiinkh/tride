@@ -14,7 +14,7 @@ from uuid import UUID
 
 from engine.db import get_sessionmaker
 from engine.queues import register
-from engine.repositories import ProjectRepository
+from engine.repositories import ConnectedSourceRepository, ProjectRepository
 from engine.storage import get_file_storage
 
 log = logging.getLogger(__name__)
@@ -106,6 +106,21 @@ def connected_source_access_job(payload: dict[str, Any]) -> None:
     sessionmaker = get_sessionmaker()
     with sessionmaker() as session:
         ConnectedSourceService(session).check_access(UUID(payload["connected_source_id"]))
+
+
+@register("delete_source_files_job")
+def delete_source_files_job(payload: dict[str, Any]) -> None:
+    """Remove the stored files of a disconnected source. Enqueued by
+    `ConnectedSourceService.disconnect` before its commit, so `lock` waits for that commit."""
+    source_id = UUID(payload["connected_source_id"])
+    with get_sessionmaker()() as session:
+        sources = ConnectedSourceRepository(session)
+        if sources.lock(UUID(payload["project_id"]), source_id) is not None:
+            log.warning("source %s was not disconnected, keeping its files", source_id)
+            return
+    storage = get_file_storage()
+    for key in payload["keys"]:
+        storage.delete(key)
 
 
 @register("connected_sources_due_job")

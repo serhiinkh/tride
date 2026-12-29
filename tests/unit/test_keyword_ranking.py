@@ -67,7 +67,7 @@ class FakeSession:
         self.rows = rows
         self.statements: list[tuple[str, dict]] = []
 
-    def execute(self, statement):
+    def execute(self, statement, **_):
         compiled = statement.compile(dialect=postgresql.dialect())
         self.statements.append((str(compiled), compiled.params))
         return SimpleNamespace(all=lambda: self.rows)

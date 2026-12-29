@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from contextlib import nullcontext
+from types import SimpleNamespace
 from uuid import uuid4
 
 from starlette.testclient import TestClient
@@ -94,7 +95,9 @@ def test_mcp_authenticated_tool_result_keeps_wire_format(monkeypatch) -> None:
             return []
 
     monkeypatch.setattr(TrideOAuthProvider, "load_access_token", load_access_token)
-    monkeypatch.setattr(mcp_server, "get_sessionmaker", lambda: lambda: nullcontext(None))
+    monkeypatch.setattr(
+        mcp_server, "get_sessionmaker", lambda: lambda: nullcontext(SimpleNamespace(info={}))
+    )
     monkeypatch.setattr(mcp_server, "SearchService", SearchService)
     headers = {
         "Authorization": "Bearer unit-test-token",

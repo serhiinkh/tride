@@ -31,6 +31,8 @@ class ConnectedSource(Base):
     next_sync_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
     # When Tride last read the sharing lists of its files.
     access_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # When another person or account reconnected it. They see only files found since.
+    taken_over_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_error: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = now_column()
     updated_at: Mapped[datetime] = mapped_column(

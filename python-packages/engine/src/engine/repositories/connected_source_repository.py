@@ -218,6 +218,42 @@ class ConnectedSourceItemRepository:
             )
         ).scalar_one_or_none()
 
+    def folders_with_files(self, connected_source_id: UUID) -> set[str]:
+        """External ids of the folders that hold a file this session may read, at any depth.
+        The root of the source is one of them."""
+        rows = self._s.execute(
+            select(
+                ConnectedSourceItem.external_id,
+                ConnectedSourceItem.parent_external_id,
+                ConnectedSourceItem.item_type,
+            ).where(
+                ConnectedSourceItem.connected_source_id == connected_source_id,
+                ConnectedSourceItem.sync_status != "deleted",
+            )
+        ).all()
+        parents = {row.external_id: row.parent_external_id for row in rows}
+        found: set[str] = set()
+        for row in rows:
+            folder = row.parent_external_id if row.item_type != "folder" else None
+            while folder and folder not in found:
+                found.add(folder)
+                folder = parents.get(folder)
+        return found
+
+    def sources_with_files(self, project_id: UUID) -> set[UUID]:
+        """Sources that hold a file this session may read."""
+        return set(
+            self._s.scalars(
+                select(ConnectedSourceItem.connected_source_id)
+                .where(
+                    ConnectedSourceItem.project_id == project_id,
+                    ConnectedSourceItem.item_type != "folder",
+                    ConnectedSourceItem.sync_status != "deleted",
+                )
+                .distinct()
+            )
+        )
+
     def modified_at_by_files(self, file_ids: list[UUID]) -> dict[UUID, datetime]:
         """When the source last changed each file. Files without that date are left out."""
         if not file_ids:

@@ -257,7 +257,7 @@ export function GoogleDriveFolderBrowser({
               ? "Allow read-only access in the window that opened. Use an account that can open this folder. Its files and notes stay."
               : phase.kind === "consent"
                 ? "Allow read-only access to your Google Drive in the window that opened."
-                : "Choose the folders to sync into this project. Everyone in the project will be able to read everything in them, including files added later."}
+                : "Choose the folders to sync into this project. People in the project see only the files that they can open in Google Drive."}
           </DialogDescription>
         </DialogHeader>
 

@@ -210,7 +210,7 @@ export function ProjectFilesTab() {
     [files.data, isConnectedView],
   );
   const connectedRootSources =
-    !isConnectedView && !folderId ? (connectedSources.data ?? []) : [];
+    !isConnectedView && !folderId ? (connectedSources.data ?? []).filter((source) => source.in_files !== false) : [];
   const connectedFolders = connectedBrowser.data?.folders ?? [];
   const connectedFileEntries = connectedBrowser.data?.file_entries ?? [];
 
@@ -1235,8 +1235,8 @@ function DisconnectSourceDialog({
             <span className="font-semibold text-foreground">
               "{source?.display_name}"
             </span>{" "}
-            and archive its synced files from active search, chat, and MCP
-            retrieval. The original Google Drive folder is not changed.
+            and delete its files from this project, with their notes, suggestions and history.
+            The folder in Google Drive is not changed, and you can connect it again.
           </DialogDescription>
         </DialogHeader>
         <DialogFooter className="mt-4">

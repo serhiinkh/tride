@@ -7,6 +7,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from http.cookies import SimpleCookie
 from urllib.parse import parse_qs, urlparse
+from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
@@ -154,18 +155,20 @@ def test_members_see_and_get_refused_what_they_cannot_disconnect() -> None:
     member = _member(project_id)
     sources = FakeSources(project_id, uuid4())
 
-    [source] = connectors.list_connected_sources(member=member, sources=sources)
+    [source] = connectors.list_connected_sources(member=member, sources=sources, browser=NO_FILES)
     assert not source.can_disconnect
     with pytest.raises(HTTPException) as exc:
         connectors.disconnect_connected_source(uuid4(), member=member, sources=sources)
     assert exc.value.status_code == 403
 
     owner = MemberContext(user=member.user, project_id=project_id, role=Role.owner)
-    [source] = connectors.list_connected_sources(member=owner, sources=sources)
+    [source] = connectors.list_connected_sources(member=owner, sources=sources, browser=NO_FILES)
     assert source.can_disconnect
 
 
 # --- helpers ---
+
+NO_FILES = SimpleNamespace(visible_source_ids=lambda project_id: set())
 
 
 def _assert_grant_cleared(response: Response) -> None:
