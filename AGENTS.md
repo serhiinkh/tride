@@ -81,7 +81,7 @@ Subsequent registrations require an admin's session cookie.
 This is a `uv` + `pnpm` monorepo with two parallel workspace systems:
 
 - **uv workspace** (`pyproject.toml` at root): five Python packages — `api`, `worker`, `parse`, `cli`, `engine`
-- **pnpm workspace** (`pnpm-workspace.yaml`): two apps (`apps/web`, `apps/docs`) + three stub packages (`packages/{ui,tsconfig,eslint-config}`)
+- **pnpm workspace** (`pnpm-workspace.yaml`): three apps (`apps/web`, `apps/docs`, `apps/site` for the public landing page) + three stub packages (`packages/{ui,tsconfig,eslint-config}`)
 
 Each Python app uses src layout: `apps/<app>/src/<app>/` and `python-packages/engine/src/engine/`. The directory after `src/` is the importable Python package (`from api.routers.projects import …`, `from engine.models import …`).
 

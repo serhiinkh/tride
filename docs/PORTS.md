@@ -8,6 +8,7 @@ defaults used by other projects.
 | API | `http://localhost:18000` | FastAPI HTTP surface and MCP endpoint |
 | Web | `http://localhost:15173` | Vite browser app |
 | Docs | `http://localhost:15174` | Fumadocs documentation site |
+| Landing page | `http://localhost:15175` | Public landing page, only with `pnpm --filter @tride/site dev` |
 | Parse | `http://localhost:18081` | Docling parse service |
 | Postgres | `localhost:15432` | Local database |
 | Redis | `localhost:16379` | Local queue backend |

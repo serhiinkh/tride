@@ -1,6 +1,7 @@
 packages:
   - "apps/web"
   - "apps/docs"
+  - "apps/site"
   - "packages/*"
 minimumReleaseAge: 1440
 minimumReleaseAgeStrict: true
