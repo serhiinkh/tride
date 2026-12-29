@@ -5,7 +5,7 @@ description: Connect agent clients to Tride with MCP.
 
 # MCP
 
-Tride exposes project knowledge through MCP so agent clients can search, inspect context, create suggested updates, and apply user-confirmed updates when authorized.
+Tride exposes project knowledge through MCP so agent clients can search, inspect context, suggest changes, and make the changes you agreed to when authorized.
 
 The endpoint is Streamable HTTP at `/mcp` and is protected by OAuth. An MCP client
 opens a browser consent flow and receives access to exactly one project selected
@@ -66,7 +66,9 @@ address on your own computer. Agents that run on a website cannot use these IDs.
 
 Use MCP when an external agent needs project knowledge during coding, review, or documentation work.
 
-Keep write access explicit. Most clients should start with read scopes and create suggested updates instead of writing directly.
+Choose **Read and change files** if the agent should keep documents correct. It asks you before a change. With
+**Read only** it can only leave suggestions that somebody applies in Tride. See
+[Scopes and Safety](/agents/scopes).
 
 Your active authorizations across projects appear in **Preferences** under **MCP Apps**,
 with project names, permissions, authorization dates, and last-used dates. Each approval has its own

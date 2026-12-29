@@ -1,12 +1,16 @@
 from __future__ import annotations
 
+import asyncio
+import re
 from types import SimpleNamespace
 
 import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
+from api import mcp_server
 from api.mcp_server import (
     _changed_file_result,
+    _INSTRUCTIONS,
     _format_suggested_updates_summary,
     _require_scope,
     _suggested_update_status_filter,
@@ -51,5 +55,23 @@ def test_a_changed_file_reminds_the_agent_of_other_files_in_both_parts_of_the_re
     result = _changed_file_result({"id": "file-1", "summary": "Applied patch."})
 
     assert result.structured_content["id"] == "file-1"
-    assert "suggest_update" in result.structured_content["next_step"]
+    assert "ask if you should update it" in result.structured_content["next_step"]
     assert result.content[0].text == f"Applied patch. {result.structured_content['next_step']}"
+
+
+def test_agents_are_told_to_make_an_agreed_change_with_tools_that_exist(monkeypatch) -> None:
+    servers = []
+
+    class Server(mcp_server.MCPServer):
+        def __init__(self, *args, **kwargs) -> None:
+            super().__init__(*args, **kwargs)
+            servers.append(self)
+
+    monkeypatch.setattr(mcp_server, "MCPServer", Server)
+    mcp_server.create_mcp_app()
+    names = {tool.name for tool in asyncio.run(servers[0].list_tools())}
+    named = set(re.findall(r"`([a-z_]+)`", _INSTRUCTIONS))
+
+    assert {"apply_text_patch", "apply_suggested_update", "suggest_update"} <= named
+    assert named - {"reason"} <= names
+    assert "Never change a file without the user's yes" in _INSTRUCTIONS

@@ -4,7 +4,7 @@
 documents, connected sources, and the history of what changed into one private
 workspace that people and agents can search, cite, and keep up to date.
 
-Answers cite their sources. Agents can suggest changes to existing documents,
+Answers cite their sources. Agents can correct documents after you agree,
 and the history shows who changed what and when. Your team and its agents work
 from the same knowledge instead of rediscovering it in separate tools.
 
@@ -20,11 +20,11 @@ infrastructure, and once installed, Tride can work without internet access.
   text it used.
 - **Works with your agents.** Codex, Claude, and other MCP clients can search and read
   the same project, with only the access you give them.
-- **Changes stay visible.** Agents and chat can suggest edits for your team to apply or
-  dismiss, and the history shows who changed what. For files Tride can't edit, such as
+- **Changes stay visible.** The history shows who changed what. A change can also wait as a
+  suggestion for your team to apply or dismiss. For files Tride can't edit, such as
   PDFs, the correction is added as a note.
 - **Helps fix outdated documents.** When an agent sees that documents disagree, or you
-  correct something, it can suggest an update for you to approve.
+  correct something, it asks you and then updates the document.
 - **Runs where you want.** Use your laptop, your own server, or your own Google Cloud
   project, with Gemini, an OpenAI-compatible provider, or self-hosted open-source models.
 

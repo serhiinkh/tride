@@ -60,9 +60,18 @@ Tell the agent when something is no longer true, or ask it to compare:
 The Pro plan costs 40 euros now. Does Tride still say something else?
 ```
 
-Tride asks agents to show you the old and the new statement, and to suggest a change only after you
-agree. The suggestion then waits under **Suggestions**, where any project member can compare and apply
-it. The document stays as it is until then. This also works with **Read only** access.
+Tride tells agents to show you the old and the new statement and to ask once:
+
+```text
+The pricing page still says 30 euros. Should I update it to 40?
+```
+
+After your yes, an agent with **Read and change files** updates the document right away. The change appears in
+the history, where you can restore the earlier text.
+
+With **Read only** access the agent can only suggest. The suggestion then waits under **Suggestions**, and the
+document stays as it is until a project member applies it. You can also ask for this, for example when a
+colleague should check the change first.
 
 For PDF, Office and Google Drive files the correction becomes a
 [note](/workspace/suggested-updates#files-tride-cannot-edit).
@@ -86,8 +95,8 @@ Claude Code. Add a few lines, so you don't have to mention Tride every time:
 
 - Search Tride first for decisions, plans and requirements.
 - Name the Tride files you used.
-- If a document in Tride is outdated, show me both statements and offer
-  to suggest an update.
+- If a document in Tride is outdated, show me both statements and ask if
+  you should update it.
 ```
 
 ## Good to Know
@@ -96,6 +105,7 @@ Claude Code. Add a few lines, so you don't have to mention Tride every time:
 - Agents can make mistakes and can overlook a document. Check the source before you rely on an
   important answer.
 - Text inside a document could try to give the agent instructions. Tride marks document text as
-  data, but this cannot stop every attempt. Keep **Read only** unless the agent has to change files.
+  data, but this cannot stop every attempt. Tride cannot check that you said yes to a change. Keep
+  **Read only** if nobody watches what the agent does.
 - What the agent reads goes to the company that runs its model. See
   [Security and Privacy](/security#what-leaves-tride).
