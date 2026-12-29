@@ -14,17 +14,14 @@ and parse are private Cloud Run services.
 
 ## Deployment Modes
 
-**Default**
-: Uses Vertex AI Gemini from Cloud Run service accounts. No Gemini API key is
+- **Default:** Uses Vertex AI Gemini from Cloud Run service accounts. No Gemini API key is
   needed in cloud.
 
-**Custom OpenAI-Compatible**
-: Uses an external or self-hosted OpenAI-compatible endpoint configured through
+- **Custom OpenAI-Compatible:** Uses an external or self-hosted OpenAI-compatible endpoint configured through
   Terraform variables. Use this for OpenAI, OpenRouter, Together, Groq, vLLM,
   Ollama behind a gateway, or a company-hosted model service.
 
-**Private**
-: Uses internal OpenAI-compatible inference and embedding services. This is for
+- **Private:** Uses internal OpenAI-compatible inference and embedding services. This is for
   environments where model traffic should stay in the customer's cloud boundary.
   This deploys Tride-managed inference and embedding Cloud Run services and
   takes precedence over the custom provider setting.
