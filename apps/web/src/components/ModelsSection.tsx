@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { CircleHelp } from "lucide-react";
 import * as Popover from "@radix-ui/react-popover";
 
+import { ModelStates } from "@/components/ModelStates";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -104,7 +105,7 @@ function MetricList({ items }: { items: [label: string, value: ReactNode][] }) {
   </dl>;
 }
 
-export function AIActivitySection() {
+export function ModelsSection() {
   const [days, setDays] = useState(30);
   const [project, setProject] = useState("all");
   const projects = useUsageProjects();
@@ -113,21 +114,26 @@ export function AIActivitySection() {
   const activityRows = (usage.data?.activities ?? []).filter((item) => item.request_count > 0);
 
   return (
-    <section className="flex flex-col gap-5" aria-labelledby="activity-heading">
+    <section className="flex flex-col gap-5" aria-labelledby="models-heading">
       <div>
-        <h2 id="activity-heading" className="text-base font-semibold">AI activity</h2>
+        <h2 id="models-heading" className="text-base font-semibold">Models</h2>
+        <p className="mt-0.5 text-xs text-muted-foreground">
+          Whether the AI models work and how much they are used. The server configuration sets which ones Tride uses.
+        </p>
       </div>
+      <ModelStates />
+      <h3 className="text-sm font-semibold">Usage</h3>
       <div className="flex flex-wrap items-center gap-2">
         <Select value={project} onValueChange={setProject}>
-          <SelectTrigger aria-label="Activity project" className="w-48"><SelectValue /></SelectTrigger>
+          <SelectTrigger aria-label="Usage project" className="w-48"><SelectValue /></SelectTrigger>
           <SelectContent><SelectGroup>
-            <SelectItem value="all">All activity</SelectItem>
+            <SelectItem value="all">All usage</SelectItem>
             <SelectItem value="unattributed">Without a project</SelectItem>
             {projects.data?.map((item) => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}
           </SelectGroup></SelectContent>
         </Select>
         <Select value={String(days)} onValueChange={(value) => setDays(Number(value))}>
-          <SelectTrigger aria-label="Activity period" className="w-36"><SelectValue /></SelectTrigger>
+          <SelectTrigger aria-label="Usage period" className="w-36"><SelectValue /></SelectTrigger>
           <SelectContent><SelectGroup>
             <SelectItem value="7">Last 7 days</SelectItem>
             <SelectItem value="30">Last 30 days</SelectItem>
@@ -140,20 +146,20 @@ export function AIActivitySection() {
       </div>
       {projects.isError && <p className="text-xs text-destructive" role="alert">Could not load projects. Refresh to try again.</p>}
       {usage.isPending ? (
-        <Card className="p-6 text-sm text-muted-foreground" role="status">Loading AI activity…</Card>
+        <Card className="p-6 text-sm text-muted-foreground" role="status">Loading usage…</Card>
       ) : usage.isError ? (
         <Card className="flex flex-col items-start gap-3 p-6" role="alert">
-          <p className="text-sm">Could not load AI activity. Please try again.</p>
+          <p className="text-sm">Could not load the usage. Please try again.</p>
           <Button variant="outline" onClick={() => void usage.refetch()}>Try again</Button>
         </Card>
       ) : totals && totals.request_count === 0 ? (
         <Card className="flex flex-col gap-2 p-6">
-          <h3 className="text-sm font-medium">No AI activity in this period</h3>
+          <h3 className="text-sm font-medium">No requests in this period</h3>
         </Card>
       ) : totals && usage.data ? (
         <>
           <Card className="@container/activity overflow-hidden">
-            <ul className="divide-y @3xl/activity:hidden" aria-label={`AI activity for the last ${days} days`}>
+            <ul className="divide-y @3xl/activity:hidden" aria-label={`Usage for the last ${days} days`}>
               {activityRows.map((item) => (
                 <li key={item.activity} className="px-4 py-3">
                   <p className="text-sm font-medium">{activities[item.activity].title}</p>
@@ -167,9 +173,9 @@ export function AIActivitySection() {
                 </li>
               ))}
             </ul>
-            <div className="hidden overflow-x-auto @3xl/activity:block" tabIndex={0} role="region" aria-label="AI activity table">
+            <div className="hidden overflow-x-auto @3xl/activity:block" tabIndex={0} role="region" aria-label="Usage table">
               <table className="w-full min-w-[42rem] text-left text-sm">
-                <caption className="sr-only">AI activity for the last {days} days</caption>
+                <caption className="sr-only">Usage for the last {days} days</caption>
                 <thead className="border-b text-xs text-muted-foreground">
                   <tr>
                     <th scope="col" className="px-4 py-3 font-medium">Activity</th>

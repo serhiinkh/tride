@@ -8,6 +8,8 @@ TRIDE_ADMIN_PASSWORD ?= local-dev-admin-password
 # Deploy image tag. Always include a timestamp so `make deploy` can publish and
 # roll out uncommitted worktree changes without requiring a commit.
 GIT_SHA       := $(shell git rev-parse --short HEAD)
+# Shown on the System page. Ends in -dirty with uncommitted changes.
+COMMIT        := $(shell git describe --always --dirty --abbrev=40 --exclude='*')
 DEFAULT_DEPLOY_TAG := $(GIT_SHA)-$(shell date -u +%Y%m%d%H%M%S)
 DEPLOY_TAG   ?= $(DEFAULT_DEPLOY_TAG)
 TF_ENV_DIR    := infra/terraform/environments/dev
@@ -168,7 +170,7 @@ set-password:
 	uv run --package api python -m api.commands.set_password "$(EMAIL)"
 
 dev: up migrate
-	uv run --package api uvicorn api.main:app --reload --timeout-graceful-shutdown 3 --host 127.0.0.1 --port $(API_PORT)
+	TRIDE_COMMIT=$(COMMIT) uv run --package api uvicorn api.main:app --reload --timeout-graceful-shutdown 3 --host 127.0.0.1 --port $(API_PORT)
 
 api: dev
 
@@ -198,7 +200,7 @@ push:
 	@echo "Building and pushing api/web images with tag $(DEPLOY_TAG)..."
 	$(CLOUD_BUILD) \
 	  --config=apps/api/cloudbuild.yaml \
-	  --substitutions=_REGION=$(GCP_REGION),_TAG=$(DEPLOY_TAG) \
+	  --substitutions=_REGION=$(GCP_REGION),_TAG=$(DEPLOY_TAG),_COMMIT=$(COMMIT) \
 	  --project=$(GCP_PROJECT) .
 	$(CLOUD_BUILD) \
 	  --config=apps/web/cloudbuild.yaml \
@@ -249,7 +251,7 @@ deploy:
 	@echo "Deploying api/web/parse with tag $(DEPLOY_TAG)"
 	$(CLOUD_BUILD) \
 	  --config=apps/api/cloudbuild.yaml \
-	  --substitutions=_REGION=$(GCP_REGION),_TAG=$(DEPLOY_TAG) \
+	  --substitutions=_REGION=$(GCP_REGION),_TAG=$(DEPLOY_TAG),_COMMIT=$(COMMIT) \
 	  --project=$(GCP_PROJECT) .
 	$(CLOUD_BUILD) \
 	  --config=apps/web/cloudbuild.yaml \
@@ -290,7 +292,7 @@ deploy-api:
 	@echo "Deploying api/agents/worker with tag $(DEPLOY_TAG)"
 	$(CLOUD_BUILD) \
 	  --config=apps/api/cloudbuild.yaml \
-	  --substitutions=_REGION=$(GCP_REGION),_TAG=$(DEPLOY_TAG) \
+	  --substitutions=_REGION=$(GCP_REGION),_TAG=$(DEPLOY_TAG),_COMMIT=$(COMMIT) \
 	  --project=$(GCP_PROJECT) .
 	gcloud run services update api \
 	  --image=$(API_IMAGE) \

@@ -27,6 +27,8 @@ GOOGLE_FOLDER_MIME_TYPE = "application/vnd.google-apps.folder"
 _AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 _TOKEN_URL = "https://oauth2.googleapis.com/token"
 _REVOKE_URL = "https://oauth2.googleapis.com/revoke"
+# Google's answers when the client was deleted, turned off or has another secret.
+_CLIENT_ERRORS = ("invalid_client", "deleted_client", "disabled_client", "unauthorized_client")
 _DRIVE_URL = "https://www.googleapis.com/drive/v3"
 
 _PERMISSION_FIELDS = "type,emailAddress,domain,expirationTime,deleted,view"
@@ -159,6 +161,24 @@ class GoogleAccess:
         )
         data = self._json_or_error(response, "exchange Google Drive OAuth code")
         return self._with_expiry(data)
+
+    def client_is_refused(self) -> bool:
+        """Whether Google refuses the client itself, so that no connection can work. Google
+        checks the client before the login, so a made-up login is enough to ask."""
+        oauth_client = self._oauth_client()
+        response = self._client.post(
+            _TOKEN_URL,
+            data={
+                "client_id": oauth_client.client_id,
+                "client_secret": oauth_client.client_secret,
+                "refresh_token": "tride-client-check",
+                "grant_type": "refresh_token",
+            },
+            timeout=10,
+        )
+        return response.status_code in (400, 401) and any(
+            f'"{error}"' in response.text for error in _CLIENT_ERRORS
+        )
 
     def revoke(self, credentials: dict[str, Any]) -> bool:
         """Revoke Tride's Drive access at Google. Revoking ends the whole grant

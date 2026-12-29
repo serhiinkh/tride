@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 
-import { api, type ApiError, type UsageReport } from "@/lib/api";
+import { api, type ApiError, type ModelState, type UsageReport } from "@/lib/api";
 
 export function useAdminUsage(project: string, days: number) {
   return useQuery<UsageReport, ApiError>({
@@ -8,6 +8,14 @@ export function useAdminUsage(project: string, days: number) {
     queryFn: () => api.admin.usage(days, project),
     staleTime: 30_000,
     retry: 1,
+  });
+}
+
+export function useModelStates() {
+  return useQuery<ModelState[], ApiError>({
+    queryKey: ["admin", "models"],
+    queryFn: api.admin.models,
+    refetchInterval: 15_000,
   });
 }
 

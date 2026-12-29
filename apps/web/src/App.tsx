@@ -39,9 +39,11 @@ export function App() {
           element={<GoogleDriveConnectDonePage />}
         />
         <Route element={<AppShell />}>
-          <Route path="/admin" element={<Navigate to="/admin/ai-activity" replace />} />
-          <Route path="/admin/usage" element={<Navigate to="/admin/ai-activity" replace />} />
-          <Route path="/admin/ai-activity" element={<AdministrationPage section="ai-activity" />} />
+          <Route path="/admin" element={<Navigate to="/admin/system" replace />} />
+          <Route path="/admin/usage" element={<Navigate to="/admin/models" replace />} />
+          <Route path="/admin/ai-activity" element={<Navigate to="/admin/models" replace />} />
+          <Route path="/admin/models" element={<AdministrationPage section="models" />} />
+          <Route path="/admin/system" element={<AdministrationPage section="system" />} />
           <Route path="/admin/apps" element={<AdministrationPage section="apps" />} />
           <Route path="/preferences/:preferenceSection?" element={<PreferencesPage />} />
           <Route path="/projects" element={<ProjectsPage />} />

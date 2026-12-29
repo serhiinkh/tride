@@ -11,20 +11,22 @@ from sqlalchemy.orm import Session
 
 from engine.db import get_sessionmaker
 from engine.logging import bind_trace_context, clear_trace_context, trace_context_from_dict
+from engine.models import Job
 from engine.queues.base import new_job
 from engine.queues.runner import StartedJob, run_started
 from engine.repositories import JobRepository
 
 log = logging.getLogger(__name__)
 
-# A running job reports itself more often than this. After it, another worker takes the job.
-_LOST_AFTER = timedelta(minutes=1)
 _REPORT_SECONDS = 15
 _LOOK_SECONDS = 1
 
 
 class PostgresQueue:
     """Jobs wait in the `jobs` table, which any number of workers share."""
+
+    # A running job reports itself more often. After this, another worker takes the job.
+    lost_after = timedelta(minutes=1)
 
     def enqueue(self, task_name: str, payload: dict[str, Any]) -> None:
         with get_sessionmaker()() as session:
@@ -33,6 +35,9 @@ class PostgresQueue:
 
     def enqueue_with(self, session: Session, task_name: str, payload: dict[str, Any]) -> None:
         JobRepository(session).add(new_job(task_name, payload))
+
+    def try_again(self, session: Session, job: Job, *, tries: int) -> None:
+        JobRepository(session).start_over(job, tries=tries)
 
     def send_forgotten(self) -> None:
         """Nothing to send, because workers read the table."""
@@ -49,7 +54,7 @@ class PostgresQueue:
             if not found:
                 time.sleep(_LOOK_SECONDS)
 
-    def run_next(self, lost_after: timedelta = _LOST_AFTER) -> bool:
+    def run_next(self, lost_after: timedelta = lost_after) -> bool:
         """Run one job. False when none waits."""
         with get_sessionmaker()() as session:
             row = JobRepository(session).take_next(lost_after=lost_after)

@@ -1,6 +1,7 @@
 from dataclasses import asdict
 from uuid import UUID
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import RedirectResponse
 
@@ -8,19 +9,26 @@ from api.auth.admin import require_admin
 from api.connector_consent import consent_redirect, groups_done_url
 from api.dependencies import (
     get_app_settings_service,
+    get_google_drive_provider,
     get_google_groups_provider,
     get_google_groups_service,
+    get_system_status_service,
     get_usage_service,
 )
 from api.schemas import (
+    GoogleClientCheckOut,
     GoogleDriveAppOut,
     GoogleDriveAppUpdate,
     GoogleGroupsOut,
+    ModelStateOut,
+    SystemStatusOut,
     UsageProjectOut,
     UsageReportOut,
 )
+from api.services.system_status_service import SystemStatusService
 from api.services.usage_service import UsageService
-from engine.connectors import GoogleGroupsProvider
+from engine.connectors import GoogleDriveProvider, GoogleGroupsProvider
+from engine.connectors.google_drive import GoogleDriveConfigurationError
 from engine.dto import UserDTO
 from engine.services import (
     AppManagedByServerError,
@@ -48,9 +56,21 @@ def get_usage(
     )
 
 
+@router.get("/models", response_model=list[ModelStateOut])
+def get_model_states(svc: UsageService = Depends(get_usage_service)) -> list[ModelStateOut]:
+    return [ModelStateOut(**asdict(state)) for state in svc.model_states()]
+
+
 @router.get("/usage/projects", response_model=list[UsageProjectOut])
 def usage_projects(svc: UsageService = Depends(get_usage_service)) -> list[UsageProjectOut]:
     return [UsageProjectOut.model_validate(project.model_dump()) for project in svc.projects()]
+
+
+@router.get("/system", response_model=SystemStatusOut)
+def get_system_status(
+    system: SystemStatusService = Depends(get_system_status_service),
+) -> SystemStatusOut:
+    return SystemStatusOut.model_validate(asdict(system.get()))
 
 
 @router.get("/apps/google-drive", response_model=GoogleDriveAppOut)
@@ -79,6 +99,22 @@ def save_google_drive_app(
     except AppSettingsInvalidError as error:
         raise HTTPException(422, str(error))
     return GoogleDriveAppOut(**asdict(saved))
+
+
+@router.get("/apps/google-drive/check", response_model=GoogleClientCheckOut)
+def check_google_client(
+    apps: AppSettingsService = Depends(get_app_settings_service),
+    google: GoogleDriveProvider = Depends(get_google_drive_provider),
+) -> GoogleClientCheckOut:
+    """Asks Google. Without an answer the state is unknown, which is not a problem to show."""
+    if not apps.google_drive_is_on():
+        return GoogleClientCheckOut(problem=None)
+    try:
+        return GoogleClientCheckOut(problem="refused" if google.client_is_refused() else None)
+    except GoogleDriveConfigurationError:
+        return GoogleClientCheckOut(problem="unreadable")
+    except httpx.HTTPError:
+        return GoogleClientCheckOut(problem=None)
 
 
 @router.get("/apps/google-drive/groups", response_model=GoogleGroupsOut)

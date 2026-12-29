@@ -19,6 +19,9 @@ class StoreFileRepository:
             )
         ).scalar_one_or_none()
 
+    def get_by_id(self, store_file_id: UUID) -> StoreFile | None:
+        return self._s.get(StoreFile, store_file_id)
+
     def lock_by_id(self, store_file_id: UUID) -> StoreFile | None:
         """SELECT ... FOR UPDATE — used by ingestion to serialize processing."""
         return self._s.execute(

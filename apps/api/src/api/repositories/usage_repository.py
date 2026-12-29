@@ -16,6 +16,31 @@ class UsageRepository:
     def projects(self) -> list[Project]:
         return list(self._session.scalars(select(Project).order_by(Project.name, Project.id)))
 
+    def latest(self, kind: str) -> ModelUsage | None:
+        """The newest request that ended by itself."""
+        return self._session.scalar(
+            select(ModelUsage)
+            .where(ModelUsage.kind == kind, ModelUsage.status != "cancelled")
+            .order_by(ModelUsage.started_at.desc())
+            .limit(1)
+        )
+
+    def failures_since_success(self, kind: str) -> tuple[int, datetime | None]:
+        """How many requests failed since one worked, and when the first of them started."""
+        last_success = (
+            select(func.max(ModelUsage.started_at))
+            .where(ModelUsage.kind == kind, ModelUsage.status == "success")
+            .scalar_subquery()
+        )
+        count, first = self._session.execute(
+            select(func.count(), func.min(ModelUsage.started_at)).where(
+                ModelUsage.kind == kind,
+                ModelUsage.status == "error",
+                or_(last_success.is_(None), ModelUsage.started_at > last_success),
+            )
+        ).one()
+        return count, first
+
     def aggregate(
         self,
         project_id: UUID | None,

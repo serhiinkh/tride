@@ -9,7 +9,7 @@ import { Card } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { useDisconnectGoogleGroups, useGoogleDriveApp, useGoogleGroups, useSaveGoogleDriveApp } from "@/hooks/useApps";
+import { useDisconnectGoogleGroups, useGoogleClientCheck, useGoogleDriveApp, useGoogleGroups, useSaveGoogleDriveApp } from "@/hooks/useApps";
 import { api, type GoogleDriveApp } from "@/lib/api";
 import {
   GOOGLE_GROUPS,
@@ -27,6 +27,11 @@ const STATUS = {
 const DRIVE_API_URL = "https://console.cloud.google.com/apis/library/drive.googleapis.com";
 const ADMIN_API_URL = "https://console.cloud.google.com/apis/library/admin.googleapis.com";
 const GOOGLE_CLIENTS_URL = "https://console.cloud.google.com/auth/clients";
+
+const CLIENT_PROBLEMS = {
+  refused: "Google does not accept this client, so no folder can sync and nobody can connect a new one. It may have been deleted, or its secret has changed.",
+  unreadable: "Tride cannot read the saved client secret, so no folder can sync. This happens when CONNECTOR_TOKEN_SECRET was changed.",
+} as const;
 
 const countGroups = (count: number) => (count === 1 ? "1 group" : `${count} groups`);
 const folders = (count: number) => (count === 1 ? "1 connected folder" : `${count} connected folders`);
@@ -58,6 +63,7 @@ export function AppsSection() {
 function GoogleApp({ app }: { app: GoogleDriveApp }) {
   const [setupOpen, setSetupOpen] = useState(false);
   const isNew = app.status === "not_set_up";
+  const problem = useGoogleClientCheck(app.status === "on").data?.problem;
   return (
     <>
       <div className="flex items-center justify-between gap-3 p-4">
@@ -66,12 +72,21 @@ function GoogleApp({ app }: { app: GoogleDriveApp }) {
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="text-base font-semibold">Google</h3>
             {isNew && <Badge variant="outline">Not set up</Badge>}
+            {problem && <Badge variant="warning">Needs attention</Badge>}
           </div>
           <p className="mt-1 text-xs text-muted-foreground">
             {isNew
               ? "Lets people connect Google Drive folders. Works with personal accounts and Google Workspace."
               : "Google Drive and Google Groups use the same Google client."}
           </p>
+          {problem && (
+            <p className="mt-2 text-sm" role="alert">
+              {CLIENT_PROBLEMS[problem]}{" "}
+              {app.managed_by_server
+                ? "Correct the client in the server configuration and restart Tride."
+                : "Enter the right client under Change client."}
+            </p>
+          )}
         </div>
         <div className="flex shrink-0 items-center gap-1">
           {app.managed_by_server && (

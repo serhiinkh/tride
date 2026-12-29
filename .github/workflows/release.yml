@@ -94,6 +94,7 @@ jobs:
         run: |
           docker build --progress=plain --platform linux/amd64 --provenance=false \
             --file "apps/$APP/Dockerfile" --tag "$IMAGE" \
+            --build-arg "TRIDE_COMMIT=$COMMIT" \
             --label "org.opencontainers.image.title=tride-$APP" \
             --label "org.opencontainers.image.description=The $APP image of Tride" \
             --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \

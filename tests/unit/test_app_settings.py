@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
 from api.auth.cookie import current_user
-from api.dependencies import get_app_settings_service
+from api.dependencies import get_app_settings_service, get_google_drive_provider
 from api.routers.admin import router
 from engine.config import get_settings
 from engine.connectors import GoogleDriveProvider
@@ -222,3 +222,45 @@ def test_a_sync_queued_before_turning_off_waits(session, monkeypatch) -> None:
 
     _save(client, client_secret=None)
     assert service.enqueue_due_sources() == 1
+
+
+@pytest.mark.parametrize(
+    ("status", "error", "problem"),
+    [
+        (401, "invalid_client", "refused"),
+        (401, "deleted_client", "refused"),
+        (400, "invalid_grant", None),
+        (503, "backend_error", None),
+        (None, None, None),
+    ],
+)
+def test_the_apps_page_learns_whether_google_accepts_the_client(
+    session, status, error, problem
+) -> None:
+    sent = []
+
+    def answer(request):
+        sent.append(parse_qs(request.content.decode()))
+        if status is None:
+            raise httpx.ConnectError("offline")
+        return httpx.Response(status, json={"error": error})
+
+    apps = AppSettingsService(session)
+    google = GoogleDriveProvider(
+        httpx.Client(transport=httpx.MockTransport(answer)), oauth_client=apps.google_drive_client
+    )
+    client = _client(session)
+    client.app.dependency_overrides[get_google_drive_provider] = lambda: google
+
+    assert client.get(f"{URL}/check").json() == {"problem": None}
+    assert sent == []  # Not set up, so there is nothing to ask.
+
+    _save(client)
+    checked = client.get(f"{URL}/check")
+
+    assert checked.json() == {"problem": problem}
+    assert SECRET not in checked.text
+    assert sent[0]["client_id"] == [CLIENT_ID]
+
+    session.query(AppSetting).one().encrypted_client_secret = "not encrypted"
+    assert client.get(f"{URL}/check").json() == {"problem": "unreadable"}

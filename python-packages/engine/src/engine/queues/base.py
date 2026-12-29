@@ -1,4 +1,5 @@
 from collections.abc import Callable
+from datetime import timedelta
 from typing import Any, Protocol
 from uuid import uuid4
 
@@ -51,6 +52,12 @@ class TaskQueue(Protocol):
     def enqueue_with(self, session: Session, task_name: str, payload: dict[str, Any]) -> None:
         """Together with the changes of this session. Call it before the commit, so there is
         never a saved change without its job."""
+
+    def try_again(self, session: Session, job: Job, *, tries: int) -> None:
+        """Start a job that was given up, with the next commit. `tries` count as used."""
+
+    # How long a running job can be silent before its worker counts as stopped.
+    lost_after: timedelta
 
     def send_forgotten(self) -> None:
         """Hand over jobs that were saved but never sent."""

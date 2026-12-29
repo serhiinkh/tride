@@ -21,6 +21,9 @@ _FORGOTTEN_AFTER = timedelta(minutes=5)
 
 
 class PubSubQueue:
+    # Nothing reports a running job here, but no request may take longer.
+    lost_after = timedelta(minutes=10)
+
     def __init__(self, project: str, topic: str) -> None:
         self.project = project
         self.topic = topic
@@ -45,6 +48,13 @@ class PubSubQueue:
         that fails, `send_forgotten` finds the row."""
         job = new_job(task_name, payload)
         JobRepository(session).add(job)
+        self._send_after_commit(session, job)
+
+    def try_again(self, session: Session, job: Job, *, tries: int) -> None:
+        JobRepository(session).start_over(job, tries=tries)
+        self._send_after_commit(session, job)
+
+    def _send_after_commit(self, session: Session, job: Job) -> None:
         if _WAITING not in session.info:
             session.info[_WAITING] = []
             event.listen(session, "after_commit", self._after_commit)
