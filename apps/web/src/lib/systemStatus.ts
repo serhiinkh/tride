@@ -8,6 +8,8 @@ const TASKS: Record<string, string> = {
   summarize_job: "Write a summary",
   delete_project_files_job: "Delete the files of a removed project",
   delete_source_files_job: "Delete the files of a disconnected folder",
+  graph_card_job: "Update the graph",
+  rebuild_graph_job: "Build the graph again",
   connected_source_sync_job: "Sync a Google Drive folder",
   connected_source_access_job: "Check who can open Google Drive files",
   google_groups_job: "Read Google Groups",

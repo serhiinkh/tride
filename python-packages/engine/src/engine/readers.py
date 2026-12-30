@@ -5,6 +5,9 @@ open it at its provider (D-099): it is shared with their email, their domain, a 
 or everyone, and Tride read that list in the last 7 days. The person who connected the folder
 always sees it.
 
+A card of a document has the readers of its file. A card of a ticket or chat thread is visible only
+to people who could open it at its source in the last 7 days (`card_readers`).
+
 The rule is added here to every ORM read of a session that has a reader, so a new query cannot
 forget it. The API gives each request a reader. The worker has none and reads everything.
 Two things are not covered: SQL written as text, which must ask for the visible ids first
@@ -20,12 +23,15 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, and_, event, func, or_, select
+from sqlalchemy import ColumnElement, and_, event, exists, func, or_, select
 from sqlalchemy.orm import ORMExecuteState, Session, with_loader_criteria
 
 from engine.models import (
     AccessGroup,
     AccessGroupMember,
+    Card,
+    CardConnection,
+    CardReader,
     Chunk,
     ConnectedSource,
     ConnectedSourceItem,
@@ -110,6 +116,8 @@ _access = FileAccess.__table__.alias("reader_access")
 _groups = AccessGroup.__table__.alias("reader_groups")
 _members = AccessGroupMember.__table__.alias("reader_group_members")
 _users = User.__table__.alias("reader_users")
+_cards = Card.__table__.alias("reader_cards")
+_card_readers = CardReader.__table__.alias("reader_card_readers")
 _attachments = StoreFile.__table__.alias("reader_store_files")
 _syncs = ProjectChange.__table__.alias("reader_syncs")
 
@@ -118,6 +126,9 @@ def _rules(reader: Reader) -> dict[type, ColumnElement[bool]]:
     visible = select(_files.c.id).where(_can_read(reader, _files.c))
     if reader.project_id is not None:
         visible = visible.where(_files.c.project_id == reader.project_id)
+    visible_cards = select(_cards.c.id).where(_can_read_card(reader, visible, _cards.c))
+    if reader.project_id is not None:
+        visible_cards = visible_cards.where(_cards.c.project_id == reader.project_id)
     return {
         # Directly on its columns and without the project. Otherwise PostgreSQL can choose a very
         # slow way to join it, until it has counted the rows of a large sync.
@@ -129,6 +140,11 @@ def _rules(reader: Reader) -> dict[type, ColumnElement[bool]]:
         DocumentMetadata: DocumentMetadata.file_id.in_(visible),
         FileNote: FileNote.file_id.in_(visible),
         SuggestedUpdate: SuggestedUpdate.target_file_id.in_(visible),
+        Card: _can_read_card(reader, visible, Card),
+        CardConnection: and_(
+            CardConnection.from_card_id.in_(visible_cards),
+            CardConnection.to_card_id.in_(visible_cards),
+        ),
         # Folder names are filtered by `ConnectedSourceItemRepository.folders_with_files`.
         ConnectedSourceItem: or_(
             ConnectedSourceItem.item_type == "folder",
@@ -147,6 +163,20 @@ def _rules(reader: Reader) -> dict[type, ColumnElement[bool]]:
             ),
         ),
     }
+
+
+def _can_read_card(reader: Reader, visible_files: Any, card: Any) -> ColumnElement[bool]:
+    """`card` has the columns of a card: the model or an alias of its table."""
+    of_visible_file = card.file_id.in_(visible_files)
+    if reader.user_id is None:
+        return of_visible_file
+    # Asked for each card, because a person can see very many and a query needs only a few.
+    seen_at_source = exists().where(
+        _card_readers.c.card_id == card.id,
+        _card_readers.c.user_id == reader.user_id,
+        _card_readers.c.checked_at > datetime.now(timezone.utc) - ACCESS_VALID_FOR,
+    )
+    return or_(of_visible_file, and_(card.file_id.is_(None), seen_at_source))
 
 
 def _can_read(reader: Reader, file: Any) -> ColumnElement[bool]:

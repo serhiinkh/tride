@@ -12,21 +12,26 @@ from engine.repositories import JobRepository
 
 log = logging.getLogger(__name__)
 
-# Files that must really be gone, so these never end.
-_DELETIONS = ["delete_project_files_job", "delete_source_files_job"]
+# These never end: files must really be gone, and the graph must not miss a card.
+_ENDLESS = [
+    "delete_project_files_job",
+    "delete_source_files_job",
+    "graph_card_job",
+    "rebuild_graph_job",
+]
 # These cost model requests, so they end after a week.
 _REPEATED = ["summarize_job", "index_file_notes_job"]
 
 
 def retry_failed_jobs(session: Session) -> int:
     jobs = JobRepository(session)
-    due = jobs.lock_failed(_DELETIONS, failed_before=timedelta(days=1))
+    due = jobs.lock_failed(_ENDLESS, failed_before=timedelta(days=1))
     due += jobs.lock_failed(
         _REPEATED, failed_before=timedelta(days=1), created_within=timedelta(days=7)
     )
     for job in due:
         get_queue().try_again(session, job, tries=MAX_TRIES - 1)
-    jobs.forget_failed(older_than=timedelta(days=30), except_tasks=_DELETIONS)
+    jobs.forget_failed(older_than=timedelta(days=30), except_tasks=_ENDLESS)
     session.commit()
     if due:
         log.info("trying %d failed jobs again", len(due))

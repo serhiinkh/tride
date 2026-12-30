@@ -34,6 +34,7 @@ All operator workflows go through the root `Makefile`. The Makefile auto-loads `
 ```bash
 make install              # uv sync + pnpm install + restore agent skills
 make up / make down       # Postgres + parse (docker compose)
+make graph                # Optional graph database (ArcadeDB)
 make migrate              # alembic upgrade head (run from python-packages/engine/)
 make dev                  # API on :18000 with autoreload (depends on: up, migrate)
 make worker               # Takes background jobs from PostgreSQL
@@ -121,6 +122,7 @@ projects  ←─ project_members ─→  user_id
    ├─→ files               (uploaded or synced source files, deduped by sha256 within project)
    ├─→ suggested_updates   (agent-suggested file changes for user review)
    ├─→ file_notes          (corrections to files Tride cannot edit)
+   ├─→ cards               (what a ticket, chat thread or document says, with card_connections)
    └─→ project_changes     (append-only record of who changed or decided what)
 ```
 
@@ -149,6 +151,23 @@ holds the rule and adds it to every ORM read of a session that has a reader.
 - `tests/integration/test_file_access_rule.py` asks every project route and MCP tool for hidden
   files. A new one fails there until you add it. Run it with `make integration`.
 - Conditions on files must stay fast without table statistics, right after a large sync.
+
+### Cards and the graph
+
+A `Card` describes one ticket, chat thread or document: a summary, people, topics, decisions and a link,
+not the text. `card_connections` says what is connected. Nothing creates cards yet. The first source will.
+
+- A card never combines several sources, because they can have different readers. When a model writes a
+  card, give it other cards only if every reader of the new card may see them.
+- PostgreSQL holds everything. The graph (`engine/graph/`, ArcadeDB, optional, `GRAPH_URL`) is built from it.
+  `graph_card_job` brings it to the saved state of one card, and `rebuild_graph_job` does a whole project.
+- The graph does not know who may see a card. `CardGraphService` reads every id it gets from the graph again
+  through a session with a reader, after each step, and goes on only from the cards that are left.
+- A card of a document has the readers of its file. The others are visible to people in `card_readers`, for
+  7 days after `checked_at`.
+- One project never sees the points of another one. People, topics and places belong to a project too.
+- Use Cypher that ArcadeDB and Neo4j both understand. `tests/integration/test_card_graph.py` runs against
+  either one.
 
 ### Change history
 

@@ -11,6 +11,7 @@ defaults used by other projects.
 | Landing page | `http://localhost:15175` | Public landing page, only with `pnpm --filter @tride/site dev` |
 | Parse | `http://localhost:18081` | Docling parse service |
 | Postgres | `localhost:15432` | Local database |
+| Graph | `localhost:17687` | Optional graph database, only with `make graph` |
 
 Every service only accepts connections from this computer. Keep it that way for new ones.
 

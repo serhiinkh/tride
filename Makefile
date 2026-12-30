@@ -1,4 +1,4 @@
-.PHONY: help install install-gcp gcp up down migrate accept-embedding-model reset-db seed-admin set-password dev api worker web docs export-openapi build typecheck lint skills smoke unit integration eval push push-parse push-inference push-embed push-private-inference deploy deploy-all deploy-api deploy-web deploy-parse deploy-inference deploy-embed apply-infra pause resume
+.PHONY: help install install-gcp gcp up down graph migrate accept-embedding-model reset-db seed-admin set-password dev api worker web docs export-openapi build typecheck lint skills smoke unit integration eval push push-parse push-inference push-embed push-private-inference deploy deploy-all deploy-api deploy-web deploy-parse deploy-inference deploy-embed apply-infra pause resume
 
 # Local-only bootstrap admin used by `make seed-admin` and smoke/eval fixtures.
 # Override with TRIDE_ADMIN_EMAIL / TRIDE_ADMIN_PASSWORD in your shell or .env.
@@ -77,6 +77,7 @@ help:
 	@echo "  make skills     Restore agent skills from skills-lock.json"
 	@echo "  make up         Start Postgres + parse (docker compose)"
 	@echo "  make down       Stop Postgres + parse"
+	@echo "  make graph      Start the optional graph database"
 	@echo "  make migrate    Run alembic migrations"
 	@echo "  make reset-db   DESTRUCTIVE: drop public schema + re-migrate from scratch"
 	@echo "  make seed-admin Create the local dev admin (idempotent; needs make dev running)"
@@ -120,6 +121,10 @@ up:
 
 down:
 	docker compose down
+
+# Optional graph database. Needs GRAPH_URL and GRAPH_PASSWORD in .env, see .env.example.
+graph:
+	docker compose --profile graph up -d graph
 
 migrate:
 	cd python-packages/engine && uv run alembic upgrade head
@@ -382,7 +387,8 @@ unit:
 # Who can read which files, and the job queue, on the PostgreSQL from `make up`. Uses its own
 # temporary database.
 integration:
-	TEST_DATABASE_URL=postgresql+psycopg://tride:tride@localhost:15432/tride uv run --group dev pytest tests/integration/ -q
+	TEST_DATABASE_URL=postgresql+psycopg://tride:tride@localhost:15432/tride \
+	TEST_GRAPH_URL="$(GRAPH_URL)" TEST_GRAPH_PASSWORD="$(GRAPH_PASSWORD)" uv run --group dev pytest tests/integration/ -q
 
 # End-to-end agent eval. Drives the live API with a curated question
 # set, scores answers via deterministic checks + LLM-as-judge, and

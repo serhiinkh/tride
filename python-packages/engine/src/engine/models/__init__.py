@@ -8,6 +8,7 @@ model participates in autogeneration.
 from engine.models.access_group import AccessGroup, AccessGroupMember, GroupConnection
 from engine.models.app_setting import AppSetting
 from engine.models.base import Base
+from engine.models.card import Card, CardConnection, CardReader
 from engine.models.chat_stop_request import ChatStopRequest
 from engine.models.chat import Chat
 from engine.models.chat_message import ChatMessage, ChatMessageRole
@@ -44,6 +45,9 @@ __all__ = [
     "GroupConnection",
     "AppSetting",
     "Base",
+    "Card",
+    "CardConnection",
+    "CardReader",
     "Chat",
     "ChatStopRequest",
     "ChatMessage",
