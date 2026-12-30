@@ -77,6 +77,7 @@ _CHANGE = (
     "or is no longer true?"
 )
 _NUMBERED = re.compile(r"([A-Z][A-Z0-9]*)-(\d+)\b")
+_DATE = re.compile(r"\b(\d{4}-\d\d-\d\d)\b")
 _DATE_LINE = re.compile(r"\bdate\W{1,6}(\d{4}-\d\d(?:-\d\d)?)\b", re.IGNORECASE)
 
 
@@ -352,8 +353,9 @@ def _order(card: Card, other: Card) -> int:
 
 
 def _own_period(section: Section, document: _Period | None) -> _Period | None:
-    """A log has a date for each entry, written as "Date: 2026-03-15"."""
-    if match := _DATE_LINE.search(section.text[:400]):
+    """A log has a date for each entry, in its title or written as "Date: 2026-03-15"."""
+    match = _DATE_LINE.search(section.text[:400]) or _DATE.search(section.title)
+    if match:
         value, precision = parse_date(match[1])
         if value is not None:
             return _period(value, precision)

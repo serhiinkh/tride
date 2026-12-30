@@ -275,6 +275,14 @@ def test_numbers_give_the_order_on_the_same_day(documents) -> None:
     assert documents.links() == {("D-10 — Passkeys", "replaces", "D-9 — Codes")}
 
 
+def test_a_date_in_the_title_gives_the_order(documents) -> None:
+    text = section("Meeting 2026-05-01") + section("Meeting 2026-05-08")
+    documents.add("meetings.md", text, date="2026-05-01", precision="month")
+    documents.decider.links[("Meeting 2026-05-08", "Meeting 2026-05-01")] = ("replaces", 0.95, 0.95)
+    documents.connect("meetings.md")
+    assert documents.links() == {("Meeting 2026-05-08", "replaces", "Meeting 2026-05-01")}
+
+
 def test_a_change_is_saved_next_to_the_kind(documents) -> None:
     documents.add("plan.md", section("Plan"), date="2026-01-01")
     documents.add("work.md", section("Work") + section("Talk"), date="2026-02-01")
