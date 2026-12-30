@@ -223,7 +223,7 @@ export type FailedJob = {
 };
 
 export type ModelState = {
-  kind: "generation" | "embedding";
+  kind: "generation" | "embedding" | "decision";
   model: string;
   last_request_at: string;
   failing: boolean;
@@ -231,6 +231,8 @@ export type ModelState = {
   failures: number;
   failing_since: string | null;
   reason: "access" | "limit" | "not_found" | "other" | null;
+  /** Google does not promise yet where it processes requests to this model. */
+  no_residency: boolean;
 };
 
 export type SystemStatus = {
@@ -374,7 +376,7 @@ export type UsageReport = {
   period_start: string;
   period_end: string;
   totals: UsageMetrics;
-  activities: Array<UsageMetrics & { activity: "answer_generation" | "answer_planning" | "citation_checks" | "search_embeddings" | "search_rewrite" | "document_embeddings" | "document_summaries" | "project_introductions" | "other" }>;
+  activities: Array<UsageMetrics & { activity: "answer_generation" | "answer_planning" | "citation_checks" | "search_embeddings" | "search_rewrite" | "document_embeddings" | "document_connections" | "document_summaries" | "project_introductions" | "other" }>;
   models: Array<UsageMetrics & {
     provider: string;
     model: string;

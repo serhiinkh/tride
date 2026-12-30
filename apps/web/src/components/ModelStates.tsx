@@ -3,7 +3,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { useModelStates } from "@/hooks/useAdminUsage";
 import type { ModelState } from "@/lib/api";
-import { MODEL_USE, modelProblem } from "@/lib/modelState";
+import { MODEL_USE, modelProblem, NO_RESIDENCY } from "@/lib/modelState";
 import { formatRelative } from "@/lib/utils";
 
 /** Whether the models answer. */
@@ -44,6 +44,11 @@ function ModelStateRow({ state }: { state: ModelState }) {
         <Badge variant={problem ? "warning" : "success"}>{problem ? "Needs attention" : "Working"}</Badge>
       </div>
       {problem && <p className="mt-1 text-sm" role="alert">{problem}</p>}
+      {state.no_residency && (
+        <p className="mt-1 text-sm">
+          {NO_RESIDENCY} To stop using it, set <code>cloud_decision_model</code> to <code>off</code>.
+        </p>
+      )}
       <p className="mt-0.5 break-words text-xs text-muted-foreground">
         {state.model} · Last request {formatRelative(state.last_request_at)}
         {problem && state.failing_since && <> · Failing since {new Date(state.failing_since).toLocaleString()}</>}

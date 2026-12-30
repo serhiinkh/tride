@@ -44,6 +44,9 @@ cloud_model_provider = "gemini"
 cloud_gemini_llm_model   = "gemini-4-hydrogen"
 cloud_gemini_embed_model = "gemini-embedding-001"
 
+# A preview on Google Cloud, without a data residency commitment yet. "off" stops using it.
+# cloud_decision_model = "off"
+
 # OpenAI-compatible cloud settings. Used only when cloud_model_provider is
 # "openai_compat" and use_private_inference is false.
 cloud_openai_base_url      = "https://api.openai.com/v1"

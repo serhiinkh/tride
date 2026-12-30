@@ -26,8 +26,17 @@ With a `europe-*` region:
 | Database, backups, files, embeddings, document processing | The region |
 | Secrets, job queue, application logs (30 days), image builds | The region |
 | Gemini language model | Several regions in the EU |
+| Gemini decision model | The EU endpoint, but without a commitment from Google. See the warning below |
 | Load balancer and Google sign-in | Global. Requests are decrypted at a Google location near the user |
 | Google's administrator audit logs | Global. They name who changed the cloud setup, not document content |
+
+<Callout type="warn" title="The decision model is a preview">
+`gemini-decision-2` receives chat messages and short texts from documents. During the preview,
+Google makes [no data residency commitment](https://docs.cloud.google.com/gemini/platform/models/capabilities/decisions)
+for it, also not on the EU endpoint. If you need one, set `cloud_decision_model = "off"` and run
+`make apply-infra`. Chat then researches every message, citations are not checked, and Tride finds no
+connections between documents by their meaning.
+</Callout>
 
 Google may keep model requests that its safety checks flag as possible abuse, for up to
 90 days in the same area. Customers with a Google Cloud Master Agreement are exempt. See

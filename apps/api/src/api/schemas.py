@@ -162,13 +162,16 @@ class FailedJobOut(BaseModel):
 
 
 class ModelStateOut(BaseModel):
-    kind: Literal["generation", "embedding"]
+    kind: Literal["generation", "embedding", "decision"]
     model: str
     last_request_at: datetime
     failing: bool
     failures: int = Field(description="Failed requests since the last one that worked.")
     failing_since: datetime | None
     reason: Literal["access", "limit", "not_found", "other"] | None
+    no_residency: bool = Field(
+        description="Google does not promise yet where it processes requests to this model."
+    )
 
 
 class SystemStatusOut(BaseModel):

@@ -290,6 +290,17 @@ variable "cloud_gemini_llm_location" {
   default     = ""
 }
 
+variable "cloud_decision_model" {
+  description = <<-EOT
+    Gemini model for quick decisions: how much research a chat message needs, whether
+    sources support an answer, and which documents belong together. "off" skips all three.
+    Warning: on Google Cloud this model is a preview. Google makes no data residency
+    commitment for it yet, also not in the EU. Use "off" if you need one.
+  EOT
+  type        = string
+  default     = "gemini-decision-2"
+}
+
 variable "cloud_gemini_embed_model" {
   description = "Gemini embedding model used by cloud Vertex AI deployments."
   type        = string

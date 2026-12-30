@@ -2290,7 +2290,8 @@
           "kind": {
             "enum": [
               "generation",
-              "embedding"
+              "embedding",
+              "decision"
             ],
             "title": "Kind",
             "type": "string"
@@ -2303,6 +2304,11 @@
           "model": {
             "title": "Model",
             "type": "string"
+          },
+          "no_residency": {
+            "description": "Google does not promise yet where it processes requests to this model.",
+            "title": "No Residency",
+            "type": "boolean"
           },
           "reason": {
             "anyOf": [
@@ -2329,7 +2335,8 @@
           "failing",
           "failures",
           "failing_since",
-          "reason"
+          "reason",
+          "no_residency"
         ],
         "title": "ModelStateOut",
         "type": "object"

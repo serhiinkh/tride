@@ -508,6 +508,7 @@ locals {
     VERTEX_AI_LOCATION = var.region
     # The embedding model needs a single region, Gemini 4 a multi-region.
     VERTEX_AI_LLM_LOCATION = var.cloud_gemini_llm_location
+    CHAT_DECISION_MODEL    = var.cloud_decision_model
     EMBEDDING_DIM          = "768"
   }
 

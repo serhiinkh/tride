@@ -14,6 +14,7 @@ from sqlalchemy import create_engine, delete, func, select, update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import sessionmaker
 
+from api.services import usage_service
 from api.auth.admin import require_admin
 from api.main import create_app
 from api.services import system_status_service
@@ -407,10 +408,10 @@ def test_a_failed_drive_sync_stays_in_its_project(sessions, admin, monkeypatch, 
     assert runner.GAVE_UP not in caplog.text
 
 
-def test_a_model_that_keeps_failing_is_reported(sessions, admin) -> None:
+def test_a_model_that_keeps_failing_is_reported(sessions, admin, monkeypatch) -> None:
     start = datetime.now(timezone.utc) + timedelta(days=1)  # Newer than rows of other tests.
 
-    def requests(*results, kind="generation") -> dict:
+    def requests(*results, kind="generation", provider="gemini") -> dict | None:
         nonlocal start
         with sessions() as session:
             for status, code in results:
@@ -418,7 +419,7 @@ def test_a_model_that_keeps_failing_is_reported(sessions, admin) -> None:
                 session.add(
                     ModelUsage(
                         operation="chat",
-                        provider="gemini",
+                        provider=provider,
                         model="model-a",
                         route="direct",
                         kind=kind,
@@ -430,7 +431,7 @@ def test_a_model_that_keeps_failing_is_reported(sessions, admin) -> None:
                 )
             session.commit()
         models = admin.get("/v1/admin/models").json()
-        return next(model for model in models if model["kind"] == kind)
+        return next((model for model in models if model["kind"] == kind), None)
 
     try:
         assert not requests(("success", None), ("error", 500), ("error", 402))["failing"]
@@ -442,6 +443,15 @@ def test_a_model_that_keeps_failing_is_reported(sessions, admin) -> None:
         assert not requests(("success", None), kind="embedding")["failing"]
         working = requests(("success", None))
         assert (working["failing"], working["reason"]) == (False, None)
+
+        # The warning about the preview is only for Google Cloud, and only while it is used.
+        monkeypatch.setattr(usage_service, "get_decision_provider", lambda: object())
+        assert not requests(("success", None), kind="decision")["no_residency"]
+        on_cloud = requests(("success", None), kind="decision", provider="vertex_ai")
+        assert on_cloud["no_residency"]
+        assert not requests(("success", None), provider="vertex_ai")["no_residency"]
+        monkeypatch.setattr(usage_service, "get_decision_provider", lambda: None)
+        assert requests(("success", None), kind="decision", provider="vertex_ai") is None
     finally:
         with sessions() as session:
             session.execute(delete(ModelUsage).where(ModelUsage.model == "model-a"))

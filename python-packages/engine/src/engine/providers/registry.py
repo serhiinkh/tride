@@ -25,7 +25,7 @@ def resolve_gemini_auth() -> tuple[GeminiAuthMode, str]:
     return "vertex_ai", ""
 
 
-def _vertex_llm_location() -> str:
+def vertex_llm_location() -> str:
     """Where Vertex AI runs the language model. "eu" and "us" keep the processing
     there. "global" can process a request in any country."""
     s = get_settings()
@@ -117,7 +117,7 @@ def get_llm_provider() -> LLMProvider:
             model=s.gemini_llm_model,
             auth_mode=auth_mode,
             project=s.vertex_ai_project or s.gcp_project_id,
-            location=_vertex_llm_location(),
+            location=vertex_llm_location(),
         )
     if s.llm_provider == "openai_compat":
         # lazy: slow to load, and most requests need no model
