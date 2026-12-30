@@ -1,10 +1,9 @@
-import json
 from collections.abc import Iterable
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, Text, cast, delete, func, or_, select
-from sqlalchemy.dialects.postgresql import JSONB, insert
+from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy.dialects.postgresql import array, insert
 from sqlalchemy.orm import Session
 
 from engine.models import Card, CardConnection, CardReader, File
@@ -25,6 +24,23 @@ class CardRepository:
             return []
         return list(
             self._s.scalars(select(Card).where(Card.id.in_(ids), Card.project_id == project_id))
+        )
+
+    def lock_connections(self, project_id: UUID) -> None:
+        """Until the commit, only one worker changes what Tride finds about this project's
+        documents. They share many cards and would otherwise wait for each other forever."""
+        key = func.hashtextextended(f"cards:{project_id}", 0)
+        self._s.execute(select(func.pg_advisory_xact_lock(key)))
+
+    def find(self, card_id: UUID) -> Card | None:
+        """From any project, for the worker."""
+        return self._s.scalar(select(Card).where(Card.id == card_id))
+
+    def set_compared(self, card_id: UUID, content_hash: str | None) -> None:
+        self._s.execute(
+            update(Card)
+            .where(Card.id == card_id)
+            .values(compared_hash=content_hash, updated_at=Card.updated_at)
         )
 
     def lock(self, card_id: UUID) -> Card | None:
@@ -71,23 +87,52 @@ class CardRepository:
             )
         )
 
-    def documents_named(self, project_id: UUID, names: Iterable[str]) -> list[Card]:
-        """`names` are lowercase."""
-        return self._documents(project_id, func.lower(Card.title).in_(list(names)))
-
-    def documents_with_word(self, project_id: UUID, word: str) -> list[Card]:
-        """Documents with exactly this entry in `exact_words`. `word` is lowercase."""
-        entry = json.dumps(word, ensure_ascii=False)
-        words = func.lower(cast(cast(Card.exact_words, JSONB), Text))
-        return self._documents(project_id, words.contains(entry, autoescape=True))
-
-    def _documents(self, project_id: UUID, condition: ColumnElement[bool]) -> list[Card]:
+    def list_by_chunks(
+        self, project_id: UUID, file_ids: Iterable[UUID], chunk_ids: Iterable[UUID]
+    ) -> list[Card]:
+        """The sections in these chunks."""
+        wanted = [str(chunk_id) for chunk_id in chunk_ids]
+        if not wanted:
+            return []
         return list(
             self._s.scalars(
-                select(Card)
-                .join(File, File.id == Card.file_id)
-                .where(Card.project_id == project_id, File.archived_at.is_(None), condition)
-                .order_by(Card.id)
+                select(Card).where(
+                    Card.project_id == project_id,
+                    Card.file_id.in_(list(set(file_ids))),
+                    Card.chunk_ids.has_any(array(wanted)),
+                )
+            )
+        )
+
+    def owners_of(self, project_id: UUID, names: Iterable[str]) -> dict[str, list[UUID]]:
+        """Cards that have these names. Archived files do not count."""
+        wanted = set(names)
+        if not wanted:
+            return {}
+        rows = self._s.execute(
+            select(Card.id, Card.names)
+            .outerjoin(File, File.id == Card.file_id)
+            .where(
+                Card.project_id == project_id,
+                File.archived_at.is_(None),
+                Card.names.has_any(array(sorted(wanted))),
+            )
+        )
+        owners: dict[str, list[UUID]] = {}
+        for card_id, own_names in rows:
+            for name in wanted.intersection(own_names):
+                owners.setdefault(name, []).append(card_id)
+        return owners
+
+    def ids_that_mention(self, project_id: UUID, names: Iterable[str]) -> list[UUID]:
+        wanted = sorted(set(names))
+        if not wanted:
+            return []
+        return list(
+            self._s.scalars(
+                select(Card.id).where(
+                    Card.project_id == project_id, Card.mentions.has_any(array(wanted))
+                )
             )
         )
 

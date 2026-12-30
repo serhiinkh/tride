@@ -20,7 +20,12 @@ _ENDLESS = [
     "rebuild_graph_job",
 ]
 # These cost model requests, so they end after a week.
-_REPEATED = ["summarize_job", "index_file_notes_job", "connect_document_job"]
+_REPEATED = [
+    "summarize_job",
+    "index_file_notes_job",
+    "connect_document_job",
+    "compare_sections_job",
+]
 
 
 def retry_failed_jobs(session: Session) -> int:

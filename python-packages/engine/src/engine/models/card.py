@@ -7,25 +7,30 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
     UniqueConstraint,
     func,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from engine.models.base import Base, now_column
 
 
 class Card(Base):
-    """What Tride knows about one ticket, chat thread or document: a summary, not the text.
+    """What Tride knows about one ticket, chat thread, document or section of a document. For a
+    ticket or thread `summary` is never the text, for a section it is.
     It never combines several sources, because they can have different readers. The graph is
     built from these rows. `file_id` is set for a document, which then has the file's readers."""
 
     __tablename__ = "cards"
     __table_args__ = (
         UniqueConstraint("project_id", "source", "external_id", name="uq_cards_source"),
+        Index("ix_cards_names", "names", postgresql_using="gin"),
+        Index("ix_cards_mentions", "mentions", postgresql_using="gin"),
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
@@ -50,9 +55,20 @@ class Card(Base):
     decisions: Mapped[list[dict[str, Any]]] = mapped_column(
         JSON, server_default="[]", nullable=False
     )
+    # How texts call this card, such as "proj-12" or "rules.md", and what its own text calls
+    # others. Lowercase.
+    names: Mapped[list[str]] = mapped_column(JSONB, server_default="[]", nullable=False)
+    mentions: Mapped[list[str]] = mapped_column(JSONB, server_default="[]", nullable=False)
+    # Only for sections: the chunks that hold the text.
+    chunk_ids: Mapped[list[str]] = mapped_column(JSONB, server_default="[]", nullable=False)
+    # Different while the connections of the newest content still have to be looked for.
+    content_hash: Mapped[str | None] = mapped_column(String(64))
+    compared_hash: Mapped[str | None] = mapped_column(String(64))
     # Which form of the card this is, so that older ones can be found and written again.
     format_version: Mapped[int] = mapped_column(Integer, nullable=False)
     happened_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # "year", "month" or "day", as in `document_metadata`.
+    date_precision: Mapped[str | None] = mapped_column(String(8))
     created_at: Mapped[datetime] = now_column()
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False

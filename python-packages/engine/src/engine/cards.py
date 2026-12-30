@@ -64,7 +64,12 @@ class CardDraft(_Form):
     topics: list[str] = []
     exact_words: list[str] = []
     decisions: list[Decision] = []
+    names: list[str] = []
+    mentions: list[str] = []
+    chunk_ids: list[str] = []
+    content_hash: str | None = None
     happened_at: datetime | None = None
+    date_precision: Literal["year", "month", "day"] | None = None
     # None keeps the saved ones.
     connections: list[Connection] | None = None
 

@@ -94,6 +94,14 @@ def connect_document_job(payload: dict[str, Any]) -> None:
         DocumentCardService(session).connect(UUID(payload["file_id"]))
 
 
+@register("compare_sections_job")
+def compare_sections_job(payload: dict[str, Any]) -> None:
+    from engine.services import DocumentCardService  # lazy: see module docstring
+
+    with get_sessionmaker()() as session:
+        DocumentCardService(session).compare([UUID(card_id) for card_id in payload["card_ids"]])
+
+
 @register("graph_card_job")
 def graph_card_job(payload: dict[str, Any]) -> None:
     from engine.services import CardService  # lazy: see module docstring

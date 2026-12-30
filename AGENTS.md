@@ -154,16 +154,20 @@ holds the rule and adds it to every ORM read of a session that has a reader.
 
 ### Cards and the graph
 
-A `Card` describes one ticket, chat thread or document: a summary, people, topics, decisions and a link,
-not the text. `card_connections` says what is connected.
+A `Card` describes one ticket, chat thread, document or section of a document: a summary, people, topics,
+decisions and a link. Only a section's card holds its text, because Tride stores that file anyway. `card_connections` says what is connected.
 
-- With a graph, every summary starts `connect_document_job` (`DocumentCardService`). It writes the card from
-  the summary step's results, without another model call. File names in the text become `mentions`.
-  For the 8 closest documents, `gemini-decision-2` answers if there is a real link and which kind.
-  Only links with at least `MIN_PROBABILITY` are saved.
-- A connection starts at the document with the later date. Without two dates that say which one is later, only
-  `same_subject` is possible. Never use the day of the upload for this.
-- Files that were there before the graph was turned on get no card until they are processed again.
+- With a graph, every summary starts `connect_document_job` (`DocumentCardService`). It saves a card for the
+  document, from the summary step's results, and one for each section (`engine/ingestion/sections.py`). Names in a
+  text, such as `rules.md`, `rules.md#limits` or `D-067`, become `mentions` when exactly one card has the name.
+- `compare_sections_job` then asks `gemini-decision-2` about the 8 closest sections: if there is a real link, which
+  kind, and if something in the older text was changed. Only answers with at least `MIN_PROBABILITY` are saved.
+  Unchanged sections are not asked again (`content_hash`, `compared_hash`).
+- `replaces`, `makes_outdated` and `caused_by` need to know which text is later: by date, or by number when both
+  belong to one series, such as D-045 and D-046. Never use the day of the upload for this. Inside one file only
+  `replaces` and `makes_outdated` are saved. `same_subject` is not saved between documents.
+- A connection never changes or hides the older text. Both stay readable.
+- Files that were there before the graph was turned on get no cards until they are processed again.
 - Cards go away with their file in PostgreSQL. A new place that deletes files must also call
   `CardService.remove_from_graph` before the commit.
 

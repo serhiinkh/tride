@@ -52,14 +52,23 @@ class ChunkRepository:
             )
         )
 
-    def nearest_in_other_files(
-        self, project_id: UUID, file_id: UUID, embedding: list[float], limit: int
-    ) -> list[tuple[UUID, str, float]]:
-        """File, text and distance of the passages with the closest meaning, without notes."""
+    def list_texts(self, store_file_id: UUID) -> list[tuple[UUID, str]]:
+        """In reading order and without notes."""
+        rows = self._s.execute(
+            select(Chunk.id, Chunk.content)
+            .where(Chunk.store_file_id == store_file_id, Chunk.file_note_id.is_(None))
+            .order_by(Chunk.ordinal)
+        )
+        return [(row[0], row[1]) for row in rows]
+
+    def nearest(
+        self, project_id: UUID, embedding: list[float], limit: int
+    ) -> list[tuple[UUID, UUID, float]]:
+        """Chunk, file and distance of the passages with the closest meaning, without notes."""
         distance = Chunk.embedding.cosine_distance(embedding)
         self._s.execute(KEEP_SCANNING)
         rows = self._s.execute(
-            select(StoreFile.file_id, Chunk.content, distance)
+            select(Chunk.id, StoreFile.file_id, distance)
             .join(StoreFile, StoreFile.id == Chunk.store_file_id)
             .join(File, File.id == StoreFile.file_id)
             .where(
@@ -67,7 +76,6 @@ class ChunkRepository:
                 Chunk.embedding.is_not(None),
                 Chunk.file_note_id.is_(None),
                 StoreFile.status == "completed",
-                StoreFile.file_id != file_id,
                 File.archived_at.is_(None),
             )
             .order_by(distance)

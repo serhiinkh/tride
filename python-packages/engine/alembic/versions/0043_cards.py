@@ -11,6 +11,7 @@ from typing import Sequence, Union
 
 import sqlalchemy as sa
 from alembic import op
+from sqlalchemy.dialects.postgresql import JSONB
 
 
 revision: str = "0043"
@@ -50,13 +51,21 @@ def upgrade() -> None:
         _list("topics"),
         _list("exact_words"),
         _list("decisions"),
+        sa.Column("names", JSONB(), server_default="[]", nullable=False),
+        sa.Column("mentions", JSONB(), server_default="[]", nullable=False),
+        sa.Column("chunk_ids", JSONB(), server_default="[]", nullable=False),
+        sa.Column("content_hash", sa.String(64), nullable=True),
+        sa.Column("compared_hash", sa.String(64), nullable=True),
         sa.Column("format_version", sa.Integer(), nullable=False),
         _time("happened_at", nullable=True),
+        sa.Column("date_precision", sa.String(8), nullable=True),
         _time("created_at", server_default=sa.func.now(), nullable=False),
         _time("updated_at", server_default=sa.func.now(), nullable=False),
         sa.UniqueConstraint("project_id", "source", "external_id", name="uq_cards_source"),
     )
     op.create_index("ix_cards_file_id", "cards", ["file_id"])
+    op.create_index("ix_cards_names", "cards", ["names"], postgresql_using="gin")
+    op.create_index("ix_cards_mentions", "cards", ["mentions"], postgresql_using="gin")
     op.create_table(
         "card_connections",
         sa.Column(

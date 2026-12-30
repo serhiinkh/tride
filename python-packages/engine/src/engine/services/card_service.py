@@ -79,53 +79,66 @@ class CardService:
             self._session.flush()
             self._update_graph(card_id)
 
-    def replace_document_links(self, card_id: UUID, links: list[Link], *, asked: set[UUID]) -> None:
-        """Replaces what Tride found about a document, in both directions: file names, and what
-        the model said about the cards in `asked`. The rest stays. The caller commits."""
-        old = self._cards.connections_of(card_id)
-        touched = {card_id}
-        for row in [*old, *links]:
-            touched |= {row.from_card_id, row.to_card_id}
+    def replace_model_links(self, card_id: UUID, links: list[Link], *, asked: set[UUID]) -> None:
+        """Replaces what the model said about this card and those in `asked`, in both
+        directions. The rest stays. The caller commits."""
+        touched = {card_id, *asked}
         # Always in the same order, so two workers cannot wait for each other.
-        cards = {i: card for i in sorted(touched) if (card := self._cards.lock(i)) is not None}
-        if card_id not in cards:
+        known = {i for i in sorted(touched) if self._cards.lock(i) is not None}
+        if card_id not in known:
             return
-        # Another worker may have changed them before the lock.
-        old = self._cards.connections_of(card_id)
-        kept, changed = set(), set()
-        for row in old:
-            source = cards.get(row.from_card_id)
-            if row.found_by == "model":
-                outdated = bool({row.from_card_id, row.to_card_id} & asked)
-            else:
-                outdated = source is not None and source.file_id is not None
-            if outdated:
+        wanted = {
+            (link.from_card_id, link.to_card_id, link.kind): link
+            for link in links
+            if {link.from_card_id, link.to_card_id} <= known
+        }
+        changed = set()
+        for row in self._cards.connections_of(card_id):
+            key = (row.from_card_id, row.to_card_id, row.kind)
+            if key in wanted:
+                del wanted[key]
+            elif row.found_by == "model" and {row.from_card_id, row.to_card_id} & asked:
                 self._cards.delete_connection(row)
                 changed.add(row.from_card_id)
-            else:
-                kept.add((row.from_card_id, row.to_card_id, row.kind))
-        self._session.flush()
-        for link in dict.fromkeys(links):
-            key = (link.from_card_id, link.to_card_id, link.kind)
-            if key in kept or not {link.from_card_id, link.to_card_id} <= cards.keys():
-                continue
+        for link in wanted.values():
             self._cards.add_connection(CardConnection(**asdict(link)))
             changed.add(link.from_card_id)
         self._session.flush()
         for changed_id in sorted(changed):
             self._update_graph(changed_id)
 
-    def forget_mentions_of(self, card_ids: Iterable[UUID]) -> None:
-        """For documents whose name no longer says which file is meant. The caller commits."""
-        for card_id in sorted(card_ids):
-            for row in self._cards.connections_of(card_id):
-                if row.to_card_id != card_id or (row.kind, row.found_by) != ("mentions", "source"):
+    def link_mentions(
+        self, project_id: UUID, card_ids: Iterable[UUID], *, names: Iterable[str]
+    ) -> None:
+        """Connects these cards, and all that use one of `names`, with the cards their texts
+        name. Pass the names that were added or removed. The caller commits.
+
+        A name that several cards have, such as README.md, says nothing."""
+        sources = {*card_ids, *self._cards.ids_that_mention(project_id, names)}
+        cards = [card for i in sorted(sources) if (card := self._cards.lock(i)) is not None]
+        owners = self._cards.owners_of(project_id, {m for card in cards for m in card.mentions})
+        for card in cards:
+            wanted = {ids[0] for m in card.mentions if len(ids := owners.get(m, [])) == 1}
+            wanted.discard(card.id)
+            changed = False
+            for row in self._cards.connections_from(card.id):
+                if (row.kind, row.found_by) != ("mentions", "source"):
                     continue
-                source = self._cards.lock(row.from_card_id)
-                if source is not None and source.file_id is not None:
+                if row.to_card_id in wanted:
+                    wanted.remove(row.to_card_id)
+                else:
                     self._cards.delete_connection(row)
-                    self._session.flush()
-                    self._update_graph(source.id)
+                    changed = True
+            for target in sorted(wanted):
+                self._cards.add_connection(
+                    CardConnection(
+                        from_card_id=card.id, to_card_id=target, kind="mentions", found_by="source"
+                    )
+                )
+                changed = True
+            if changed:
+                self._session.flush()
+                self._update_graph(card.id)
 
     def remove_from_graph(self, card_ids: Iterable[UUID]) -> None:
         """For cards that PostgreSQL deleted together with their file. Call it after the
