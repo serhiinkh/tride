@@ -12,7 +12,7 @@ across rankers where the chunk appears. No score normalization needed.
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, Double, Uuid, case, cast, column, func, select, text
+from sqlalchemy import ColumnElement, Double, Uuid, case, cast, column, func, select
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Session
 
@@ -20,15 +20,10 @@ from api.filters.compiler import compile_filter
 from api.vectors.base import Hit
 from engine.models import Chunk, File, StoreFile
 from engine.readers import JOINS_FILE
+from engine.repositories.chunk_repository import KEEP_SCANNING
 
 # The query must name the index, because it is text sent as a parameter.
 _BM25_INDEX = "ix_chunks_content_bm25"
-
-# Older versions of pgvector do not have this setting.
-_KEEP_SCANNING = text(
-    "SELECT set_config('hnsw.iterative_scan', 'strict_order', true) FROM pg_extension "
-    "WHERE extname = 'vector' AND string_to_array(extversion, '.')::int[] >= '{0,8}'"
-)
 
 
 class PgVectorStore:
@@ -154,7 +149,7 @@ class PgVectorStore:
 
         # The vector index gives a fixed number of results before files are filtered out. Let it
         # go on until enough are left, where the index is used at all.
-        session.execute(_KEEP_SCANNING)
+        session.execute(KEEP_SCANNING)
 
         # ---- enrich with chunk + file data ----
         rows = session.execute(

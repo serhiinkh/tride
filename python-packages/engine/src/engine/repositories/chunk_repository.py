@@ -1,10 +1,17 @@
 from collections.abc import Iterable
 from uuid import UUID
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, text
 from sqlalchemy.orm import Session
 
 from engine.models import Chunk, File, StoreFile
+
+# Go on until enough passages of the project are found. Older versions of pgvector do not
+# have this setting.
+KEEP_SCANNING = text(
+    "SELECT set_config('hnsw.iterative_scan', 'strict_order', true) FROM pg_extension "
+    "WHERE extname = 'vector' AND string_to_array(extversion, '.')::int[] >= '{0,8}'"
+)
 
 
 class ChunkRepository:
@@ -44,6 +51,29 @@ class ChunkRepository:
                 .order_by(Chunk.ordinal)
             )
         )
+
+    def nearest_in_other_files(
+        self, project_id: UUID, file_id: UUID, embedding: list[float], limit: int
+    ) -> list[tuple[UUID, str, float]]:
+        """File, text and distance of the passages with the closest meaning, without notes."""
+        distance = Chunk.embedding.cosine_distance(embedding)
+        self._s.execute(KEEP_SCANNING)
+        rows = self._s.execute(
+            select(StoreFile.file_id, Chunk.content, distance)
+            .join(StoreFile, StoreFile.id == Chunk.store_file_id)
+            .join(File, File.id == StoreFile.file_id)
+            .where(
+                Chunk.project_id == project_id,
+                Chunk.embedding.is_not(None),
+                Chunk.file_note_id.is_(None),
+                StoreFile.status == "completed",
+                StoreFile.file_id != file_id,
+                File.archived_at.is_(None),
+            )
+            .order_by(distance)
+            .limit(limit)
+        )
+        return [(row[0], row[1], float(row[2])) for row in rows]
 
     def list_notes(self, store_file_ids: Iterable[UUID]) -> list[Chunk]:
         """Chunks that hold notes, in the order they were added."""

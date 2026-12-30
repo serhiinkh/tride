@@ -34,6 +34,7 @@ from api.services import (
 )
 from api.services.file_service import FileConflictError
 from engine.models import (
+    Card,
     AccessGroup,
     AccessGroupMember,
     Chat,
@@ -71,7 +72,7 @@ sqlite3.register_adapter(UUID, lambda value: value.hex)
 def env(monkeypatch, tmp_path):
     engine = create_engine("sqlite://")
     event.listen(engine, "connect", lambda conn, _: conn.execute("PRAGMA foreign_keys=ON"))
-    for model in (
+    for model in (Card, 
         User, Project, AccessGroup, AccessGroupMember, OAuthClient, Store, Folder, File, FileAccess, StoreFile,
         DocumentMetadata, SuggestedUpdate, FileNote, ProjectChange, Chat, ChatMessage,
         ConnectedSource, ConnectedSourceItem,

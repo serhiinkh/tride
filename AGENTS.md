@@ -155,7 +155,17 @@ holds the rule and adds it to every ORM read of a session that has a reader.
 ### Cards and the graph
 
 A `Card` describes one ticket, chat thread or document: a summary, people, topics, decisions and a link,
-not the text. `card_connections` says what is connected. Nothing creates cards yet. The first source will.
+not the text. `card_connections` says what is connected.
+
+- With a graph, every summary starts `connect_document_job` (`DocumentCardService`). It writes the card from
+  the summary step's results, without another model call. File names in the text become `mentions`.
+  For the 8 closest documents, `gemini-decision-2` answers if there is a real link and which kind.
+  Only links with at least `MIN_PROBABILITY` are saved.
+- A connection starts at the document with the later date. Without two dates that say which one is later, only
+  `same_subject` is possible. Never use the day of the upload for this.
+- Files that were there before the graph was turned on get no card until they are processed again.
+- Cards go away with their file in PostgreSQL. A new place that deletes files must also call
+  `CardService.remove_from_graph` before the commit.
 
 - A card never combines several sources, because they can have different readers. When a model writes a
   card, give it other cards only if every reader of the new card may see them.

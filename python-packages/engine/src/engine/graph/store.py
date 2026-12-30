@@ -3,6 +3,8 @@ The integration tests run against either one."""
 
 from __future__ import annotations
 
+import random
+import time
 from collections.abc import Iterable
 from dataclasses import dataclass
 from threading import Lock
@@ -10,11 +12,13 @@ from typing import Any, LiteralString
 from uuid import UUID
 
 from neo4j import GraphDatabase, ManagedTransaction
+from neo4j.exceptions import ConstraintError
 
 from engine.models import Card, CardConnection
 
 # A topic such as "payments" can belong to thousands of cards.
 MAX_FOUND = 500
+_WRITE_TRIES = 6
 
 
 @dataclass(frozen=True)
@@ -64,7 +68,16 @@ class GraphStore:
             "places": [_shared(project, card.source, card.place["key"])] if card.place else [],
         }
         with self._driver.session(database=self._database) as session:
-            session.execute_write(_write, values)
+            for left in reversed(range(_WRITE_TRIES)):
+                try:
+                    session.execute_write(_write, values)
+                    return
+                except ConstraintError:
+                    # Another worker made the same topic, person or card at this moment. The
+                    # driver repeats other conflicts, but not this one.
+                    if not left:
+                        raise
+                    time.sleep(random.uniform(0.05, 0.3))
 
     def remove(self, card_id: UUID) -> None:
         self._prepare()

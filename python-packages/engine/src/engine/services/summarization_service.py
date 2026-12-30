@@ -31,7 +31,9 @@ from engine.document_tags import normalize_tags
 from engine.providers import get_llm_provider
 from engine.providers.usage_context import usage_context
 from engine.providers.base import LLMProvider
+from engine.graph import get_graph
 from engine.models import DocumentMetadata
+from engine.queues import get_queue
 from engine.repositories import (
     ChunkRepository,
     ConnectedSourceItemRepository,
@@ -252,6 +254,10 @@ class SummarizationService:
                 confidence=result.confidence,
             )
         )
+        if get_graph() is not None:
+            get_queue().enqueue_with(
+                self._session, "connect_document_job", {"file_id": str(file_row.id)}
+            )
         self._session.commit()
         log.info(
             "summarize_job: store_file %s summarized (label=%r, %d chars)",

@@ -86,6 +86,14 @@ def delete_project_files_job(payload: dict[str, Any]) -> None:
         graph.remove_project(project_id)
 
 
+@register("connect_document_job")
+def connect_document_job(payload: dict[str, Any]) -> None:
+    from engine.services import DocumentCardService  # lazy: see module docstring
+
+    with get_sessionmaker()() as session:
+        DocumentCardService(session).connect(UUID(payload["file_id"]))
+
+
 @register("graph_card_job")
 def graph_card_job(payload: dict[str, Any]) -> None:
     from engine.services import CardService  # lazy: see module docstring

@@ -65,7 +65,8 @@ class CardDraft(_Form):
     exact_words: list[str] = []
     decisions: list[Decision] = []
     happened_at: datetime | None = None
-    connections: list[Connection] = []
+    # None keeps the saved ones.
+    connections: list[Connection] | None = None
 
     @model_validator(mode="after")
     def _documents_have_a_file(self) -> "CardDraft":
