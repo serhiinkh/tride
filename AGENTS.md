@@ -177,6 +177,10 @@ decisions and a link. Only a section's card holds its text, because Tride stores
   `graph_card_job` brings it to the saved state of one card, and `rebuild_graph_job` does a whole project.
 - The graph does not know who may see a card. `CardGraphService` reads every id it gets from the graph again
   through a session with a reader, after each step, and goes on only from the cards that are left.
+- Agents get connections through `CardGraphService`. Reading tools add direct ones (`of_chunks`, at most 3 for each
+  chunk, about 13% more text) and read them in PostgreSQL, so search works when the graph is down. The `connections`
+  tool follows the graph and exists only with `GRAPH_URL`. Connections of hidden and archived files are left out
+  without a word. `probable` in the text means that a model found it. Web chat does not show connections.
 - A card of a document has the readers of its file. The others are visible to people in `card_readers`, for
   7 days after `checked_at`.
 - One project never sees the points of another one. People, topics and places belong to a project too.

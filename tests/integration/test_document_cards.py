@@ -188,6 +188,7 @@ def documents(world, graph, monkeypatch, tmp_path):  # noqa: F811
         links=links,
         decider=decider,
         files=files,
+        storage=storage,
         world=world,
     )
     with world.sessions() as session:

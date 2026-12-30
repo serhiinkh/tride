@@ -26,6 +26,19 @@ class CardRepository:
             self._s.scalars(select(Card).where(Card.id.in_(ids), Card.project_id == project_id))
         )
 
+    def list_current(self, project_id: UUID, card_ids: Iterable[UUID]) -> list[Card]:
+        """Without those of archived files."""
+        ids = list(set(card_ids))
+        if not ids:
+            return []
+        return list(
+            self._s.scalars(
+                select(Card)
+                .outerjoin(File, File.id == Card.file_id)
+                .where(Card.id.in_(ids), Card.project_id == project_id, File.archived_at.is_(None))
+            )
+        )
+
     def lock_connections(self, project_id: UUID) -> None:
         """Until the commit, only one worker changes what Tride finds about this project's
         documents. They share many cards and would otherwise wait for each other forever."""
@@ -148,6 +161,23 @@ class CardRepository:
                     )
                 )
                 .execution_options(populate_existing=True)
+            )
+        )
+
+    def connections_touching(
+        self, card_ids: Iterable[UUID], kinds: Iterable[str]
+    ) -> list[CardConnection]:
+        """Those that are still true, in both directions."""
+        ids = list(card_ids)
+        if not ids:
+            return []
+        return list(
+            self._s.scalars(
+                select(CardConnection).where(
+                    or_(CardConnection.from_card_id.in_(ids), CardConnection.to_card_id.in_(ids)),
+                    CardConnection.kind.in_(list(kinds)),
+                    CardConnection.ended_at.is_(None),
+                )
             )
         )
 

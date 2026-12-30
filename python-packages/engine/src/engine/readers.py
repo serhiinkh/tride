@@ -126,9 +126,6 @@ def _rules(reader: Reader) -> dict[type, ColumnElement[bool]]:
     visible = select(_files.c.id).where(_can_read(reader, _files.c))
     if reader.project_id is not None:
         visible = visible.where(_files.c.project_id == reader.project_id)
-    visible_cards = select(_cards.c.id).where(_can_read_card(reader, visible, _cards.c))
-    if reader.project_id is not None:
-        visible_cards = visible_cards.where(_cards.c.project_id == reader.project_id)
     return {
         # Directly on its columns and without the project. Otherwise PostgreSQL can choose a very
         # slow way to join it, until it has counted the rows of a large sync.
@@ -142,8 +139,8 @@ def _rules(reader: Reader) -> dict[type, ColumnElement[bool]]:
         SuggestedUpdate: SuggestedUpdate.target_file_id.in_(visible),
         Card: _can_read_card(reader, visible, Card),
         CardConnection: and_(
-            CardConnection.from_card_id.in_(visible_cards),
-            CardConnection.to_card_id.in_(visible_cards),
+            _is_visible_card(reader, visible, CardConnection.from_card_id),
+            _is_visible_card(reader, visible, CardConnection.to_card_id),
         ),
         # Folder names are filtered by `ConnectedSourceItemRepository.folders_with_files`.
         ConnectedSourceItem: or_(
@@ -163,6 +160,15 @@ def _rules(reader: Reader) -> dict[type, ColumnElement[bool]]:
             ),
         ),
     }
+
+
+def _is_visible_card(reader: Reader, visible_files: Any, card_id: Any) -> ColumnElement[bool]:
+    """For the card of each row. A list of all visible cards could be very long. As a value
+    and not as `exists`, which PostgreSQL would turn into that list again."""
+    query = select(_can_read_card(reader, visible_files, _cards.c)).where(_cards.c.id == card_id)
+    if reader.project_id is not None:
+        query = query.where(_cards.c.project_id == reader.project_id)
+    return func.coalesce(query.correlate(CardConnection).scalar_subquery(), False)
 
 
 def _can_read_card(reader: Reader, visible_files: Any, card: Any) -> ColumnElement[bool]:

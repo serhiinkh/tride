@@ -23,7 +23,8 @@ from engine.ingestion.docling_pipeline import (
 
 # Longer sections, such as a transcript without titles, are cut into parts.
 _PART_CHARS = 2000
-_MIN_CHARS = 40
+# With the title. "Refund limit" and "30 days" together say something.
+_MIN_CHARS = 10
 _TITLE_CHARS = 300
 
 _LINK_TARGET = re.compile(r"\]\(<?([^)\s>]+)>?[^)]*\)")
@@ -77,7 +78,11 @@ def split_markdown(filename: str, text: str, chunks: list[tuple[UUID, str]]) -> 
                         named=seen[path] == 1 and number == 1,
                     )
                 )
-    return [section for section in sections if len(section.text) >= _MIN_CHARS]
+    return [
+        section
+        for section in sections
+        if section.text and len(section.title + section.text) >= _MIN_CHARS
+    ]
 
 
 def split_chunks(filename: str, chunks: list[tuple[UUID, str]]) -> list[Section]:
@@ -97,7 +102,11 @@ def split_chunks(filename: str, chunks: list[tuple[UUID, str]]) -> list[Section]
                 named=False,
             )
         )
-    return [section for section in sections if len(section.text) >= _MIN_CHARS]
+    return [
+        section
+        for section in sections
+        if section.text and len(section.title + section.text) >= _MIN_CHARS
+    ]
 
 
 def _section(

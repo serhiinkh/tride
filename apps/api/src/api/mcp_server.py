@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import difflib
+import logging
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime
@@ -55,6 +56,8 @@ from api.services import (
     SuggestedUpdateService,
     SearchService,
 )
+from api.dto.card import CardDTO, ConnectedCardDTO
+from api.services.card_graph_service import CardGraphService, CardNotFoundError
 from api.services.file_service import FolderNotFoundError
 from api.text_patch import PatchApplyError, apply_unified_diff, patch_line_counts
 from api.unavailable import DatabaseUnavailableMiddleware
@@ -66,6 +69,8 @@ from engine.document_text import document_block, new_block_id
 from engine.readers import Reader, read_as
 from engine.services import Actor
 
+log = logging.getLogger(__name__)
+
 JsonObject = dict[str, Any]
 
 MAX_REASON_CHARS = 2000
@@ -73,6 +78,20 @@ MAX_NEW_FILE_BYTES = 1_000_000
 MAX_CHANGES = 200
 MAX_DIFF_CHARS = 20_000
 EARLIER_DISMISSALS = 5
+MAX_CONNECTIONS = 40
+
+# What the first text is to the second one, and the other way around.
+_CONNECTION_WORDS = {
+    "replaces": ("replaces", "is replaced by"),
+    "makes_outdated": ("makes something outdated in", "is partly outdated because of"),
+    "decides": ("decides about", "is decided in"),
+    "carries_out": ("carries out", "is carried out in"),
+    "caused_by": ("is caused by", "is the cause of"),
+    "blocks": ("blocks", "is blocked by"),
+    "part_of": ("is part of", "contains"),
+    "mentions": ("mentions", "is mentioned in"),
+    "same_subject": ("is about the same as", "is about the same as"),
+}
 
 
 # One yes in the conversation is enough. A second approval in Tride would only repeat it.
@@ -105,6 +124,14 @@ _INSTRUCTIONS = (
     f"{_UPDATE_RULE}"
 )
 
+_CONNECTIONS_RULE = (
+    "\n\nLines that start with `Connected:` say how a section belongs to other texts. When a "
+    "section is replaced or partly outdated, read the later text with `context` before you rely "
+    "on the earlier one, and say in your answer what changed. `probable` means that a model "
+    "found the connection. It can be wrong, so check both texts. A connection alone is no reason "
+    "to change a file."
+)
+
 _CHECK_OTHER_FILES = (
     "Other files may still describe the earlier state. Search for what changed. If one does, "
     "show the user both statements and ask if you should update it too."
@@ -117,7 +144,7 @@ def create_mcp_app() -> Starlette:
     provider = TrideOAuthProvider()
     mcp = MCPServer(
         "Project Context",
-        instructions=_INSTRUCTIONS,
+        instructions=_INSTRUCTIONS + (_CONNECTIONS_RULE if settings.graph_url else ""),
         auth_server_provider=provider,
         auth=AuthSettings(
             issuer_url=api_base,
@@ -156,6 +183,7 @@ def create_mcp_app() -> Starlette:
                 top_k=top_k,
             )
             found = _normalise_hits(session, project_id, hits)
+            _add_connections(session, project_id, found)
         return _text_result(_format_hits(query, found))
 
     @mcp.tool(name="grep")
@@ -222,9 +250,15 @@ def create_mcp_app() -> Starlette:
                 notes = FileNoteService(session).texts(
                     project_id, [file.file_id for file in found.files]
                 )
+                changes = CardGraphService(session).of_chunks(
+                    project_id,
+                    {piece.chunk_id: file.file_id for file in found.files for piece in file.pieces},
+                    limit=1,
+                    only_changes=True,
+                )
         except GrepPatternError as e:
             raise ToolError(str(e)) from e
-        return _text_result(_format_grep(pattern, found, origins, notes))
+        return _text_result(_format_grep(pattern, found, origins, notes, changes))
 
     @mcp.tool(name="query")
     async def query(question: str, top_k: int = 5) -> CallToolResult:
@@ -240,10 +274,14 @@ def create_mcp_app() -> Starlette:
             service = SearchService(session)
             hits = service.search(project_id=project_id, query=question, top_k=top_k)
             structured_hits = _normalise_hits(session, project_id, hits)
+            _add_connections(session, project_id, structured_hits)
             summary = service.summarize(
                 project_id=project_id,
                 query=question,
-                contents=[f"{_format_origin(hit)}\n{hit['content']}" for hit in structured_hits],
+                contents=[
+                    "\n".join([_format_origin(hit), hit["content"], *hit.get("connections", [])])
+                    for hit in structured_hits
+                ],
                 include_prompt=False,
             )
         result = {
@@ -278,6 +316,8 @@ def create_mcp_app() -> Starlette:
                     requested_file_id
                 )
                 notes = FileNoteService(session).texts(project_id, [requested_file_id])
+                found = [{**_normalise_chunk(chunk), "file_id": chunk.file_id} for chunk in chunks]
+                _add_connections(session, project_id, found)
         except (ValueError, ChunkNotFoundError, FileNotFoundError) as e:
             raise ToolError("chunk context not found for authorized project") from e
         if any(chunk.file_id != requested_file_id for chunk in chunks):
@@ -288,7 +328,7 @@ def create_mcp_app() -> Starlette:
             "window": window,
             **_normalise_origin(origin),
             "notes": notes.get(requested_file_id, []),
-            "chunks": [_normalise_chunk(chunk) for chunk in chunks],
+            "chunks": [{k: v for k, v in chunk.items() if k != "file_id"} for chunk in found],
         }
         result["summary"] = _format_context_summary(result["chunks"], result)
         return _tool_result(result)
@@ -315,13 +355,47 @@ def create_mcp_app() -> Starlette:
                     .get(requested_file_id)
                 )
                 notes = FileNoteService(session).texts(project_id, [requested_file_id])
+                changes = CardGraphService(session).changes_of_file(project_id, requested_file_id)
         except FileNotFoundError as e:
             raise ToolError("file not found for authorized project") from e
         except FileTextUnavailableError as e:
             raise ToolError(str(e)) from e
-        return _text_result(
-            _format_file_part(_normalise_origin(origin), part, notes.get(requested_file_id, []))
-        )
+        before = [*notes.get(requested_file_id, [])]
+        if changes:
+            before.append("\n".join(_format_connection(change) for change in changes))
+        return _text_result(_format_file_part(_normalise_origin(origin), part, before))
+
+    async def connections(
+        file_id: str, chunk_id: str | None = None, steps: int = 1
+    ) -> CallToolResult:
+        """Show what a text belongs to: what replaced it, the decision behind it, the work that
+        carried it out, and the texts that name it.
+
+        Pass the (file_id, chunk_id) of a result from `search` or `grep`. Without `chunk_id` it
+        shows the connections of the whole file. `steps=2` also follows the connections of
+        what it found, for example from a plan to its decision and to what replaced that. Search
+        results already show the most important direct connections. Use this for all of them,
+        or for questions such as why something was done or what a change affects. It returns
+        titles, not texts. Read the texts with `context`.
+        """
+        project_id = _current_project_id()
+        requested_file_id = _parse_uuid(file_id, "file_id")
+        requested_chunk_id = _parse_uuid(chunk_id, "chunk_id") if chunk_id else None
+        with _session() as session:
+            try:
+                found = CardGraphService(session).around(
+                    project_id, requested_file_id, requested_chunk_id, steps=steps
+                )
+            except CardNotFoundError as e:
+                raise ToolError("nothing is known about the connections of this text") from e
+            except Exception as e:  # noqa: BLE001 -- the graph database has many of its own
+                log.exception("connections: the graph could not be read")
+                raise ToolError("connections are not available now, search still works") from e
+        return _text_result(_format_connections(found))
+
+    # Without a graph the tool would never find anything.
+    if settings.graph_url:
+        mcp.tool(name="connections")(connections)
 
     @mcp.tool(name="snapshot")
     async def snapshot() -> CallToolResult:
@@ -1147,6 +1221,15 @@ def _normalise_hits(session: Any, project_id: UUID, hits: list[Any]) -> list[Jso
     ]
 
 
+def _add_connections(session: Session, project_id: UUID, chunks: list[JsonObject]) -> None:
+    by_chunk = CardGraphService(session).of_chunks(
+        project_id, {UUID(chunk["chunk_id"]): UUID(str(chunk["file_id"])) for chunk in chunks}
+    )
+    for chunk in chunks:
+        if found := by_chunk.get(UUID(chunk["chunk_id"])):
+            chunk["connections"] = [_format_connection(connection) for connection in found]
+
+
 def _normalise_origin(origin: FileOrigin | None) -> JsonObject:
     dates = {"dates": origin.dates} if origin and origin.dates else {}
     return {
@@ -1280,6 +1363,7 @@ def _format_grep(
     found: GrepResult,
     origins: dict[UUID, FileOrigin],
     notes: dict[UUID, list[str]],
+    changes: dict[UUID, list[ConnectedCardDTO]],
 ) -> str:
     """Matched lines are indented, so a document cannot imitate the line of a file."""
     summary = [
@@ -1306,6 +1390,8 @@ def _format_grep(
                 continue
             lines.append(f"  chunk={piece.chunk_id}{_format_page(piece.page_no)}")
             lines.extend(f"    {line}" for line in piece.lines)
+            for change in changes.get(piece.chunk_id, []):
+                lines.append(f"  {_format_connection(change)}")
         for note in file_notes:
             lines.append("  note on this file")
             lines.extend(f"    {line}" for line in note.split("\n"))
@@ -1347,6 +1433,47 @@ def _format_hits(query: str, hits: list[JsonObject]) -> str:
             f"file={hit['file_id']}{_format_page(hit.get('page_no'))}"
         )
         lines.append(document_block(hit["content"], block_id))
+        lines.extend(hit.get("connections", []))
+    return "\n".join(lines)
+
+
+def _format_connection(connection: ConnectedCardDTO) -> str:
+    words = _CONNECTION_WORDS[connection.kind][0 if connection.outgoing else 1]
+    probable = ", probable" if connection.found_by == "model" else ""
+    return (
+        f"Connected: {_quoted(connection.start.title)} {words} "
+        f"{_format_card(connection.card)}{probable}"
+    )
+
+
+def _quoted(title: str) -> str:
+    """Titles come from documents, so one cannot end its own quotes or line."""
+    title = " ".join(title.replace('"', "'").split())
+    return f'"{title[:100]}{"…" if len(title) > 100 else ""}"'
+
+
+def _format_card(card: CardDTO) -> str:
+    place = f" in {_quoted(card.place.name)}" if card.place else ""
+    ids = [
+        f"chunk={card.chunk_ids[0]}" if card.chunk_ids else "",
+        f"file={card.file_id}" if card.file_id else card.url or "",
+    ]
+    date = f" ({card.date})" if card.date else ""
+    return " ".join(filter(None, [f"{_quoted(card.title)}{place}{date}", *ids]))
+
+
+def _format_connections(found: list[ConnectedCardDTO]) -> str:
+    if not found:
+        return "No connections found."
+    lines = [f"{len(found)} connections, the most important first."]
+    if len(found) > MAX_CONNECTIONS:
+        lines.append(f"Showing {MAX_CONNECTIONS}. Pass a chunk_id to see those of one section.")
+    step = 1
+    for connection in found[:MAX_CONNECTIONS]:
+        if connection.step != step:
+            step = connection.step
+            lines.append("\nOne step further:")
+        lines.append(_format_connection(connection))
     return "\n".join(lines)
 
 
@@ -1394,6 +1521,7 @@ def _format_context_summary(chunks: list[JsonObject], origin: JsonObject) -> str
             f"[ordinal {chunk.get('ordinal')}] chunk={chunk['chunk_id']}{page}\n"
             f"{_snippet(chunk['content'])}"
         )
+        lines.extend(chunk.get("connections", []))
     return "\n".join(lines)
 
 
