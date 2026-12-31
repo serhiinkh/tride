@@ -149,6 +149,10 @@ def cloud(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Cloud:
     return Cloud(tmp_path, monkeypatch)
 
 
+# In the settings of a running setup: another database size, apply, and save.
+OTHER_SIZE = ["4", DOWN, "6", ""]
+
+
 def test_first_run_plans_asks_and_then_creates(cloud: Cloud, capsys) -> None:
     assert cloud.run([*FIRST_RUN, "y"]) == 0
 
@@ -208,8 +212,9 @@ def test_running_again_keeps_settings_that_are_not_asked(cloud: Cloud) -> None:
         file.write('jwt_secret = "keep-me" # mine\ndatabase_tier = "db-custom-8-32768"\n')
         file.write('cloud_gemini_llm_location = "eu"\n')
 
-    # Change the settings, and press Enter for every question.
-    cloud.run(["2", "a", *[""] * 8, "n"])
+    # Open every setting and press Enter for each question, then change one.
+    same = ["1", "", "", "2", "", "", "3", "", "4", "", "5", "", "6", ""]
+    cloud.run(["2", *same, "1", f"{CLEAR}domain:example.com", "", "7", "", "n"])
 
     # A secret written into the file by hand goes to Secret Manager.
     assert "jwt_secret" not in cloud.settings
@@ -571,7 +576,7 @@ def test_the_menu_knows_if_tride_is_installed(
         cloud.script, "choose", lambda label, shown, default: options.extend(shown) or 0
     )
 
-    choice, installed, _ = cloud.script.ask_what_now(cloud.settings)
+    choice, installed = cloud.script.ask_what_now(cloud.settings)
 
     assert choice == ("check" if case == "same code" else "continue")
     assert installed is case.endswith("code")
@@ -589,8 +594,7 @@ def test_an_update_does_not_announce_a_new_admin(cloud: Cloud, capsys) -> None:
         ("images describe", 0, ""),
     ]
     capsys.readouterr()
-    # Change the size to the same one.
-    assert cloud.run(["2", SPACE, "", "", "y"], *rules) == 0
+    assert cloud.run(["2", *OTHER_SIZE, "y"], *rules) == 0
     output = capsys.readouterr().out
     assert "Tride is up to date." in output
     assert "becomes the admin" not in output
@@ -1046,8 +1050,8 @@ def test_nothing_to_do_is_not_asked(
     if other_computer:
         typed = ["1", *[""] * 8]
     else:
-        # Change the size to the same one, or continue after the failed update.
-        typed = ["2", SPACE, "", ""] if database_updated else ["", ""]
+        # Change the size, or continue after the failed update.
+        typed = ["2", *OTHER_SIZE] if database_updated else ["", ""]
     # Only a failed database update still needs a yes.
     assert cloud.run([*typed, *([] if database_updated else ["y"])], *rules) == 0
     output = capsys.readouterr().out
@@ -1152,15 +1156,70 @@ def test_diagnostics_test_the_installed_version_and_change_nothing(web: Cloud, c
 def test_only_the_selected_settings_are_asked(cloud: Cloud, capsys) -> None:
     cloud.run([*FIRST_RUN, "n"])
     capsys.readouterr()
-    people = f"{DOWN * 3}{SPACE}"
-    typed = ["2", people, f"{CLEAR}domain:example.com", "", "y", "n"]
+    typed = ["2", "1", f"{CLEAR}domain:example.com", "", "6", "", "n"]
     cloud.run(typed, *running(cloud.tfvars.read_text(), services(cloud)))
     output = capsys.readouterr().out
-    assert "People ─" in output
+    assert "People and admin ─" in output
     assert "of 7" not in output
     assert "Model ─" not in output
     assert cloud.settings["iap_allowed_members"] == ["domain:example.com"]
     assert cloud.settings["iap_oauth_client_secret_version"] == "1"
+
+
+def running_setup(cloud: Cloud) -> list[tuple[str, int, str]]:
+    cloud.run([*FIRST_RUN, "n"])
+    return running(cloud.tfvars.read_text(), services(cloud))
+
+
+def test_several_settings_are_changed_in_one_go(cloud: Cloud, capsys) -> None:
+    rules = running_setup(cloud)
+    capsys.readouterr()
+    people = ["1", f"{CLEAR}domain:example.com", ""]
+    assert not cloud.settings.get("database_high_availability")
+    cloud.run(["2", *people, *OTHER_SIZE, "n"], *rules)
+    assert cloud.settings["iap_allowed_members"] == ["domain:example.com"]
+    assert cloud.settings["database_high_availability"] is True
+    assert len([call for call in cloud.calls if "terraform plan" in call]) == 1
+
+
+def test_escape_in_a_question_keeps_only_that_setting(cloud: Cloud) -> None:
+    rules = running_setup(cloud)
+    before = cloud.settings
+    # The people are typed, and Esc at the admin email drops both.
+    people = ["1", f"{CLEAR}domain:example.com", ESC]
+    cloud.run(["2", *people, *OTHER_SIZE, "n"], *rules)
+    assert cloud.settings["iap_allowed_members"] == before["iap_allowed_members"]
+    assert cloud.settings["database_high_availability"] is True
+
+
+@pytest.mark.parametrize("back", ["7", ESC])
+def test_going_back_with_changes_asks_first(cloud: Cloud, back: str) -> None:
+    rules = [("activationPolicy)", 0, "ALWAYS"), *running_setup(cloud)]
+    rules.insert(0, ("run jobs list", 0, "migrate\tEXECUTION_SUCCEEDED"))
+    before = cloud.tfvars.read_text()
+    size = ["4", DOWN]
+    # Keep the changes, look at them, do not save, then discard them.
+    typed = ["2", *size, back, "n", "6", "n", back, "y", "3", "n"]
+    assert cloud.run(typed, *rules) == 0
+    assert cloud.tfvars.read_text() == before
+    assert not cloud.called("terraform plan")
+    assert not (cloud.env_dir / ".setup_gcp_cache.json").exists()
+
+
+def test_apply_without_changes_stays_in_the_menu(cloud: Cloud, capsys) -> None:
+    rules = [("activationPolicy)", 0, "ALWAYS"), *running_setup(cloud)]
+    rules.insert(0, ("run jobs list", 0, "migrate\tEXECUTION_SUCCEEDED"))
+    assert cloud.run(["2", "6", ESC, "3", "n"], *rules) == 0
+    assert "No settings changed yet." in capsys.readouterr().out
+    assert not cloud.called("terraform plan")
+
+
+def test_a_replaced_secret_is_never_shown_in_the_menu(cloud: Cloud, capsys) -> None:
+    rules = running_setup(cloud)
+    capsys.readouterr()
+    cloud.run(["2", "2", "", "brand-new-secret", "6", "", "n"], *rules)
+    assert cloud.stored["iap-oauth-client-secret"] == "brand-new-secret"
+    assert "brand-new-secret" not in capsys.readouterr().out
 
 
 def backup(number: int, **other: str) -> dict:
@@ -1294,7 +1353,7 @@ def test_escape_goes_back_to_the_menu(cloud: Cloud) -> None:
         *running(before, services(cloud)),
     ]
     checks = len([call for call in cloud.calls if "run services list" in call])
-    # Change settings, back, then pause the database, and no.
+    # Change settings, back with Esc, then pause the database, and no.
     typed = ["2", ESC, "3", "n"]
     assert cloud.run(typed, *rules) == 0
     assert cloud.tfvars.read_text() == before
@@ -1331,7 +1390,7 @@ def test_the_menu_offers_to_stop_or_start_the_database(web: Cloud, capsys, polic
     )
     capsys.readouterr()
 
-    choice, _, _ = web.script.ask_what_now(web.settings)
+    choice, _ = web.script.ask_what_now(web.settings)
 
     stop, start = "Pause database", "Resume database"
     assert (stop in options, start in options) == (policy == "ALWAYS", policy == "NEVER")
@@ -1530,8 +1589,7 @@ def test_separate_model_addresses_get_their_own_keys(cloud: Cloud) -> None:
         file.write('cloud_openai_llm_base_url = "https://llm.example.com/v1"\n')
         file.write('cloud_openai_embed_base_url = "https://embed.example.com/v1"\n')
         file.write('cloud_openai_embed_auth_mode = "oidc_gcp"\n')
-    model = f"{DOWN * 5}{SPACE}"
-    typed = ["2", model, "", "", "", "", "", "shared-key", "llm-key", "y", "n"]
+    typed = ["2", "3", "", "", "", "", "", "shared-key", "llm-key", "7", "", "n"]
     cloud.run(typed)
     assert cloud.stored["openai-api-key"] == "shared-key"
     assert cloud.stored["openai-llm-api-key"] == "llm-key"
