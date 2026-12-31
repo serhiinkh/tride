@@ -156,9 +156,10 @@ jobs:
       - name: Create the GitHub release
         # The last step, because the version counts as published from here on.
         run: |
+          if [[ -n "$PREVIOUS" ]]; then
+            link="https://github.com/$GITHUB_REPOSITORY/compare/v$PREVIOUS...v$VERSION"
+            NOTES+=$'\n\n'"**Full Changelog**: $link"
+          fi
           options=(--target "$COMMIT" --title "Tride $VERSION" --notes "$NOTES")
           if [[ "$VERSION" == *-rc.* ]]; then options+=(--prerelease); else options+=(--latest); fi
-          if [[ -n "$PREVIOUS" ]]; then
-            options+=(--generate-notes --notes-start-tag "v$PREVIOUS")
-          fi
           gh release create "v$VERSION" "${options[@]}"
