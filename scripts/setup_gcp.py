@@ -1010,7 +1010,6 @@ MENU = {
         ("sign-in", "Google sign-in client", ("iap_oauth_",)),
         ("model", "Model", ("cloud_",)),
         ("drive", "Google Drive client", ("google_drive_client",)),
-        ("sync", "Google Drive sync", ("google_drive_sync_",)),
         ("alerts", "Alert email", ("alert_email",)),
     ],
     "Infrastructure": [
@@ -1022,13 +1021,6 @@ MENU = {
 
 
 EMAIL = r"[^@\s\"]+@[^@\s\"]+\.[^@\s\"]+"
-DEFAULT_SYNC_MINUTES = 360
-SYNC_INTERVALS = {
-    60: "every hour",
-    180: "every 3 hours",
-    DEFAULT_SYNC_MINUTES: "every 6 hours",
-    1440: "once a day",
-}
 
 
 class GoBack(Exception):
@@ -1127,8 +1119,6 @@ def shown_value(part: str, answers: dict) -> str:
         return model_name(answers)
     if part == "size":
         return size_name(answers)
-    if part == "sync":
-        return sync_name(answers)
     if part == "alerts":
         return str(answers.get("alert_email") or "same as the admin")
     if part == "domain":
@@ -1168,8 +1158,6 @@ def ask_part(part: str, answers: dict, before: dict, *, is_running: bool) -> Non
         ask_domain(answers)
     elif part == "drive":
         ask_drive(answers)
-    elif part == "sync":
-        ask_sync(answers)
     elif part == "alerts":
         ask_alerts(answers)
     elif part == "sign-in":
@@ -1178,25 +1166,6 @@ def ask_part(part: str, answers: dict, before: dict, *, is_running: bool) -> Non
         ask_people(answers, in_organization(answers["project_id"]))
     elif part == "model":
         ask_model(answers, before if is_running else {})
-
-
-def sync_name(answers: dict) -> str:
-    minutes = answers.get("google_drive_sync_interval_minutes") or DEFAULT_SYNC_MINUTES
-    return SYNC_INTERVALS.get(minutes, f"every {minutes} minutes")
-
-
-def ask_sync(answers: dict) -> None:
-    explain(
-        "Changes in Google Drive reach Tride with the next sync, also when somebody loses access "
-        "to a file. The new interval starts after the next sync of each folder."
-    )
-    minutes = answers.get("google_drive_sync_interval_minutes") or DEFAULT_SYNC_MINUTES
-    # Somebody may have written another one into the file.
-    intervals = sorted({*SYNC_INTERVALS, minutes})
-    names = [sync_name({"google_drive_sync_interval_minutes": each}) for each in intervals]
-    picked = intervals[choose("How often?", names, intervals.index(minutes))]
-    if picked != minutes:
-        answers["google_drive_sync_interval_minutes"] = picked
 
 
 def ask_alerts(answers: dict) -> None:

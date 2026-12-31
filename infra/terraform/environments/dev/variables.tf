@@ -155,9 +155,9 @@ variable "google_drive_client_secret_version" {
 }
 
 variable "google_drive_sync_interval_minutes" {
-  description = "Minimum interval between automatic connected-source syncs."
+  description = "Minutes between the end of a sync and the next one. Due folders are looked for every 30 minutes, so 50 means about every hour."
   type        = number
-  default     = 360
+  default     = 50
 }
 
 variable "connected_source_due_schedule" {
