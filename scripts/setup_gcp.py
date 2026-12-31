@@ -10,8 +10,10 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import subprocess
 import sys
+import time
 from collections import Counter, deque
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -30,7 +32,7 @@ BACKEND_FILE = ENV_DIR / "backend.hcl"
 TFVARS_FILE = ENV_DIR / "terraform.tfvars"
 PLAN_FILE = ENV_DIR / "setup.tfplan"
 LOG_FILE = ENV_DIR / "setup.log"
-# Answers of an unfinished run, including client secrets. Gitignored, owner only.
+# Answers of an unfinished run, without secrets. Gitignored, owner only.
 CACHE_FILE = ENV_DIR / ".setup_gcp_cache.json"
 
 REPOSITORY = "https://github.com/serhiinkh/tride"
@@ -120,19 +122,35 @@ NOT_SOURCE = {"node_modules", "dist", "tests", "__pycache__", ".turbo", ".DS_Sto
 BUILD_MINUTES = {"api": "5 to 10", "web": "2 to 5", "parse": "10 to 15"}
 SERVICE_IMAGES = {"api": "api", "agents": "api", "worker": "api", "parse": "parse", "web": "web"}
 
-# Replaced when a domain or a secret changes. The new one is created first and no data is lost.
-REPLACEABLE_TYPES = {
-    "google_compute_managed_ssl_certificate",
-    "google_secret_manager_secret_version",
-}
+# Replaced when a domain changes. The new one is created first and no data is lost.
+REPLACEABLE_TYPES = {"google_compute_managed_ssl_certificate"}
+# Only the permission to read a secret that no service uses any more. The secret stays.
+HARMLESS_DELETES = {"google_secret_manager_secret_iam_member"}
 # Losing one of these loses data or the access to it, so this script never deletes them.
 KEPT_TYPES = {
     "google_sql_database_instance",
     "google_sql_database",
     "google_storage_bucket",
+    "google_secret_manager_secret",
+    "google_secret_manager_secret_version",
     "random_password",
 }
-SECRET_SETTINGS = re.compile(r"secret|api_key")
+
+# Secret Manager holds the values. The settings only name the version, for example
+# `iap_oauth_client_secret_version = "2"`. Each entry is the setting and the name of the secret.
+ENTERED_SECRETS = {
+    "iap_oauth_client_secret": "iap-oauth-client-secret",
+    "google_drive_client_secret": "google-drive-client-secret",
+    "cloud_openai_api_key": "openai-api-key",
+    "cloud_openai_llm_api_key": "openai-llm-api-key",
+    "cloud_openai_embed_api_key": "openai-embed-api-key",
+}
+# Made here once. Another connector secret would lock everybody out of their connected accounts.
+GENERATED_SECRETS = {
+    "jwt_secret": "jwt-secret",
+    "connector_token_secret": "connector-token-secret",
+}
+SECRET_SETTINGS = {*ENTERED_SECRETS, *GENERATED_SECRETS}
 
 # Google keeps a backup like this until somebody deletes it, so the setup removes its old ones.
 BACKUP_NAME = "Before the Tride update"
@@ -142,7 +160,6 @@ REQUIRED = (
     "project_id",
     "region",
     "iap_oauth_client_id",
-    "iap_oauth_client_secret",
     "iap_allowed_members",
 )
 
@@ -226,6 +243,8 @@ def main(version: str = "") -> int:
         else:
             note("\nNo settings changed.")
 
+    ensure_bootstrap_apis(project_id)
+    store_secrets(project_id, str(answers["region"]), answers)
     write_backend(project_id)
     write_tfvars(answers)
     CACHE_FILE.unlink(missing_ok=True)
@@ -233,9 +252,9 @@ def main(version: str = "") -> int:
     print(f"\nSaved in {TFVARS_FILE.relative_to(ROOT)}")
     if running is None:
         explain(
-            "Next, Terraform makes a plan. This turns on Google services and creates a small "
-            "storage bucket for its records, which costs almost nothing. Then you see the full "
-            "list and the Google Cloud cost, and decide if it is created."
+            "Next, Terraform makes a plan. This creates a small storage bucket for its records, "
+            "which costs almost nothing. Then you see the full list and the Google Cloud cost, "
+            "and decide if it is created."
         )
     else:
         explain(
@@ -247,7 +266,6 @@ def main(version: str = "") -> int:
         print("Stopped. Run `make gcp` to continue.")
         return 0
 
-    ensure_bootstrap_apis(project_id)
     ensure_state_bucket(project_id, str(answers["region"]))
     previous = installed_version(project_id) if installed else None
     if not run_deploy(
@@ -260,6 +278,7 @@ def main(version: str = "") -> int:
     ):
         print("\nNot finished. Run `make gcp` to continue. Finished steps are kept.")
         return 1
+    remove_old_copies(project_id)
     show_health(project_id)
     if installed:
         show_installed(previous, folder_version())
@@ -517,7 +536,7 @@ def installed_version(project_id: str) -> dict | None:
 def save_settings(project_id: str) -> bool:
     """Another computer needs these settings too.
 
-    The bucket is private and already holds the same secrets in the Terraform state.
+    They hold no secrets, only the versions in Secret Manager.
     """
     copy = f"{state_bucket(project_id)}/dev/settings.tfvars"
     if capture(["gcloud", "storage", "cp", str(TFVARS_FILE), copy]) is None:
@@ -745,21 +764,23 @@ def show_changes(before: dict, after: dict, names: list[str]) -> None:
     def shown(name: str, value: object) -> str:
         if value in (None, "", []):
             return "[dim]empty[/]"
-        return "hidden" if SECRET_SETTINGS.search(name) else escape(str(value))
+        return "hidden" if name in SECRET_SETTINGS else escape(str(value))
 
     table = Table(title="Changed settings", title_justify="left", box=SIMPLE_HEAVY)
     for column in ("Setting", "Before", "After"):
         table.add_column(column, overflow="fold")
     for name in names:
         after_text = shown(name, after.get(name))
-        if SECRET_SETTINGS.search(name) and before.get(name) and after.get(name):
+        if name in SECRET_SETTINGS and before.get(name) and after.get(name):
             after_text = "hidden, a new value"
         table.add_row(name, shown(name, before.get(name)), after_text)
     console.print(table)
 
 
 def is_complete(settings: dict) -> bool:
-    return all(settings.get(key) for key in REQUIRED)
+    return all(settings.get(key) for key in REQUIRED) and has_secret(
+        settings, "iap_oauth_client_secret"
+    )
 
 
 # --- Does Tride work? ---
@@ -1225,7 +1246,10 @@ def ask_options(answers: dict) -> None:
         lost="Connected folders stop syncing until an admin enters the same client in Tride, under "
         "Administration, Apps. Have its client ID and secret ready.",
     ):
-        answers.update(google_drive_client_id="", google_drive_client_secret="")
+        answers.update(google_drive_client_id="", google_drive_client_secret_version="")
+        answers.pop("google_drive_client_secret", None)
+    if answers.get("google_drive_client_id"):
+        ask_secret(answers, "Google Drive client secret", "google_drive_client_secret")
 
 
 def keep_or_use(question: str, name: str, *, used: bool, lost: str) -> bool:
@@ -1276,10 +1300,8 @@ def ask_iap_client(answers: dict, organization: bool) -> None:
     answers["iap_oauth_client_id"] = client_id
     print("\n3. Open the client, add this under Authorized redirect URIs, and save:")
     print(f"   https://iap.googleapis.com/v1/oauth/clientIds/{client_id}:handleRedirect\n")
-    note("The secret stays on this computer and in your project. You do not see it while typing.")
-    answers["iap_oauth_client_secret"] = secret(
-        "Client secret", str(answers.get("iap_oauth_client_secret", ""))
-    )
+    note("The secret is saved in Secret Manager of your project. You do not see it while typing.")
+    ask_secret(answers, "Client secret", "iap_oauth_client_secret")
 
 
 def ask_people(answers: dict, organization: bool) -> None:
@@ -1386,9 +1408,13 @@ def ask_model(answers: dict, running: dict) -> None:
             "Enter a whole number.",
         )
     )
-    answers["cloud_openai_api_key"] = secret(
-        "API key", str(answers.get("cloud_openai_api_key", ""))
-    )
+    ask_secret(answers, "API key", "cloud_openai_api_key")
+    for role, name in (("llm", "the language model"), ("embed", "the embedding model")):
+        if (
+            answers.get(f"cloud_openai_{role}_base_url")
+            and answers.get(f"cloud_openai_{role}_auth_mode", "static") == "static"
+        ):
+            ask_secret(answers, f"API key for {name}", f"cloud_openai_{role}_api_key")
     print("Separate services for chat and embeddings: see terraform.tfvars.example.")
 
 
@@ -1455,11 +1481,12 @@ def state_bucket(project_id: str) -> str:
 
 
 def save_cache(answers: dict) -> None:
-    write_private(CACHE_FILE, json.dumps(answers, indent=2) + "\n")
+    kept = {name: value for name, value in answers.items() if name not in SECRET_SETTINGS}
+    write_private(CACHE_FILE, json.dumps(kept, indent=2) + "\n")
 
 
 def write_private(path: Path, text: str) -> None:
-    """These files hold secrets, so only the owner may read them, from the first byte."""
+    """Only the owner may read these files, from the first byte."""
     path.touch(mode=0o600)
     path.chmod(0o600)
     path.write_text(text, encoding="utf-8")
@@ -1497,6 +1524,13 @@ def missing_logins() -> list[str]:
     ):
         if capture([tool, "version"]) is None:
             raise SystemExit(f"{tool} is missing or does not work. Install it: {url}")
+    # Older versions save every value they use in the state, also secrets.
+    found = re.search(r"v(\d+)\.(\d+)", capture(["terraform", "version"]) or "")
+    if found and (int(found[1]), int(found[2])) < (1, 11):
+        raise SystemExit(
+            f"Terraform {found[1]}.{found[2]} is too old. Tride needs 1.11 or newer: "
+            "https://developer.hashicorp.com/terraform/install"
+        )
     # Every login has a matching command that prints its token.
     return [
         name
@@ -1514,8 +1548,8 @@ def log_in(names: list[str]) -> None:
 
 
 def ensure_bootstrap_apis(project_id: str) -> None:
-    """Terraform needs these before it can turn on the others."""
-    services = ["cloudresourcemanager", "serviceusage", "iam", "storage"]
+    """The setup and Terraform need these before Terraform can turn on the others."""
+    services = ["cloudresourcemanager", "serviceusage", "iam", "storage", "secretmanager"]
     names = [f"{service}.googleapis.com" for service in services]
     run(["gcloud", "services", "enable", *names, "--project", project_id], check=True)
 
@@ -1540,6 +1574,148 @@ def ensure_state_bucket(project_id: str, region: str) -> None:
             check=True,
         )
     run(["gcloud", "storage", "buckets", "update", bucket, "--versioning"], check=True)
+    # Google lets everybody with the project role Viewer read a new bucket.
+    viewers = f"projectViewer:{project_id}"
+    policy = capture(["gcloud", "storage", "buckets", "get-iam-policy", bucket, "--format=json"])
+    for binding in json.loads(policy or "{}").get("bindings", []):
+        if viewers in binding.get("members", []):
+            command = ["gcloud", "storage", "buckets", "remove-iam-policy-binding", bucket]
+            who = [f"--member={viewers}", f"--role={binding['role']}"]
+            if capture([*command, *who]) is None:
+                warn(f"Could not close {bucket} for the project role Viewer.")
+
+
+def remove_old_copies(project_id: str) -> None:
+    """Older versions of Tride wrote secrets into the settings and the Terraform state.
+
+    The bucket keeps every earlier version of these files. Only their newest one stays, once.
+    """
+    bucket = state_bucket(project_id)
+    mark = "tride-secrets=removed"
+    described = capture(["gcloud", "storage", "buckets", "describe", bucket, "--format=json"])
+    labels = (json.loads(described or "{}") or {}).get("labels") or {}
+    if labels.get("tride-secrets") == "removed":
+        return
+    with console.status("Removing old copies of the settings"):
+        old: list[str] | None = []
+        for name in ("default.tfstate", "settings.tfvars"):
+            file = f"{bucket}/dev/{name}"
+            listed = capture(["gcloud", "storage", "ls", "--all-versions", file])
+            if listed is None or old is None:
+                old = None
+                continue
+            # The number after # grows with every version.
+            versions = [line for line in listed.splitlines() if line.startswith(f"{file}#")]
+            versions.sort(key=lambda url: int(url.rpartition("#")[2]))
+            old += versions[:-1]
+        done = old is not None and (
+            not old or capture(["gcloud", "storage", "rm", *old]) is not None
+        )
+        if done:
+            capture(["gcloud", "storage", "buckets", "update", bucket, f"--update-labels={mark}"])
+    if not done:
+        warn("Old copies of the settings could not be removed. The next `make gcp` tries again.")
+
+
+# --- Secrets ---
+
+
+def has_secret(settings: dict, setting: str) -> bool:
+    """If it is in Secret Manager, or still in the settings of an older version."""
+    return bool(settings.get(f"{setting}_version") or settings.get(setting))
+
+
+def store_secrets(project_id: str, region: str, answers: dict) -> None:
+    """Moves every secret into Secret Manager, so the settings only name its version.
+
+    This also covers a secret that somebody wrote into the settings by hand.
+    """
+    # From an older version or by hand, not typed just now.
+    in_file = [name for name in ENTERED_SECRETS if load_saved().get(name)]
+    with console.status("Saving the secrets in Secret Manager"):
+        for setting, name in ENTERED_SECRETS.items():
+            value = str(answers.pop(setting, None) or "")
+            if value:
+                version = save_secret(project_id, region, name, value)
+                answers[f"{setting}_version"] = version
+        for setting, name in GENERATED_SECRETS.items():
+            value = str(answers.pop(setting, None) or "")
+            if value or newest_version(project_id, name) in (None, ""):
+                save_secret(project_id, region, name, value or secrets.token_urlsafe(48))
+    if in_file:
+        note("\nYour secrets moved from the settings file to Secret Manager.")
+        note("They were readable in that file, so it is safer to replace them: create a new secret")
+        note("at the provider, then run `make gcp` and choose Change settings.")
+
+
+def save_secret(project_id: str, region: str, name: str, value: str) -> str:
+    """The version that holds this value. A value that is already saved gets no new version."""
+    place = ["--project", project_id]
+    newest = newest_version(project_id, name)
+    if newest is None:
+        # Automatic replication may store the secret anywhere in the world.
+        stored_in = (
+            ["--replication-policy=user-managed", f"--locations={region}"]
+            if region.startswith("europe-")
+            else ["--replication-policy=automatic"]
+        )
+        secret_manager(["create", name, *stored_in, *place])
+    elif newest and secret_manager(["versions", "access", newest, f"--secret={name}", *place]) == (
+        value
+    ):
+        return newest
+    added = secret_manager(
+        ["versions", "add", name, "--data-file=-", "--format=value(name)", *place], value
+    )
+    version = added.strip().rpartition("/")[2]
+    if not version.isdigit():
+        raise SystemExit(f"Secret Manager did not confirm the new version of {name}.")
+    return version
+
+
+def newest_version(project_id: str, name: str) -> str | None:
+    """The number, empty without a version, or None if the secret does not exist.
+
+    Any other answer stops the script. A secret must never look like a missing one, because a new
+    value would replace it.
+    """
+    command = ["versions", "list", name, "--sort-by=~createTime", "--limit=1"]
+    listed = secret_manager(
+        [*command, "--format=value(name,state)", "--project", project_id], missing_is_none=True
+    )
+    if not listed:
+        return listed
+    number, _, state = listed.strip().partition("\t")
+    if state.lower() != "enabled":
+        raise SystemExit(
+            f"The newest version of the secret {name} is {state.lower()}. Turn it on in Secret "
+            "Manager and run `make gcp` again."
+        )
+    return number.rpartition("/")[2]
+
+
+def secret_manager(
+    command: list[str], value: str | None = None, *, missing_is_none: bool = False
+) -> str | None:
+    """Runs `gcloud secrets`. A value goes through its input, where no other program sees it."""
+    for wait in (5, 10, 20, 30, 0):
+        result = subprocess.run(
+            ["gcloud", "secrets", *command],
+            input=value or "",
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        if result.returncode == 0:
+            return result.stdout if command[:2] == ["versions", "access"] else result.stdout.strip()
+        if missing_is_none and "NOT_FOUND" in result.stderr:
+            return None
+        # Google needs a moment after the service was turned on.
+        if not wait or not re.search(r"SERVICE_DISABLED|has not been used", result.stderr):
+            break
+        time.sleep(wait)
+    warn(result.stderr)
+    raise SystemExit("Secret Manager did not answer as expected. Nothing else was changed.")
 
 
 def source_tag(app: str) -> str:
@@ -1670,7 +1846,7 @@ def run_deploy(
             project_id, region, answers, is_running=is_running, installed=installed
         )
     finally:
-        # The plan holds secrets.
+        # The plan describes the whole setup.
         PLAN_FILE.unlink(missing_ok=True)
 
 
@@ -1712,7 +1888,7 @@ def plan_and_apply(
         note(f"From this folder: {origin}.")
     if blocked_by_data(plan):
         return False
-    changes = plan["create"] or plan["update"] or plan["delete"] or outdated
+    changes = plan["create"] or plan["update"] or plan["delete"] or plan["release"] or outdated
     # An installation with a failed database update still has to run it.
     if installed and not changes and jobs.get("migrate") == wanted["api"]:
         if not save_settings(project_id):
@@ -1878,17 +2054,27 @@ def make_plan(options: list[str] | None = None) -> dict | None:
         if c["change"]["actions"] == ["create", "delete"] and c["type"] in REPLACEABLE_TYPES
     ]
     updated = [c["address"] for c in changes if c["change"]["actions"] == ["update"]] + replaced
+    # Terraform stops managing these, and nothing happens to them.
+    released = [c["address"] for c in changes if c["change"]["actions"] == ["forget"]]
     deleted = [
         c["address"]
         for c in changes
-        if "delete" in c["change"]["actions"] and c["address"] not in replaced
+        if "delete" in c["change"]["actions"]
+        and c["address"] not in replaced
+        and c["type"] not in HARMLESS_DELETES
     ]
     lost = [
         c["address"]
         for c in changes
         if "delete" in c["change"]["actions"] and c["type"] in KEPT_TYPES
     ]
-    return {"create": created, "update": updated, "delete": deleted, "data": lost}
+    return {
+        "create": created,
+        "update": updated,
+        "delete": deleted,
+        "data": lost,
+        "release": released,
+    }
 
 
 def blocked_by_data(plan: dict) -> bool:
@@ -1904,7 +2090,7 @@ def blocked_by_data(plan: dict) -> bool:
 def show_plan(plan: dict) -> None:
     created, updated, deleted = plan["create"], plan["update"], plan["delete"]
     total = sum(created.values())
-    if not total and not updated and not deleted:
+    if not total and not updated and not deleted and not plan["release"]:
         print("\nNo infrastructure changes.")
         return
     paid = {
@@ -1916,6 +2102,8 @@ def show_plan(plan: dict) -> None:
     }
     console.print("\n[bold]Infrastructure changes[/]")
     print(f"New: {total}, changed: {len(updated)}, deleted: {len(deleted)}\n")
+    if plan["release"]:
+        note("Terraform no longer stores your secrets. They stay in Secret Manager as they are.\n")
     if total:
         table = Table.grid(padding=(0, 2))
         table.add_column(justify="right")
@@ -2219,13 +2407,17 @@ def ask_valid(label: str, default: str, pattern: str, hint: str) -> str:
     return questionary.text(f"{label}:", default=default, validate=check).unsafe_ask().strip()
 
 
-def secret(label: str, current: str) -> str:
-    def check(value: str) -> bool | str:
-        return bool(value.strip() or current) or "An answer is required."
+def ask_secret(answers: dict, label: str, setting: str) -> None:
+    """Without an answer, the saved one stays."""
+    saved = has_secret(answers, setting)
 
-    suffix = ", Enter keeps the saved one" if current else ""
-    typed = questionary.password(f"{label}{suffix}:", validate=check).unsafe_ask()
-    return typed.strip() or current
+    def check(value: str) -> bool | str:
+        return bool(value.strip()) or saved or "An answer is required."
+
+    suffix = ", Enter keeps the saved one" if saved else ""
+    typed = questionary.password(f"{label}{suffix}:", validate=check).unsafe_ask().strip()
+    if typed:
+        answers[setting] = typed
 
 
 def yes_no(label: str, *, default: bool) -> bool:

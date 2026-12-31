@@ -560,7 +560,7 @@ For project MCP tools, prefer:
   for `/mcp` and `/token`, where a 401 would make agents drop a good login. The web app then covers
   itself with `UnavailableGuard` and keeps unsaved text. A service also starts without a database, and
   runs `check_embedding_setup` before its first request instead.
-- Backends behind protocols: storage (`LOCAL_STORAGE_DIR` by default, `GCS_BUCKET` when set) and queue (`QUEUE_BACKEND=postgres|pubsub`). Secrets are plain env vars; Terraform wires Secret Manager values into Cloud Run env vars. Adding a third backend means implementing the protocol in `engine/<area>/<name>.py` and wiring it in `engine/<area>/__init__.py`.
+- Backends behind protocols: storage (`LOCAL_STORAGE_DIR` by default, `GCS_BUCKET` when set) and queue (`QUEUE_BACKEND=postgres|pubsub`). Secrets are plain env vars, which Cloud Run reads from Secret Manager. On Google Cloud `make gcp` writes them there (`store_secrets`). Never put a value into `terraform.tfvars`, an output or a Terraform resource that saves it in the state. Settings only name a version, and Terraform reads the IAP secret through an ephemeral resource. Adding a third backend means implementing the protocol in `engine/<area>/<name>.py` and wiring it in `engine/<area>/__init__.py`.
 - **Apps** (`app_settings`, `AppSettingsService`): admins set up Google Drive under Administration → Apps.
   `GOOGLE_DRIVE_CLIENT_ID` and its secret win when set. Ask the service for the client each time,
   never cache it, so a change applies right away in every process. Never return the secret.

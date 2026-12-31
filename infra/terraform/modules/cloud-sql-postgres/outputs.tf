@@ -24,11 +24,6 @@ output "iam_service_account_users" {
   }
 }
 
-output "password" {
-  value     = random_password.db.result
-  sensitive = true
-}
-
 output "public_ip" {
   value = google_sql_database_instance.this.public_ip_address
 }
