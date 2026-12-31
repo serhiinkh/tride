@@ -72,11 +72,9 @@ If chat and embeddings run at different addresses, set them in
 cloud_model_provider = "openai_compat"
 
 cloud_openai_llm_base_url   = "https://llm.example.com/v1"
-cloud_openai_llm_api_key    = "..."
 cloud_openai_llm_model      = "qwen2.5-72b-instruct"
 
 cloud_openai_embed_base_url = "https://embed.example.com/v1"
-cloud_openai_embed_api_key  = "..."
 cloud_openai_embed_model    = "bge-large-en-v1.5"
 cloud_openai_embedding_dim  = 1024
 ```
@@ -84,7 +82,7 @@ cloud_openai_embedding_dim  = 1024
 For a private Cloud Run service that expects Google tokens, set `cloud_openai_llm_auth_mode` and
 `cloud_openai_embed_auth_mode` to `"oidc_gcp"`. Other services use `"static"`, the default.
 
-Apply the change with `make apply-infra`. If documents are already stored, read
+Then run `make gcp`, choose **Change settings** and the model. It asks for the key of each address. If documents are already stored, read
 [Changing the Embedding Model](#changing-the-embedding-model) first.
 
 ## Open Source Model in Google Cloud

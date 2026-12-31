@@ -52,9 +52,14 @@ home = Path({home!r})
 name, line = Path(sys.argv[0]).name, " ".join(sys.argv[1:])
 with (home / "calls").open("a") as calls:
     calls.write(name + " " + line + "\\n")
+if "--data-file=-" in line:
+    with (home / "stored").open("a") as stored:
+        stored.write(json.dumps([sys.argv[4], sys.stdin.read()]) + "\\n")
 for part, code, output in json.loads((home / "rules.json").read_text()):
     if part in name + " " + line:
-        print(output, file=sys.stderr if code else sys.stdout)
+        # Secret Manager gives the exact value, without a line end.
+        end = "" if "versions access" in line else "\\n"
+        print(output, end=end, file=sys.stderr if code else sys.stdout)
         sys.exit(code)
 """
 
@@ -83,6 +88,8 @@ class Cloud:
             ("storage ls", 1, "ERROR: gs://my-project-terraform-state not found: 404."),
             ("buckets describe", 1, ""),
             ("images describe", 1, ""),
+            ("secrets versions list", 1, "ERROR: NOT_FOUND: Secret not found."),
+            ("secrets versions add", 0, "projects/1/secrets/name/versions/1"),
             ("terraform show", 0, json.dumps({"resource_changes": [CREATE_DATABASE]})),
             ("output -raw app_url", 0, "https://tride-1-2-3-4.nip.io"),
         ]
@@ -90,6 +97,7 @@ class Cloud:
     def run(self, typed: list[str], *rules: tuple[str, int, str], version: str = "") -> int:
         """Rules given here win over the usual ones."""
         (self.home / "calls").write_text("")
+        (self.home / "stored").write_text("")
         (self.home / "rules.json").write_text(json.dumps([*rules, *self.rules]))
         spec = importlib.util.spec_from_file_location(
             "setup_gcp", self.repo / "scripts/setup_gcp.py"
@@ -127,6 +135,11 @@ class Cloud:
     def calls(self) -> list[str]:
         return (self.home / "calls").read_text().splitlines()
 
+    @property
+    def stored(self) -> dict[str, str]:
+        """What went to Secret Manager in the last run."""
+        return dict(map(json.loads, (self.home / "stored").read_text().splitlines()))
+
     def called(self, part: str) -> bool:
         return any(part in call for call in self.calls)
 
@@ -160,7 +173,13 @@ def test_first_run_plans_asks_and_then_creates(cloud: Cloud, capsys) -> None:
         assert "--project my-project" in build
         assert ("_COMMIT=" in build) is ("apps/api/" in build)
     assert cloud.settings["iap_allowed_members"] == ["user:me@example.com"]
-    assert cloud.settings["iap_oauth_client_secret"] == SECRET
+    assert cloud.settings["iap_oauth_client_secret_version"] == "1"
+    assert cloud.stored["iap-oauth-client-secret"] == SECRET
+    assert len(cloud.stored["jwt-secret"]) == len(cloud.stored["connector-token-secret"]) == 64
+    assert cloud.stored["jwt-secret"] != cloud.stored["connector-token-secret"]
+    assert not any('se"cret' in call for call in cloud.calls)
+    assert cloud.called("secrets create jwt-secret --replication-policy=user-managed")
+    assert cloud.called("--locations=europe-west1")
     output = capsys.readouterr().out
     assert "about 130 USD a month" in output
     assert 'se"cret' not in output
@@ -192,7 +211,9 @@ def test_running_again_keeps_settings_that_are_not_asked(cloud: Cloud) -> None:
     # Change the settings, and press Enter for every question.
     cloud.run(["2", "a", *[""] * 8, "n"])
 
-    assert cloud.settings["jwt_secret"] == "keep-me"
+    # A secret written into the file by hand goes to Secret Manager.
+    assert "jwt_secret" not in cloud.settings
+    assert cloud.stored["jwt-secret"] == "keep-me"
     assert cloud.settings["database_tier"] == "db-custom-8-32768"
     assert cloud.settings["cloud_gemini_llm_location"] == "eu"
     assert cloud.settings["iap_oauth_client_id"] == CLIENT_ID
@@ -281,10 +302,11 @@ connector_token_secret = "keep-me"
 
 def test_new_computer_starts_from_the_running_setup(cloud: Cloud, capsys) -> None:
     # Only Enter: nothing about the running setup may change, and the region is not asked.
-    assert cloud.run(["1", *[""] * 10, "y"], *running(RUNNING)) == 0
+    assert cloud.run(["1", *[""] * 11, "y"], *running(RUNNING)) == 0
     assert "No settings changed." in capsys.readouterr().out
     before = cloud.script.parse_tfvars(RUNNING)
-    assert {key: cloud.settings[key] for key in before} == before
+    settings = {key: value for key, value in before.items() if not key.endswith("_secret")}
+    assert {key: cloud.settings[key] for key in settings} == settings
     assert cloud.called("dev/settings.tfvars")
 
 
@@ -337,7 +359,7 @@ def test_another_project_keeps_the_settings_of_the_first(cloud: Cloud) -> None:
     assert cloud.settings["project_id"] == "second-project"
     kept = cloud.script.parse_tfvars((cloud.env_dir / "my-project.tfvars").read_text())
     assert kept["project_id"] == "my-project"
-    assert kept["iap_oauth_client_secret"] == SECRET
+    assert kept["iap_oauth_client_secret_version"] == "1"
 
 
 def test_every_size_shows_its_price_and_differences(cloud: Cloud, capsys) -> None:
@@ -993,9 +1015,9 @@ def test_the_plan_has_no_empty_table(cloud: Cloud, capsys) -> None:
     assert "PostgreSQL database" in output
 
     show, none = cloud.script.show_plan, cloud.script.Counter()
-    show({"create": none, "update": [], "delete": []})
+    show({"create": none, "update": [], "delete": [], "release": []})
     assert capsys.readouterr().out.strip() == "No infrastructure changes."
-    show({"create": none, "update": ["module.web.service[0]"], "delete": []})
+    show({"create": none, "update": ["module.web.service[0]"], "delete": [], "release": []})
     output = capsys.readouterr().out
     assert "New: 0, changed: 1, deleted: 0" in output
     assert "Changed: module.web.service[0]" in output
@@ -1138,7 +1160,7 @@ def test_only_the_selected_settings_are_asked(cloud: Cloud, capsys) -> None:
     assert "of 7" not in output
     assert "Model ─" not in output
     assert cloud.settings["iap_allowed_members"] == ["domain:example.com"]
-    assert cloud.settings["iap_oauth_client_secret"] == SECRET
+    assert cloud.settings["iap_oauth_client_secret_version"] == "1"
 
 
 def backup(number: int, **other: str) -> dict:
@@ -1356,3 +1378,162 @@ def test_a_failed_stop_is_reported(web: Cloud) -> None:
         *running(web.tfvars.read_text(), services(web)),
     ]
     assert web.run(["3", "y"], *rules) == 1
+
+
+# --- Secrets ---
+
+SAVED = ("secrets versions list", 0, "1\tenabled")
+
+
+def test_secrets_of_an_older_version_move_out_of_the_settings(cloud: Cloud, capsys) -> None:
+    cloud.run([*FIRST_RUN, "n"])
+    cloud.tfvars.write_text(RUNNING)
+    listed = ("secrets versions list connector-token-secret", 0, "4\tenabled")
+    value = ("secrets versions access 4 --secret=connector-token-secret", 0, "keep-me")
+
+    assert cloud.run(["", "", "n"], listed, value) == 1
+
+    text = cloud.tfvars.read_text()
+    for secret in ('"old"', "drive-secret", "keep-me"):
+        assert secret not in text
+    assert cloud.settings["iap_oauth_client_secret_version"] == "1"
+    assert cloud.settings["google_drive_client_secret_version"] == "1"
+    assert cloud.stored["iap-oauth-client-secret"] == "old"
+    assert cloud.stored["google-drive-client-secret"] == "drive-secret"
+    assert "connector-token-secret" not in cloud.stored
+    output = capsys.readouterr().out
+    assert "safer to replace them" in output
+    assert "drive-secret" not in output
+
+
+@pytest.mark.parametrize("value", ["", "keep-me"])
+def test_the_key_of_connected_accounts_is_never_replaced(cloud: Cloud, value) -> None:
+    """Another one would lock everybody out of the accounts they connected."""
+    cloud.run([*FIRST_RUN, "n"])
+    if value:
+        with cloud.tfvars.open("a") as file:
+            file.write(f'connector_token_secret = "{value}"\n')
+    same = ("secrets versions access 1 --secret=connector-token-secret", 0, "keep-me")
+
+    cloud.run(["", "", "n"], same, SAVED)
+
+    assert not cloud.stored
+    assert not cloud.called("secrets create")
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        ("secrets versions list", 1, "ERROR: PERMISSION_DENIED: Permission denied."),
+        ("secrets versions list", 1, "ERROR: the network is unreachable"),
+        ("secrets versions list", 0, "1\tdisabled"),
+    ],
+)
+def test_an_unclear_answer_never_creates_a_new_secret(cloud: Cloud, answer) -> None:
+    cloud.run([*FIRST_RUN, "n"])
+    with pytest.raises(SystemExit):
+        cloud.run([""], answer)
+    assert not cloud.stored
+    assert not cloud.called("secrets create")
+    assert not cloud.called("terraform plan")
+
+
+def test_a_stopped_setup_leaves_no_secret_on_the_computer(cloud: Cloud) -> None:
+    # It stops at the question about people, after the secret was typed.
+    with pytest.raises(AssertionError, match="more questions"):
+        cloud.run(FIRST_RUN[:6])
+    cache = (cloud.env_dir / ".setup_gcp_cache.json").read_text()
+    assert CLIENT_ID in cache
+    assert "cret$" not in cache
+
+
+def test_the_provider_key_goes_only_to_secret_manager(cloud: Cloud) -> None:
+    typed = [*FIRST_RUN[:8], "2", "", "", "", "", "my-api-key", "", "n"]
+    cloud.run(typed)
+    assert cloud.stored["openai-api-key"] == "my-api-key"
+    assert cloud.settings["cloud_openai_api_key_version"] == "1"
+    assert "my-api-key" not in cloud.tfvars.read_text()
+
+
+def test_terraform_letting_go_of_the_secrets_is_applied(cloud: Cloud, capsys) -> None:
+    """Without this, the old state would keep the values when nothing else changed."""
+    cloud.run([*FIRST_RUN, "n"])
+    forgotten = {
+        "mode": "managed",
+        "type": "google_secret_manager_secret_version",
+        "address": "module.secret_jwt.google_secret_manager_secret_version.this",
+        "change": {"actions": ["forget"]},
+    }
+    plan = ("terraform show", 0, json.dumps({"resource_changes": [forgotten]}))
+    assert cloud.run(["", "", "y"], plan) == 0
+    assert "They stay in Secret Manager" in capsys.readouterr().out
+    assert cloud.called("terraform apply")
+
+
+def test_deleting_a_secret_is_never_possible(cloud: Cloud) -> None:
+    deleted = {
+        "mode": "managed",
+        "type": "google_secret_manager_secret",
+        "address": "module.secret_jwt.google_secret_manager_secret.this",
+        "change": {"actions": ["delete"]},
+    }
+    plan = ("terraform show", 0, json.dumps({"resource_changes": [deleted]}))
+    assert cloud.run(FIRST_RUN, plan) == 1
+    assert not cloud.called("terraform apply")
+
+
+def test_only_old_copies_of_the_settings_are_removed_and_only_once(cloud: Cloud) -> None:
+    file = "gs://my-project-terraform-state/dev/"
+    copies = [
+        (
+            "--all-versions " + file + "default.tfstate",
+            0,
+            f"{file}default.tfstate#9\n{file}default.tfstate#10\n{file}default.tfstate#8",
+        ),
+        ("--all-versions " + file + "settings.tfvars", 0, f"{file}settings.tfvars#3"),
+    ]
+    assert cloud.run([*FIRST_RUN, "y"], *copies) == 0
+    [removed] = [call for call in cloud.calls if "storage rm" in call]
+    assert removed == f"gcloud storage rm {file}default.tfstate#8 {file}default.tfstate#9"
+    assert cloud.called("--update-labels=tride-secrets=removed")
+
+    done = ("buckets describe", 0, json.dumps({"labels": {"tride-secrets": "removed"}}))
+    assert cloud.run(["", "", "y"], done, *copies) == 0
+    assert not cloud.called("storage rm")
+
+
+def test_old_copies_stay_when_the_update_fails(cloud: Cloud) -> None:
+    assert cloud.run([*FIRST_RUN, "y"], ("terraform apply", 1, "failed")) == 1
+    assert not cloud.called("storage rm")
+    assert not cloud.called("--all-versions")
+
+
+def test_the_role_viewer_cannot_read_the_state(cloud: Cloud) -> None:
+    role = "roles/storage.legacyObjectReader"
+    policy = {"bindings": [{"role": role, "members": ["projectViewer:my-project"]}]}
+    cloud.run([*FIRST_RUN, "n"], ("get-iam-policy", 0, json.dumps(policy)))
+    assert cloud.called(
+        "remove-iam-policy-binding gs://my-project-terraform-state "
+        f"--member=projectViewer:my-project --role={role}"
+    )
+
+
+def test_an_old_terraform_is_refused(cloud: Cloud) -> None:
+    with pytest.raises(SystemExit, match="1.11 or newer"):
+        cloud.run([], ("terraform version", 0, "Terraform v1.10.5"))
+
+
+def test_separate_model_addresses_get_their_own_keys(cloud: Cloud) -> None:
+    cloud.run([*FIRST_RUN, "n"])
+    with cloud.tfvars.open("a") as file:
+        file.write('cloud_model_provider = "openai_compat"\n')
+        file.write('cloud_openai_llm_base_url = "https://llm.example.com/v1"\n')
+        file.write('cloud_openai_embed_base_url = "https://embed.example.com/v1"\n')
+        file.write('cloud_openai_embed_auth_mode = "oidc_gcp"\n')
+    model = f"{DOWN * 5}{SPACE}"
+    typed = ["2", model, "", "", "", "", "", "shared-key", "llm-key", "y", "n"]
+    cloud.run(typed)
+    assert cloud.stored["openai-api-key"] == "shared-key"
+    assert cloud.stored["openai-llm-api-key"] == "llm-key"
+    assert "openai-embed-api-key" not in cloud.stored
+    assert cloud.settings["cloud_openai_llm_api_key_version"] == "1"

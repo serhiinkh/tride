@@ -1,4 +1,5 @@
-resource "random_password" "db" {
+# Nobody signs in with it. The services use their own Google accounts.
+ephemeral "random_password" "db" {
   length  = 32
   special = false
 }
@@ -73,7 +74,10 @@ resource "google_sql_user" "user" {
   project  = var.project_id
   instance = google_sql_database_instance.this.name
   name     = var.database_user
-  password = random_password.db.result
+
+  # Not saved in the state. A new number sets a new password.
+  password_wo         = ephemeral.random_password.db.result
+  password_wo_version = 1
 }
 
 resource "google_sql_user" "iam_service_account_users" {

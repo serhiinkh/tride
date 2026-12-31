@@ -41,7 +41,6 @@ locals {
   predicted_embed_url     = "https://${local.embed_name}-${data.google_project.this.number}.${var.region}.run.app"
   nip_io_domain           = "tride-${replace(google_compute_global_address.lb_ip.address, ".", "-")}.nip.io"
   # Only in Europe, because a change replaces the secrets of an existing deployment.
-  secret_location      = startswith(var.region, "europe-") ? var.region : ""
   effective_app_domain = var.app_domain != "" ? var.app_domain : local.nip_io_domain
 
   # GCS prefix the inference container reads weights from. Derived from
@@ -270,22 +269,17 @@ resource "google_project_iam_member" "worker_vertex_user" {
   member  = "serviceAccount:${module.iam.worker_sa_email}"
 }
 
-resource "random_password" "jwt_secret" {
-  length  = 48
-  special = false
-}
-
-resource "random_password" "connector_token_secret" {
-  length  = 48
-  special = false
+# Read while Terraform runs, and never saved.
+ephemeral "google_secret_manager_secret_version" "iap" {
+  project = var.project_id
+  secret  = "iap-oauth-client-secret"
+  version = var.iap_oauth_client_secret_version
 }
 
 module "secret_jwt" {
-  source       = "../../modules/secret-manager"
-  project_id   = var.project_id
-  location     = local.secret_location
-  secret_id    = "jwt-secret"
-  secret_value = var.jwt_secret != "" ? var.jwt_secret : random_password.jwt_secret.result
+  source     = "../../modules/secret-manager"
+  project_id = var.project_id
+  secret_id  = "jwt-secret"
   accessor_sa_emails = [
     module.iam.api_sa_email,
   ]
@@ -294,11 +288,9 @@ module "secret_jwt" {
 }
 
 module "secret_connector_token" {
-  source       = "../../modules/secret-manager"
-  project_id   = var.project_id
-  location     = local.secret_location
-  secret_id    = "connector-token-secret"
-  secret_value = var.connector_token_secret != "" ? var.connector_token_secret : random_password.connector_token_secret.result
+  source     = "../../modules/secret-manager"
+  project_id = var.project_id
+  secret_id  = "connector-token-secret"
   accessor_sa_emails = [
     module.iam.api_sa_email,
     module.iam.worker_sa_email,
@@ -308,11 +300,10 @@ module "secret_connector_token" {
 }
 
 module "secret_google_drive_client_secret" {
-  source       = "../../modules/secret-manager"
-  project_id   = var.project_id
-  location     = local.secret_location
-  secret_id    = "google-drive-client-secret"
-  secret_value = var.google_drive_client_secret != "" ? var.google_drive_client_secret : "unused"
+  count      = var.google_drive_client_secret_version != "" ? 1 : 0
+  source     = "../../modules/secret-manager"
+  project_id = var.project_id
+  secret_id  = "google-drive-client-secret"
   accessor_sa_emails = [
     module.iam.api_sa_email,
     module.iam.worker_sa_email,
@@ -322,12 +313,10 @@ module "secret_google_drive_client_secret" {
 }
 
 module "secret_openai_api_key" {
-  count        = !var.use_private_inference && var.cloud_model_provider == "openai_compat" && var.cloud_openai_api_key != "" ? 1 : 0
-  source       = "../../modules/secret-manager"
-  project_id   = var.project_id
-  location     = local.secret_location
-  secret_id    = "openai-api-key"
-  secret_value = var.cloud_openai_api_key
+  count      = !var.use_private_inference && var.cloud_model_provider == "openai_compat" && var.cloud_openai_api_key_version != "" ? 1 : 0
+  source     = "../../modules/secret-manager"
+  project_id = var.project_id
+  secret_id  = "openai-api-key"
   accessor_sa_emails = [
     module.iam.api_sa_email,
     module.iam.worker_sa_email,
@@ -337,12 +326,10 @@ module "secret_openai_api_key" {
 }
 
 module "secret_openai_llm_api_key" {
-  count        = !var.use_private_inference && var.cloud_model_provider == "openai_compat" && var.cloud_openai_llm_api_key != "" ? 1 : 0
-  source       = "../../modules/secret-manager"
-  project_id   = var.project_id
-  location     = local.secret_location
-  secret_id    = "openai-llm-api-key"
-  secret_value = var.cloud_openai_llm_api_key
+  count      = !var.use_private_inference && var.cloud_model_provider == "openai_compat" && var.cloud_openai_llm_api_key_version != "" ? 1 : 0
+  source     = "../../modules/secret-manager"
+  project_id = var.project_id
+  secret_id  = "openai-llm-api-key"
   accessor_sa_emails = [
     module.iam.api_sa_email,
     module.iam.worker_sa_email,
@@ -352,12 +339,10 @@ module "secret_openai_llm_api_key" {
 }
 
 module "secret_openai_embed_api_key" {
-  count        = !var.use_private_inference && var.cloud_model_provider == "openai_compat" && var.cloud_openai_embed_api_key != "" ? 1 : 0
-  source       = "../../modules/secret-manager"
-  project_id   = var.project_id
-  location     = local.secret_location
-  secret_id    = "openai-embed-api-key"
-  secret_value = var.cloud_openai_embed_api_key
+  count      = !var.use_private_inference && var.cloud_model_provider == "openai_compat" && var.cloud_openai_embed_api_key_version != "" ? 1 : 0
+  source     = "../../modules/secret-manager"
+  project_id = var.project_id
+  secret_id  = "openai-embed-api-key"
   accessor_sa_emails = [
     module.iam.api_sa_email,
     module.iam.worker_sa_email,
@@ -517,19 +502,19 @@ locals {
     try(module.secret_openai_api_key[0].secret_id, null) != null ? {
       OPENAI_API_KEY = {
         secret_id = module.secret_openai_api_key[0].secret_id
-        version   = "latest"
+        version   = var.cloud_openai_api_key_version
       }
     } : {},
     try(module.secret_openai_llm_api_key[0].secret_id, null) != null ? {
       OPENAI_LLM_API_KEY = {
         secret_id = module.secret_openai_llm_api_key[0].secret_id
-        version   = "latest"
+        version   = var.cloud_openai_llm_api_key_version
       }
     } : {},
     try(module.secret_openai_embed_api_key[0].secret_id, null) != null ? {
       OPENAI_EMBED_API_KEY = {
         secret_id = module.secret_openai_embed_api_key[0].secret_id
-        version   = "latest"
+        version   = var.cloud_openai_embed_api_key_version
       }
     } : {}
   )
@@ -560,13 +545,16 @@ locals {
     BOOTSTRAP_ADMIN_EMAIL = var.bootstrap_admin_email
   })
 
-  shared_secret_env = merge(local.model_secret_env, {
+  drive_secret_env = try({
+    GOOGLE_DRIVE_CLIENT_SECRET = {
+      secret_id = module.secret_google_drive_client_secret[0].secret_id
+      version   = var.google_drive_client_secret_version
+    }
+  }, {})
+
+  shared_secret_env = merge(local.model_secret_env, local.drive_secret_env, {
     CONNECTOR_TOKEN_SECRET = {
       secret_id = module.secret_connector_token.secret_id
-      version   = "latest"
-    }
-    GOOGLE_DRIVE_CLIENT_SECRET = {
-      secret_id = module.secret_google_drive_client_secret.secret_id
       version   = "latest"
     }
   })
@@ -1171,9 +1159,10 @@ resource "google_compute_backend_service" "api_backend" {
   }
 
   iap {
-    enabled              = true
-    oauth2_client_id     = var.iap_oauth_client_id
-    oauth2_client_secret = var.iap_oauth_client_secret
+    enabled                         = true
+    oauth2_client_id                = var.iap_oauth_client_id
+    oauth2_client_secret_wo         = ephemeral.google_secret_manager_secret_version.iap.secret_data
+    oauth2_client_secret_wo_version = var.iap_oauth_client_secret_version
   }
 }
 
@@ -1187,9 +1176,10 @@ resource "google_compute_backend_service" "web_backend" {
   }
 
   iap {
-    enabled              = true
-    oauth2_client_id     = var.iap_oauth_client_id
-    oauth2_client_secret = var.iap_oauth_client_secret
+    enabled                         = true
+    oauth2_client_id                = var.iap_oauth_client_id
+    oauth2_client_secret_wo         = ephemeral.google_secret_manager_secret_version.iap.secret_data
+    oauth2_client_secret_wo_version = var.iap_oauth_client_secret_version
   }
 }
 

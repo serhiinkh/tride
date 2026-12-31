@@ -132,7 +132,8 @@ GOOGLE_DRIVE_CLIENT_ID=...
 GOOGLE_DRIVE_CLIENT_SECRET=...
 ```
 
-In the cloud, use `google_drive_client_id` and `google_drive_client_secret` in `terraform.tfvars`.
+In the cloud, set `google_drive_client_id` in `terraform.tfvars`. Then run `make gcp`, choose **Change settings** and
+**Own domain**. It asks for the client secret and saves it in Secret Manager.
 `GOOGLE_DRIVE_REDIRECT_URI` changes the redirect address.
 
 On a server, set a stable `CONNECTOR_TOKEN_SECRET`. It encrypts the client secret and the stored

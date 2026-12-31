@@ -43,13 +43,6 @@ variable "env" {
   default = "dev"
 }
 
-variable "jwt_secret" {
-  description = "Stable browser-session JWT signing secret. Leave empty to generate one into Secret Manager."
-  type        = string
-  sensitive   = true
-  default     = ""
-}
-
 variable "image_tag" {
   description = "Initial Docker image tag for api/worker. Make deploy targets update Cloud Run images outside Terraform."
   type        = string
@@ -102,14 +95,13 @@ variable "iap_oauth_client_id" {
   }
 }
 
-variable "iap_oauth_client_secret" {
-  description = "OAuth 2.0 client secret matching iap_oauth_client_id. See iap_oauth_client_id for setup steps."
+variable "iap_oauth_client_secret_version" {
+  description = "Version of the secret iap-oauth-client-secret in Secret Manager. `make gcp` saves the secret and sets this."
   type        = string
-  sensitive   = true
 
   validation {
-    condition     = trimspace(nonsensitive(var.iap_oauth_client_secret)) != ""
-    error_message = "iap_oauth_client_secret is required. Create an IAP OAuth web client manually before applying Terraform."
+    condition     = can(regex("^[1-9][0-9]*$", var.iap_oauth_client_secret_version))
+    error_message = "The client secret is not in Secret Manager yet. Run `make gcp`, which saves it there."
   }
 }
 
@@ -150,23 +142,15 @@ variable "bootstrap_admin_email" {
 
 # --- Google Drive connector ---
 
-variable "connector_token_secret" {
-  description = "Stable encryption/signing secret for connector OAuth state and stored connector credentials. Leave empty to generate one into Secret Manager."
-  type        = string
-  sensitive   = true
-  default     = ""
-}
-
 variable "google_drive_client_id" {
   description = "OAuth web client ID used by the Google Drive connector. Leave empty to let an admin set it up in Tride."
   type        = string
   default     = ""
 }
 
-variable "google_drive_client_secret" {
-  description = "OAuth web client secret used to exchange and refresh Google Drive tokens."
+variable "google_drive_client_secret_version" {
+  description = "Version of the secret google-drive-client-secret in Secret Manager, the Google Drive client secret. Set by `make gcp`."
   type        = string
-  sensitive   = true
   default     = ""
 }
 
@@ -319,10 +303,9 @@ variable "cloud_openai_base_url" {
   default     = "https://api.openai.com/v1"
 }
 
-variable "cloud_openai_api_key" {
-  description = "Shared API key for cloud OpenAI-compatible deployments. Stored in Secret Manager when set."
+variable "cloud_openai_api_key_version" {
+  description = "Version of the secret openai-api-key in Secret Manager, the shared API key for OpenAI-compatible models. Set by `make gcp`."
   type        = string
-  sensitive   = true
   default     = ""
 }
 
@@ -355,10 +338,9 @@ variable "cloud_openai_llm_base_url" {
   default     = ""
 }
 
-variable "cloud_openai_llm_api_key" {
-  description = "Optional per-role LLM API key. Empty falls back to cloud_openai_api_key."
+variable "cloud_openai_llm_api_key_version" {
+  description = "Version of the secret openai-llm-api-key in Secret Manager, the API key for the language model. Empty uses the shared one. Set by `make gcp`."
   type        = string
-  sensitive   = true
   default     = ""
 }
 
@@ -368,10 +350,9 @@ variable "cloud_openai_embed_base_url" {
   default     = ""
 }
 
-variable "cloud_openai_embed_api_key" {
-  description = "Optional per-role embedding API key. Empty falls back to cloud_openai_api_key."
+variable "cloud_openai_embed_api_key_version" {
+  description = "Version of the secret openai-embed-api-key in Secret Manager, the API key for the embedding model. Empty uses the shared one. Set by `make gcp`."
   type        = string
-  sensitive   = true
   default     = ""
 }
 

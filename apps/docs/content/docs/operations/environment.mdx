@@ -64,7 +64,7 @@ Terraform normally sets these for Cloud Run services:
 - `LOG_FORMAT=json`
 
 Secrets are plain environment values from the app's point of view. In cloud,
-Terraform wires Secret Manager values into Cloud Run environment variables.
+Cloud Run reads them from Secret Manager, where `make gcp` saves them.
 
 ## Gemini API Key for Local Development
 

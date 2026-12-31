@@ -32,7 +32,7 @@ backup fails, the update stops and the old version keeps running.
 ### How Your Setup Is Protected
 
 - It starts from the settings of the running setup, also on another computer. A private copy
-  is kept in the Terraform state bucket, which already holds the same secrets.
+  is kept in the Terraform state bucket.
 - It lists every changed setting, with the old and new value, before it saves anything.
 - It never deletes or replaces the database, the file storage or the generated keys. It stops
   if Terraform plans to. Deleting anything else needs a separate confirmation.
@@ -44,6 +44,18 @@ backup fails, the update stops and the old version keeps running.
 Choose the code of your folder under **Choose a version**. Check the branch it shows. Images that belong to a
 published version are copied from GitHub into your private registry. All others are built in your project. A running Tride
 does not need GitHub.
+
+## Settings and Secrets
+
+Settings are in `infra/terraform/environments/dev/terraform.tfvars`, on the computer that ran `make gcp`. Change them with
+**Change settings**. Some are only in the file. Edit them there and run `make apply-infra`.
+
+Secrets are only in Secret Manager. The file names their version, for example
+`iap_oauth_client_secret_version = "2"`. To replace one, choose **Change settings** and enter the new value. If you write a
+secret into the file, the next `make gcp` moves it to Secret Manager.
+
+`make gcp` creates `connector-token-secret` once. Never change or delete it. Without it, everybody has to connect Google Drive
+again.
 
 ## Backups
 
@@ -94,3 +106,4 @@ refuses to delete the file storage while it holds files. To remove everything on
 2. Run `make apply-infra`.
 3. Run `terraform destroy` in `infra/terraform/environments/dev`. This deletes all documents
    and the database with its backups.
+4. Delete the secrets in Secret Manager and the bucket that ends with `-terraform-state`.
