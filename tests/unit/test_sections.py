@@ -1,7 +1,11 @@
 from uuid import uuid4
 
+import pytest
+
 from engine.ingestion.docling_pipeline import parse_and_chunk
 from engine.ingestion.sections import split_chunks, split_markdown
+
+pytestmark = pytest.mark.usefixtures("offline_tokenizer")
 
 
 def _split(text, name="rules.md"):

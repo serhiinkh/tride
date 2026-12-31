@@ -82,7 +82,7 @@ def set_connections(monkeypatch, *, on: bool) -> None:
 
 
 @pytest.fixture
-def documents(world, monkeypatch, tmp_path):  # noqa: F811
+def documents(world, offline_tokenizer, monkeypatch, tmp_path):  # noqa: F811
     decider, storage = Decider(), LocalDiskStorage(str(tmp_path))
     set_connections(monkeypatch, on=True)
     monkeypatch.setattr(document_card_service, "get_queue", PostgresQueue)
