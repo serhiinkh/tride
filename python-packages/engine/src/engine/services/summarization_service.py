@@ -23,6 +23,7 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
+from engine.config import get_settings
 from engine.document_dates import DatePrecision, format_date, parse_date
 from engine.document_kinds import DOCUMENT_KINDS, KIND_GUIDE, UNKNOWN_KIND, normalize_kind
 from engine.document_text import DOCUMENT_RULE, document_block, new_block_id
@@ -32,6 +33,7 @@ from engine.providers import get_llm_provider
 from engine.providers.usage_context import usage_context
 from engine.providers.base import LLMProvider
 from engine.models import DocumentMetadata
+from engine.queues import get_queue
 from engine.repositories import (
     ChunkRepository,
     ConnectedSourceItemRepository,
@@ -252,6 +254,10 @@ class SummarizationService:
                 confidence=result.confidence,
             )
         )
+        if get_settings().document_connections:
+            get_queue().enqueue_with(
+                self._session, "connect_document_job", {"file_id": str(file_row.id)}
+            )
         self._session.commit()
         log.info(
             "summarize_job: store_file %s summarized (label=%r, %d chars)",

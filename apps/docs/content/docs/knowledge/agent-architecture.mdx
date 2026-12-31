@@ -22,8 +22,9 @@ Before research, a quick decision chooses how much work each message needs:
 
 By default the decision uses `gemini-decision-2`, a Gemini model that scores
 fixed options instead of writing text. It answers in well under a second and
-costs a small fraction of a research round. It needs the Gemini Developer API
-with an API key. With Vertex AI, an OpenAI-compatible provider or a gateway,
+costs a small fraction of a research round. It works with a
+Gemini API key and on Google Cloud, where it is a
+[preview](/operations/cloud-security#region-and-eu-data). With an OpenAI-compatible provider or a gateway,
 or with `CHAT_DECISION_MODEL=off`, every message goes to research. If a
 decision fails, chat researches as usual.
 

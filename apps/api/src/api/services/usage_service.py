@@ -16,11 +16,12 @@ from api.dto.usage import (
     UsageProjectDTO,
 )
 from api.repositories.usage_repository import UsageRepository
+from engine.providers.decisions import get_decision_provider
 
 
 # A single failed request is normal, and Tride repeats it.
 _FAILURES_THAT_COUNT = 3
-_MODEL_KINDS = ("generation", "embedding")
+_MODEL_KINDS = ("generation", "embedding", "decision")
 
 ModelReason = Literal["access", "limit", "not_found", "other"]
 
@@ -34,6 +35,8 @@ class ModelState:
     failures: int
     failing_since: datetime | None
     reason: ModelReason | None
+    # A preview without a promise about where Google processes the text.
+    no_residency: bool
 
 
 class UsageService:
@@ -52,7 +55,7 @@ class UsageService:
     def _model_state(self, kind: str) -> ModelState | None:
         """From the requests that Tride made anyway, so looking at the page costs nothing."""
         latest = self._usage.latest(kind)
-        if latest is None:
+        if latest is None or (kind == "decision" and get_decision_provider() is None):
             return None
         failures, since = self._usage.failures_since_success(kind)
         return ModelState(
@@ -63,6 +66,7 @@ class UsageService:
             failures=failures,
             failing_since=since,
             reason=_model_reason(latest.error_status) if failures else None,
+            no_residency=kind == "decision" and latest.provider == "vertex_ai",
         )
 
     def get(
@@ -125,6 +129,7 @@ _ACTIVITIES = {
     "search.rewrite": "search_rewrite",
     "document.embed": "document_embeddings",
     "document.summarize": "document_summaries",
+    "document.connect": "document_connections",
     "project.brief": "project_introductions",
 }
 

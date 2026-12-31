@@ -5,7 +5,11 @@ const number = new Intl.NumberFormat("en-US");
 export const MODEL_USE: Record<ModelState["kind"], string> = {
   generation: "Answers and summaries",
   embedding: "Search and new files",
+  decision: "Quick decisions",
 };
+
+export const NO_RESIDENCY =
+  "This model is a preview on Google Cloud. Google does not promise yet that requests stay in your region.";
 
 const MODEL_REASONS: Record<NonNullable<ModelState["reason"]>, string> = {
   access: "The provider refused access. Check the API key and its permissions.",

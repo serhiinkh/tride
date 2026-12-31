@@ -1,4 +1,5 @@
 from engine.repositories.access_group_repository import AccessGroupRepository
+from engine.repositories.card_repository import CardRepository
 from engine.repositories.chat_message_repository import ChatMessageRepository
 from engine.repositories.chat_repository import ChatRepository
 from engine.repositories.chunk_repository import ChunkRepository
@@ -26,6 +27,7 @@ from engine.repositories.user_repository import UserRepository
 
 __all__ = [
     "AccessGroupRepository",
+    "CardRepository",
     "ChatMessageRepository",
     "ChatRepository",
     "ChunkRepository",

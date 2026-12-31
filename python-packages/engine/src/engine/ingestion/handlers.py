@@ -83,6 +83,22 @@ def delete_project_files_job(payload: dict[str, Any]) -> None:
     storage.delete_folder(f"avatars/projects/{project_id}")
 
 
+@register("connect_document_job")
+def connect_document_job(payload: dict[str, Any]) -> None:
+    from engine.services import DocumentCardService  # lazy: see module docstring
+
+    with get_sessionmaker()() as session:
+        DocumentCardService(session).connect(UUID(payload["file_id"]))
+
+
+@register("compare_sections_job")
+def compare_sections_job(payload: dict[str, Any]) -> None:
+    from engine.services import DocumentCardService  # lazy: see module docstring
+
+    with get_sessionmaker()() as session:
+        DocumentCardService(session).compare([UUID(card_id) for card_id in payload["card_ids"]])
+
+
 @register("connected_source_sync_job")
 def connected_source_sync_job(payload: dict[str, Any]) -> None:
     from engine.services import (  # lazy: see module docstring

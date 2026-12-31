@@ -48,9 +48,8 @@ class Settings(BaseSettings):
     gemini_api_key: str = ""
     gemini_embed_model: str = "gemini-embedding-001"
     gemini_llm_model: str = "gemini-4-hydrogen"
-    # Routes each chat message before research with a Gemini decision model.
-    # Needs the Gemini Developer API with an API key and no gateway. Other
-    # setups, and "off", research every message.
+    # Gemini decision model. It routes chat messages, checks citations and finds connections
+    # between documents. Needs Gemini without a gateway. Other setups, and "off", skip all three.
     chat_decision_model: str = "gemini-decision-2"
     # How much Gemini thinks before it writes a normal chat answer. Thinking is billed as
     # output. Empty uses the model's default. Thinking mode ignores this.
@@ -206,6 +205,9 @@ class Settings(BaseSettings):
     google_drive_client_secret: str = ""
     google_drive_redirect_uri: str = ""
     google_drive_sync_interval_minutes: int = 6 * 60
+
+    # Finds what the sections of documents say about each other. Costs model requests.
+    document_connections: bool = False
 
     # Cloud Pub/Sub push receiver mode. When enabled, the FastAPI app only
     # exposes internal job endpoints and does not mount browser/API/MCP routes.

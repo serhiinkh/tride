@@ -164,11 +164,44 @@ def test_decision_model_on_the_gemini_developer_api(monkeypatch):
             "LLM_GATEWAY_EMBEDDING_MODEL": "e",
         },
         {"LLM_PROVIDER": "openai_compat"},
-        {"GEMINI_API_KEY": "", "VERTEX_AI_PROJECT": "demo-project"},
+        {"GEMINI_API_KEY": "", "VERTEX_AI_PROJECT": ""},
+        # Never "global" when somebody chose one region.
+        {
+            "GEMINI_API_KEY": "",
+            "VERTEX_AI_PROJECT": "demo-project",
+            "VERTEX_AI_LLM_LOCATION": "asia-northeast1",
+        },
     ],
 )
 def test_unsupported_setups_research_without_routing(monkeypatch, env):
     assert _provider(monkeypatch, "gemini-decision-2", **env) is None
+
+
+@pytest.mark.parametrize(
+    ("region", "chosen", "area"),
+    [
+        ("europe-west1", "", "eu"),
+        ("us-central1", "", "us"),
+        ("europe-west1", "europe-west4", "eu"),
+        ("europe-west1", "global", "global"),
+        ("asia-northeast1", "", "global"),
+    ],
+)
+def test_decision_model_on_google_cloud(monkeypatch, caplog, region, chosen, area):
+    provider = _provider(
+        monkeypatch,
+        "gemini-decision-2",
+        GEMINI_API_KEY="",
+        VERTEX_AI_PROJECT="demo-project",
+        VERTEX_AI_LOCATION=region,
+        VERTEX_AI_LLM_LOCATION=chosen,
+    )
+    assert (provider.auth_mode, provider.project, provider.location) == (
+        "vertex_ai",
+        "demo-project",
+        area,
+    )
+    assert "without a data residency commitment" in caplog.text
 
 
 def test_off_disables_routing(monkeypatch):

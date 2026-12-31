@@ -1,10 +1,17 @@
 from collections.abc import Iterable
 from uuid import UUID
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, text
 from sqlalchemy.orm import Session
 
 from engine.models import Chunk, File, StoreFile
+
+# Go on until enough passages of the project are found. Older versions of pgvector do not
+# have this setting.
+KEEP_SCANNING = text(
+    "SELECT set_config('hnsw.iterative_scan', 'strict_order', true) FROM pg_extension "
+    "WHERE extname = 'vector' AND string_to_array(extversion, '.')::int[] >= '{0,8}'"
+)
 
 
 class ChunkRepository:
@@ -44,6 +51,37 @@ class ChunkRepository:
                 .order_by(Chunk.ordinal)
             )
         )
+
+    def list_texts(self, store_file_id: UUID) -> list[tuple[UUID, str]]:
+        """In reading order and without notes."""
+        rows = self._s.execute(
+            select(Chunk.id, Chunk.content)
+            .where(Chunk.store_file_id == store_file_id, Chunk.file_note_id.is_(None))
+            .order_by(Chunk.ordinal)
+        )
+        return [(row[0], row[1]) for row in rows]
+
+    def nearest(
+        self, project_id: UUID, embedding: list[float], limit: int
+    ) -> list[tuple[UUID, UUID, float]]:
+        """Chunk, file and distance of the passages with the closest meaning, without notes."""
+        distance = Chunk.embedding.cosine_distance(embedding)
+        self._s.execute(KEEP_SCANNING)
+        rows = self._s.execute(
+            select(Chunk.id, StoreFile.file_id, distance)
+            .join(StoreFile, StoreFile.id == Chunk.store_file_id)
+            .join(File, File.id == StoreFile.file_id)
+            .where(
+                Chunk.project_id == project_id,
+                Chunk.embedding.is_not(None),
+                Chunk.file_note_id.is_(None),
+                StoreFile.status == "completed",
+                File.archived_at.is_(None),
+            )
+            .order_by(distance)
+            .limit(limit)
+        )
+        return [(row[0], row[1], float(row[2])) for row in rows]
 
     def list_notes(self, store_file_ids: Iterable[UUID]) -> list[Chunk]:
         """Chunks that hold notes, in the order they were added."""
