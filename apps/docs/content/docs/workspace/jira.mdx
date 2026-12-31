@@ -98,11 +98,16 @@ You need Jira Cloud. Jira Data Center is not supported.
 
 1. In Tride, open **Administration**, select **Apps** and choose **Set up** next to Jira. Keep this window open.
 2. In the [Atlassian developer console](https://developer.atlassian.com/console/myapps/), choose **Create** and
-   then **OAuth 2.0 integration**. Name it Tride, so people recognize it when they connect.
-3. Under **Permissions**, add the **Jira API**. Add the classic scopes `read:jira-work` and `read:jira-user`.
-4. Under **Authorization**, configure **OAuth 2.0 (3LO)**. Enter the callback URL that Tride shows.
-5. Under **Distribution**, share the app within your organization. Before that, only you can connect.
-6. Under **Settings**, copy the client ID and the secret into Tride. Choose **Save and turn on**.
+   then **OAuth 2.0 integration**.
+   - **Name:** Tride, so people recognize it when they connect.
+   - **Access type:** **Resource-level**. Each person then allows only the Jira sites they select. With
+     **Account-level**, one approval can cover several sites.
+3. Open **Permissions**. Find **Jira API** in the list, choose **Add** and then **Configure**. On the **Classic scopes**
+   tab, choose **Edit scopes**. Select `read:jira-work` and `read:jira-user`, and save.
+4. Open **Authorization** and choose **Configure** next to **OAuth 2.0 (3LO)**. Enter the callback URL that Tride shows,
+   and save.
+5. Open **Distribution** and share the app within your organization. Before that, only you can connect.
+6. Open **Settings** and copy the client ID and the secret into Tride. Choose **Save and turn on**.
 
 Members can connect right away. The secret is stored encrypted and never shown again.
 

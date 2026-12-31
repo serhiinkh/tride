@@ -67,7 +67,7 @@ export function JiraAppCard({ app }: { app: JiraApp }) {
         </Button>
       </div>
       <Dialog open={setupOpen} onOpenChange={setSetupOpen}>
-        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
+        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
           <JiraSetup app={app} onClose={() => setSetupOpen(false)} />
         </DialogContent>
       </Dialog>
@@ -113,22 +113,33 @@ function JiraSetup({ app, onClose }: { app: JiraApp; onClose: () => void }) {
           Atlassian needs an app of your company, so people can allow Tride to read their tickets.
         </DialogDescription>
       </DialogHeader>
-      <ol className="list-decimal space-y-2 pl-5 text-sm">
+      <ol className="list-decimal space-y-3 pl-5 text-sm">
         <li>
-          Create an OAuth 2.0 integration in the{" "}
-          <ExternalLink href={ATLASSIAN_APPS_URL}>Atlassian developer console</ExternalLink>.
+          In the <ExternalLink href={ATLASSIAN_APPS_URL}>Atlassian developer console</ExternalLink>, choose{" "}
+          <strong>Create</strong>, then <strong>OAuth 2.0 integration</strong>. Name it Tride. As the access type, choose{" "}
+          <strong>Resource-level</strong>, so each person allows only the Jira sites they select.
         </li>
         <li>
-          Under Permissions, add the Jira API with the classic scopes{" "}
-          <code className="text-xs">read:jira-work</code> and <code className="text-xs">read:jira-user</code>.
+          Open <strong>Permissions</strong>. Find <strong>Jira API</strong> in the list, choose <strong>Add</strong> and
+          then <strong>Configure</strong>. On the <strong>Classic scopes</strong> tab, choose <strong>Edit scopes</strong>.
+          Select <code className="text-xs">read:jira-work</code> and <code className="text-xs">read:jira-user</code>, and
+          save.
         </li>
-        <li>Under Distribution, share the app within your organization.</li>
-        <li>Under Authorization, add this callback URL.</li>
+        <li>
+          Open <strong>Authorization</strong> and choose <strong>Configure</strong> next to OAuth 2.0 (3LO). Enter this
+          callback URL and save.
+          <div className="mt-2 flex items-center gap-2">
+            <Input readOnly value={app.redirect_uri} aria-label="Callback URL" className="font-mono text-xs" />
+            <Button type="button" variant="outline" onClick={() => void copyRedirectUri()}>Copy</Button>
+          </div>
+        </li>
+        <li>
+          Open <strong>Distribution</strong> and share the app within your organization. Before that, only you can connect.
+        </li>
+        <li>
+          Open <strong>Settings</strong> and copy the client ID and the secret into the fields below.
+        </li>
       </ol>
-      <div className="flex items-center gap-2">
-        <Input readOnly value={app.redirect_uri} aria-label="Callback URL" className="font-mono text-xs" />
-        <Button type="button" variant="outline" onClick={() => void copyRedirectUri()}>Copy</Button>
-      </div>
       <div className="space-y-1.5">
         <Label htmlFor="jira-client-id">Client ID</Label>
         <Input
@@ -139,7 +150,6 @@ function JiraSetup({ app, onClose }: { app: JiraApp; onClose: () => void }) {
           spellCheck={false}
           required
         />
-        <p className="text-xs text-muted-foreground">Under Settings of your app.</p>
       </div>
       <div className="space-y-1.5">
         <Label htmlFor="jira-client-secret">Client secret</Label>
