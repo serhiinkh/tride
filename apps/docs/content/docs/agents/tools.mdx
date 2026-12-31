@@ -32,10 +32,9 @@ The MCP server exposes project-scoped tools.
   the person who connected the agent can open there.
 
 - `connections`: Shows what a text belongs to: what replaced it, the decision behind it, the work that
-  carried it out, and the texts that name it. It can follow two steps. It is only there with
-  `DOCUMENT_CONNECTIONS=true`, or `document_connections = true` on Google Cloud. Finding connections costs extra
-  model requests, so it is off by default. Files get them when they are processed the next time.
-  `search`, `query`, `context`, `grep`, and `read_file` then also say when a
+  carried it out, and the texts that name it. It can follow two steps. New files get
+  connections after their summary, with extra model requests. To turn this off, set `DOCUMENT_CONNECTIONS=false`,
+  or `document_connections = false` on Google Cloud. `search`, `query`, `context`, `grep`, and `read_file` then also say when a
   later text replaced a section or made a part of it outdated. Connections found by a model are marked
   as probable. Agents see only connections between texts that the person can open.
 

@@ -156,7 +156,7 @@ holds the rule and adds it to every ORM read of a session that has a reader.
 A `Card` describes one ticket, chat thread, document or section of a document: a summary, people, topics,
 decisions and a link. Only a section's card holds its text, because Tride stores that file anyway. `card_connections` says what is connected.
 
-- With `DOCUMENT_CONNECTIONS=true` (off by default, because it costs model requests), every summary starts `connect_document_job` (`DocumentCardService`). It saves a card for the
+- Every summary starts `connect_document_job` (`DocumentCardService`), unless `DOCUMENT_CONNECTIONS=false`. It saves a card for the
   document, from the summary step's results, and one for each section (`engine/ingestion/sections.py`). Names in a
   text, such as `rules.md`, `rules.md#limits` or `D-067`, become `mentions` when exactly one card has the name.
 - `compare_sections_job` then asks `gemini-decision-2` about the 8 closest sections: if there is a real link, which
@@ -170,8 +170,7 @@ decisions and a link. Only a section's card holds its text, because Tride stores
 - Cards go away with their file in PostgreSQL.
 - A card never combines several sources, because they can have different readers. When a model writes a
   card, give it other cards only if every reader of the new card may see them.
-- Everything is in PostgreSQL. A graph database was tried and measured: it was slower, because access is checked after
-  each step. Long paths are fast enough when they are followed step by step with a list of visited cards.
+- Everything is in PostgreSQL. Follow longer paths step by step with a list of visited cards.
 - Agents get connections through `CardGraphService`. Reading tools add direct ones (`of_chunks`, at most 3 for each
   chunk, about 13% more text). The `connections` tool follows up to two steps, each limited to `MAX_FOUND`, and exists
   only while connections are on. Each step starts only from cards that the person may see. Connections of hidden and

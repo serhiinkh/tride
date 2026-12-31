@@ -93,6 +93,10 @@ def call(monkeypatch):
 
     monkeypatch.setattr(mcp_server, "MCPServer", Server)
     monkeypatch.setattr(mcp_server, "SearchService", Search)
+    no_connections = SimpleNamespace(
+        of_chunks=lambda *_, **__: {}, changes_of_file=lambda *_, **__: []
+    )
+    monkeypatch.setattr(mcp_server, "CardGraphService", lambda session: no_connections)
     monkeypatch.setattr(mcp_server, "FileService", Files)
     monkeypatch.setattr(mcp_server, "_session", lambda: nullcontext(None))
     monkeypatch.setattr(mcp_server, "_current_project_id", lambda: PROJECT_ID)
