@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, CheckSquare, ChevronRight, Cloud, FileText, Folder as FolderIcon, Loader2, MoreVertical, Trash2, X, XCircle } from "lucide-react";
+import { CheckSquare, ChevronRight, FileText, Folder as FolderIcon, Loader2, MoreVertical, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
@@ -19,6 +19,9 @@ import { MoveFileDialog } from "@/components/files/MoveFileDialog";
 import { NewFolderDialog } from "@/components/files/NewFolderDialog";
 import { RenameFileDialog } from "@/components/files/RenameFileDialog";
 import { RenameFolderDialog } from "@/components/files/RenameFolderDialog";
+import { GoogleDriveIcon } from "@/components/AppIcons";
+import { ConnectedSourceStatusIcon } from "@/components/files/ConnectedSourceStatusIcon";
+import { JiraRootRows } from "@/components/files/JiraRootRows";
 import { FileBadges } from "@/components/files/FileBadges";
 import { googleDriveUrl } from "@/lib/fileEditing";
 import { FileNameLink } from "@/components/files/FileNameLink";
@@ -62,6 +65,7 @@ import {
 import { useFiles, useUpdateFileMetadata } from "@/hooks/useFiles";
 import { useFilePickerUpload } from "@/hooks/useFilePickerUpload";
 import { useFolders } from "@/hooks/useFolders";
+import { useJiraSources } from "@/hooks/useJira";
 import { useProject } from "@/hooks/useProjects";
 import { useRowSelection } from "@/hooks/useRowSelection";
 import { uploadDropped } from "@/lib/folderUpload";
@@ -98,6 +102,7 @@ export function ProjectFilesTab() {
     sourceId,
     connectedFolderItemId,
   );
+  const jira = useJiraSources(projectId ?? "");
   const syncConnectedSource = useSyncConnectedSource(projectId ?? "");
   const ignoreConnectedItem = useIgnoreConnectedSourceItem(projectId ?? "");
   const restoreConnectedItem = useRestoreConnectedSourceItem(projectId ?? "");
@@ -211,6 +216,8 @@ export function ProjectFilesTab() {
   );
   const connectedRootSources =
     !isConnectedView && !folderId ? (connectedSources.data ?? []).filter((source) => source.in_files !== false) : [];
+  const showsJira =
+    !isConnectedView && !folderId && !!jira.data && (jira.data.sources.length > 0 || jira.data.needs_account);
   const connectedFolders = connectedBrowser.data?.folders ?? [];
   const connectedFileEntries = connectedBrowser.data?.file_entries ?? [];
 
@@ -359,7 +366,8 @@ export function ProjectFilesTab() {
     ? connectedFolders.length > 0 || connectedFileEntries.length > 0
     : childFolders.length > 0 ||
       directFiles.length > 0 ||
-      connectedRootSources.length > 0;
+      connectedRootSources.length > 0 ||
+      showsJira;
   const allSelected = sel.count > 0 && sel.count === orderedKeys.length;
 
   return (
@@ -570,6 +578,7 @@ export function ProjectFilesTab() {
                     onDisconnect={() => setDisconnectSourceTarget(source)}
                   />
                 ))}
+              {showsJira && jira.data && <JiraRootRows projectId={projectId!} jira={jira.data} />}
               {isConnectedView &&
                 connectedFileEntries.map((entry) => (
                   <ConnectedFileRow
@@ -792,7 +801,7 @@ function ConnectedSourceRootRow({
         className="flex min-w-0 flex-1 cursor-pointer items-center gap-3"
       >
         <div className="flex size-9 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
-          <Cloud className="size-4" />
+          <GoogleDriveIcon className="size-4" />
         </div>
         <div className="min-w-0 flex-1">
           <div className="truncate text-sm font-medium">
@@ -1175,35 +1184,6 @@ function Crumb({
     >
       {label}
     </Link>
-  );
-}
-
-function ConnectedSourceStatusIcon({ status }: { status: string }) {
-  if (status === "active") {
-    return (
-      <span title="Active" aria-label="Active" className="inline-flex shrink-0">
-        <CheckCircle2 className="size-4 text-emerald-500" />
-      </span>
-    );
-  }
-  if (status === "syncing") {
-    return (
-      <span title="Syncing" aria-label="Syncing" className="inline-flex shrink-0">
-        <Loader2 className="size-4 animate-spin text-amber-500" />
-      </span>
-    );
-  }
-  if (status === "error") {
-    return (
-      <span title="Error" aria-label="Error" className="inline-flex shrink-0">
-        <XCircle className="size-4 text-destructive" />
-      </span>
-    );
-  }
-  return (
-    <span title={status} aria-label={status} className="inline-flex shrink-0">
-      <Cloud className="size-4 text-muted-foreground" />
-    </span>
   );
 }
 

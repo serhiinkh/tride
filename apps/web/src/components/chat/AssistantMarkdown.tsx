@@ -2,6 +2,7 @@ import { Children, cloneElement, createContext, isValidElement, type ReactNode, 
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
+import { TextLink, useTicketLinks } from "@/components/TicketLinks";
 import { MarkdownPre } from "@/components/chat/MarkdownPre";
 import { SourceCard } from "@/components/chat/SourceCard";
 import { type Citation, type CitationCheck } from "@/lib/api";
@@ -73,13 +74,7 @@ const COMPONENTS: Components = {
   // prompt-injected document could otherwise smuggle data out in an image URL that
   // loads on render.
   img: ({ alt }) => (alt ? <span>[image: {alt}]</span> : null),
-  // Links only open on click. Keep them out of this tab and strip the referrer so
-  // the destination never learns the chat URL.
-  a: ({ children, node: _node, ...props }) => (
-    <a {...props} target="_blank" rel="noopener noreferrer nofollow" referrerPolicy="no-referrer">
-      {children}
-    </a>
-  ),
+  a: ({ node: _node, ...props }) => <TextLink {...props} />,
 };
 
 /**
@@ -94,6 +89,7 @@ const COMPONENTS: Components = {
  * MessageBubble would otherwise cycle).
  */
 export function AssistantMarkdown({ content, citations, onCiteClick, variant = "answer" }: Props) {
+  const ticketLinks = useTicketLinks();
   const cited = useMemo(() => ({ citations, onCiteClick }), [citations, onCiteClick]);
   const text = useMemo(
     () => (citations.some((citation) => citation.checks) ? numberedClusters(content) : content),
@@ -110,7 +106,7 @@ export function AssistantMarkdown({ content, citations, onCiteClick, variant = "
         : "prose-base px-1 py-1 text-foreground prose-p:my-2 prose-ul:my-2 prose-ol:my-2 prose-headings:my-2 prose-a:text-foreground prose-strong:text-foreground prose-headings:text-foreground prose-em:text-foreground prose-code:text-foreground prose-blockquote:text-foreground",
     )}>
       <CitationContext.Provider value={cited}>
-        <ReactMarkdown remarkPlugins={[remarkGfm]} components={COMPONENTS}>
+        <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[ticketLinks]} components={COMPONENTS}>
           {text}
         </ReactMarkdown>
       </CitationContext.Provider>

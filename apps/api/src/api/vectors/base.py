@@ -18,6 +18,19 @@ class Hit:
     lexical_rank: int | None
 
 
+@dataclass
+class TicketHit:
+    """The part of one ticket that fits best. `card_id` opens the ticket."""
+
+    card_id: UUID
+    title: str
+    status: str | None
+    facts: str
+    url: str | None
+    date: str | None
+    content: str
+
+
 class VectorStore(Protocol):
     def count_eligible_chunks(
         self,

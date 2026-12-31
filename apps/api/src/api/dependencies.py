@@ -33,6 +33,7 @@ from api.services import (
 from api.services.system_status_service import SystemStatusService
 from api.services.usage_service import UsageService
 from engine.connectors import GoogleDriveProvider, GoogleGroupsProvider
+from engine.connectors.jira import JiraProvider
 from engine.db import get_session
 from engine.repositories import (
     ChunkRepository,
@@ -43,7 +44,13 @@ from engine.repositories import (
     StoreFileRepository,
     UserRepository,
 )
-from engine.services import AppSettingsService, ConnectedSourceService, GoogleGroupsService
+from engine.services import (
+    AppSettingsService,
+    ConnectedSourceService,
+    GoogleGroupsService,
+    JiraAccountService,
+    JiraSourceService,
+)
 
 
 # --- repositories ---
@@ -167,6 +174,26 @@ def get_google_drive_provider(
     apps: AppSettingsService = Depends(get_app_settings_service),
 ) -> GoogleDriveProvider:
     return GoogleDriveProvider(oauth_client=apps.google_drive_client)
+
+
+def get_jira_provider(
+    apps: AppSettingsService = Depends(get_app_settings_service),
+) -> JiraProvider:
+    return JiraProvider(oauth_client=apps.jira_client)
+
+
+def get_jira_account_service(
+    session: Session = Depends(get_session),
+    provider: JiraProvider = Depends(get_jira_provider),
+) -> JiraAccountService:
+    return JiraAccountService(session, provider=provider)
+
+
+def get_jira_source_service(
+    session: Session = Depends(get_session),
+    provider: JiraProvider = Depends(get_jira_provider),
+) -> JiraSourceService:
+    return JiraSourceService(session, provider=provider)
 
 
 def get_connected_source_browser_service(

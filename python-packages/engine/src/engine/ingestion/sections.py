@@ -117,7 +117,7 @@ def _section(
         names.append(f"{filename.lower()}#{_anchor(title)}")
         if match := _KEY.match(title):
             names.append(match[0].lower())
-    mentions = _mentions(filename, f"{title}\n{text}") - {*names, filename.lower()}
+    mentions = find_mentions(filename, f"{title}\n{text}") - {*names, filename.lower()}
     return Section(
         key, title[:_TITLE_CHARS], text, tuple(chunk_ids), tuple(names), tuple(sorted(mentions))
     )
@@ -128,7 +128,8 @@ def _anchor(title: str) -> str:
     return re.sub(r"[^\w\- ]", "", title.lower()).strip().replace(" ", "-")
 
 
-def _mentions(filename: str, text: str) -> set[str]:
+def find_mentions(filename: str, text: str) -> set[str]:
+    """File names, addresses of sections and ticket keys in a text, in lowercase."""
     found: set[str] = set()
 
     def link(match: re.Match[str]) -> str:

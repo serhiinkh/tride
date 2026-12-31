@@ -177,8 +177,12 @@ def documents(world, offline_tokenizer, monkeypatch, tmp_path):  # noqa: F811
 
     def links() -> set[tuple[str, str, str]]:
         with world.sessions() as session:
-            titles = dict(session.execute(select(Card.id, Card.title)).all())
-            rows = session.scalars(select(CardConnection)).all()
+            # Other tests use the same database.
+            own = select(Card.id, Card.title).where(Card.project_id == world.project)
+            titles = dict(session.execute(own).all())
+            rows = session.scalars(
+                select(CardConnection).where(CardConnection.from_card_id.in_(titles))
+            ).all()
             saved = {(titles[r.from_card_id], r.kind, titles[r.to_card_id]) for r in rows}
         return saved
 
@@ -216,7 +220,12 @@ def test_the_later_section_makes_the_earlier_one_outdated(documents) -> None:
     documents.connect("rules.md")
     assert documents.links() == expected
     with documents.world.sessions() as session:
-        cards = {card.title: card for card in session.scalars(select(Card))}
+        cards = {
+            card.title: card
+            for card in session.scalars(
+                select(Card).where(Card.project_id == documents.world.project)
+            )
+        }
         assert set(cards) == {"rules.md", "Time limit", "Payment", "log.md", "Hotels"}
         assert (cards["rules.md"].kind, cards["rules.md"].topics) == ("document", ["Payments"])
         assert cards["Payment"].place["name"] == "rules.md"
@@ -368,7 +377,9 @@ def test_only_changed_sections_are_compared_again(documents) -> None:
     assert "Something completely different" in documents.decider.requests[-1][0]
     assert documents.links() == set()
     with documents.world.sessions() as session:
-        assert set(session.scalars(select(Card.title))) == {"a.md", "A", "b.md", "B"}
+        assert set(
+            session.scalars(select(Card.title).where(Card.project_id == documents.world.project))
+        ) == {"a.md", "A", "b.md", "B"}
 
 
 def test_connections_that_were_not_asked_about_stay(documents, monkeypatch) -> None:
@@ -377,7 +388,11 @@ def test_connections_that_were_not_asked_about_stay(documents, monkeypatch) -> N
     documents.connect("a.md")
     documents.world.save("VEL-1")
     with documents.world.sessions() as session:
-        a = session.scalar(select(Card.id).where(Card.title == "A"))
+        a = session.scalar(
+            select(Card.id)
+            .where(Card.project_id == documents.world.project)
+            .where(Card.title == "A")
+        )
         link = Link(documents.world.cards["VEL-1"], a, "makes_outdated", "model")
         CardService(session).replace_model_links(a, [link], asked={link.from_card_id})
         session.commit()
@@ -394,7 +409,11 @@ def test_a_failing_model_keeps_the_cards_and_asks_again(documents) -> None:
     documents.decider.error = RuntimeError("503")
     handlers.connect_document_job({"file_id": str(documents.files["b.md"])})
     with documents.world.sessions() as session:
-        b = session.scalar(select(Card.id).where(Card.title == "B"))
+        b = session.scalar(
+            select(Card.id)
+            .where(Card.project_id == documents.world.project)
+            .where(Card.title == "B")
+        )
     with pytest.raises(RuntimeError):
         handlers.compare_sections_job({"card_ids": [str(b)]})
     documents.decider.error = None
@@ -425,7 +444,11 @@ def test_a_hidden_document_can_be_connected_but_is_not_shown(documents) -> None:
     documents.connect("drive.md", "open.md")
     assert len(documents.links()) == 1
     with documents.world.sessions() as session:
-        card = session.scalar(select(Card).where(Card.title == "Open"))
+        card = session.scalar(
+            select(Card)
+            .where(Card.project_id == documents.world.project)
+            .where(Card.title == "Open")
+        )
         documents.world.cards["Open"] = card.id
         saved = {column.name: getattr(card, column.name) for column in Card.__table__.columns}
         assert "secret" not in str(saved).lower()
@@ -436,7 +459,11 @@ def test_other_files_have_a_section_for_each_chunk(documents) -> None:
     documents.add("scan.pdf", "Payment terms\nThe invoice has to be paid within thirty days.")
     documents.connect("scan.pdf")
     with documents.world.sessions() as session:
-        card = session.scalar(select(Card).where(Card.kind == "section"))
+        card = session.scalar(
+            select(Card)
+            .where(Card.project_id == documents.world.project)
+            .where(Card.kind == "section")
+        )
         assert (card.title, card.summary[:11]) == ("Payment terms", "The invoice")
 
 
@@ -445,7 +472,10 @@ def test_turned_off_there_are_no_cards(documents, monkeypatch) -> None:
     documents.add("a.md", section("A"))
     documents.connect("a.md")
     with documents.world.sessions() as session:
-        assert session.scalars(select(Card)).all() == []
+        assert (
+            session.scalars(select(Card).where(Card.project_id == documents.world.project)).all()
+            == []
+        )
     assert documents.decider.requests == []
 
 
@@ -459,7 +489,11 @@ def test_many_documents_at_once(documents) -> None:
         jobs = [{"file_id": str(file_id)} for file_id in documents.files.values()]
         list(pool.map(handlers.connect_document_job, jobs))
         with documents.world.sessions() as session:
-            ids = session.scalars(select(Card.id).where(Card.kind == "section")).all()
+            ids = session.scalars(
+                select(Card.id)
+                .where(Card.project_id == documents.world.project)
+                .where(Card.kind == "section")
+            ).all()
         list(pool.map(handlers.compare_sections_job, [{"card_ids": [str(i)]} for i in ids]))
     documents.world.run_jobs()
     assert documents.links() == {(new, "decides", old) for new, old in pairs}
@@ -474,7 +508,11 @@ def test_files_that_name_each_other_can_be_processed_at_once(documents) -> None:
     with ThreadPoolExecutor(8) as pool:
         list(pool.map(handlers.connect_document_job, jobs))
         with documents.world.sessions() as session:
-            ids = session.scalars(select(Card.id).where(Card.kind == "section")).all()
+            ids = session.scalars(
+                select(Card.id)
+                .where(Card.project_id == documents.world.project)
+                .where(Card.kind == "section")
+            ).all()
         list(pool.map(handlers.compare_sections_job, [{"card_ids": [str(i)]} for i in ids]))
     documents.world.run_jobs()
     assert len(documents.links()) == 8 * 3 * 7
@@ -494,7 +532,11 @@ def test_the_summary_starts_it_and_deleting_the_file_ends_it(
         SummarizationService(session, llm=llm).summarize_store_file(attachment, force=True)
     documents.world.run_jobs()
     with documents.world.sessions() as session:
-        card = session.scalar(select(Card).where(Card.kind == "document"))
+        card = session.scalar(
+            select(Card)
+            .where(Card.project_id == documents.world.project)
+            .where(Card.kind == "document")
+        )
         assert (card.summary, card.topics) == ("A new summary.", ["Refunds"])
         assert documents.world.count_cards() == 2
         actor = Actor.web(documents.world.people["mara"])
@@ -512,4 +554,7 @@ def test_a_file_without_a_summary_is_skipped(documents) -> None:
         session.commit()
     documents.connect("a.md")
     with documents.world.sessions() as session:
-        assert session.scalars(select(Card)).all() == []
+        assert (
+            session.scalars(select(Card).where(Card.project_id == documents.world.project)).all()
+            == []
+        )

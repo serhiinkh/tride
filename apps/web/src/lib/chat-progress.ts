@@ -10,7 +10,7 @@ export type ChatActivityItem = {
   result?: ToolResult | null;
 };
 
-export type ChatSourceFile = { file_id: string; filename: string };
+export type ChatSourceFile = { file_id: string | null; filename: string };
 export type ChatActivityRow = {
   id: string;
   label: string;
@@ -29,8 +29,11 @@ export function chatProgressLabel(items: readonly ChatActivityItem[]): string {
   switch (current?.name) {
     case "search":
       return "Searching files";
+    case "search_tickets":
+      return "Searching tickets";
     case "get_file_chunks":
     case "read_file":
+    case "read_ticket":
       return "Reading sources";
     case "propose_edit":
       return "Preparing a change";
@@ -57,12 +60,13 @@ export function chatActivitySummary(
   const done = steps.filter((item) => item.summary !== null && !item.summary.startsWith("error:"));
   const named = (...names: string[]) => done.filter((item) => names.includes(item.name));
   const sources = new Set(
-    named("get_file_chunks", "read_file").map((item) => item.arguments.file_id),
+    named("get_file_chunks", "read_file", "read_ticket").map((item) => item.arguments.file_id ?? item.arguments.ticket),
   ).size;
   const changes = named("propose_edit").length;
   const files = named("propose_file").length;
   const actions = [
     named("search").length > 0 && "searched files",
+    named("search_tickets").length > 0 && "searched tickets",
     named("list_files", "list_folders").length > 0 && "looked through the file list",
     sources > 0 && `read ${sources} ${sources === 1 ? "source" : "sources"}`,
     named("list_suggested_updates").length > 0 && "checked suggested updates",
@@ -82,6 +86,8 @@ export function chatActivitySummary(
 
 const ACTION_LABELS: Record<string, { running: string; completed: string; failed: string }> = {
   search: { running: "Searching files", completed: "Searched files", failed: "Search failed" },
+  search_tickets: { running: "Searching tickets", completed: "Searched tickets", failed: "Ticket search failed" },
+  read_ticket: { running: "Reading ticket", completed: "Read ticket", failed: "Ticket reading failed" },
   get_file_chunks: { running: "Reading source", completed: "Read source", failed: "Source reading failed" },
   read_file: { running: "Reading file", completed: "Read file", failed: "File reading failed" },
   propose_edit: { running: "Preparing a change", completed: "Prepared a change", failed: "Change could not be prepared" },
@@ -126,7 +132,7 @@ export type ActionResultGroup =
   | { kind: "file"; key: string; filename: string; path?: string | null; passages: ToolResultItem[] }
   | { kind: "item"; key: string; item: ToolResultItem };
 
-/** Group only passages from the same file within one action, in first-hit order. */
+/** Group only passages from the same file or ticket within one action, in first-hit order. */
 export function groupActionResults(items: readonly ToolResultItem[]): ActionResultGroup[] {
   const groups: ActionResultGroup[] = [];
   const files = new Map<string, Extract<ActionResultGroup, { kind: "file" }>>();
@@ -135,7 +141,7 @@ export function groupActionResults(items: readonly ToolResultItem[]): ActionResu
       groups.push({ kind: "item", key: `item:${index}`, item });
       return;
     }
-    const fileId = item.source.file_id;
+    const fileId = item.source.ticket_id ?? item.source.file_id ?? item.source.chunk_id;
     let group = files.get(fileId);
     if (!group) {
       group = { kind: "file", key: `file:${fileId}`, filename: item.source.filename,

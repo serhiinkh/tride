@@ -7,6 +7,9 @@ import { RequireAuth } from "@/components/RequireAuth";
 import { LoginPage } from "@/pages/LoginPage";
 import { FilePage } from "@/pages/FilePage";
 import { GoogleDriveConnectDonePage } from "@/pages/GoogleDriveConnectDonePage";
+import { JiraTicketPage } from "@/pages/JiraTicketPage";
+import { JiraTicketsPage } from "@/pages/JiraTicketsPage";
+import { JiraConnectDonePage } from "@/pages/JiraConnectDonePage";
 import { OAuthConsentPage } from "@/pages/OAuthConsentPage";
 import { DashboardPage } from "@/pages/DashboardPage";
 import { ProjectChatTab } from "@/pages/ProjectChatTab";
@@ -38,6 +41,7 @@ export function App() {
           path="/connectors/google-drive/done"
           element={<GoogleDriveConnectDonePage />}
         />
+        <Route path="/connectors/jira/done" element={<JiraConnectDonePage />} />
         <Route element={<AppShell />}>
           <Route path="/admin" element={<Navigate to="/admin/system" replace />} />
           <Route path="/admin/usage" element={<Navigate to="/admin/models" replace />} />
@@ -58,6 +62,8 @@ export function App() {
             <Route path="files/:fileId" element={<FilePage />} />
             <Route path="files/f/:folderId" element={<ProjectFilesTab />} />
             <Route path="files/c/:sourceId" element={<ProjectFilesTab />} />
+            <Route path="files/j/:sourceId" element={<JiraTicketsPage />} />
+            <Route path="files/t/:ticketId" element={<JiraTicketPage />} />
             <Route
               path="files/c/:sourceId/f/:connectedFolderItemId"
               element={<ProjectFilesTab />}

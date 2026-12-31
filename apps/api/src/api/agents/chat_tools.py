@@ -23,11 +23,13 @@ from sqlalchemy.orm import Session
 # Import services from their modules directly (not the package init) to
 # avoid a circular import: api.services.__init__ → chat_service →
 # agents.graph.runner → graph.orchestrator → chat_tools → api.services.
+from api.agents.ticket_tools import TICKET_TOOL_HANDLERS, TICKETS_IN_SEARCH, add_tickets
 from api.services.file_service import FileService
 from api.services.folder_service import FolderService
 from api.services.search_service import SearchService
 from api.vectors import Hit
 from engine.document_kinds import DOCUMENT_KINDS, normalize_kind
+from engine.dto import CitationDTO
 from engine.providers.base import ToolSpec
 from engine.repositories import DocumentCandidate, DocumentMetadataRepository
 
@@ -56,6 +58,9 @@ class ToolContext:
     # here so we can build CitationDTOs at the end of the turn. Index +
     # 1 is the citation number the model sees as `id` in tool results.
     citations: list[Hit] = field(default_factory=list)
+    # Parts of tickets that the tools of this turn found.
+    ticket_sources: list[CitationDTO] = field(default_factory=list)
+    has_tickets: bool = False
     # False when the caller's model writes its own search phrases (the loop
     # engine), so search skips the extra rewrite request.
     rewrite_queries: bool = True
@@ -223,8 +228,10 @@ def tool_search(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
         return {"error": str(e)}
     matching = _matching_documents(ctx, document_filter) if document_filter else []
 
+    service = SearchService(ctx.session)
+
     def run(file_ids: list[UUID] | None) -> list[Hit]:
-        return SearchService(ctx.session).smart_search(
+        return service.smart_search(
             project_id=ctx.project_id,
             user_query=query,
             history_lines=ctx.history_lines,
@@ -258,6 +265,9 @@ def tool_search(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
             }
         )
     out: dict[str, Any] = {"query": query, "results": results}
+    # Tickets have none of the kinds and dates that a filter asks for.
+    if ctx.has_tickets and document_filter is None:
+        out["tickets"] = add_tickets(ctx, service, query, min(top_k, TICKETS_IN_SEARCH))
     if document_filter and not filtered:
         out["note"] = "Nothing matched the filters, so all documents were searched."
     elif filtered:
@@ -371,6 +381,7 @@ TOOL_HANDLERS = {
     "list_folders": tool_list_folders,
     "list_files": tool_list_files,
     "get_file_chunks": tool_get_file_chunks,
+    **TICKET_TOOL_HANDLERS,
 }
 
 

@@ -108,7 +108,7 @@ def test_folder_and_file_outputs_keep_actual_items_and_root_count():
 
 def test_each_search_records_only_its_own_hits(monkeypatch):
     first, second = source("First result"), source("Second result")
-    ctx = SimpleNamespace(session=object(), citations=[])
+    ctx = SimpleNamespace(session=object(), citations=[], ticket_sources=[])
     queue = [first, second]
 
     def search(ctx, args):
@@ -133,7 +133,7 @@ def test_each_search_records_only_its_own_hits(monkeypatch):
 
 def test_deep_read_snapshot_uses_the_returned_chunk_and_attachment(monkeypatch):
     original = source()
-    ctx = SimpleNamespace(session=object(), citations=[])
+    ctx = SimpleNamespace(session=object(), citations=[], ticket_sources=[])
     result = {
         "file_id": str(original.file_id),
         "chunks": [

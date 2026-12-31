@@ -12,6 +12,8 @@ const TASKS: Record<string, string> = {
   compare_sections_job: "Find connections of a file",
   connected_source_sync_job: "Sync a Google Drive folder",
   connected_source_access_job: "Check who can open Google Drive files",
+  jira_source_sync_job: "Read tickets from Jira",
+  ticket_text_job: "Prepare tickets for search",
   google_groups_job: "Read Google Groups",
   connected_sources_due_job: "Look for Google Drive folders to sync",
 };

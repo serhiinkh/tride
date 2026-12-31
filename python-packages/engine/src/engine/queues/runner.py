@@ -29,7 +29,7 @@ GAVE_UP = "background job given up"
 FILE_TASKS = {"ingest_job", "retry_ingest_job", "embed_batch_job"}
 # The person who connected the folder has to fix these, and sees the error in the project. An
 # administrator may have no access to it, so they get no alert and no line in the status.
-PROJECT_TASKS = ["connected_source_sync_job", "connected_source_access_job"]
+PROJECT_TASKS = ["connected_source_sync_job", "connected_source_access_job", "jira_source_sync_job"]
 CRASHED = "The worker stopped during the job"
 
 

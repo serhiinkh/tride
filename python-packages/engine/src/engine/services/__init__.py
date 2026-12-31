@@ -3,6 +3,7 @@ from engine.services.app_settings_service import (
     AppSettingsInvalidError,
     AppSettingsService,
     GoogleDriveAppDTO,
+    JiraAppDTO,
 )
 from engine.services.card_service import CardService
 from engine.services.document_card_service import DocumentCardService
@@ -31,10 +32,31 @@ from engine.services.embedding_state_service import (
 )
 from engine.services.google_groups_service import GoogleGroupsDTO, GoogleGroupsService
 from engine.services.ingestion_service import EMBED_BATCH_SIZE, IngestionService
+from engine.services.jira_source_service import (
+    JiraOffError,
+    JiraSourceForbiddenError,
+    JiraSourceNotFoundError,
+    JiraSourceService,
+)
+from engine.services.jira_sync_service import JiraSyncService
+from engine.services.ticket_text_service import TicketTextService
+from engine.services.jira_account_service import (
+    JiraAccountMissingError,
+    JiraAccountDTO,
+    JiraAccountService,
+    JiraSiteMissingError,
+)
 from engine.services.job_retry import retry_failed_jobs
 from engine.services.summarization_service import SummarizationService
 
 __all__ = [
+    "JiraAccountMissingError",
+    "JiraOffError",
+    "JiraSourceForbiddenError",
+    "JiraSourceNotFoundError",
+    "JiraSourceService",
+    "JiraSyncService",
+    "TicketTextService",
     "Actor",
     "AppManagedByServerError",
     "AppSettingsInvalidError",
@@ -66,6 +88,10 @@ __all__ = [
     "GoogleGroupsDTO",
     "GoogleGroupsService",
     "IngestionService",
+    "JiraAccountDTO",
+    "JiraAccountService",
+    "JiraAppDTO",
+    "JiraSiteMissingError",
     "SummarizationService",
     "UNKNOWN_ACTOR",
     "remove_outdated_notes",

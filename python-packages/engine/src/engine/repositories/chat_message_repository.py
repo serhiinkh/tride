@@ -1,8 +1,10 @@
+from collections.abc import Collection, Iterable
 from uuid import UUID
 
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session
 
+from engine.chat_sources import without_sources
 from engine.models import Chat, ChatMessage
 
 
@@ -20,7 +22,7 @@ class ChatMessageRepository:
         )
 
     def list_with_sources(self, project_id: UUID) -> list[ChatMessage]:
-        """Answers in all chats of a project that saved excerpts of files."""
+        """Answers in all chats of a project that saved excerpts."""
         return list(
             self._s.scalars(
                 select(ChatMessage)
@@ -31,6 +33,20 @@ class ChatMessageRepository:
                 )
             )
         )
+
+    def forget_sources(
+        self, project_id: UUID, source_ids: Iterable[UUID], filenames: Collection[str] = ()
+    ) -> None:
+        """Take the saved excerpts of these files or tickets out of all chats."""
+        gone = {str(source_id) for source_id in source_ids}
+        if not gone:
+            return
+        for message in self.list_with_sources(project_id):
+            citations, events = without_sources(
+                message.citations, message.tool_events, gone, filenames
+            )
+            if citations != message.citations or events != message.tool_events:
+                message.citations, message.tool_events = citations, events
 
     def find_by_id(self, message_id: UUID) -> ChatMessage | None:
         return self._s.get(ChatMessage, message_id)

@@ -89,6 +89,9 @@ def test_mcp_authenticated_tool_result_keeps_wire_format(monkeypatch) -> None:
         def __init__(self, session):
             pass
 
+        def search_tickets(self, **kwargs):
+            return []
+
         def search(self, **kwargs):
             assert kwargs["project_id"] == project_id
             assert kwargs["query"] == "upgrade check"

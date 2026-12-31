@@ -23,7 +23,7 @@ from uuid import UUID, uuid4
 from sqlalchemy.orm import Session
 
 from engine.dto import ChatDTO, ChatMessageDTO, CitationDTO, ToolEventDTO
-from engine.chat_sources import cited_file_ids, without_files
+from engine.chat_sources import cited_file_ids, cited_ticket_ids, without_sources
 from engine.models import Chat, ChatMessage
 from engine.providers.cancellation import cancellation_scope
 from api.agents.citation_check import check_citations
@@ -34,7 +34,12 @@ from api.services.file_service import FileService
 from engine.providers.base import LlmMessage
 from engine.providers.decisions import get_decision_provider
 from engine.readers import all_files
-from engine.repositories import ChatMessageRepository, ChatRepository, FileRepository
+from engine.repositories import (
+    CardRepository,
+    ChatMessageRepository,
+    ChatRepository,
+    FileRepository,
+)
 from engine.services import Actor
 
 log = logging.getLogger(__name__)
@@ -470,26 +475,16 @@ class ChatService:
 
     def _readable(self, project_id: UUID, messages: list[ChatMessage]) -> list[Any]:
         """The messages as the person may read them now. Answers stay as they were written, but
-        the saved text of a file they can no longer open is left out. Files that were deleted
-        keep their excerpts."""
-        cited = {
-            UUID(file_id)
-            for m in messages
-            for file_id in cited_file_ids(m.citations, m.tool_events)
-        }
-        if not cited:
-            return messages
-        among = list(cited)
-        with all_files(self._session):
-            existing = self._files.visible_ids(project_id, among=among)
-        hidden = {
-            str(file_id) for file_id in existing - self._files.visible_ids(project_id, among=among)
-        }
+        the saved text of a file or ticket they can no longer open is left out. Files that were
+        deleted keep their excerpts. A ticket that is gone may also be one that nobody may see."""
+        hidden = self._hidden_files(project_id, messages) | self._hidden_tickets(
+            project_id, messages
+        )
         if not hidden:
             return messages
         shown = []
         for m in messages:
-            citations, tool_events = without_files(m.citations, m.tool_events, hidden)
+            citations, tool_events = without_sources(m.citations, m.tool_events, hidden)
             shown.append(
                 SimpleNamespace(
                     id=m.id,
@@ -503,6 +498,28 @@ class ChatService:
                 )
             )
         return shown
+
+    def _hidden_files(self, project_id: UUID, messages: list[ChatMessage]) -> set[str]:
+        cited = {
+            UUID(file_id)
+            for m in messages
+            for file_id in cited_file_ids(m.citations, m.tool_events)
+        }
+        if not cited:
+            return set()
+        among = list(cited)
+        with all_files(self._session):
+            existing = self._files.visible_ids(project_id, among=among)
+        return {
+            str(file_id) for file_id in existing - self._files.visible_ids(project_id, among=among)
+        }
+
+    def _hidden_tickets(self, project_id: UUID, messages: list[ChatMessage]) -> set[str]:
+        cited = {i for m in messages for i in cited_ticket_ids(m.citations, m.tool_events)}
+        if not cited:
+            return set()
+        cards = CardRepository(self._session).list_by_ids(project_id, [UUID(i) for i in cited])
+        return cited - {str(card.id) for card in cards}
 
     @staticmethod
     def _validate_title(title: str) -> None:

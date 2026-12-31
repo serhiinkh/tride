@@ -1,7 +1,8 @@
-import { type UIEvent, useEffect, useRef } from "react";
+import { type UIEvent, useEffect, useMemo, useRef } from "react";
 
 import { ChatFailure } from "@/components/chat/ChatFailure";
 import { MessageBubble, StreamingBubble } from "@/components/chat/MessageBubble";
+import { TicketLinks } from "@/components/TicketLinks";
 import { type StreamingToolEvent } from "@/hooks/useChats";
 import { type ChatMessage, type Citation } from "@/lib/api";
 
@@ -81,6 +82,12 @@ export function MessageList({
     });
   }, [chatId, messages.length, isStreaming, streamingChunks.length, failure]);
 
+  // Not the answer being written, whose last key may be incomplete.
+  const answers = useMemo(
+    () => messages.filter((message) => message.role === "assistant").map((message) => message.content),
+    [messages],
+  );
+
   if (!messages.length && !isStreaming && !failure) {
     return (
       <div className="flex flex-1 items-center justify-center p-6">
@@ -95,42 +102,44 @@ export function MessageList({
   return (
     <div onScroll={onScroll} className="scrollbar-thin flex-1 overflow-y-auto px-6 py-4">
       <div className="mx-auto flex max-w-prose flex-col gap-4">
-        {messages.map((m) => (
-          <MessageBubble
-            key={m.id}
-            projectId={projectId}
-            message={m}
-            onCiteClick={onCiteClick ? (i, marker) => onCiteClick(m, i, marker) : undefined}
-            onSourceClick={onSourceClick}
-            // Only user-role messages get the edit affordance; the
-            // MessageBubble itself short-circuits if the message is
-            // assistant-role even when onEdit is provided.
-            onEdit={
-              onEditMessage && !isStreaming && m.role === "user"
-                ? onEditMessage
-                : undefined
-            }
-          />
-        ))}
-        {failure && !isStreaming && (
-          <>
-            {!messages.some((message) => message.id === failure.requestId) && (
-              <div className="self-end max-w-full whitespace-pre-wrap break-words rounded-lg bg-muted px-3.5 py-2 text-base">
-                {failure.content}
-              </div>
-            )}
-            <ChatFailure creating={failure.creating} onRetry={() => onRetry?.()} />
-          </>
-        )}
-        {isStreaming && (
-          <StreamingBubble
-            chunks={streamingChunks}
-            toolEvents={streamingTools}
-            citations={streamingCitations}
-            onCiteClick={onStreamingCiteClick}
-            onSourceClick={onSourceClick}
-          />
-        )}
+        <TicketLinks projectId={projectId} texts={answers}>
+          {messages.map((m) => (
+            <MessageBubble
+              key={m.id}
+              projectId={projectId}
+              message={m}
+              onCiteClick={onCiteClick ? (i, marker) => onCiteClick(m, i, marker) : undefined}
+              onSourceClick={onSourceClick}
+              // Only user-role messages get the edit affordance; the
+              // MessageBubble itself short-circuits if the message is
+              // assistant-role even when onEdit is provided.
+              onEdit={
+                onEditMessage && !isStreaming && m.role === "user"
+                  ? onEditMessage
+                  : undefined
+              }
+            />
+          ))}
+          {failure && !isStreaming && (
+            <>
+              {!messages.some((message) => message.id === failure.requestId) && (
+                <div className="self-end max-w-full whitespace-pre-wrap break-words rounded-lg bg-muted px-3.5 py-2 text-base">
+                  {failure.content}
+                </div>
+              )}
+              <ChatFailure creating={failure.creating} onRetry={() => onRetry?.()} />
+            </>
+          )}
+          {isStreaming && (
+            <StreamingBubble
+              chunks={streamingChunks}
+              toolEvents={streamingTools}
+              citations={streamingCitations}
+              onCiteClick={onStreamingCiteClick}
+              onSourceClick={onSourceClick}
+            />
+          )}
+        </TicketLinks>
         <div ref={bottomRef} />
       </div>
     </div>

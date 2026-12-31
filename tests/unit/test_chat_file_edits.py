@@ -184,6 +184,7 @@ def _run_loop(monkeypatch, rounds, user_id, stop_after=None):
                 yield TurnToolCall(call=ToolCall(id="c", name=name, arguments=args))
 
     monkeypatch.setattr(orchestrator, "get_llm_provider", LLM)
+    monkeypatch.setattr(tools, "has_tickets", lambda *_: False)
     state = AgentState(project_id=uuid4(), user_message="Move the launch to 8 May")
     events: list[dict] = []
     session = SimpleNamespace(begin_nested=nullcontext)

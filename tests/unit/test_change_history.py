@@ -53,6 +53,7 @@ from engine.models import (
     StoreFile,
     SuggestedUpdate,
     User,
+    TicketSource,
 )
 from engine.repositories import ProjectChangeRepository
 from engine.services import Actor, ChangeRecorder, FileChange
@@ -72,7 +73,7 @@ sqlite3.register_adapter(UUID, lambda value: value.hex)
 def env(monkeypatch, tmp_path):
     engine = create_engine("sqlite://")
     event.listen(engine, "connect", lambda conn, _: conn.execute("PRAGMA foreign_keys=ON"))
-    for model in (Card, 
+    for model in (TicketSource, Card, 
         User, Project, AccessGroup, AccessGroupMember, OAuthClient, Store, Folder, File, FileAccess, StoreFile,
         DocumentMetadata, SuggestedUpdate, FileNote, ProjectChange, Chat, ChatMessage,
         ConnectedSource, ConnectedSourceItem,

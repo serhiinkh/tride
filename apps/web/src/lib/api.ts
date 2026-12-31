@@ -263,6 +263,103 @@ export type GoogleDriveAppInput = {
   client_secret: string | null;
 };
 
+export type JiraApp = {
+  status: "not_set_up" | "on" | "off";
+  client_id: string;
+  redirect_uri: string;
+  connected_accounts: number;
+};
+
+export type JiraAppInput = {
+  enabled: boolean;
+  client_id: string;
+  /** null keeps the saved one. */
+  client_secret: string | null;
+};
+
+export type JiraAccount = {
+  is_on: boolean;
+  status: "not_connected" | "connected" | "error";
+  name: string | null;
+  sites: string[];
+  last_error: string | null;
+};
+
+/** A Jira project that the Tride project reads. */
+export type JiraSource = {
+  id: string;
+  key: string;
+  name: string;
+  site_name: string;
+  url: string;
+  status: "syncing" | "active" | "error";
+  last_error: string | null;
+  last_sync_at: string | null;
+  /** Only those that the signed-in person can see. */
+  ticket_count: number;
+  can_remove: boolean;
+};
+
+export type JiraSources = {
+  is_on: boolean;
+  /** The project uses Jira, but this person has to connect an account to see it. */
+  needs_account: boolean;
+  sources: JiraSource[];
+};
+
+export type JiraProject = {
+  site_id: string;
+  site_name: string;
+  id: string;
+  key: string;
+  name: string;
+  is_added: boolean;
+};
+
+export const JIRA_TICKETS_PER_PAGE = 100;
+
+export type JiraTicket = {
+  id: string;
+  title: string;
+  summary: string;
+  status: string | null;
+  url: string | null;
+  updated_at: string | null;
+};
+
+export type JiraConnection = {
+  kind: string;
+  /** This ticket says it about the other one. */
+  outgoing: boolean;
+  title: string;
+  ticket_id: string | null;
+  file_id: string | null;
+};
+
+export type JiraTicketDetails = {
+  ticket: JiraTicket;
+  source_id: string;
+  source_name: string;
+  labels: string[];
+  /** Markdown, as of the last sync. */
+  description: string;
+  /** Null for a ticket with only a title. */
+  summary: string | null;
+  summary_is_coming: boolean;
+  connections: JiraConnection[];
+};
+
+/** As Jira has it now, in Markdown. */
+export type JiraTicketText = {
+  ticket: JiraTicket;
+  labels: string[];
+  /** The saved summary is older than this text, and a new one is being written. */
+  summary_is_coming: boolean;
+  description: string;
+  comments: { author: string; text: string; created_at: string | null }[];
+  has_more_comments: boolean;
+};
+
 export type ConnectedSource = {
   id: string;
   project_id: string;
@@ -591,8 +688,11 @@ export type CitationCheck = { marker: number; supported: boolean; quote: string 
 
 export type Citation = {
   chunk_id: string;
-  file_id: string;
-  store_file_id: string;
+  /** Null for a part of a Jira ticket, which has a `ticket_id`. */
+  file_id: string | null;
+  store_file_id: string | null;
+  ticket_id?: string | null;
+  /** Of a ticket, its key and title. */
   filename: string;
   folder_path: string;
   page_no: number | null;
@@ -868,6 +968,42 @@ export const api = {
     googleGroupsConnectUrl: "/v1/admin/apps/google-drive/groups/connect",
     disconnectGoogleGroups: (): Promise<void> =>
       apiFetch("/v1/admin/apps/google-drive/groups", { method: "DELETE" }),
+    jira: (): Promise<JiraApp> => apiFetch("/v1/admin/apps/jira"),
+    saveJira: (input: JiraAppInput): Promise<JiraApp> =>
+      apiFetch("/v1/admin/apps/jira", { method: "PUT", body: JSON.stringify(input) }),
+  },
+  jiraSources: {
+    list: (projectId: string): Promise<JiraSources> => apiFetch(`/v1/projects/${projectId}/jira`),
+    projects: (projectId: string): Promise<JiraProject[]> =>
+      apiFetch(`/v1/projects/${projectId}/jira/projects`),
+    add: (projectId: string, projects: Pick<JiraProject, "site_id" | "id">[]): Promise<void> =>
+      apiFetch(`/v1/projects/${projectId}/jira/sources`, {
+        method: "POST",
+        body: JSON.stringify({ projects: projects.map(({ site_id, id }) => ({ site_id, id })) }),
+      }),
+    sync: (projectId: string, sourceId: string): Promise<void> =>
+      apiFetch(`/v1/projects/${projectId}/jira/sources/${sourceId}/sync`, { method: "POST" }),
+    tickets: (projectId: string, sourceId: string, offset: number): Promise<JiraTicket[]> =>
+      apiFetch(
+        `/v1/projects/${projectId}/jira/sources/${sourceId}/tickets?limit=${JIRA_TICKETS_PER_PAGE}&offset=${offset}`,
+      ),
+    remove: (projectId: string, sourceId: string): Promise<void> =>
+      apiFetch(`/v1/projects/${projectId}/jira/sources/${sourceId}`, { method: "DELETE" }),
+  },
+  jiraTickets: {
+    /** Ids by key, without keys of no ticket that this person can open. */
+    byKey: (projectId: string, keys: string[]): Promise<Record<string, string>> =>
+      apiFetch(`/v1/projects/${projectId}/jira/ticket-links?${new URLSearchParams(keys.map((key) => ["key", key]))}`),
+    get: (projectId: string, ticketId: string): Promise<JiraTicketDetails> =>
+      apiFetch(`/v1/projects/${projectId}/jira/tickets/${ticketId}`),
+    text: (projectId: string, ticketId: string): Promise<JiraTicketText> =>
+      apiFetch(`/v1/projects/${projectId}/jira/tickets/${ticketId}/text`),
+  },
+  jiraAccount: {
+    get: (): Promise<JiraAccount> => apiFetch("/v1/connectors/jira"),
+    /** Opened in a popup: starts Atlassian consent. */
+    connectUrl: "/v1/connectors/jira/connect",
+    disconnect: (): Promise<void> => apiFetch("/v1/connectors/jira", { method: "DELETE" }),
   },
   changes: {
     list: (

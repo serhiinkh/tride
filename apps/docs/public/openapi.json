@@ -708,9 +708,16 @@
             "title": "Dates"
           },
           "file_id": {
-            "format": "uuid",
-            "title": "File Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File Id"
           },
           "filename": {
             "title": "Filename",
@@ -737,15 +744,32 @@
             "type": "number"
           },
           "store_file_id": {
-            "format": "uuid",
-            "title": "Store File Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Store File Id"
+          },
+          "ticket_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ticket Id"
           }
         },
         "required": [
           "chunk_id",
-          "file_id",
-          "store_file_id",
           "filename",
           "page_no",
           "content",
@@ -2137,6 +2161,557 @@
           "email"
         ],
         "title": "InvitationOut",
+        "type": "object"
+      },
+      "JiraAccountOut": {
+        "description": "The Jira account of the person who asks.",
+        "properties": {
+          "is_on": {
+            "description": "Whether an administrator turned Jira on.",
+            "title": "Is On",
+            "type": "boolean"
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "sites": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Sites",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "not_connected",
+              "connected",
+              "error"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "is_on",
+          "status",
+          "sites"
+        ],
+        "title": "JiraAccountOut",
+        "type": "object"
+      },
+      "JiraAppOut": {
+        "properties": {
+          "client_id": {
+            "title": "Client Id",
+            "type": "string"
+          },
+          "connected_accounts": {
+            "description": "People who connected their account.",
+            "title": "Connected Accounts",
+            "type": "integer"
+          },
+          "redirect_uri": {
+            "description": "The callback address that the Atlassian app needs.",
+            "title": "Redirect Uri",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "not_set_up",
+              "on",
+              "off"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "client_id",
+          "redirect_uri",
+          "connected_accounts"
+        ],
+        "title": "JiraAppOut",
+        "type": "object"
+      },
+      "JiraAppUpdate": {
+        "properties": {
+          "client_id": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Client Id",
+            "type": "string"
+          },
+          "client_secret": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Empty to keep the saved one.",
+            "title": "Client Secret"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled",
+          "client_id"
+        ],
+        "title": "JiraAppUpdate",
+        "type": "object"
+      },
+      "JiraCommentOut": {
+        "properties": {
+          "author": {
+            "title": "Author",
+            "type": "string"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "author",
+          "text"
+        ],
+        "title": "JiraCommentOut",
+        "type": "object"
+      },
+      "JiraConnectionOut": {
+        "description": "Another ticket or a file that belongs to a ticket. The caller can open it.",
+        "properties": {
+          "file_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File Id"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "outgoing": {
+            "description": "Whether this ticket says it about the other one.",
+            "title": "Outgoing",
+            "type": "boolean"
+          },
+          "ticket_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ticket Id"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "outgoing",
+          "title"
+        ],
+        "title": "JiraConnectionOut",
+        "type": "object"
+      },
+      "JiraProjectChoice": {
+        "properties": {
+          "id": {
+            "pattern": "^[0-9]{1,20}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "site_id": {
+            "pattern": "^[A-Za-z0-9-]{1,64}$",
+            "title": "Site Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "site_id",
+          "id"
+        ],
+        "title": "JiraProjectChoice",
+        "type": "object"
+      },
+      "JiraProjectOut": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "is_added": {
+            "title": "Is Added",
+            "type": "boolean"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "site_id": {
+            "title": "Site Id",
+            "type": "string"
+          },
+          "site_name": {
+            "title": "Site Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "site_id",
+          "site_name",
+          "id",
+          "key",
+          "name",
+          "is_added"
+        ],
+        "title": "JiraProjectOut",
+        "type": "object"
+      },
+      "JiraProjectsAdd": {
+        "properties": {
+          "projects": {
+            "items": {
+              "$ref": "#/components/schemas/JiraProjectChoice"
+            },
+            "maxItems": 25,
+            "minItems": 1,
+            "title": "Projects",
+            "type": "array"
+          }
+        },
+        "required": [
+          "projects"
+        ],
+        "title": "JiraProjectsAdd",
+        "type": "object"
+      },
+      "JiraSourceOut": {
+        "properties": {
+          "can_remove": {
+            "description": "Whether the caller may remove it from the project.",
+            "title": "Can Remove",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error"
+          },
+          "last_sync_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Sync At"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "site_name": {
+            "title": "Site Name",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "syncing",
+              "active",
+              "error"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "ticket_count": {
+            "description": "Tickets that the caller can see.",
+            "title": "Ticket Count",
+            "type": "integer"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "key",
+          "name",
+          "site_name",
+          "url",
+          "status",
+          "ticket_count",
+          "can_remove"
+        ],
+        "title": "JiraSourceOut",
+        "type": "object"
+      },
+      "JiraSourcesOut": {
+        "properties": {
+          "is_on": {
+            "description": "Whether an administrator turned Jira on.",
+            "title": "Is On",
+            "type": "boolean"
+          },
+          "needs_account": {
+            "description": "The project uses Jira, and the caller has to connect an account to see it.",
+            "title": "Needs Account",
+            "type": "boolean"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/JiraSourceOut"
+            },
+            "title": "Sources",
+            "type": "array"
+          }
+        },
+        "required": [
+          "is_on",
+          "needs_account",
+          "sources"
+        ],
+        "title": "JiraSourcesOut",
+        "type": "object"
+      },
+      "JiraTicketOut": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "summary"
+        ],
+        "title": "JiraTicketOut",
+        "type": "object"
+      },
+      "JiraTicketPageOut": {
+        "properties": {
+          "connections": {
+            "items": {
+              "$ref": "#/components/schemas/JiraConnectionOut"
+            },
+            "title": "Connections",
+            "type": "array"
+          },
+          "description": {
+            "description": "Markdown, as of the last sync.",
+            "title": "Description",
+            "type": "string"
+          },
+          "labels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Labels",
+            "type": "array"
+          },
+          "source_id": {
+            "format": "uuid",
+            "title": "Source Id",
+            "type": "string"
+          },
+          "source_name": {
+            "title": "Source Name",
+            "type": "string"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Markdown. None for a ticket with only a title.",
+            "title": "Summary"
+          },
+          "summary_is_coming": {
+            "title": "Summary Is Coming",
+            "type": "boolean"
+          },
+          "ticket": {
+            "$ref": "#/components/schemas/JiraTicketOut"
+          }
+        },
+        "required": [
+          "ticket",
+          "source_id",
+          "source_name",
+          "labels",
+          "summary_is_coming",
+          "description",
+          "connections"
+        ],
+        "title": "JiraTicketPageOut",
+        "type": "object"
+      },
+      "JiraTicketTextOut": {
+        "description": "As Jira has it now.",
+        "properties": {
+          "comments": {
+            "items": {
+              "$ref": "#/components/schemas/JiraCommentOut"
+            },
+            "title": "Comments",
+            "type": "array"
+          },
+          "description": {
+            "description": "Markdown.",
+            "title": "Description",
+            "type": "string"
+          },
+          "has_more_comments": {
+            "title": "Has More Comments",
+            "type": "boolean"
+          },
+          "labels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Labels",
+            "type": "array"
+          },
+          "summary_is_coming": {
+            "description": "The saved summary is older than this text, and a new one is being written.",
+            "title": "Summary Is Coming",
+            "type": "boolean"
+          },
+          "ticket": {
+            "$ref": "#/components/schemas/JiraTicketOut"
+          }
+        },
+        "required": [
+          "ticket",
+          "labels",
+          "summary_is_coming",
+          "description",
+          "comments",
+          "has_more_comments"
+        ],
+        "title": "JiraTicketTextOut",
         "type": "object"
       },
       "LoginRequest": {
@@ -3889,6 +4464,18 @@
             "title": "Source Truncated",
             "type": "boolean"
           },
+          "ticket_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ticket Id"
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -4333,6 +4920,67 @@
           }
         },
         "summary": "Get Google Groups",
+        "tags": [
+          "administration"
+        ]
+      }
+    },
+    "/v1/admin/apps/jira": {
+      "get": {
+        "operationId": "get_jira_app_v1_admin_apps_jira_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JiraAppOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Jira App",
+        "tags": [
+          "administration"
+        ]
+      },
+      "put": {
+        "description": "The answer never contains the secret.",
+        "operationId": "save_jira_app_v1_admin_apps_jira_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JiraAppUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JiraAppOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Jira App",
         "tags": [
           "administration"
         ]
@@ -4862,6 +5510,39 @@
         "summary": "Google Drive Callback",
         "tags": [
           "connected sources"
+        ]
+      }
+    },
+    "/v1/connectors/jira": {
+      "delete": {
+        "operationId": "disconnect_jira_account_v1_connectors_jira_delete",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Disconnect Jira Account",
+        "tags": [
+          "connected accounts"
+        ]
+      },
+      "get": {
+        "operationId": "get_jira_account_v1_connectors_jira_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JiraAccountOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Jira Account",
+        "tags": [
+          "connected accounts"
         ]
       }
     },
@@ -8373,6 +9054,478 @@
         "summary": "Restore Folder",
         "tags": [
           "folders"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/jira": {
+      "get": {
+        "operationId": "list_jira_sources_v1_projects__project_id__jira_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JiraSourcesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Jira Sources",
+        "tags": [
+          "jira"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/jira/projects": {
+      "get": {
+        "description": "What the caller's own Jira account can open.",
+        "operationId": "list_jira_projects_v1_projects__project_id__jira_projects_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/JiraProjectOut"
+                  },
+                  "title": "Response List Jira Projects V1 Projects  Project Id  Jira Projects Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Jira Projects",
+        "tags": [
+          "jira"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/jira/sources": {
+      "post": {
+        "operationId": "add_jira_projects_v1_projects__project_id__jira_sources_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JiraProjectsAdd"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add Jira Projects",
+        "tags": [
+          "jira"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/jira/sources/{source_id}": {
+      "delete": {
+        "operationId": "remove_jira_project_v1_projects__project_id__jira_sources__source_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "source_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Source Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Jira Project",
+        "tags": [
+          "jira"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/jira/sources/{source_id}/sync": {
+      "post": {
+        "operationId": "sync_jira_project_v1_projects__project_id__jira_sources__source_id__sync_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "source_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Source Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Sync Jira Project",
+        "tags": [
+          "jira"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/jira/sources/{source_id}/tickets": {
+      "get": {
+        "description": "Tickets that the caller can see in Jira, the newest first.",
+        "operationId": "list_jira_tickets_v1_projects__project_id__jira_sources__source_id__tickets_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "source_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Source Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/JiraTicketOut"
+                  },
+                  "title": "Response List Jira Tickets V1 Projects  Project Id  Jira Sources  Source Id  Tickets Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Jira Tickets",
+        "tags": [
+          "jira"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/jira/ticket-links": {
+      "get": {
+        "description": "The ticket behind each key such as `SHOP-12`. Keys of no ticket that the caller can see are\nleft out.",
+        "operationId": "find_jira_tickets_v1_projects__project_id__jira_ticket_links_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "items": {
+                "maxLength": 100,
+                "type": "string"
+              },
+              "maxItems": 100,
+              "title": "Key",
+              "type": "array"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "title": "Response Find Jira Tickets V1 Projects  Project Id  Jira Ticket Links Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Find Jira Tickets",
+        "tags": [
+          "jira"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/jira/tickets/{ticket_id}": {
+      "get": {
+        "description": "What Tride saved about a ticket, with the tickets and files that belong to it.",
+        "operationId": "get_jira_ticket_v1_projects__project_id__jira_tickets__ticket_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ticket_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Ticket Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JiraTicketPageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Jira Ticket",
+        "tags": [
+          "jira"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/jira/tickets/{ticket_id}/text": {
+      "get": {
+        "description": "Description and comments, read from Jira now with the caller's own account.",
+        "operationId": "get_jira_ticket_text_v1_projects__project_id__jira_tickets__ticket_id__text_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ticket_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Ticket Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JiraTicketTextOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Jira Ticket Text",
+        "tags": [
+          "jira"
         ]
       }
     },

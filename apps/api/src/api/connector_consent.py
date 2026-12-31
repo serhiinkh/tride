@@ -1,10 +1,10 @@
-"""Google's consent page in a popup, for folders in a project and for groups."""
+"""The consent page of Google or Atlassian in a popup."""
 
 from __future__ import annotations
 
 import secrets
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from typing import Any, Protocol
 from urllib.parse import urlencode
 
 import jwt
@@ -12,7 +12,6 @@ from fastapi import status
 from fastapi.responses import RedirectResponse
 
 from engine.config import get_settings
-from engine.connectors.google_drive import GoogleAccess
 
 # Binds the Google consent round trip to the browser that started it, so a
 # consent link started by someone else cannot attach the victim's Drive to the
@@ -24,10 +23,14 @@ CONNECTOR_NONCE_PATH = "/v1/connectors"
 CONNECTOR_STATE_MINUTES = 20
 
 
-def consent_redirect(google: GoogleAccess, state: dict[str, Any]) -> RedirectResponse:
+class ConsentPage(Protocol):
+    def authorization_url(self, *, state: str) -> str: ...
+
+
+def consent_redirect(provider: ConsentPage, state: dict[str, Any]) -> RedirectResponse:
     """The nonce ties the answer to this browser."""
     nonce = secrets.token_urlsafe(32)
-    url = google.authorization_url(state=encode_state({**state, "nonce": nonce}))
+    url = provider.authorization_url(state=encode_state({**state, "nonce": nonce}))
     response = RedirectResponse(url, status_code=status.HTTP_302_FOUND)
     response.set_cookie(
         key=CONNECTOR_NONCE_COOKIE,

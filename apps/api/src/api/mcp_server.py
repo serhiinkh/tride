@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import difflib
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from contextlib import contextmanager
 from datetime import datetime
 from typing import Any
@@ -59,6 +59,7 @@ from api.dto.card import CardDTO, ConnectedCardDTO
 from api.services.card_graph_service import CardGraphService, CardNotFoundError
 from api.services.file_service import FolderNotFoundError
 from api.text_patch import PatchApplyError, apply_unified_diff, patch_line_counts
+from api.vectors import TicketHit
 from api.unavailable import DatabaseUnavailableMiddleware
 from engine.document_dates import DATE_RULE
 from engine.document_kinds import DocumentKind
@@ -66,7 +67,18 @@ from engine.config import get_settings
 from engine.db import get_sessionmaker
 from engine.document_text import document_block, new_block_id
 from engine.readers import Reader, read_as
-from engine.services import Actor
+from engine.services import (
+    Actor,
+    JiraSourceNotFoundError,
+    JiraSourceService,
+)
+from engine.services.jira_source_service import (
+    JiraTicketDTO,
+    JiraTicketNameError,
+    JiraTicketPageDTO,
+    JiraTicketTextDTO,
+    ticket_keys,
+)
 
 
 JsonObject = dict[str, Any]
@@ -77,6 +89,12 @@ MAX_CHANGES = 200
 MAX_DIFF_CHARS = 20_000
 EARLIER_DISMISSALS = 5
 MAX_CONNECTIONS = 40
+MAX_TICKETS = 30
+# Beside the files that `search` and `query` find.
+TICKETS_IN_SEARCH = 3
+# Looked up in one reply, and listed at its end.
+MAX_KEYS = 200
+MAX_NAMED_TICKETS = 10
 
 # What the first text is to the second one, and the other way around.
 _CONNECTION_WORDS = {
@@ -172,17 +190,70 @@ def create_mcp_app() -> Starlette:
         returned here, pass its (file_id, chunk_id) to `context`. This returns the
         best matches, not all of them. To find every place that mentions an exact
         name, ID or phrase, or to check that nothing does, use `grep`.
+
+        When the project has Jira tickets, the reply ends with the best few of them. Use
+        `search_tickets` for more and `read_ticket` for a whole one.
         """
         project_id = _current_project_id()
         with _session() as session:
-            hits = SearchService(session).search(
+            service = SearchService(session)
+            hits = service.search(
                 project_id=project_id,
                 query=query,
                 top_k=top_k,
             )
             found = _normalise_hits(session, project_id, hits)
             _add_connections(session, project_id, found)
-        return _text_result(_format_hits(query, found))
+            tickets = service.search_tickets(
+                project_id=project_id, query=query, top_k=min(top_k, TICKETS_IN_SEARCH)
+            )
+            text = _format_hits(query, found)
+            if tickets:
+                text += "\n\n" + _format_tickets(tickets)
+            text = _with_named_tickets(session, project_id, text, {t.card_id for t in tickets})
+        return _text_result(text)
+
+    @mcp.tool(name="search_tickets")
+    async def search_tickets(query: str, top_k: int = 10) -> CallToolResult:
+        """Search the project's Jira tickets by meaning and by words, best first.
+
+        Finds tickets by title, description and a summary that includes the comments. A key such as `SHOP-12` in the query puts that ticket first. Each result
+        has the status, a link and the part that fits best. Only tickets that the user can open
+        in Jira are found. The text is as of the last sync, so use `read_ticket` before you
+        rely on details. `grep` does not search tickets. When another tool returns a text that
+        names tickets, its reply ends with a list of them.
+        """
+        project_id = _current_project_id()
+        with _session() as session:
+            tickets = SearchService(session).search_tickets(
+                project_id=project_id, query=query, top_k=max(1, min(top_k, MAX_TICKETS))
+            )
+            if not tickets:
+                return _text_result(f'No tickets found for "{query}".')
+            shown = {ticket.card_id for ticket in tickets}
+            text = _with_named_tickets(session, project_id, _format_tickets(tickets), shown)
+        return _text_result(text)
+
+    @mcp.tool(name="read_ticket")
+    async def read_ticket(ticket: str) -> CallToolResult:
+        """Read one Jira ticket with its description, comments and connected tickets.
+
+        `ticket` is a key such as `SHOP-12`, or the ticket id of a search result. The
+        description and comments come from Jira at this moment, with the user's own account.
+        """
+        project_id = _current_project_id()
+        user_id = _current_access_token().user_id
+        with _session() as session:
+            service = JiraSourceService(session)
+            try:
+                page, text = service.read_ticket(project_id, ticket, user_id)
+            except JiraSourceNotFoundError as e:
+                raise ToolError("ticket not found for authorized project") from e
+            except JiraTicketNameError as e:
+                raise ToolError(str(e)) from e
+            shown = {page.ticket.id, *(c.ticket_id for c in page.connections if c.ticket_id)}
+            answer = _with_named_tickets(session, project_id, _format_ticket(page, text), shown)
+        return _text_result(answer)
 
     @mcp.tool(name="grep")
     async def grep(
@@ -254,9 +325,11 @@ def create_mcp_app() -> Starlette:
                     limit=1,
                     only_changes=True,
                 )
+                text = _format_grep(pattern, found, origins, notes, changes)
+                text = _with_named_tickets(session, project_id, text)
         except GrepPatternError as e:
             raise ToolError(str(e)) from e
-        return _text_result(_format_grep(pattern, found, origins, notes, changes))
+        return _text_result(text)
 
     @mcp.tool(name="query")
     async def query(question: str, top_k: int = 5) -> CallToolResult:
@@ -273,19 +346,31 @@ def create_mcp_app() -> Starlette:
             hits = service.search(project_id=project_id, query=question, top_k=top_k)
             structured_hits = _normalise_hits(session, project_id, hits)
             _add_connections(session, project_id, structured_hits)
+            tickets = service.search_tickets(
+                project_id=project_id, query=question, top_k=min(top_k, TICKETS_IN_SEARCH)
+            )
             summary = service.summarize(
                 project_id=project_id,
                 query=question,
                 contents=[
                     "\n".join([_format_origin(hit), hit["content"], *hit.get("connections", [])])
                     for hit in structured_hits
-                ],
+                ]
+                + [f"{_ticket_heading(ticket)}\n{ticket.content}" for ticket in tickets],
                 include_prompt=False,
+            )
+            named = _named_tickets(
+                session,
+                project_id,
+                "\n".join([summary.answer, *(hit["content"] for hit in structured_hits)]),
+                {ticket.card_id for ticket in tickets},
             )
         result = {
             "question": question,
             "answer": summary.answer,
             "hits": structured_hits,
+            **({"tickets": [_normalise_ticket(t) for t in tickets]} if tickets else {}),
+            **({"named_tickets": [_normalise_named(t) for t in named]} if named else {}),
             "summary": _format_query_summary(summary.answer, structured_hits),
         }
         return _tool_result(result)
@@ -316,6 +401,9 @@ def create_mcp_app() -> Starlette:
                 notes = FileNoteService(session).texts(project_id, [requested_file_id])
                 found = [{**_normalise_chunk(chunk), "file_id": chunk.file_id} for chunk in chunks]
                 _add_connections(session, project_id, found)
+                named = _named_tickets(
+                    session, project_id, "\n".join(chunk["content"] for chunk in found)
+                )
         except (ValueError, ChunkNotFoundError, FileNotFoundError) as e:
             raise ToolError("chunk context not found for authorized project") from e
         if any(chunk.file_id != requested_file_id for chunk in chunks):
@@ -327,6 +415,7 @@ def create_mcp_app() -> Starlette:
             **_normalise_origin(origin),
             "notes": notes.get(requested_file_id, []),
             "chunks": [{k: v for k, v in chunk.items() if k != "file_id"} for chunk in found],
+            **({"named_tickets": [_normalise_named(t) for t in named]} if named else {}),
         }
         result["summary"] = _format_context_summary(result["chunks"], result)
         return _tool_result(result)
@@ -354,14 +443,16 @@ def create_mcp_app() -> Starlette:
                 )
                 notes = FileNoteService(session).texts(project_id, [requested_file_id])
                 changes = CardGraphService(session).changes_of_file(project_id, requested_file_id)
+                before = [*notes.get(requested_file_id, [])]
+                if changes:
+                    before.append("\n".join(_format_connection(change) for change in changes))
+                text = _format_file_part(_normalise_origin(origin), part, before)
+                text = _with_named_tickets(session, project_id, text)
         except FileNotFoundError as e:
             raise ToolError("file not found for authorized project") from e
         except FileTextUnavailableError as e:
             raise ToolError(str(e)) from e
-        before = [*notes.get(requested_file_id, [])]
-        if changes:
-            before.append("\n".join(_format_connection(change) for change in changes))
-        return _text_result(_format_file_part(_normalise_origin(origin), part, before))
+        return _text_result(text)
 
     async def connections(
         file_id: str, chunk_id: str | None = None, steps: int = 1
@@ -1429,6 +1520,98 @@ def _format_hits(query: str, hits: list[JsonObject]) -> str:
         )
         lines.append(document_block(hit["content"], block_id))
         lines.extend(hit.get("connections", []))
+    return "\n".join(lines)
+
+
+def _named_tickets(
+    session: Any, project_id: UUID, text: str, shown: Collection[UUID] = ()
+) -> list[JiraTicketDTO]:
+    """Tickets whose key is in a text, without those that the reply shows already."""
+    keys = ticket_keys(text)[:MAX_KEYS]
+    if not keys:
+        return []
+    found = JiraSourceService(session).tickets_by_key(project_id, keys)
+    return [ticket for ticket in found.values() if ticket.id not in shown][:MAX_NAMED_TICKETS]
+
+
+def _with_named_tickets(
+    session: Any, project_id: UUID, text: str, shown: Collection[UUID] = ()
+) -> str:
+    """The text itself stays as it is, because agents quote and edit it."""
+    named = _named_tickets(session, project_id, text, shown)
+    if not named:
+        return text
+    lines = ["Jira tickets named above. `read_ticket` reads one:"]
+    for ticket in named:
+        status = f" ({' '.join(ticket.status.split())})" if ticket.status else ""
+        lines.append(f"{_quoted(ticket.title)}{status} ticket={ticket.id} {ticket.url or ''}")
+    return "\n".join([text, "", *(line.rstrip() for line in lines)])
+
+
+def _normalise_named(ticket: JiraTicketDTO) -> JsonObject:
+    return {
+        "ticket_id": str(ticket.id),
+        "title": ticket.title,
+        "status": ticket.status,
+        "url": ticket.url,
+    }
+
+
+def _ticket_heading(ticket: TicketHit) -> str:
+    changed = f"changed {ticket.date}" if ticket.date else ""
+    facts = ". ".join(filter(None, [ticket.status, ticket.facts, changed]))
+    return f"Jira ticket {_quoted(ticket.title)} ({' '.join(facts.split())})"
+
+
+def _normalise_ticket(ticket: TicketHit) -> JsonObject:
+    return {
+        "ticket_id": str(ticket.card_id),
+        "title": ticket.title,
+        "status": ticket.status,
+        "url": ticket.url,
+        "content": ticket.content,
+    }
+
+
+def _format_tickets(tickets: list[TicketHit]) -> str:
+    block_id = new_block_id()
+    lines = [f"{len(tickets)} Jira tickets, best first."]
+    for rank, ticket in enumerate(tickets, start=1):
+        lines.append(f"\n[ticket {rank}] ticket={ticket.card_id} {ticket.url or ''}".rstrip())
+        lines.append(document_block(f"{_ticket_heading(ticket)}\n{ticket.content}", block_id))
+    return "\n".join(lines)
+
+
+def _format_ticket(page: JiraTicketPageDTO, text: JiraTicketTextDTO | None) -> str:
+    # What Jira says now, else what the last sync saved.
+    ticket, labels = (text.ticket, text.labels) if text else (page.ticket, page.labels)
+    body = [ticket.title, ". ".join(filter(None, [ticket.status, ticket.summary]))]
+    if labels:
+        body.append(f"Labels: {', '.join(labels)}")
+    if text is None and page.summary:
+        body.append(f"Summary, also of the comments:\n{page.summary}")
+    body.append((text.description if text else page.description) or "No description.")
+    for comment in text.comments if text else []:
+        day = f", {comment.created_at:%Y-%m-%d}" if comment.created_at else ""
+        body.append(f"Comment by {comment.author or 'unknown'}{day}:\n{comment.text}")
+    lines = [f"ticket={ticket.id} {ticket.url or ''}".rstrip()]
+    if text is None:
+        lines.append("Jira could not be read now. This is from the last sync, without comments.")
+    elif text.has_more_comments:
+        lines.append("Jira has more comments than these.")
+    block_id = new_block_id()
+    lines.append(document_block("\n\n".join(body), block_id))
+    for connection in page.connections:
+        words = _CONNECTION_WORDS.get(connection.kind, ("is related to", "is related to"))
+        target = (
+            f"ticket={connection.ticket_id}"
+            if connection.ticket_id
+            else f"file={connection.file_id}"
+        )
+        lines.append(
+            f"Connected: this ticket {words[0 if connection.outgoing else 1]} "
+            f"{_quoted(connection.title)} {target}"
+        )
     return "\n".join(lines)
 
 

@@ -20,6 +20,8 @@ from api.schemas import (
     GoogleDriveAppOut,
     GoogleDriveAppUpdate,
     GoogleGroupsOut,
+    JiraAppOut,
+    JiraAppUpdate,
     ModelStateOut,
     SystemStatusOut,
     UsageProjectOut,
@@ -145,3 +147,27 @@ def disconnect_google_groups(
     groups: GoogleGroupsService = Depends(get_google_groups_service),
 ) -> None:
     groups.disconnect()
+
+
+@router.get("/apps/jira", response_model=JiraAppOut)
+def get_jira_app(apps: AppSettingsService = Depends(get_app_settings_service)) -> JiraAppOut:
+    return JiraAppOut(**asdict(apps.jira()))
+
+
+@router.put("/apps/jira", response_model=JiraAppOut)
+def save_jira_app(
+    body: JiraAppUpdate,
+    admin: UserDTO = Depends(require_admin),
+    apps: AppSettingsService = Depends(get_app_settings_service),
+) -> JiraAppOut:
+    """The answer never contains the secret."""
+    try:
+        saved = apps.save_jira(
+            enabled=body.enabled,
+            client_id=body.client_id,
+            client_secret=body.client_secret,
+            user_id=admin.id,
+        )
+    except AppSettingsInvalidError as error:
+        raise HTTPException(422, str(error))
+    return JiraAppOut(**asdict(saved))

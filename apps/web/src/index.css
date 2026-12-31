@@ -101,6 +101,31 @@
       animation: none;
     }
   }
+  .line-shimmer {
+    background-color: hsl(var(--foreground) / 0.08);
+    background-image: linear-gradient(
+      100deg,
+      transparent 30%,
+      hsl(var(--foreground) / 0.12) 50%,
+      transparent 70%
+    );
+    background-size: 250% 100%;
+    animation: line-shimmer 1.6s ease-in-out infinite;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .line-shimmer {
+      animation: none;
+      background-image: none;
+    }
+  }
+  @keyframes line-shimmer {
+    from {
+      background-position: 150% 0;
+    }
+    to {
+      background-position: -100% 0;
+    }
+  }
   @keyframes text-shimmer {
     to {
       background-position: 0 0;
