@@ -1009,13 +1009,25 @@ MENU = {
         ("people", "People and admin", ("iap_allowed_members", "bootstrap_admin_email")),
         ("sign-in", "Google sign-in client", ("iap_oauth_",)),
         ("model", "Model", ("cloud_",)),
-        ("drive", "Google Drive client", ("google_drive_",)),
+        ("drive", "Google Drive client", ("google_drive_client",)),
+        ("sync", "Google Drive sync", ("google_drive_sync_",)),
+        ("alerts", "Alert email", ("alert_email",)),
     ],
     "Infrastructure": [
         ("region", "Region", ("region",)),
         ("size", "Database size", ("database_",)),
         ("domain", "Own domain", ("app_domain",)),
     ],
+}
+
+
+EMAIL = r"[^@\s\"]+@[^@\s\"]+\.[^@\s\"]+"
+DEFAULT_SYNC_MINUTES = 360
+SYNC_INTERVALS = {
+    60: "every hour",
+    180: "every 3 hours",
+    DEFAULT_SYNC_MINUTES: "every 6 hours",
+    1440: "once a day",
 }
 
 
@@ -1059,12 +1071,14 @@ def ask_setting(answers: dict, before: dict, last: str, *, is_running: bool) -> 
     """The setting to change, `apply` or `back`."""
     changes = changed_settings(before, answers)
     choices: list[questionary.Choice] = []
-    number = 0
+    # One key each, also after 9.
+    keys = iter("1234567890abc")
 
     def add(value: str, text: str, *more: tuple[str, str]) -> None:
-        nonlocal number
-        number += 1
-        choices.append(questionary.Choice([("", f"{number}) {text}"), *more], value=value))
+        key = next(keys)
+        choices.append(
+            questionary.Choice([("", f"{key}) {text}"), *more], value=value, shortcut_key=key)
+        )
 
     for group, entries in MENU.items():
         choices.append(questionary.Separator(f"\n   {group}"))
@@ -1092,6 +1106,7 @@ def ask_setting(answers: dict, before: dict, last: str, *, is_running: bool) -> 
         use_shortcuts=True,
         instruction=GAP,
     )
+    note("\nLess common settings are in terraform.tfvars.")
     print()
     try:
         with esc_goes_back():
@@ -1112,6 +1127,10 @@ def shown_value(part: str, answers: dict) -> str:
         return model_name(answers)
     if part == "size":
         return size_name(answers)
+    if part == "sync":
+        return sync_name(answers)
+    if part == "alerts":
+        return str(answers.get("alert_email") or "same as the admin")
     if part == "domain":
         return str(answers.get("app_domain") or "free nip.io address")
     return str(answers.get(part, ""))
@@ -1149,12 +1168,48 @@ def ask_part(part: str, answers: dict, before: dict, *, is_running: bool) -> Non
         ask_domain(answers)
     elif part == "drive":
         ask_drive(answers)
+    elif part == "sync":
+        ask_sync(answers)
+    elif part == "alerts":
+        ask_alerts(answers)
     elif part == "sign-in":
         ask_iap_client(answers, in_organization(answers["project_id"]))
     elif part == "people":
         ask_people(answers, in_organization(answers["project_id"]))
     elif part == "model":
         ask_model(answers, before if is_running else {})
+
+
+def sync_name(answers: dict) -> str:
+    minutes = answers.get("google_drive_sync_interval_minutes") or DEFAULT_SYNC_MINUTES
+    return SYNC_INTERVALS.get(minutes, f"every {minutes} minutes")
+
+
+def ask_sync(answers: dict) -> None:
+    explain(
+        "Changes in Google Drive reach Tride with the next sync, also when somebody loses access "
+        "to a file. The new interval starts after the next sync of each folder."
+    )
+    minutes = answers.get("google_drive_sync_interval_minutes") or DEFAULT_SYNC_MINUTES
+    # Somebody may have written another one into the file.
+    intervals = sorted({*SYNC_INTERVALS, minutes})
+    names = [sync_name({"google_drive_sync_interval_minutes": each}) for each in intervals]
+    picked = intervals[choose("How often?", names, intervals.index(minutes))]
+    if picked != minutes:
+        answers["google_drive_sync_interval_minutes"] = picked
+
+
+def ask_alerts(answers: dict) -> None:
+    explain(
+        "Google Cloud sends an email when Tride gives up on a background job. Leave it empty to "
+        "use the email of the admin."
+    )
+    answers["alert_email"] = ask_valid(
+        "Alert email",
+        str(answers.get("alert_email") or ""),
+        rf"({EMAIL})?",
+        "Enter an email address, or leave it empty.",
+    )
 
 
 def ask_place(answers: dict, *, is_running: bool) -> None:
@@ -1464,7 +1519,7 @@ def ask_people(answers: dict, organization: bool) -> None:
     answers["bootstrap_admin_email"] = ask_valid(
         "Admin email",
         str(answers.get("bootstrap_admin_email") or me),
-        r"[^@\s\"]+@[^@\s\"]+\.[^@\s\"]+",
+        EMAIL,
         "Enter an email address.",
     )
 

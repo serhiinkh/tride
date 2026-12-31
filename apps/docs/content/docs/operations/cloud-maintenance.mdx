@@ -96,7 +96,7 @@ services. Filter by it to follow a problem.
 ### Email When a Job Fails
 
 When Tride gives up on a background job, Google Cloud sends an email, at most one an hour. It goes to
-`bootstrap_admin_email`. To use another address, set `alert_email` in `terraform.tfvars` and update Tride.
+the admin's email. To use another address, run `make gcp` and choose **Change settings**, then **Alert email**.
 
 ## Remove Tride
 

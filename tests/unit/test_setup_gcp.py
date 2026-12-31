@@ -22,6 +22,7 @@ SECRET = 'se"cret${x}\\'
 ENTER = "\r"
 CLEAR = "\x15"  # Ctrl+U
 DOWN = "\x1b[B"
+UP = "\x1b[A"
 SPACE = " "
 ESC = "\x1b"
 # These questions take one key, without Enter.
@@ -150,7 +151,7 @@ def cloud(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Cloud:
 
 
 # In the settings of a running setup: another database size, apply, and save.
-OTHER_SIZE = ["4", DOWN, "6", ""]
+OTHER_SIZE = ["6", DOWN, "8", ""]
 
 
 def test_first_run_plans_asks_and_then_creates(cloud: Cloud, capsys) -> None:
@@ -213,8 +214,8 @@ def test_running_again_keeps_settings_that_are_not_asked(cloud: Cloud) -> None:
         file.write('cloud_gemini_llm_location = "eu"\n')
 
     # Open every setting and press Enter for each question, then change one.
-    same = ["1", "", "", "2", "", "", "3", "", "4", "", "5", "", "6", ""]
-    cloud.run(["2", *same, "1", f"{CLEAR}domain:example.com", "", "7", "", "n"])
+    same = ["1", "", "", "2", "", "", *(key for part in "345678" for key in (part, ""))]
+    cloud.run(["2", *same, "1", f"{CLEAR}domain:example.com", "", "9", "", "n"])
 
     # A secret written into the file by hand goes to Secret Manager.
     assert "jwt_secret" not in cloud.settings
@@ -1156,7 +1157,7 @@ def test_diagnostics_test_the_installed_version_and_change_nothing(web: Cloud, c
 def test_only_the_selected_settings_are_asked(cloud: Cloud, capsys) -> None:
     cloud.run([*FIRST_RUN, "n"])
     capsys.readouterr()
-    typed = ["2", "1", f"{CLEAR}domain:example.com", "", "6", "", "n"]
+    typed = ["2", "1", f"{CLEAR}domain:example.com", "", "8", "", "n"]
     cloud.run(typed, *running(cloud.tfvars.read_text(), services(cloud)))
     output = capsys.readouterr().out
     assert "People and admin ─" in output
@@ -1192,14 +1193,14 @@ def test_escape_in_a_question_keeps_only_that_setting(cloud: Cloud) -> None:
     assert cloud.settings["database_high_availability"] is True
 
 
-@pytest.mark.parametrize("back", ["7", ESC])
+@pytest.mark.parametrize("back", ["9", ESC])
 def test_going_back_with_changes_asks_first(cloud: Cloud, back: str) -> None:
     rules = [("activationPolicy)", 0, "ALWAYS"), *running_setup(cloud)]
     rules.insert(0, ("run jobs list", 0, "migrate\tEXECUTION_SUCCEEDED"))
     before = cloud.tfvars.read_text()
-    size = ["4", DOWN]
+    size = ["6", DOWN]
     # Keep the changes, look at them, do not save, then discard them.
-    typed = ["2", *size, back, "n", "6", "n", back, "y", "3", "n"]
+    typed = ["2", *size, back, "n", "8", "n", back, "y", "3", "n"]
     assert cloud.run(typed, *rules) == 0
     assert cloud.tfvars.read_text() == before
     assert not cloud.called("terraform plan")
@@ -1209,15 +1210,30 @@ def test_going_back_with_changes_asks_first(cloud: Cloud, back: str) -> None:
 def test_apply_without_changes_stays_in_the_menu(cloud: Cloud, capsys) -> None:
     rules = [("activationPolicy)", 0, "ALWAYS"), *running_setup(cloud)]
     rules.insert(0, ("run jobs list", 0, "migrate\tEXECUTION_SUCCEEDED"))
-    assert cloud.run(["2", "6", ESC, "3", "n"], *rules) == 0
+    assert cloud.run(["2", "8", ESC, "3", "n"], *rules) == 0
     assert "No settings changed yet." in capsys.readouterr().out
     assert not cloud.called("terraform plan")
+
+
+def test_sync_interval_and_alert_email(cloud: Cloud) -> None:
+    rules = running_setup(cloud)
+    # Six hours are preselected, and the entry above is three.
+    cloud.run(["2", "4", UP, "5", "alerts@example.com", "8", "", "n"], *rules)
+    assert cloud.settings["google_drive_sync_interval_minutes"] == 180
+    assert cloud.settings["alert_email"] == "alerts@example.com"
+
+    # An own interval stays when somebody only looks, and an empty email is the admin again.
+    text = cloud.tfvars.read_text().replace("minutes = 180", "minutes = 45")
+    cloud.tfvars.write_text(text)
+    cloud.run(["2", "4", "", "5", CLEAR, "8", "", "n"], *running(text, services(cloud)))
+    assert cloud.settings["google_drive_sync_interval_minutes"] == 45
+    assert cloud.settings["alert_email"] == ""
 
 
 def test_a_replaced_secret_is_never_shown_in_the_menu(cloud: Cloud, capsys) -> None:
     rules = running_setup(cloud)
     capsys.readouterr()
-    cloud.run(["2", "2", "", "brand-new-secret", "6", "", "n"], *rules)
+    cloud.run(["2", "2", "", "brand-new-secret", "8", "", "n"], *rules)
     assert cloud.stored["iap-oauth-client-secret"] == "brand-new-secret"
     assert "brand-new-secret" not in capsys.readouterr().out
 
@@ -1589,7 +1605,7 @@ def test_separate_model_addresses_get_their_own_keys(cloud: Cloud) -> None:
         file.write('cloud_openai_llm_base_url = "https://llm.example.com/v1"\n')
         file.write('cloud_openai_embed_base_url = "https://embed.example.com/v1"\n')
         file.write('cloud_openai_embed_auth_mode = "oidc_gcp"\n')
-    typed = ["2", "3", "", "", "", "", "", "shared-key", "llm-key", "7", "", "n"]
+    typed = ["2", "3", "", "", "", "", "", "shared-key", "llm-key", "9", "", "n"]
     cloud.run(typed)
     assert cloud.stored["openai-api-key"] == "shared-key"
     assert cloud.stored["openai-llm-api-key"] == "llm-key"
