@@ -84,12 +84,6 @@ class CardRepository:
     def delete(self, card: Card) -> None:
         self._s.delete(card)
 
-    def ids_after(self, project_id: UUID, after: UUID | None, limit: int) -> list[UUID]:
-        query = select(Card.id).where(Card.project_id == project_id).order_by(Card.id)
-        if after is not None:
-            query = query.where(Card.id > after)
-        return list(self._s.scalars(query.limit(limit)))
-
     def list_by_files(self, project_id: UUID, file_ids: Iterable[UUID]) -> list[Card]:
         ids = list(set(file_ids))
         if not ids:
@@ -165,21 +159,32 @@ class CardRepository:
         )
 
     def connections_touching(
-        self, card_ids: Iterable[UUID], kinds: Iterable[str]
+        self,
+        card_ids: Iterable[UUID],
+        kinds: Iterable[str] | None = None,
+        *,
+        last_kinds: Iterable[str] = (),
+        limit: int | None = None,
     ) -> list[CardConnection]:
-        """Those that are still true, in both directions."""
+        """Those that are still true, in both directions. With a `limit`, those of `last_kinds`
+        are left out first."""
         ids = list(card_ids)
         if not ids:
             return []
-        return list(
-            self._s.scalars(
-                select(CardConnection).where(
-                    or_(CardConnection.from_card_id.in_(ids), CardConnection.to_card_id.in_(ids)),
-                    CardConnection.kind.in_(list(kinds)),
-                    CardConnection.ended_at.is_(None),
-                )
-            )
+        query = select(CardConnection).where(
+            or_(CardConnection.from_card_id.in_(ids), CardConnection.to_card_id.in_(ids)),
+            CardConnection.ended_at.is_(None),
         )
+        if kinds is not None:
+            query = query.where(CardConnection.kind.in_(list(kinds)))
+        if limit is not None:
+            query = query.order_by(
+                CardConnection.kind.in_(list(last_kinds)),
+                CardConnection.from_card_id,
+                CardConnection.to_card_id,
+                CardConnection.kind,
+            ).limit(limit)
+        return list(self._s.scalars(query))
 
     def add_connection(self, row: CardConnection) -> None:
         self._s.add(row)

@@ -1,8 +1,7 @@
-"""Saves cards in PostgreSQL and keeps the graph the same. Sources such as Jira use it."""
+"""Saves cards and what is connected to them. Sources such as Jira use it."""
 
 from __future__ import annotations
 
-import logging
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
@@ -11,14 +10,8 @@ from uuid import UUID, uuid4
 from sqlalchemy.orm import Session
 
 from engine.cards import CARD_FORMAT, CardDraft
-from engine.graph import get_graph
 from engine.models import CardConnection
-from engine.queues import get_queue
 from engine.repositories import CardRepository
-
-log = logging.getLogger(__name__)
-
-_REBUILD_STEP = 500
 
 
 @dataclass(frozen=True)
@@ -52,7 +45,6 @@ class CardService:
         self._session.flush()
 
         if draft.connections is None:
-            self._update_graph(card.id)
             return card.id
         # A card can be deleted between finding a connection and saving it.
         wanted = {(c.to_card_id, c.kind): c for c in draft.connections if c.to_card_id != card.id}
@@ -65,7 +57,6 @@ class CardService:
                 if to in known
             ],
         )
-        self._update_graph(card.id)
         return card.id
 
     def set_readers(self, card_id: UUID, user_ids: Iterable[UUID]) -> None:
@@ -77,7 +68,6 @@ class CardService:
         if card is not None:
             self._cards.delete(card)
             self._session.flush()
-            self._update_graph(card_id)
 
     def replace_model_links(self, card_id: UUID, links: list[Link], *, asked: set[UUID]) -> None:
         """Replaces what the model said about this card and those in `asked`, in both
@@ -92,20 +82,15 @@ class CardService:
             for link in links
             if {link.from_card_id, link.to_card_id} <= known
         }
-        changed = set()
         for row in self._cards.connections_of(card_id):
             key = (row.from_card_id, row.to_card_id, row.kind)
             if key in wanted:
                 del wanted[key]
             elif row.found_by == "model" and {row.from_card_id, row.to_card_id} & asked:
                 self._cards.delete_connection(row)
-                changed.add(row.from_card_id)
         for link in wanted.values():
             self._cards.add_connection(CardConnection(**asdict(link)))
-            changed.add(link.from_card_id)
         self._session.flush()
-        for changed_id in sorted(changed):
-            self._update_graph(changed_id)
 
     def link_mentions(
         self, project_id: UUID, card_ids: Iterable[UUID], *, names: Iterable[str]
@@ -120,7 +105,6 @@ class CardService:
         for card in cards:
             wanted = {ids[0] for m in card.mentions if len(ids := owners.get(m, [])) == 1}
             wanted.discard(card.id)
-            changed = False
             for row in self._cards.connections_from(card.id):
                 if (row.kind, row.found_by) != ("mentions", "source"):
                     continue
@@ -128,60 +112,10 @@ class CardService:
                     wanted.remove(row.to_card_id)
                 else:
                     self._cards.delete_connection(row)
-                    changed = True
             for target in sorted(wanted):
                 self._cards.add_connection(
                     CardConnection(
                         from_card_id=card.id, to_card_id=target, kind="mentions", found_by="source"
                     )
                 )
-                changed = True
-            if changed:
-                self._session.flush()
-                self._update_graph(card.id)
-
-    def remove_from_graph(self, card_ids: Iterable[UUID]) -> None:
-        """For cards that PostgreSQL deleted together with their file. Call it after the
-        deletion and before the commit."""
-        for card_id in card_ids:
-            self._update_graph(card_id)
-
-    def write_to_graph(self, card_id: UUID) -> None:
-        """Brings the graph to the saved state of one card, also when the card is gone."""
-        graph = get_graph()
-        if graph is None:
-            return
-        # The lock keeps an older state from being written after a newer one.
-        card = self._cards.lock(card_id)
-        if card is None:
-            graph.remove(card_id)
-        else:
-            graph.write(card, self._cards.connections_from(card_id))
-        self._session.commit()
-
-    def rebuild_graph(self, project_id: UUID, after: UUID | None = None) -> None:
-        """Writes the cards of a project again, in steps, and then removes what is left over.
-        The graph can be used all the time."""
-        graph = get_graph()
-        if graph is None:
-            return
-        ids = self._cards.ids_after(project_id, after, _REBUILD_STEP)
-        for card_id in ids:
-            self.write_to_graph(card_id)
-        if len(ids) == _REBUILD_STEP:
-            get_queue().enqueue(
-                "rebuild_graph_job", {"project_id": str(project_id), "after": str(ids[-1])}
-            )
-            return
-        last: UUID | None = None
-        while found := graph.item_ids(project_id, last, _REBUILD_STEP):
-            known = {card.id for card in self._cards.list_by_ids(project_id, found)}
-            for card_id in found:
-                if card_id not in known:
-                    self.write_to_graph(card_id)
-            last = found[-1]
-        log.info("rebuilt the graph of project %s", project_id)
-
-    def _update_graph(self, card_id: UUID) -> None:
-        if get_graph() is not None:
-            get_queue().enqueue_with(self._session, "graph_card_job", {"card_id": str(card_id)})
+        self._session.flush()

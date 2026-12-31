@@ -23,8 +23,8 @@ from engine.models.base import Base, now_column
 class Card(Base):
     """What Tride knows about one ticket, chat thread, document or section of a document. For a
     ticket or thread `summary` is never the text, for a section it is.
-    It never combines several sources, because they can have different readers. The graph is
-    built from these rows. `file_id` is set for a document, which then has the file's readers."""
+    It never combines several sources, because they can have different readers. `file_id` is
+    set for a document, which then has the file's readers."""
 
     __tablename__ = "cards"
     __table_args__ = (

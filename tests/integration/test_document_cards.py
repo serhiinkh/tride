@@ -11,8 +11,9 @@ from uuid import UUID, uuid4
 import pytest
 from sqlalchemy import select, text
 
-from api.services import file_service
+from api.services import card_graph_service, file_service
 from api.services.file_service import FileService
+from engine.config import get_settings
 from engine.ingestion import handlers
 from engine.ingestion.docling_pipeline import parse_and_chunk
 from engine.models import Card, CardConnection, Chunk, DocumentMetadata, File, Store, StoreFile
@@ -28,7 +29,7 @@ from engine.services.card_service import Link
 from engine.services.change_recorder import Actor
 from engine.storage.local import LocalDiskStorage
 
-from .test_card_graph import graph, world  # noqa: F401
+from .test_card_graph import world  # noqa: F401
 
 
 class Decider:
@@ -74,10 +75,16 @@ def section(title: str, body: str = "This text says something about the subject.
     return f"## {title}\n\n{body}\n\n"
 
 
+def set_connections(monkeypatch, *, on: bool) -> None:
+    settings = get_settings().model_copy(update={"document_connections": on})
+    for module in (document_card_service, summarization_service, card_graph_service):
+        monkeypatch.setattr(module, "get_settings", lambda: settings)
+
+
 @pytest.fixture
-def documents(world, graph, monkeypatch, tmp_path):  # noqa: F811
+def documents(world, monkeypatch, tmp_path):  # noqa: F811
     decider, storage = Decider(), LocalDiskStorage(str(tmp_path))
-    monkeypatch.setattr(document_card_service, "get_graph", lambda: graph)
+    set_connections(monkeypatch, on=True)
     monkeypatch.setattr(document_card_service, "get_queue", PostgresQueue)
     monkeypatch.setattr(document_card_service, "get_file_storage", lambda: storage)
     monkeypatch.setattr(document_card_service, "get_decision_provider", lambda: decider)
@@ -173,12 +180,6 @@ def documents(world, graph, monkeypatch, tmp_path):  # noqa: F811
             titles = dict(session.execute(select(Card.id, Card.title)).all())
             rows = session.scalars(select(CardConnection)).all()
             saved = {(titles[r.from_card_id], r.kind, titles[r.to_card_id]) for r in rows}
-        in_graph = {
-            (titles[li.card_id], li.kind, titles[li.other_id])
-            for li in graph.links(world.project, list(titles))
-            if li.outgoing
-        }
-        assert in_graph == saved
         return saved
 
     yield SimpleNamespace(
@@ -439,8 +440,8 @@ def test_other_files_have_a_section_for_each_chunk(documents) -> None:
         assert (card.title, card.summary[:11]) == ("Payment terms", "The invoice")
 
 
-def test_without_a_graph_there_are_no_cards(documents, monkeypatch) -> None:
-    monkeypatch.setattr(document_card_service, "get_graph", lambda: None)
+def test_turned_off_there_are_no_cards(documents, monkeypatch) -> None:
+    set_connections(monkeypatch, on=False)
     documents.add("a.md", section("A"))
     documents.connect("a.md")
     with documents.world.sessions() as session:
@@ -482,11 +483,10 @@ def test_files_that_name_each_other_can_be_processed_at_once(documents) -> None:
 def test_the_summary_starts_it_and_deleting_the_file_ends_it(
     documents, tmp_path, monkeypatch
 ) -> None:
-    monkeypatch.setattr(summarization_service, "get_graph", lambda: object())
     monkeypatch.setattr(summarization_service, "get_queue", PostgresQueue)
     monkeypatch.setattr(file_service, "get_file_storage", lambda: LocalDiskStorage(str(tmp_path)))
     file_id = documents.add("a.md", section("A"))
-    project, item_ids = documents.world.project, documents.world.graph.item_ids
+    project = documents.world.project
     reply = {"summary": "A new summary.", "label": "Other", "topics": ["Refunds"]}
     llm = SimpleNamespace(generate=lambda *_: json.dumps(reply))
     with documents.world.sessions() as session:
@@ -496,11 +496,11 @@ def test_the_summary_starts_it_and_deleting_the_file_ends_it(
     with documents.world.sessions() as session:
         card = session.scalar(select(Card).where(Card.kind == "document"))
         assert (card.summary, card.topics) == ("A new summary.", ["Refunds"])
-        assert len(item_ids(project, None, 10)) == 2
+        assert documents.world.count_cards() == 2
         actor = Actor.web(documents.world.people["mara"])
         FileService(session).delete(project, file_id, actor=actor)
     documents.world.run_jobs()
-    assert item_ids(project, None, 10) == []
+    assert documents.world.count_cards() == 0
 
 
 def test_a_file_without_a_summary_is_skipped(documents) -> None:

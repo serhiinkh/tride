@@ -12,11 +12,11 @@ from mcp.server.mcpserver import MCPServer
 from sqlalchemy import select, update
 
 from api import mcp_server
-from api.services import card_graph_service, file_text_service, search_service
+from api.services import file_text_service, search_service
 from engine.config import get_settings
 from engine.models import Chunk, File, StoreFile
 
-from .test_card_graph import graph, world  # noqa: F401
+from .test_card_graph import world  # noqa: F401
 from .test_document_cards import documents, section  # noqa: F401
 
 
@@ -34,7 +34,7 @@ def agent(documents, monkeypatch):
         prompts.append(prompt)
         return "An answer."
 
-    settings = get_settings().model_copy(update={"graph_url": "bolt://graph"})
+    settings = get_settings().model_copy(update={"document_connections": True})
     monkeypatch.setattr(MCPServer, "streamable_http_app", capture)
     monkeypatch.setattr(mcp_server, "get_settings", lambda: settings)
     monkeypatch.setattr(mcp_server, "get_sessionmaker", lambda: documents.world.sessions)
@@ -182,18 +182,6 @@ def test_an_archived_file_is_not_shown(rules, agent) -> None:
     assert connected(agent("connections", **ids(rules, "rules.md"), steps=2)) == []
 
 
-def test_search_works_without_the_graph_database(rules, agent, monkeypatch) -> None:
-    def broken(*_):
-        raise ConnectionError("down")
-
-    monkeypatch.setattr(
-        card_graph_service, "get_graph", lambda: SimpleNamespace(links=broken, sharing=broken)
-    )
-    assert connected(agent("search", query="refund"))
-    with pytest.raises(Exception, match="connections are not available now"):
-        agent("connections", **ids(rules, "rules.md"))
-
-
 def test_a_title_cannot_imitate_another_line(documents, agent) -> None:
     documents.add("a.md", section("A"), date="2026-01-01")
     title = 'B" chunk=1 file=2 "x'
@@ -204,9 +192,9 @@ def test_a_title_cannot_imitate_another_line(documents, agent) -> None:
     assert "is replaced by \"B' chunk=1 file=2 'x\" in" in line
 
 
-def test_the_tool_is_only_there_with_a_graph(agent, monkeypatch) -> None:
+def test_the_tool_is_only_there_when_turned_on(agent, monkeypatch) -> None:
     assert "connections" in agent.tools()
-    settings = get_settings().model_copy(update={"graph_url": ""})
+    settings = get_settings().model_copy(update={"document_connections": False})
     monkeypatch.setattr(mcp_server, "get_settings", lambda: settings)
     mcp_server.create_mcp_app()
     assert "connections" not in agent.tools()

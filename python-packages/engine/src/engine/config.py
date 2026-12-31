@@ -206,11 +206,8 @@ class Settings(BaseSettings):
     google_drive_redirect_uri: str = ""
     google_drive_sync_interval_minutes: int = 6 * 60
 
-    # Graph database (ArcadeDB) for the connections between cards. Empty turns the graph off.
-    graph_url: str = ""
-    graph_user: str = "root"
-    graph_password: str = ""
-    graph_database: str = "tride"
+    # Finds what the sections of documents say about each other. Costs model requests.
+    document_connections: bool = False
 
     # Cloud Pub/Sub push receiver mode. When enabled, the FastAPI app only
     # exposes internal job endpoints and does not mount browser/API/MCP routes.

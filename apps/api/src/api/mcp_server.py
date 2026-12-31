@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import difflib
-import logging
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime
@@ -69,7 +68,6 @@ from engine.document_text import document_block, new_block_id
 from engine.readers import Reader, read_as
 from engine.services import Actor
 
-log = logging.getLogger(__name__)
 
 JsonObject = dict[str, Any]
 
@@ -144,7 +142,7 @@ def create_mcp_app() -> Starlette:
     provider = TrideOAuthProvider()
     mcp = MCPServer(
         "Project Context",
-        instructions=_INSTRUCTIONS + (_CONNECTIONS_RULE if settings.graph_url else ""),
+        instructions=_INSTRUCTIONS + (_CONNECTIONS_RULE if settings.document_connections else ""),
         auth_server_provider=provider,
         auth=AuthSettings(
             issuer_url=api_base,
@@ -388,13 +386,10 @@ def create_mcp_app() -> Starlette:
                 )
             except CardNotFoundError as e:
                 raise ToolError("nothing is known about the connections of this text") from e
-            except Exception as e:  # noqa: BLE001 -- the graph database has many of its own
-                log.exception("connections: the graph could not be read")
-                raise ToolError("connections are not available now, search still works") from e
         return _text_result(_format_connections(found))
 
-    # Without a graph the tool would never find anything.
-    if settings.graph_url:
+    # Turned off, the tool would never find anything.
+    if settings.document_connections:
         mcp.tool(name="connections")(connections)
 
     @mcp.tool(name="snapshot")
@@ -1465,9 +1460,11 @@ def _format_card(card: CardDTO) -> str:
 def _format_connections(found: list[ConnectedCardDTO]) -> str:
     if not found:
         return "No connections found."
-    lines = [f"{len(found)} connections, the most important first."]
-    if len(found) > MAX_CONNECTIONS:
-        lines.append(f"Showing {MAX_CONNECTIONS}. Pass a chunk_id to see those of one section.")
+    if len(found) <= MAX_CONNECTIONS:
+        lines = [f"{len(found)} connections, the most important first."]
+    else:
+        lines = [f"There are more than {MAX_CONNECTIONS} connections, the most important first."]
+        lines.append("Pass a chunk_id to see those of one section.")
     step = 1
     for connection in found[:MAX_CONNECTIONS]:
         if connection.step != step:

@@ -1,9 +1,8 @@
 """What is connected to a text, for one person.
 
-Search results need only direct connections and read them in PostgreSQL, so search does not
-depend on the graph database. Longer ways go through the graph. It knows what is connected, not
-who may see it. So every step reads the cards it found again in PostgreSQL, where the rule of
-`engine/readers.py` hides the others, and the next step starts only from cards that are left.
+A widely used text can lead to thousands of others, so one answer is limited. Hidden cards are left
+out by the rule of `engine/readers.py` in every read, and each step starts only from cards that this
+person may see.
 """
 
 from __future__ import annotations
@@ -15,13 +14,16 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from api.dto.card import CardDTO, ConnectedCardDTO
-from engine.graph import get_graph
+from engine.config import get_settings
 from engine.models import Card
 from engine.repositories import CardRepository
 
 CHANGES = ("replaces", "makes_outdated")
 # File names and the same subject say too little to be paid for with every search result.
 _FOR_SEARCH = (*CHANGES, "decides", "carries_out", "blocks")
+_LEAST_IMPORTANT = ("mentions", "same_subject")
+# For each step. More would not help anybody.
+MAX_FOUND = 200
 
 
 class CardNotFoundError(Exception):
@@ -42,7 +44,7 @@ class CardGraphService:
     ) -> dict[UUID, list[ConnectedCardDTO]]:
         """The most important direct connections of the sections in each chunk. `chunks` maps a
         chunk to its file. With `only_changes` only later texts that change something."""
-        if get_graph() is None or not chunks:
+        if not get_settings().document_connections or not chunks:
             return {}
         starts = CardRepository(self.session).list_by_chunks(project_id, chunks.values(), chunks)
         by_card: dict[UUID, list[ConnectedCardDTO]] = {}
@@ -65,7 +67,7 @@ class CardGraphService:
         self, project_id: UUID, file_id: UUID, *, limit: int = 10
     ) -> list[ConnectedCardDTO]:
         """Later texts that say something in this file is no longer true."""
-        if get_graph() is None:
+        if not get_settings().document_connections:
             return []
         starts = CardRepository(self.session).list_by_files(project_id, [file_id])
         found = self._direct(project_id, starts, CHANGES)
@@ -101,18 +103,6 @@ class CardGraphService:
             raise CardNotFoundError(str(card_id))
         return self._follow(project_id, [card], steps)
 
-    def related(self, project_id: UUID, card_id: UUID, *, limit: int = 10) -> list[CardDTO]:
-        """Cards about the same topics or by the same people."""
-        cards = CardRepository(self.session)
-        if cards.get(project_id, card_id) is None:
-            raise CardNotFoundError(str(card_id))
-        graph = get_graph()
-        if graph is None:
-            return []
-        ids = graph.sharing(project_id, card_id)
-        visible = {card.id: card for card in cards.list_current(project_id, ids)}
-        return [CardDTO.model_validate(visible[i]) for i in ids if i in visible][:limit]
-
     def _direct(
         self, project_id: UUID, starts: list[Card], kinds: Iterable[str]
     ) -> list[ConnectedCardDTO]:
@@ -138,37 +128,37 @@ class CardGraphService:
         ]
 
     def _follow(self, project_id: UUID, starts: list[Card], steps: int) -> list[ConnectedCardDTO]:
-        graph = get_graph()
-        if graph is None:
-            return []
         cards = CardRepository(self.session)
         found: list[ConnectedCardDTO] = []
         known = {card.id: CardDTO.model_validate(card) for card in starts}
-        current = list(known)
+        current = set(known)
         for step in range(1, min(steps, 2) + 1):
-            links = graph.links(project_id, current)
+            rows = cards.connections_touching(current, last_kinds=_LEAST_IMPORTANT, limit=MAX_FOUND)
+            ends = {end for row in rows for end in (row.from_card_id, row.to_card_id)}
             new = {
                 card.id: CardDTO.model_validate(card)
-                for card in cards.list_current(project_id, (link.other_id for link in links))
-                if card.id not in known
+                for card in cards.list_current(project_id, ends - set(known))
             }
-            for link in links:
-                # Two sections of the file that was asked about. Say it once.
-                inside = step == 1 and link.outgoing and link.other_id in known
-                if link.other_id not in new and not inside:
-                    continue
-                found.append(
-                    ConnectedCardDTO(
-                        start=known[link.card_id],
-                        card=new.get(link.other_id) or known[link.other_id],
-                        kind=link.kind,
-                        found_by=link.found_by,
-                        outgoing=link.outgoing,
-                        step=step,
-                    )
-                )
+            for row in rows:
+                for start_id, other_id, outgoing in (
+                    (row.from_card_id, row.to_card_id, True),
+                    (row.to_card_id, row.from_card_id, False),
+                ):
+                    # Two sections of the file that was asked about. Say it once.
+                    inside = step == 1 and outgoing and other_id in known
+                    if start_id in current and (other_id in new or inside):
+                        found.append(
+                            ConnectedCardDTO(
+                                start=known[start_id],
+                                card=new.get(other_id) or known[other_id],
+                                kind=row.kind,
+                                found_by=row.found_by,
+                                outgoing=outgoing,
+                                step=step,
+                            )
+                        )
             known |= new
-            current = list(new)
+            current = set(new)
             if not current:
                 break
         return found
@@ -180,5 +170,5 @@ def _importance(connection: ConnectedCardDTO) -> tuple[int, int, str]:
     elif connection.kind in CHANGES:
         rank = 1
     else:
-        rank = 3 if connection.kind in ("mentions", "same_subject") else 2
+        rank = 3 if connection.kind in _LEAST_IMPORTANT else 2
     return connection.step, rank, connection.card.title

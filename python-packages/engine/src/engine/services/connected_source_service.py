@@ -28,7 +28,6 @@ from engine.names import single_line
 from engine.queues import get_queue
 from engine.readers import all_files, is_connected_by_reader, sees_whole_source
 from engine.repositories import (
-    CardRepository,
     ChatMessageRepository,
     ConnectedSourceItemRepository,
     ConnectedSourceRepository,
@@ -42,7 +41,6 @@ from engine.repositories import (
 )
 from engine.repositories.connected_source_repository import OWNER_LEFT_REASON, PAUSED_STATUS
 from engine.services.app_settings_service import AppSettingsService
-from engine.services.card_service import CardService
 from engine.services.change_recorder import Actor, ChangeRecorder, FileChange
 from engine.services.outdated_notes import remove_outdated_notes
 from engine.services.connector_access import ConnectorAccessService, StoredAccess
@@ -175,7 +173,6 @@ class ConnectedSourceService:
         self._items = ConnectedSourceItemRepository(session)
         self._members = ProjectMemberRepository(session)
         self._files = FileRepository(session)
-        self._cards = CardRepository(session)
         self._notes = FileNoteRepository(session)
         self._file_access = FileAccessRepository(session)
         self._history = ProjectChangeRepository(session)
@@ -383,9 +380,7 @@ class ConnectedSourceService:
             if citations != message.citations or events != message.tool_events:
                 message.citations, message.tool_events = citations, events
         self._history.forget_files(source.project_id, ids)
-        card_ids = [card.id for card in self._cards.list_by_files(source.project_id, ids)]
         self._files.delete_many(ids)
-        CardService(self._session).remove_from_graph(card_ids)
         return keys
 
     def ignore_item(

@@ -301,6 +301,12 @@ variable "cloud_decision_model" {
   default     = "gemini-decision-2"
 }
 
+variable "document_connections" {
+  description = "Find what the sections of documents say about each other. Costs extra model requests."
+  type        = bool
+  default     = false
+}
+
 variable "cloud_gemini_embed_model" {
   description = "Gemini embedding model used by cloud Vertex AI deployments."
   type        = string

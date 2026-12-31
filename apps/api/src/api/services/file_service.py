@@ -25,7 +25,6 @@ from engine.models import File, StoreFile, SuggestedUpdate
 from engine.names import has_control_chars, single_line
 from engine.queues import get_queue
 from engine.repositories import (
-    CardRepository,
     ChunkRepository,
     DocumentMetadataRepository,
     ConnectedSourceItemRepository,
@@ -40,7 +39,6 @@ from engine.repositories import (
 from engine.services import (
     UNKNOWN_ACTOR,
     Actor,
-    CardService,
     ChangeRecorder,
     FileChange,
     remove_outdated_notes,
@@ -193,7 +191,6 @@ class FileService:
     def __init__(self, session: Session) -> None:
         self._session = session
         self._files = FileRepository(session)
-        self._cards = CardRepository(session)
         self._chunks = ChunkRepository(session)
         self._store_files = StoreFileRepository(session)
         self._stores = StoreRepository(session)
@@ -786,10 +783,7 @@ class FileService:
         )
         for key in (*version_keys, row.storage_key):
             self._storage.delete(key)
-        card_ids = [card.id for card in self._cards.list_by_files(project_id, [file_id])]
         self._files.delete(row)
-        self._session.flush()
-        CardService(self._session).remove_from_graph(card_ids)
         self._session.commit()
 
     def list_chunks(

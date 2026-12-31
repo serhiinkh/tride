@@ -34,7 +34,6 @@ All operator workflows go through the root `Makefile`. The Makefile auto-loads `
 ```bash
 make install              # uv sync + pnpm install + restore agent skills
 make up / make down       # Postgres + parse (docker compose)
-make graph                # Optional graph database (ArcadeDB)
 make migrate              # alembic upgrade head (run from python-packages/engine/)
 make dev                  # API on :18000 with autoreload (depends on: up, migrate)
 make worker               # Takes background jobs from PostgreSQL
@@ -152,12 +151,12 @@ holds the rule and adds it to every ORM read of a session that has a reader.
   files. A new one fails there until you add it. Run it with `make integration`.
 - Conditions on files must stay fast without table statistics, right after a large sync.
 
-### Cards and the graph
+### Cards and connections
 
 A `Card` describes one ticket, chat thread, document or section of a document: a summary, people, topics,
 decisions and a link. Only a section's card holds its text, because Tride stores that file anyway. `card_connections` says what is connected.
 
-- With a graph, every summary starts `connect_document_job` (`DocumentCardService`). It saves a card for the
+- With `DOCUMENT_CONNECTIONS=true` (off by default, because it costs model requests), every summary starts `connect_document_job` (`DocumentCardService`). It saves a card for the
   document, from the summary step's results, and one for each section (`engine/ingestion/sections.py`). Names in a
   text, such as `rules.md`, `rules.md#limits` or `D-067`, become `mentions` when exactly one card has the name.
 - `compare_sections_job` then asks `gemini-decision-2` about the 8 closest sections: if there is a real link, which
@@ -167,25 +166,20 @@ decisions and a link. Only a section's card holds its text, because Tride stores
   belong to one series, such as D-045 and D-046. Never use the day of the upload for this. Inside one file only
   `replaces` and `makes_outdated` are saved. `same_subject` is not saved between documents.
 - A connection never changes or hides the older text. Both stay readable.
-- Files that were there before the graph was turned on get no cards until they are processed again.
-- Cards go away with their file in PostgreSQL. A new place that deletes files must also call
-  `CardService.remove_from_graph` before the commit.
-
+- Files that were there before connections were turned on get no cards until they are processed again.
+- Cards go away with their file in PostgreSQL.
 - A card never combines several sources, because they can have different readers. When a model writes a
   card, give it other cards only if every reader of the new card may see them.
-- PostgreSQL holds everything. The graph (`engine/graph/`, ArcadeDB, optional, `GRAPH_URL`) is built from it.
-  `graph_card_job` brings it to the saved state of one card, and `rebuild_graph_job` does a whole project.
-- The graph does not know who may see a card. `CardGraphService` reads every id it gets from the graph again
-  through a session with a reader, after each step, and goes on only from the cards that are left.
+- Everything is in PostgreSQL. A graph database was tried and measured: it was slower, because access is checked after
+  each step. Long paths are fast enough when they are followed step by step with a list of visited cards.
 - Agents get connections through `CardGraphService`. Reading tools add direct ones (`of_chunks`, at most 3 for each
-  chunk, about 13% more text) and read them in PostgreSQL, so search works when the graph is down. The `connections`
-  tool follows the graph and exists only with `GRAPH_URL`. Connections of hidden and archived files are left out
-  without a word. `probable` in the text means that a model found it. Web chat does not show connections.
+  chunk, about 13% more text). The `connections` tool follows up to two steps, each limited to `MAX_FOUND`, and exists
+  only while connections are on. Each step starts only from cards that the person may see. Connections of hidden and
+  archived files are left out without a word. `probable` in the text means that a model found it. Web chat does not
+  show connections.
 - A card of a document has the readers of its file. The others are visible to people in `card_readers`, for
   7 days after `checked_at`.
-- One project never sees the points of another one. People, topics and places belong to a project too.
-- Use Cypher that ArcadeDB and Neo4j both understand. `tests/integration/test_card_graph.py` runs against
-  either one.
+- Connections never cross projects.
 
 ### Change history
 

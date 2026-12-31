@@ -12,13 +12,8 @@ from engine.repositories import JobRepository
 
 log = logging.getLogger(__name__)
 
-# These never end: files must really be gone, and the graph must not miss a card.
-_ENDLESS = [
-    "delete_project_files_job",
-    "delete_source_files_job",
-    "graph_card_job",
-    "rebuild_graph_job",
-]
+# These never end, because files must really be gone.
+_ENDLESS = ["delete_project_files_job", "delete_source_files_job"]
 # These cost model requests, so they end after a week.
 _REPEATED = [
     "summarize_job",

@@ -54,15 +54,9 @@ jobs:
             sleep 1
           done
           docker logs postgres && exit 1
-      - name: Start the graph database
-        env:
-          GRAPH_PASSWORD: tride-local
-        run: docker compose --profile graph up -d --wait --no-deps graph
       - name: Run integration tests
         env:
           TEST_DATABASE_URL: postgresql+psycopg://tride:tride@localhost:15432/tride
-          TEST_GRAPH_URL: bolt://localhost:17687
-          TEST_GRAPH_PASSWORD: tride-local
         run: uv run --no-sync pytest tests/integration -q
 
   javascript:

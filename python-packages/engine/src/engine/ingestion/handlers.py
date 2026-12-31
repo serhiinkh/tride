@@ -13,7 +13,6 @@ from typing import Any
 from uuid import UUID
 
 from engine.db import get_sessionmaker
-from engine.graph import get_graph
 from engine.queues import get_queue, register
 from engine.repositories import ConnectedSourceRepository, ProjectRepository
 from engine.storage import get_file_storage
@@ -72,7 +71,7 @@ def summarize_job(payload: dict[str, Any]) -> None:
 
 @register("delete_project_files_job")
 def delete_project_files_job(payload: dict[str, Any]) -> None:
-    """Remove the files, saved versions, logo and graph of a deleted project. Enqueued by
+    """Remove the files, saved versions and logo of a deleted project. Enqueued by
     `ProjectService.delete` before its commit, so `lock` waits for that commit."""
     project_id = UUID(payload["project_id"])
     with get_sessionmaker()() as session:
@@ -82,8 +81,6 @@ def delete_project_files_job(payload: dict[str, Any]) -> None:
     storage = get_file_storage()
     storage.delete_folder(str(project_id))
     storage.delete_folder(f"avatars/projects/{project_id}")
-    if (graph := get_graph()) is not None:
-        graph.remove_project(project_id)
 
 
 @register("connect_document_job")
@@ -100,25 +97,6 @@ def compare_sections_job(payload: dict[str, Any]) -> None:
 
     with get_sessionmaker()() as session:
         DocumentCardService(session).compare([UUID(card_id) for card_id in payload["card_ids"]])
-
-
-@register("graph_card_job")
-def graph_card_job(payload: dict[str, Any]) -> None:
-    from engine.services import CardService  # lazy: see module docstring
-
-    with get_sessionmaker()() as session:
-        CardService(session).write_to_graph(UUID(payload["card_id"]))
-
-
-@register("rebuild_graph_job")
-def rebuild_graph_job(payload: dict[str, Any]) -> None:
-    from engine.services import CardService  # lazy: see module docstring
-
-    after = payload.get("after")
-    with get_sessionmaker()() as session:
-        CardService(session).rebuild_graph(
-            UUID(payload["project_id"]), UUID(after) if after else None
-        )
 
 
 @register("connected_source_sync_job")

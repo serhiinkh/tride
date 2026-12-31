@@ -20,10 +20,10 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
+from engine.config import get_settings
 from engine.cards import CardDraft, Named
 from engine.document_dates import format_date, parse_date
 from engine.document_text import DOCUMENT_RULE, document_block, new_block_id
-from engine.graph import get_graph
 from engine.ingestion.sections import Section, has_own_titles, split_chunks, split_markdown
 from engine.models import Card, DocumentMetadata, File, StoreFile
 from engine.providers.decisions import Decision, GeminiDecisionProvider, get_decision_provider
@@ -114,7 +114,7 @@ class DocumentCardService:
     def connect(self, file_id: UUID) -> None:
         """Saves the cards and queues the comparison of new and changed sections. Safe to
         repeat."""
-        if get_graph() is None:
+        if not get_settings().document_connections:
             return
         file = self._files.get_by_id(file_id)
         attachment = self._summarized(file) if file is not None else None
@@ -163,7 +163,7 @@ class DocumentCardService:
     def compare(self, card_ids: Iterable[UUID]) -> None:
         """Asks the decision model about each section. Those that are done are not asked again."""
         decider = get_decision_provider()
-        if get_graph() is None or decider is None:
+        if not get_settings().document_connections or decider is None:
             return
         for card_id in card_ids:
             card = self._cards.find(card_id)

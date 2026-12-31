@@ -43,28 +43,5 @@ services:
       timeout: 3s
       retries: 10
 
-  # Optional, only with `make graph`. Connections between cards.
-  graph:
-    image: arcadedata/arcadedb:26.12.1
-    profiles: [graph]
-    environment:
-      ARCADEDB_OPTS_MEMORY: "-Xms512m -Xmx512m"
-      ARCADEDB_SETTINGS: >-
-        -Darcadedb.server.rootPassword=${GRAPH_PASSWORD:-tride-local}
-        -Darcadedb.server.defaultDatabases=tride[root]
-        -Darcadedb.server.plugins=Bolt:com.arcadedb.bolt.BoltProtocolPlugin
-    ports:
-      - "127.0.0.1:17687:7687"
-    volumes:
-      - graph_data:/home/arcadedb/databases
-      - graph_config:/home/arcadedb/config
-    healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:2480/api/v1/ready || exit 1"]
-      interval: 5s
-      timeout: 3s
-      retries: 20
-
 volumes:
-  graph_data:
-  graph_config:
   pg18_data:
