@@ -1029,6 +1029,12 @@ class GoBack(Exception):
 
 def change_settings(answers: dict, before: dict, *, is_running: bool) -> bool:
     """Any number of changes, and then one plan for all of them. False to go back."""
+    _, outdated, _, installed, _, _ = look_up(str(answers["project_id"]))
+    if outdated or has_new_files(installed, folder_version()):
+        # Without this, one new email would build images for minutes without a word.
+        print()
+        warn("This folder has other code than the running Tride. Applying settings also")
+        warn("installs that code. New images take up to 15 minutes to build.")
     last = "people"
     while True:
         last = ask_setting(answers, before, last, is_running=is_running)
@@ -1091,14 +1097,16 @@ def ask_setting(answers: dict, before: dict, last: str, *, is_running: bool) -> 
     choices.append(questionary.Separator(" "))
     add("apply", "Review and apply", ("fg:ansiyellow", f"  {count(changes)}" if changes else ""))
     add("back", "Back")
+    choices.append(questionary.Separator("\n   Less common settings are in terraform.tfvars."))
     question = questionary.select(
-        "What do you want to change? Change as many as you like, then apply them together.",
+        "What do you want to change? You can change several and apply them together.",
         choices=choices,
         default=next(choice for choice in choices if choice.value == last),
         use_shortcuts=True,
         instruction=GAP,
     )
-    note("\nLess common settings are in terraform.tfvars.")
+    # The heading of the setting follows. The old line would show the value before the change.
+    question.application.erase_when_done = True
     print()
     try:
         with esc_goes_back():
@@ -2319,13 +2327,10 @@ def print_summary(answers: dict) -> None:
             "People": ", ".join(people),
             "Admin": answers.get("bootstrap_admin_email") or "first person who signs in",
         },
-        "Features": {
-            "Model": model_name(answers),
-            "Google Drive": "on"
-            if answers.get("google_drive_client_id")
-            else "an admin turns it on in Tride",
-        },
+        "Model": {"Language model": model_name(answers)},
     }
+    if answers.get("alert_email"):
+        groups["Access"]["Alert email"] = answers["alert_email"]
     table = Table.grid(padding=(0, 3))
     for number, (group, rows) in enumerate(groups.items()):
         if number:

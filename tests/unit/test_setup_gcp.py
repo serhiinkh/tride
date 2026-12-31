@@ -330,7 +330,7 @@ def test_a_new_setup_does_not_ask_about_drive(cloud: Cloud, capsys) -> None:
     cloud.run([*FIRST_RUN, "n"])
     output = " ".join(capsys.readouterr().out.split())
     assert "Keep the Google Drive client" not in output
-    assert "an admin turns it on in Tride" in output
+    assert "Google Drive" not in output[output.index("Your setup") :].split("╰")[0]
     assert not cloud.settings.get("google_drive_client_id")
 
 
@@ -1005,7 +1005,9 @@ def test_the_summary_is_grouped_and_has_no_price(
     size = {"database_tier": tier, "database_high_availability": standby}
     cloud.script.print_summary({**cloud.settings, **size})
     output = capsys.readouterr().out
-    positions = [output.index(name) for name in ("Google Cloud", "Database", "Access", "Features")]
+    positions = [
+        output.index(name) for name in ("Google Cloud", "Database", "Access", "Language model")
+    ]
     assert positions == sorted(positions)
     assert shown in output
     assert "user:" not in output
@@ -1222,6 +1224,24 @@ def test_alert_email(cloud: Cloud) -> None:
     rules = running(cloud.tfvars.read_text(), services(cloud))
     cloud.run(["2", "4", CLEAR, "7", "", "n"], *rules)
     assert cloud.settings["alert_email"] == ""
+
+
+@pytest.mark.parametrize("newer", [True, False])
+def test_the_settings_say_if_they_also_install_code(cloud: Cloud, capsys, newer: bool) -> None:
+    cloud.run([*FIRST_RUN, "n"])
+    images = services(cloud)
+    if newer:
+        images = images.replace(cloud.script.source_tag("api"), "older")
+    rules = [
+        ("activationPolicy)", 0, "ALWAYS"),
+        ("run jobs list", 0, "migrate\tEXECUTION_SUCCEEDED"),
+        *running(cloud.tfvars.read_text(), images),
+    ]
+    capsys.readouterr()
+    settings = "3" if newer else "2"
+    pause = "4" if newer else "3"
+    assert cloud.run([settings, ESC, pause, "n"], *rules) == 0
+    assert ("other code than the running Tride" in capsys.readouterr().out) is newer
 
 
 def test_a_replaced_secret_is_never_shown_in_the_menu(cloud: Cloud, capsys) -> None:
