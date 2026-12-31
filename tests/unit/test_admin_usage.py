@@ -366,3 +366,18 @@ def test_loop_research_counts_as_answer_planning():
     assert _activity("chat.orchestrate") == "answer_planning"
     assert _activity("chat.plan") == "answer_planning"
     assert _activity("chat.check_citations") == "citation_checks"
+
+
+def test_the_report_loads_with_every_operation(session):
+    """An activity missing from the answer's types would break the whole page."""
+    from api.services.usage_service import _ACTIVITIES
+
+    for operation in [*_ACTIVITIES, "something.new"]:
+        _record(session, None, operation=operation)
+
+    with TestClient(_app(session)) as client:
+        response = client.get("/v1/admin/usage")
+
+    assert response.status_code == 200
+    shown = {item["activity"] for item in response.json()["activities"]}
+    assert shown == {*_ACTIVITIES.values(), "other"}

@@ -6,6 +6,20 @@ from typing import Literal
 from pydantic import BaseModel
 
 
+Activity = Literal[
+    "answer_generation",
+    "answer_planning",
+    "citation_checks",
+    "search_embeddings",
+    "search_rewrite",
+    "document_embeddings",
+    "document_connections",
+    "document_summaries",
+    "project_introductions",
+    "other",
+]
+
+
 class UsageMetricsDTO(BaseModel):
     request_count: int
     successful_count: int
@@ -31,17 +45,7 @@ class ModelUsageDTO(UsageMetricsDTO):
 
 
 class ActivityUsageDTO(UsageMetricsDTO):
-    activity: Literal[
-        "answer_generation",
-        "answer_planning",
-        "citation_checks",
-        "search_embeddings",
-        "search_rewrite",
-        "document_embeddings",
-        "document_summaries",
-        "project_introductions",
-        "other",
-    ]
+    activity: Activity
 
 
 class UsageReportDTO(BaseModel):

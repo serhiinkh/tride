@@ -5,6 +5,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, EmailStr, Field, ConfigDict, field_validator
 
+from api.dto.usage import Activity
 from api.slug import PROJECT_SLUG_PATTERN
 
 
@@ -125,17 +126,7 @@ class ModelUsageOut(UsageMetricsOut):
 
 
 class ActivityUsageOut(UsageMetricsOut):
-    activity: Literal[
-        "answer_generation",
-        "answer_planning",
-        "citation_checks",
-        "search_embeddings",
-        "search_rewrite",
-        "document_embeddings",
-        "document_summaries",
-        "project_introductions",
-        "other",
-    ]
+    activity: Activity
 
 
 class UsageReportOut(BaseModel):

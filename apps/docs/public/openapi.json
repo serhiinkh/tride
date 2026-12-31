@@ -42,6 +42,7 @@
               "search_embeddings",
               "search_rewrite",
               "document_embeddings",
+              "document_connections",
               "document_summaries",
               "project_introductions",
               "other"
