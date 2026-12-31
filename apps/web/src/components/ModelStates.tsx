@@ -42,13 +42,9 @@ function ModelStateRow({ state }: { state: ModelState }) {
       <div className="flex flex-wrap items-center gap-2">
         <p className="text-sm font-medium">{MODEL_USE[state.kind]}</p>
         <Badge variant={problem ? "warning" : "success"}>{problem ? "Needs attention" : "Working"}</Badge>
+        {state.no_residency && <HelpTooltip important label="About this preview model" text={NO_RESIDENCY} />}
       </div>
       {problem && <p className="mt-1 text-sm" role="alert">{problem}</p>}
-      {state.no_residency && (
-        <p className="mt-1 text-sm">
-          {NO_RESIDENCY} To stop using it, set <code>cloud_decision_model</code> to <code>off</code>.
-        </p>
-      )}
       <p className="mt-0.5 break-words text-xs text-muted-foreground">
         {state.model} · Last request {formatRelative(state.last_request_at)}
         {problem && state.failing_since && <> · Failing since {new Date(state.failing_since).toLocaleString()}</>}
