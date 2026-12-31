@@ -302,9 +302,9 @@ variable "cloud_decision_model" {
 }
 
 variable "document_connections" {
-  description = "Find what the sections of documents say about each other. Costs extra model requests."
+  description = "Find what the sections of documents say about each other. It uses extra model requests."
   type        = bool
-  default     = false
+  default     = true
 }
 
 variable "cloud_gemini_embed_model" {

@@ -207,7 +207,7 @@ class Settings(BaseSettings):
     google_drive_sync_interval_minutes: int = 6 * 60
 
     # Finds what the sections of documents say about each other. Costs model requests.
-    document_connections: bool = False
+    document_connections: bool = True
 
     # Cloud Pub/Sub push receiver mode. When enabled, the FastAPI app only
     # exposes internal job endpoints and does not mount browser/API/MCP routes.

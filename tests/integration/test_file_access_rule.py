@@ -26,6 +26,8 @@ from engine.config import get_settings
 from engine.models import (
     AccessGroup,
     AccessGroupMember,
+    Card,
+    CardConnection,
     Chat,
     ChatMessage,
     Chunk,
@@ -489,10 +491,40 @@ class World:
         session.flush()
         for number, word in enumerate([UPLOADED, *SHARING], start=1):
             self._add_file(session, word, number)
+        session.flush()
+        self._connect_everything(session)
         self._add_many(session, extra_files, chunks_per_file)
         session.flush()
         for name in EMAILS:
             self._add_chat(session, name)
+
+    def _connect_everything(self, session: Session) -> None:
+        """Every file names its code word in a section, which replaces that of each other file."""
+        cards = {
+            word: Card(
+                id=uuid4(),
+                project_id=self.project,
+                source="file",
+                external_id=f"{file_id}#1",
+                kind="section",
+                file_id=file_id,
+                title=f"{word} section",
+                summary=f"The code word of the budget is {word}.",
+                chunk_ids=[str(self.chunks[word])],
+                format_version=1,
+            )
+            for word, file_id in self.files.items()
+        }
+        session.add_all(cards.values())
+        session.flush()
+        session.add_all(
+            CardConnection(
+                from_card_id=new.id, to_card_id=old.id, kind="replaces", found_by="model"
+            )
+            for new in cards.values()
+            for old in cards.values()
+            if new is not old
+        )
 
     def _add_file(self, session: Session, word: str, number: int) -> None:
         now = datetime.now(timezone.utc)
@@ -915,6 +947,10 @@ class World:
                 {"source_id": str(self.source), "parent_item_id": str(self.folders[word])},
             ],
             "read_document_card": [file],
+            "connections": [
+                {**file, "steps": 2},
+                {**file, "chunk_id": str(self.chunks[word]), "steps": 2},
+            ],
             "search_documents": [{"query": "code word budget"}, {"query": half}],
             "suggest_update": [
                 {
