@@ -9,7 +9,8 @@ Run `make gcp` in the Tride folder. It looks at your project and offers what fit
 
 - **Update to version ...**, when there is a newer release.
 - **Choose a version**, also the code in your folder.
-- **Change settings.** Select only what you want to change. **Esc** goes back.
+- **Change settings.** Change as many settings as you like, then choose **Review and apply**. You get one plan for all of
+  them. **Esc** goes back.
 - **Run diagnostics.** Tests the services, database, certificate, addresses and model. It changes nothing.
 - **Pause database** and **Resume database**.
 - **Continue installation**, if it did not finish.
@@ -95,7 +96,7 @@ services. Filter by it to follow a problem.
 ### Email When a Job Fails
 
 When Tride gives up on a background job, Google Cloud sends an email, at most one an hour. It goes to
-`bootstrap_admin_email`. To use another address, set `alert_email` in `terraform.tfvars` and update Tride.
+the admin's email. To use another address, run `make gcp` and choose **Change settings**, then **Alert email**.
 
 ## Remove Tride
 

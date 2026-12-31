@@ -15,10 +15,15 @@ import subprocess
 import sys
 import time
 from collections import Counter, deque
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from functools import cache
 from pathlib import Path
+from typing import Any
 
 import questionary
+from prompt_toolkit.key_binding import KeyBindings, merge_key_bindings
 from rich.box import SIMPLE_HEAD, SIMPLE_HEAVY
 from rich.console import Console
 from rich.markup import escape
@@ -164,36 +169,27 @@ REQUIRED = (
 )
 
 
-def main(version: str = "") -> int:
-    """With a version, a setup that exists goes directly to the plan of that version."""
-    console.print(
-        Panel(
-            "Answer a few questions, check the plan, and Tride is set up for you.\n"
-            "You see every change before you decide.\n"
-            "\n"
-            "[bold]Arrow keys[/]  move in a list      [bold]Space[/]   turns an option on or off\n"
-            "[bold]Enter[/]       confirms            [bold]Ctrl+C[/]  stops and keeps your answers",
-            title="Tride on Google Cloud",
-            title_align="left",
-            expand=False,
-            padding=(1, 2),
-        )
-    )
+def main(version: str = "", *, again: bool = False) -> int:
+    """With a version, a setup that exists goes directly to the plan of that version.
 
+    `again` is for somebody who went back to the first menu.
+    """
+    if not again:
+        show_welcome()
     if version:
         use_version(version.removeprefix("v"))
 
-    with console.status("Checking the tools and your login"):
-        missing = missing_logins()
-    log_in(missing)
+    if not again:
+        with console.status("Checking the tools and your login"):
+            missing = missing_logins()
+        log_in(missing)
 
     saved, unfinished = load_saved(), load_unfinished()
     choice, installed = "ask", False
-    parts = list(PARTS)
     if is_complete(saved):
         choice, installed = install_directly(saved, version) if version else ("", False)
         if not choice:
-            choice, installed, parts = ask_what_now(saved)
+            choice, installed = ask_what_now(saved)
         if choice.startswith("v"):
             # This starts again from that version, unless the folder already has it.
             version = choice.removeprefix("v")
@@ -230,18 +226,17 @@ def main(version: str = "") -> int:
         answers, before = start_from_running(answers, saved, running)
         if choice in ("ask", "other"):
             installed = installation(project_id)[0] == "installed"
-    if choice != "continue":
-        ask_everything(answers, before, is_running=running is not None, parts=parts)
-    if before:
-        changes = changed_settings(before, answers)
-        if changes:
-            show_changes(before, answers, changes)
-            if not yes_no("Save these changes?", default=True):
-                CACHE_FILE.unlink(missing_ok=True)
-                print("Stopped. Nothing was changed.")
-                return 0
-        else:
-            note("\nNo settings changed.")
+    if choice == "change":
+        if not change_settings(answers, before, is_running=running is not None):
+            CACHE_FILE.unlink(missing_ok=True)
+            return main(again=True)
+    else:
+        if choice != "continue":
+            ask_everything(answers, before, is_running=running is not None)
+        if before and not confirm_changes(before, answers):
+            CACHE_FILE.unlink(missing_ok=True)
+            print("Stopped. Nothing was changed.")
+            return 0
 
     ensure_bootstrap_apis(project_id)
     store_secrets(project_id, str(answers["region"]), answers)
@@ -261,8 +256,8 @@ def main(version: str = "") -> int:
             "Next, Terraform compares these settings with your project. Then you see what would "
             "change, and decide if it is applied."
         )
-    # Choosing a version already means yes. Changes still need a yes after the plan.
-    if not version and not yes_no("Show the plan?", default=True):
+    # Choosing a version or changes already means yes. The plan still needs a yes of its own.
+    if not version and choice != "change" and not yes_no("Show the plan?", default=True):
         print("Stopped. Run `make gcp` to continue.")
         return 0
 
@@ -287,6 +282,22 @@ def main(version: str = "") -> int:
     return 0
 
 
+def show_welcome() -> None:
+    console.print(
+        Panel(
+            "Answer a few questions, check the plan, and Tride is set up for you.\n"
+            "You see every change before you decide.\n"
+            "\n"
+            "[bold]Arrow keys[/]  move in a list      [bold]Space[/]   turns an option on or off\n"
+            "[bold]Enter[/]       confirms            [bold]Ctrl+C[/]  stops and keeps your answers",
+            title="Tride on Google Cloud",
+            title_align="left",
+            expand=False,
+            padding=(1, 2),
+        )
+    )
+
+
 # --- A setup that already runs ---
 
 
@@ -307,17 +318,14 @@ def install_directly(saved: dict, version: str) -> tuple[str, bool]:
     return "continue", state == "installed"
 
 
-def ask_what_now(saved: dict) -> tuple[str, bool, list[str]]:
-    """What to do with the saved project, if Tride is installed there, and the parts to ask for."""
+def ask_what_now(saved: dict) -> tuple[str, bool]:
+    """What to do with the saved project, and if Tride is installed there."""
     project_id = str(saved["project_id"])
     with console.status("Checking previous installations"):
-        state, outdated, since = installation(project_id)
-        installed = installed_version(project_id) if state == "installed" else None
+        state, outdated, since, installed, versions, policy = look_up(project_id)
         folder = folder_version()
-        versions = published_versions() if state == "installed" and folder else {}
         release = newest_release(versions, installed, folder)
         new_files = has_new_files(installed, folder)
-        policy = database_policy(project_id) if state == "installed" else ""
     place = f"[bold]{project_id}[/] ({saved['region']})"
     options = {"change": "Change settings", "other": "Set up another project"}
     if state == "installed":
@@ -366,16 +374,21 @@ def ask_what_now(saved: dict) -> tuple[str, bool, list[str]]:
         options = {"continue": "Continue with these settings", **options}
     while True:
         choice = list(options)[choose("What now?", list(options.values()), 0)]
-        parts = list(PARTS)
         if choice == "versions":
             choice = ask_version(versions, installed, folder)
-            if not choice:
-                continue
-        if choice == "change":
-            is_running = state == "installed" or find_running(project_id) is not None
-            parts = ask_parts(is_running=is_running)
-        if parts:
-            return choice, state == "installed", parts
+        if choice:
+            return choice, state == "installed"
+
+
+@cache
+def look_up(project_id: str) -> tuple:
+    """What the first menu needs from outside. Asked once, so going back to it is quick."""
+    state, outdated, since = installation(project_id)
+    if state != "installed":
+        return state, outdated, since, None, {}, ""
+    versions = published_versions() if folder_version() else {}
+    policy = database_policy(project_id)
+    return state, outdated, since, installed_version(project_id), versions, policy
 
 
 def folder_version() -> dict | None:
@@ -990,51 +1003,182 @@ PARTS = {
 }
 
 
-def ask_parts(*, is_running: bool) -> list[str]:
-    """The parts that a person wants to change. Empty to go back."""
-    names = {
-        "region": "Region",
-        "size": "Database size",
-        "options": "Own domain",
-        "sign-in": "Google sign-in client",
-        "people": "People and admin",
-        "model": "Model",
-    }
-    if is_running:
-        # The data would not move with it.
-        del names["region"]
-    print()
-    question = questionary.checkbox(
-        "What do you want to change? Space selects, Esc goes back.",
-        choices=[questionary.Choice(text, value=name) for name, text in names.items()],
+# Each entry is the name, the text in the menu and the start of its settings.
+MENU = {
+    "Configuration": [
+        ("people", "People and admin", ("iap_allowed_members", "bootstrap_admin_email")),
+        ("sign-in", "Google sign-in client", ("iap_oauth_",)),
+        ("model", "Model", ("cloud_",)),
+        ("drive", "Google Drive client", ("google_drive_client",)),
+        ("alerts", "Alert email", ("alert_email",)),
+    ],
+    "Infrastructure": [
+        ("region", "Region", ("region",)),
+        ("size", "Database size", ("database_",)),
+        ("domain", "Own domain", ("app_domain",)),
+    ],
+}
+
+
+EMAIL = r"[^@\s\"]+@[^@\s\"]+\.[^@\s\"]+"
+
+
+class GoBack(Exception):
+    """Somebody pressed Esc in a question."""
+
+
+def change_settings(answers: dict, before: dict, *, is_running: bool) -> bool:
+    """Any number of changes, and then one plan for all of them. False to go back."""
+    last = "people"
+    while True:
+        last = ask_setting(answers, before, last, is_running=is_running)
+        changes = changed_settings(before, answers)
+        if last == "apply":
+            if not changes:
+                note("\nNo settings changed yet.")
+            elif confirm_changes(before, answers):
+                return True
+            last = "people"
+        elif last == "back":
+            if not changes or yes_no(f"Discard {count(changes)}?", default=False):
+                return False
+            last = "people"
+        else:
+            _, name, _ = next(e for entries in MENU.values() for e in entries if e[0] == last)
+            title(None, name)
+            note("Esc goes back and keeps this setting as it was.")
+            # Half of the answers must not stay when somebody goes back.
+            draft = dict(answers)
+            try:
+                with esc_goes_back():
+                    ask_part(last, draft, before, is_running=is_running)
+            except GoBack:
+                continue
+            answers.clear()
+            answers.update(draft)
+            save_cache(answers)
+
+
+def ask_setting(answers: dict, before: dict, last: str, *, is_running: bool) -> str:
+    """The setting to change, `apply` or `back`."""
+    changes = changed_settings(before, answers)
+    choices: list[questionary.Choice] = []
+    # One key each, also after 9.
+    keys = iter("1234567890abc")
+
+    def add(value: str, text: str, *more: tuple[str, str]) -> None:
+        key = next(keys)
+        choices.append(
+            questionary.Choice([("", f"{key}) {text}"), *more], value=value, shortcut_key=key)
+        )
+
+    for group, entries in MENU.items():
+        choices.append(questionary.Separator(f"\n   {group}"))
+        for part, name, settings in entries:
+            # The data would not move to another region with it.
+            if part == "region" and is_running:
+                continue
+            # Older setups have it here. In others, an admin sets it up in Tride.
+            drive = "google_drive_client_id"
+            if part == "drive" and not (before.get(drive) or answers.get(drive)):
+                continue
+            value = (
+                ("fg:ansiyellow", "changed")
+                if any(change.startswith(settings) for change in changes)
+                else ("fg:ansibrightblack", shown_value(part, answers))
+            )
+            add(part, f"{name:<24}", value)
+    choices.append(questionary.Separator(" "))
+    add("apply", "Review and apply", ("fg:ansiyellow", f"  {count(changes)}" if changes else ""))
+    add("back", "Back")
+    question = questionary.select(
+        "What do you want to change? Change as many as you like, then apply them together.",
+        choices=choices,
+        default=next(choice for choice in choices if choice.value == last),
+        use_shortcuts=True,
         instruction=GAP,
-        validate=lambda picked: bool(picked) or "Select at least one with Space, or press Esc.",
     )
+    note("\nLess common settings are in terraform.tfvars.")
+    print()
+    try:
+        with esc_goes_back():
+            return ask(question)
+    except GoBack:
+        return "back"
 
-    @question.application.key_bindings.add("escape", eager=True)
-    def _(event) -> None:
-        event.app.exit(result=[])
 
-    return question.unsafe_ask()
+def shown_value(part: str, answers: dict) -> str:
+    """What is set now, short enough for the menu."""
+    people = answers.get("iap_allowed_members") or []
+    if part == "people":
+        first = str(people[0]).removeprefix("user:") if people else ""
+        return f"{first} and {len(people) - 1} more" if len(people) > 1 else first
+    if part in ("sign-in", "drive"):
+        return "set"
+    if part == "model":
+        return model_name(answers)
+    if part == "size":
+        return size_name(answers)
+    if part == "alerts":
+        return str(answers.get("alert_email") or "same as the admin")
+    if part == "domain":
+        return str(answers.get("app_domain") or "free nip.io address")
+    return str(answers.get(part, ""))
 
 
-def ask_everything(answers: dict, before: dict, *, is_running: bool, parts: list[str]) -> None:
-    everything = parts == list(PARTS)
-    organization = {"sign-in", "people"} & set(parts) and in_organization(answers["project_id"])
-    questions = {
-        "region": lambda: ask_place(answers, is_running=is_running),
-        "size": lambda: answers.update(ask_size(answers)),
-        "options": lambda: ask_options(answers),
-        "sign-in": lambda: ask_iap_client(answers, bool(organization)),
-        "people": lambda: ask_people(answers, bool(organization)),
-        "model": lambda: ask_model(answers, before if is_running else {}),
-    }
+def count(changes: list[str]) -> str:
+    return f"{len(changes)} changed setting{'' if len(changes) == 1 else 's'}"
+
+
+def confirm_changes(before: dict, answers: dict) -> bool:
+    changes = changed_settings(before, answers)
+    if not changes:
+        note("\nNo settings changed.")
+        return True
+    show_changes(before, answers, changes)
+    return yes_no("Save these changes?", default=True)
+
+
+def ask_everything(answers: dict, before: dict, *, is_running: bool) -> None:
     save_cache(answers)
-    for part in parts:
-        number, name = PARTS[part]
-        title(number if everything else None, name)
-        questions[part]()
+    for part, (number, name) in PARTS.items():
+        title(number, name)
+        ask_part(part, answers, before, is_running=is_running)
         save_cache(answers)
+
+
+def ask_part(part: str, answers: dict, before: dict, *, is_running: bool) -> None:
+    if part == "region":
+        ask_place(answers, is_running=is_running)
+    elif part == "size":
+        answers.update(ask_size(answers))
+    elif part == "options":
+        ask_options(answers)
+    elif part == "domain":
+        ask_domain(answers)
+    elif part == "drive":
+        ask_drive(answers)
+    elif part == "alerts":
+        ask_alerts(answers)
+    elif part == "sign-in":
+        ask_iap_client(answers, in_organization(answers["project_id"]))
+    elif part == "people":
+        ask_people(answers, in_organization(answers["project_id"]))
+    elif part == "model":
+        ask_model(answers, before if is_running else {})
+
+
+def ask_alerts(answers: dict) -> None:
+    explain(
+        "Google Cloud sends an email when Tride gives up on a background job. Leave it empty to "
+        "use the email of the admin."
+    )
+    answers["alert_email"] = ask_valid(
+        "Alert email",
+        str(answers.get("alert_email") or ""),
+        rf"({EMAIL})?",
+        "Enter an email address, or leave it empty.",
+    )
 
 
 def ask_place(answers: dict, *, is_running: bool) -> None:
@@ -1224,6 +1368,11 @@ def ask_options(answers: dict) -> None:
     )
     # Not a question. Only somebody who removes the whole setup turns it off, by hand.
     answers["deletion_protection"] = True
+    ask_domain(answers)
+    ask_drive(answers)
+
+
+def ask_domain(answers: dict) -> None:
     if keep_or_use(
         "Use your own domain?",
         "Own domain",
@@ -1238,6 +1387,9 @@ def ask_options(answers: dict) -> None:
         )
     else:
         answers["app_domain"] = ""
+
+
+def ask_drive(answers: dict) -> None:
     # Admins set it up in Tride. Older setups have it here, and that wins over Tride.
     if answers.get("google_drive_client_id") and not keep_or_use(
         "Keep the Google Drive client in this setup?",
@@ -1336,7 +1488,7 @@ def ask_people(answers: dict, organization: bool) -> None:
     answers["bootstrap_admin_email"] = ask_valid(
         "Admin email",
         str(answers.get("bootstrap_admin_email") or me),
-        r"[^@\s\"]+@[^@\s\"]+\.[^@\s\"]+",
+        EMAIL,
         "Enter an email address.",
     )
 
@@ -2142,14 +2294,15 @@ def print_post_deploy(admin_email: str) -> None:
     print("Run make gcp again to install new code, or to pause the database and save money.")
 
 
+def model_name(answers: dict) -> str:
+    if answers.get("use_private_inference"):
+        return "private model servers"
+    if answers.get("cloud_model_provider") == "openai_compat":
+        return str(answers.get("cloud_openai_llm_model"))
+    return str(answers.get("cloud_gemini_llm_model") or DEFAULT_GEMINI_LLM_MODEL)
+
+
 def print_summary(answers: dict) -> None:
-    model = (
-        "private model servers"
-        if answers.get("use_private_inference")
-        else answers.get("cloud_openai_llm_model")
-        if answers.get("cloud_model_provider") == "openai_compat"
-        else answers.get("cloud_gemini_llm_model") or DEFAULT_GEMINI_LLM_MODEL
-    )
     people = [member.removeprefix("user:") for member in answers["iap_allowed_members"]]
     groups = {
         "Google Cloud": {
@@ -2167,7 +2320,7 @@ def print_summary(answers: dict) -> None:
             "Admin": answers.get("bootstrap_admin_email") or "first person who signs in",
         },
         "Features": {
-            "Model": model,
+            "Model": model_name(answers),
             "Google Drive": "on"
             if answers.get("google_drive_client_id")
             else "an admin turns it on in Tride",
@@ -2379,21 +2532,50 @@ def title(number: int | None, name: str) -> None:
     console.rule(f"[bold]{step}{name}[/]", align="left")
 
 
+can_go_back = False
+
+
+@contextmanager
+def esc_goes_back() -> Iterator[None]:
+    """Inside of this, Esc in any question raises `GoBack`."""
+    global can_go_back
+    before, can_go_back = can_go_back, True
+    try:
+        yield
+    finally:
+        can_go_back = before
+
+
+def ask(question: questionary.Question) -> Any:
+    if can_go_back:
+        keys = KeyBindings()
+
+        @keys.add("escape", eager=True)
+        def _(event) -> None:
+            event.app.exit(exception=GoBack())
+
+        app = question.application
+        app.key_bindings = merge_key_bindings([app.key_bindings or KeyBindings(), keys])
+    return question.unsafe_ask()
+
+
 def choose(label: str, options: list[str], default: int) -> int:
     """Arrow keys or the number, then Enter. The first screen explains the keys."""
     choices = [questionary.Choice(option, value=i) for i, option in enumerate(options)]
-    return questionary.select(
-        label,
-        choices=choices,
-        default=choices[default],
-        use_shortcuts=len(options) <= 9,
-        instruction=GAP,
-    ).unsafe_ask()
+    return ask(
+        questionary.select(
+            label,
+            choices=choices,
+            default=choices[default],
+            use_shortcuts=len(options) <= 9,
+            instruction=GAP,
+        )
+    )
 
 
 def prompt(label: str, default: str) -> str:
     end = "" if label.endswith("?") else ":"
-    return questionary.text(f"{label}{end}", default=default).unsafe_ask().strip()
+    return ask(questionary.text(f"{label}{end}", default=default)).strip()
 
 
 def prompt_required(label: str, default: str = "") -> str:
@@ -2404,7 +2586,7 @@ def ask_valid(label: str, default: str, pattern: str, hint: str) -> str:
     def check(value: str) -> bool | str:
         return bool(re.fullmatch(pattern, value.strip())) or hint
 
-    return questionary.text(f"{label}:", default=default, validate=check).unsafe_ask().strip()
+    return ask(questionary.text(f"{label}:", default=default, validate=check)).strip()
 
 
 def ask_secret(answers: dict, label: str, setting: str) -> None:
@@ -2415,13 +2597,13 @@ def ask_secret(answers: dict, label: str, setting: str) -> None:
         return bool(value.strip()) or saved or "An answer is required."
 
     suffix = ", Enter keeps the saved one" if saved else ""
-    typed = questionary.password(f"{label}{suffix}:", validate=check).unsafe_ask().strip()
+    typed = ask(questionary.password(f"{label}{suffix}:", validate=check)).strip()
     if typed:
         answers[setting] = typed
 
 
 def yes_no(label: str, *, default: bool) -> bool:
-    return questionary.confirm(label, default=default).unsafe_ask()
+    return ask(questionary.confirm(label, default=default))
 
 
 if __name__ == "__main__":

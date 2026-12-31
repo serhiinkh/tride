@@ -133,7 +133,7 @@ GOOGLE_DRIVE_CLIENT_SECRET=...
 ```
 
 In the cloud, set `google_drive_client_id` in `terraform.tfvars`. Then run `make gcp`, choose **Change settings** and
-**Own domain**. It asks for the client secret and saves it in Secret Manager.
+**Google Drive client**. It asks for the client secret and saves it in Secret Manager.
 `GOOGLE_DRIVE_REDIRECT_URI` changes the redirect address.
 
 On a server, set a stable `CONNECTOR_TOKEN_SECRET`. It encrypts the client secret and the stored
@@ -143,9 +143,8 @@ access. The guided cloud setup creates it.
 
 Tride keeps folder structure from Drive where possible. Each synced file is represented as a project file and can be searched after ingestion completes.
 
-Changes in Drive reach Tride with the next sync. Each folder syncs about 6 hours
-after its last sync, or when you choose **Sync now**. Change the interval with
-`GOOGLE_DRIVE_SYNC_INTERVAL_MINUTES` and restart the API and worker. Tride only reads
+Changes in Drive reach Tride with the next sync. Each folder syncs about every
+hour, or when you choose **Sync now**. Only new and changed files are processed. Tride only reads
 from Drive and never changes files there.
 
 The local worker (`make worker`) looks for due folders when it starts and every 30

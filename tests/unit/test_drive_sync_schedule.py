@@ -8,6 +8,7 @@ from uuid import uuid4
 
 import pytest
 
+from engine.config import Settings
 from engine.repositories.connected_source_repository import (
     INTERRUPTED_SYNC_AFTER,
     ConnectedSourceRepository,
@@ -52,6 +53,12 @@ def test_worker_checks_more_often_than_folders_sync(monkeypatch, interval, wait)
 
     assert waits == [wait] * 3
     assert jobs == [("connected_sources_due_job", {})] * 3
+
+
+def test_folders_sync_every_hour_and_not_every_90_minutes() -> None:
+    minutes = Settings.model_fields["google_drive_sync_interval_minutes"].default
+    # Two checks after the start of a sync, it is due again, also if it took some minutes.
+    assert 30 < minutes <= 55
 
 
 def test_worker_keeps_checking_when_the_queue_is_down(monkeypatch) -> None:

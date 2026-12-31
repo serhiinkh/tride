@@ -204,7 +204,9 @@ class Settings(BaseSettings):
     google_drive_client_id: str = ""
     google_drive_client_secret: str = ""
     google_drive_redirect_uri: str = ""
-    google_drive_sync_interval_minutes: int = 6 * 60
+    # Due folders are looked for every 30 minutes, and this counts from the end of a sync. With 60,
+    # a folder would just miss its turn and sync every 90 minutes.
+    google_drive_sync_interval_minutes: int = 50
 
     # Finds what the sections of documents say about each other. Costs model requests.
     document_connections: bool = True
