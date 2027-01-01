@@ -323,7 +323,7 @@ def test_without_a_terminal_everything_comes_from_the_environment(tmp_path) -> N
     )
     assert (result.returncode, result.stderr) == (0, "")
     assert "Tride is ready" in result.stdout and "\x1b" not in result.stdout
-    assert "The models work" in result.stdout
+    assert "All models are responding" in result.stdout
     lines = (tmp_path / ".tride-try/.env").read_text().splitlines()
     assert {
         "BASE_MODEL=openai/gpt-6-luna",

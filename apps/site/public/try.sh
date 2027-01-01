@@ -235,12 +235,12 @@ check_models() { # hosted or local
     case "$1 $provider" in "hosted ollama" | "local gemini" | "local openai" | *" off") continue ;; esac
     if [ -z "$tried" ]; then
       say
-      say "Checking access to the models"
+      say "Connecting to your models"
       tried=yes
     fi
     try_role "$role" || return 1
   done
-  [ -z "$tried" ] || good "The models work"
+  [ -z "$tried" ] || good "All models are responding"
 }
 
 try_role() { # role
@@ -613,8 +613,8 @@ change_models() {
 try_changed() {
   [ "${!1}" != off ] || return 0
   say
-  say "Checking access to the model"
-  try_role "$1" && good "The model works"
+  say "Connecting to the model"
+  try_role "$1" && good "The model is responding"
 }
 
 # --- Starting and deleting ---
