@@ -94,7 +94,7 @@ SIZES = [
 RECOMMENDED_SIZE = "Team"
 
 # The tested models that do not run on a server of your own, and who provides them. Tride has the
-# full list in engine/model_choice.py, and a test compares them. The first one is our default.
+# full list in engine/model_choice.py, and a test compares them. The first one is the default.
 MODELS: dict[str, dict[str, tuple[str, ...]]] = {
     "base_model": {"gemini-4-hydrogen": ("gemini",), "gpt-6-luna": ("openai",)},
     "embedding_model": {"gemini-embedding-001": ("gemini",), "text-embedding-3-small": ("openai",)},

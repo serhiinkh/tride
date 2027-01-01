@@ -131,8 +131,11 @@ def get_llm_provider() -> LLMProvider:
         )
     # lazy: slow to load, and most requests need no model
     from engine.providers.openai_compat import OpenAICompatLLM
+    from engine.providers.openai_responses import OpenAIResponsesLLM
 
-    return OpenAICompatLLM(
+    # OpenAI's models take tools in the older API only without reasoning.
+    responses = choice.provider == "openai" and choice.reasoning != "none"
+    return (OpenAIResponsesLLM if responses else OpenAICompatLLM)(
         api_key=choice.api_key,
         base_url=choice.base_url,
         model=choice.model,

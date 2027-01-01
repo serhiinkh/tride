@@ -29,6 +29,8 @@ _RATES = {
     # Checked 2027-01-01. Decisions cost the same input price and no output. Writing to the
     # prompt cache costs 25 percent more, which is not counted here.
     ("openai", "gpt-6-luna"): ("0.10", "0.50", "0.01"),
+    ("openai", "gpt-6.1-terra"): ("1.00", "5.00", "0.05"),
+    ("openai", "gpt-6.2-sol"): ("2.00", "10.00", "0.10"),
     ("openai", "gpt-4o-mini"): ("0.15", "0.60", "0.075"),
     ("openai", "gpt-4o-mini-2024-07-18"): ("0.15", "0.60", "0.075"),
     ("openai", "text-embedding-3-small"): ("0.02", "0", "0.02"),

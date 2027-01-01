@@ -205,7 +205,7 @@ def test_open_source_models_need_enough_memory(tmp_path) -> None:
 def test_other_computers_get_no_open_source_models(tmp_path) -> None:
     screen, status = _walk(tmp_path, ("writes the answers", ESC), FAKE_APPLE="0")
     assert status == 1 and "need a Mac with an Apple chip" in screen
-    assert "qwen" not in screen and "6) gpt-6-luna" in screen
+    assert "qwen" not in screen and "4) gpt-6-luna" in screen
     screen, status = _walk(tmp_path, FAKE_APPLE="0", TRIDE_PROVIDER="local")
     assert status == 1 and "need a Mac with an Apple chip" in screen
 
@@ -230,7 +230,7 @@ def test_models_of_different_providers(tmp_path) -> None:
         tmp_path,
         ("What do you want", "2" + ENTER),
         ("want to change", "1" + ENTER),
-        ("writes the answers", "6" + ENTER),
+        ("writes the answers", "4" + ENTER),
     )
     assert status == 0 and "Tride is ready" in screen and "Create a key" not in screen
     after = _settings(tmp_path)
@@ -252,7 +252,7 @@ def test_a_model_that_does_not_answer_changes_nothing(tmp_path) -> None:
         tmp_path,
         ("What do you want", "2" + ENTER),
         ("want to change", "1" + ENTER),
-        ("writes the answers", "6" + ENTER),
+        ("writes the answers", "4" + ENTER),
         ("OpenAI API key", "wrong\n"),
         ("want to change", "3" + ENTER),
     )
@@ -342,11 +342,11 @@ def test_the_guide_exists_and_names_every_model() -> None:
 
 def test_a_model_with_two_providers_asks_for_one(tmp_path, monkeypatch) -> None:
     two = tmp_path / "try.sh"
-    two.write_text(TEXT.replace('"gpt-6-luna openai" "qwen', '"gpt-6-luna gemini openai" "qwen'))
+    two.write_text(TEXT.replace('"gpt-6-luna openai" \\\n', '"gpt-6-luna gemini openai" \\\n'))
     monkeypatch.setitem(_walk.__globals__, "SCRIPT", two)
     screen, status = _walk(
         tmp_path,
-        ("writes the answers", "6" + ENTER),
+        ("writes the answers", "4" + ENTER),
         ("Who should provide gpt-6-luna", "2" + ENTER),
         *_models()[1:],
         ("OpenAI API key", "a-key\n"),
@@ -359,7 +359,7 @@ def test_a_model_with_two_providers_asks_for_one(tmp_path, monkeypatch) -> None:
 def test_a_key_is_asked_only_once_but_again_when_it_was_refused(tmp_path) -> None:
     screen, status = _walk(
         tmp_path,
-        *_models("6"),
+        *_models("4"),
         ("API key", "wrong\n"),
         ("What now", "1" + ENTER),
         ("API key", "a-key\n"),
@@ -427,7 +427,7 @@ def test_any_model_can_be_typed(tmp_path) -> None:
 def test_vectors_that_are_too_large_are_refused_early(tmp_path) -> None:
     screen, status = _walk(
         tmp_path,
-        ("writes the answers", "6" + ENTER),
+        ("writes the answers", "4" + ENTER),
         ("searchable", "4" + ENTER),
         ("Who provides", "2" + ENTER),
         ("Name of the model", "large\n"),
@@ -442,7 +442,7 @@ def test_a_key_shows_stars_and_its_length_but_never_itself(tmp_path) -> None:
     key = "sk-" + "Ab1_" * 40
     screen, status = _walk(
         tmp_path,
-        *_models("6"),
+        *_models("4"),
         # An arrow key, a cleared line and a corrected mistake on the way.
         ("OpenAI API key", "typo\x15" + key[:80] + "x\x7f"),
         ("*" * 40, "\x1b[D" + key[80:] + "\n"),

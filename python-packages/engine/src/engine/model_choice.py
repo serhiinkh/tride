@@ -59,6 +59,8 @@ MODELS = (
     ListedModel("gemini-decision-2", ("decision",), ("gemini",)),
     # It takes tools only without reasoning.
     ListedModel("gpt-6-luna", ("base", "decision"), ("openai",), reasoning="none"),
+    ListedModel("gpt-6.1-terra", ("base",), ("openai",), reasoning="low"),
+    ListedModel("gpt-6.2-sol", ("base",), ("openai",), reasoning="low"),
     ListedModel("text-embedding-3-small", ("embedding",), ("openai",), size=1536),
     ListedModel("qwen3.5:4b", ("base",), ("ollama",)),
     ListedModel("bge-m3", ("embedding",), ("ollama",), size=1024),

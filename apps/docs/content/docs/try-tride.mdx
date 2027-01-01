@@ -35,8 +35,8 @@ curl -fsSL https://serhiinkh.github.io/tride/try.sh | bash
 Tride uses three models. The setup asks for each one, and you can mix providers:
 
 - **Answer model:** writes the answers in the chat. Choose `gemini-4-hydrogen`, `gpt-6-luna` or
-  `qwen3.5:4b`. Four more Gemini models are in the menu: `gemini-helium`, `gemini-3.5-flash-lite`, `gemini-4-neon` and
-  `gemini-4-carbon`.
+  `qwen3.5:4b`. The menu also has `gemini-helium`, `gemini-3.5-flash-lite`, `gpt-6.1-terra` and
+  `gpt-6.2-sol`.
 - **Embedding model:** makes your documents searchable by meaning. Choose `gemini-embedding-001`,
   `text-embedding-3-small` or `bge-m3`.
 - **Decision model:** decides if a chat message needs a search, checks if the sources support an answer, and finds
@@ -45,7 +45,7 @@ Tride uses three models. The setup asks for each one, and you can mix providers:
 
 Press Enter three times to use Gemini for everything.
 
-The four extra Gemini models had only a short check. The others were tested more with Tride. With **Another model** you can type the name of any other model from Gemini, OpenAI
+These last four had only a short check. The others were tested more with Tride. With **Another model** you can type the name of any other model from Gemini, OpenAI
 or Ollama. The setup checks if it answers, but not how good its answers are.
 
 Then the setup asks for what the chosen providers need:

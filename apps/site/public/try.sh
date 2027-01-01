@@ -262,14 +262,17 @@ try_role() { # role
         return 1
       fi
       ;;
+    "ANSWERS openai")
+      # The larger models take tools only in this API.
+      try_model "answer" "$url/responses" "Authorization: Bearer $key" \
+        "{\"model\":\"$model\",\"input\":\"Say hello.\",\"store\":false,\"tools\":[{\"type\":\"function\",\"name\":\"search\",\"parameters\":{\"type\":\"object\",\"properties\":{}},\"strict\":false}]}"
+      ;;
     ANSWERS*)
       # As Tride does it later: with tools and without reasoning. Small local models can think for
       # minutes, and some models take tools only without it.
-      local reasoning=""
-      case "$PROVIDER/$model" in ollama/* | openai/gpt-6-luna) reasoning='"reasoning_effort":"none",' ;; esac
       local tool='{"type":"function","function":{"name":"search","parameters":{"type":"object","properties":{}}}}'
       try_model "answer" "$url/chat/completions" "Authorization: Bearer $key" \
-        "{\"model\":\"$model\",\"messages\":[{\"role\":\"user\",\"content\":\"Say hello.\"}],$reasoning\"tools\":[$tool]}"
+        "{\"model\":\"$model\",\"messages\":[{\"role\":\"user\",\"content\":\"Say hello.\"}],\"reasoning_effort\":\"none\",\"tools\":[$tool]}"
       ;;
     "DECIDES openai")
       try_model "decision" "$url/decisions" "Authorization: Bearer $key" \
@@ -359,7 +362,8 @@ copy() { # model, its copy, more settings
 models_for() { # role
   case "$1" in
     ANSWERS) printf '%s\n' "gemini-4-hydrogen gemini" "gemini-helium gemini" \
-      "gemini-3.5-flash-lite gemini" "gemini-4-neon gemini" "gemini-4-carbon gemini" "gpt-6-luna openai" "qwen3.5:4b ollama" ;;
+      "gemini-3.5-flash-lite gemini" "gpt-6-luna openai" \
+      "gpt-6.1-terra openai" "gpt-6.2-sol openai" "qwen3.5:4b ollama" ;;
     EMBEDS) printf '%s\n' "gemini-embedding-001 gemini" "text-embedding-3-small openai" "bge-m3 ollama" ;;
     DECIDES) printf '%s\n' "gemini-decision-2 gemini" "gpt-6-luna openai" "d3:2b ollama" "d3:4b ollama" ;;
   esac
