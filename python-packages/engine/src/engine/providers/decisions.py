@@ -228,14 +228,16 @@ def get_decision_provider() -> DecisionProvider | None:
     model = settings.chat_decision_model.strip()
     if model in ("", "off"):
         return None
+    base_url = settings.openai_decision_base_url or settings.openai_base_url
     if settings.decision_provider == "ollama":
-        return OllamaDecisionProvider(settings.openai_base_url, model)
+        return OllamaDecisionProvider(base_url, model)
     if settings.decision_provider == "openai" and not settings.llm_gateway:
-        return OpenAIDecisionProvider(settings.openai_api_key, settings.openai_base_url, model)
-    auth_mode, api_key = resolve_gemini_auth()
-    if settings.llm_gateway or settings.llm_provider != "gemini":
-        log.info("decision model %s needs Gemini without a gateway, so it is not used", model)
+        api_key = settings.openai_decision_api_key or settings.openai_api_key
+        return OpenAIDecisionProvider(api_key, base_url, model)
+    if not settings.gemini_decides:
+        log.info("decision model %s is not used with these settings", model)
         return None
+    auth_mode, api_key = resolve_gemini_auth()
     if auth_mode == "api_key":
         return GeminiDecisionProvider(api_key=api_key, model=model)
     project, location = settings.vertex_ai_project or settings.gcp_project_id, _location()

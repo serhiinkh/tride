@@ -49,8 +49,9 @@ class Settings(BaseSettings):
     gemini_embed_model: str = "gemini-embedding-001"
     gemini_llm_model: str = "gemini-4-hydrogen"
     # Decision model. It routes chat messages, checks citations and finds connections
-    # between documents. Needs Gemini or OpenAI without a gateway, or a decision model in
-    # Ollama. The last two use `openai_base_url`. Other setups, and "off", skip all three.
+    # between documents. It can come from another provider than the answers, but not through a
+    # gateway, except for Ollama. Next to another answer provider, Gemini is used only when
+    # DECISION_PROVIDER names it, so that no text goes there by surprise. "off" skips all three.
     decision_provider: Literal["gemini", "openai", "ollama"] = "gemini"
     chat_decision_model: str = "gemini-decision-2"
     # How much Gemini thinks before it writes a normal chat answer. Thinking is billed as
@@ -145,6 +146,9 @@ class Settings(BaseSettings):
     openai_embed_base_url: str = ""  # falls back to openai_base_url
     openai_embed_api_key: str = ""  # falls back to openai_api_key
 
+    openai_decision_base_url: str = ""  # falls back to openai_base_url
+    openai_decision_api_key: str = ""  # falls back to openai_api_key
+
     openai_llm_auth_mode: Literal["static", "oidc_gcp"] = "static"
     openai_embed_auth_mode: Literal["static", "oidc_gcp"] = "static"
 
@@ -230,6 +234,14 @@ class Settings(BaseSettings):
     # Remote Docling parse service. Required for ingestion. Local dev points to
     # Docker Compose; cloud points to the private parse Cloud Run service.
     parse_service_url: str = ""
+
+    @property
+    def gemini_decides(self) -> bool:
+        """Whether decisions may go to Gemini. The default alone is not enough when the answers
+        come from somewhere else, for example from a private server."""
+        if self.llm_gateway or self.decision_provider != "gemini":
+            return False
+        return self.llm_provider == "gemini" or "decision_provider" in self.model_fields_set
 
     @property
     def embedding_model(self) -> str:
