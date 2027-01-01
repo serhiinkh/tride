@@ -6,7 +6,7 @@
 # Run it again to stop it, to start it again or to delete it. It only writes into ~/.tride-try
 # and into Docker, and deleting removes all of it.
 #
-# Without a terminal: TRIDE_PROVIDER=gemini TRIDE_API_KEY=... bash try.sh start
+# Without a terminal: TRIDE_PROVIDER=openai TRIDE_API_KEY=... bash try.sh start
 
 set -euo pipefail
 
@@ -361,11 +361,10 @@ copy() { # model, its copy, more settings
 # DECIDES can also be off. Each line here is a tested model and who provides it.
 models_for() { # role
   case "$1" in
-    ANSWERS) printf '%s\n' "gemini-4-hydrogen gemini" "gemini-helium gemini" \
-      "gemini-3.5-flash-lite gemini" "gpt-6-luna openai" \
-      "gpt-6.1-terra openai" "gpt-6.2-sol openai" "qwen3.5:4b ollama" ;;
-    EMBEDS) printf '%s\n' "gemini-embedding-001 gemini" "text-embedding-3-small openai" "bge-m3 ollama" ;;
-    DECIDES) printf '%s\n' "gemini-decision-2 gemini" "gpt-6-luna openai" "d3:2b ollama" "d3:4b ollama" ;;
+    ANSWERS) printf '%s\n' "gpt-6-luna openai" "gpt-6.1-terra openai" "gpt-6.2-sol openai" \
+      "gemini-4-hydrogen gemini" "gemini-helium gemini" "gemini-3.5-flash-lite gemini" "qwen3.5:4b ollama" ;;
+    EMBEDS) printf '%s\n' "text-embedding-3-small openai" "gemini-embedding-001 gemini" "bge-m3 ollama" ;;
+    DECIDES) printf '%s\n' "gpt-6-luna openai" "gemini-decision-2 gemini" "d3:2b ollama" "d3:4b ollama" ;;
   esac
 }
 
@@ -497,7 +496,7 @@ choose_role() { # role, question, provider to start at
 }
 
 ask_other_model() { # role
-  local from=(gemini openai) options=("Gemini" "OpenAI")
+  local from=(openai gemini) options=("OpenAI" "Gemini")
   if has_apple_chip; then
     from+=(ollama)
     options+=("Ollama")
@@ -551,7 +550,7 @@ choose_models() {
     say "More about the choices: ${CYAN}$GUIDE${OFF}"
     has_apple_chip || say "$NEEDS_APPLE_CHIP"
     first="$([ -z "${ANSWERS:-}" ] || provider_of ANSWERS)"
-    choose_role ANSWERS "Which model writes the answers?" "${first:-gemini}" || stop "Nothing was started."
+    choose_role ANSWERS "Which model writes the answers?" "${first:-openai}" || stop "Nothing was started."
     choose_role EMBEDS "Which model makes your documents searchable?" "$(provider_of ANSWERS)" || continue
     choose_role DECIDES "Which model makes the small decisions?" "$(provider_of ANSWERS)" || continue
     title "2 of 3  Access"

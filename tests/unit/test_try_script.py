@@ -163,7 +163,7 @@ def _settings(home: Path) -> dict[str, str]:
 def test_gemini_from_the_first_question_to_deleting(tmp_path) -> None:
     screen, status = _walk(
         tmp_path,
-        *_models(),
+        *_models("4"),
         ("API key", "wrong-secret\n"),
         ("What now", ENTER),
         ("API key", "right-secret\n"),
@@ -205,7 +205,7 @@ def test_open_source_models_need_enough_memory(tmp_path) -> None:
 def test_other_computers_get_no_open_source_models(tmp_path) -> None:
     screen, status = _walk(tmp_path, ("writes the answers", ESC), FAKE_APPLE="0")
     assert status == 1 and "need a Mac with an Apple chip" in screen
-    assert "qwen" not in screen and "4) gpt-6-luna" in screen
+    assert "qwen" not in screen and "1) gpt-6-luna" in screen
     screen, status = _walk(tmp_path, FAKE_APPLE="0", TRIDE_PROVIDER="local")
     assert status == 1 and "need a Mac with an Apple chip" in screen
 
@@ -213,7 +213,7 @@ def test_other_computers_get_no_open_source_models(tmp_path) -> None:
 def test_models_of_different_providers(tmp_path) -> None:
     screen, status = _walk(
         tmp_path,
-        *_models("1", "2", "3"),
+        *_models("4", "1", "3"),
         ("Gemini API key", "google-key\n"),
         ("OpenAI API key", "other-key\n"),
         ("Start Tride with", ENTER),
@@ -230,7 +230,7 @@ def test_models_of_different_providers(tmp_path) -> None:
         tmp_path,
         ("What do you want", "2" + ENTER),
         ("want to change", "1" + ENTER),
-        ("writes the answers", "4" + ENTER),
+        ("writes the answers", "1" + ENTER),
     )
     assert status == 0 and "Tride is ready" in screen and "Create a key" not in screen
     after = _settings(tmp_path)
@@ -246,13 +246,13 @@ def test_models_of_different_providers(tmp_path) -> None:
 
 
 def test_a_model_that_does_not_answer_changes_nothing(tmp_path) -> None:
-    _walk(tmp_path, *_models(), ("API key", "a-key\n"), ("Start Tride with", ENTER))
+    _walk(tmp_path, *_models("4"), ("API key", "a-key\n"), ("Start Tride with", ENTER))
     before = _settings(tmp_path)
     screen, status = _walk(
         tmp_path,
         ("What do you want", "2" + ENTER),
         ("want to change", "1" + ENTER),
-        ("writes the answers", "4" + ENTER),
+        ("writes the answers", "1" + ENTER),
         ("OpenAI API key", "wrong\n"),
         ("want to change", "3" + ENTER),
     )
@@ -342,11 +342,13 @@ def test_the_guide_exists_and_names_every_model() -> None:
 
 def test_a_model_with_two_providers_asks_for_one(tmp_path, monkeypatch) -> None:
     two = tmp_path / "try.sh"
-    two.write_text(TEXT.replace('"gpt-6-luna openai" \\\n', '"gpt-6-luna gemini openai" \\\n'))
+    two.write_text(
+        TEXT.replace('"gpt-6-luna openai" "gpt-6.1', '"gpt-6-luna gemini openai" "gpt-6.1')
+    )
     monkeypatch.setitem(_walk.__globals__, "SCRIPT", two)
     screen, status = _walk(
         tmp_path,
-        ("writes the answers", "4" + ENTER),
+        ("writes the answers", "1" + ENTER),
         ("Who should provide gpt-6-luna", "2" + ENTER),
         *_models()[1:],
         ("OpenAI API key", "a-key\n"),
@@ -359,7 +361,7 @@ def test_a_model_with_two_providers_asks_for_one(tmp_path, monkeypatch) -> None:
 def test_a_key_is_asked_only_once_but_again_when_it_was_refused(tmp_path) -> None:
     screen, status = _walk(
         tmp_path,
-        *_models("4"),
+        *_models("1"),
         ("API key", "wrong\n"),
         ("What now", "1" + ENTER),
         ("API key", "a-key\n"),
@@ -376,7 +378,7 @@ def test_a_key_is_asked_only_once_but_again_when_it_was_refused(tmp_path) -> Non
 def test_a_key_that_did_not_arrive_says_so_and_asks_again(tmp_path, mistake) -> None:
     screen, status = _walk(
         tmp_path,
-        *_models(),
+        *_models("4"),
         ("Gemini API key", mistake + "\n"),
         ("What now", ENTER),
         ("Gemini API key", "a-key\n"),
@@ -389,7 +391,7 @@ def test_a_key_that_did_not_arrive_says_so_and_asks_again(tmp_path, mistake) -> 
 def test_gemini_answers_a_wrong_key_in_its_own_way(tmp_path) -> None:
     screen, status = _walk(
         tmp_path,
-        *_models(),
+        *_models("4"),
         ("Gemini API key", "google-wrong\n"),
         ("What now", "3" + ENTER),
     )
@@ -400,11 +402,11 @@ def test_any_model_can_be_typed(tmp_path) -> None:
     screen, status = _walk(
         tmp_path,
         ("writes the answers", "8" + ENTER),
-        ("Who provides", "1" + ENTER),
+        ("Who provides", "2" + ENTER),
         ("Name of the model", "gemini/new\n"),
         ("Name of the model", "gemini-new\n"),
         ("searchable", "4" + ENTER),
-        ("Who provides", "2" + ENTER),
+        ("Who provides", "1" + ENTER),
         ("Name of the model", "\n"),
         ("searchable", ENTER),
         ("small decisions", "6" + ENTER),
@@ -427,9 +429,9 @@ def test_any_model_can_be_typed(tmp_path) -> None:
 def test_vectors_that_are_too_large_are_refused_early(tmp_path) -> None:
     screen, status = _walk(
         tmp_path,
-        ("writes the answers", "4" + ENTER),
+        ("writes the answers", "1" + ENTER),
         ("searchable", "4" + ENTER),
-        ("Who provides", "2" + ENTER),
+        ("Who provides", "1" + ENTER),
         ("Name of the model", "large\n"),
         ("small decisions", ENTER),
         ("OpenAI API key", "a-key\n"),
@@ -442,7 +444,7 @@ def test_a_key_shows_stars_and_its_length_but_never_itself(tmp_path) -> None:
     key = "sk-" + "Ab1_" * 40
     screen, status = _walk(
         tmp_path,
-        *_models("4"),
+        *_models("1"),
         # An arrow key, a cleared line and a corrected mistake on the way.
         ("OpenAI API key", "typo\x15" + key[:80] + "x\x7f"),
         ("*" * 40, "\x1b[D" + key[80:] + "\n"),
