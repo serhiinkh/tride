@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import hashlib
+import io
 import json
+import zipfile
 from datetime import datetime, timezone
 from types import SimpleNamespace
 from uuid import UUID, uuid4
@@ -402,8 +405,9 @@ class FakeStoreRepository:
 
 
 class FakeStoreFileRepository:
-    def __init__(self) -> None:
+    def __init__(self, *statuses: str) -> None:
         self.added = []
+        self.statuses = statuses
 
     def add(self, store_file) -> None:
         if store_file.id is None:
@@ -413,10 +417,22 @@ class FakeStoreFileRepository:
     def delete_all_for_file(self, project_id: UUID, file_id: UUID) -> None:
         pass
 
+    def list_by_file(self, project_id: UUID, file_id: UUID):
+        return [SimpleNamespace(status=status) for status in self.statuses]
+
 
 class FakeStorage:
+    def __init__(self, saved: bytes | None = None) -> None:
+        self.saved = saved
+        self.puts = 0
+
+    def get(self, key: str) -> bytes:
+        if self.saved is None:
+            raise FileNotFoundError(key)
+        return self.saved
+
     def put(self, key: str, data: bytes, mime_type: str) -> None:
-        pass
+        self.puts += 1
 
 
 class FakeQueue:
@@ -564,3 +580,97 @@ def test_resync_records_what_changed_under_the_sync() -> None:
     ]
     assert recorded[2][1].before_sha256 == "a" * 64
     assert recorded[2][1].after_sha256 == changed.sha256
+
+
+def _export(text: str, *, minute: int, comment: str | None = None) -> bytes:
+    """As Google exports a document: the same parts, with the time of the export."""
+    packed = io.BytesIO()
+    parts = {"word/document.xml": text, "word/comments.xml": comment}
+    with zipfile.ZipFile(packed, "w") as archive:
+        for name, part in parts.items():
+            if part is not None:
+                archive.writestr(zipfile.ZipInfo(name, (2027, 1, 1, 7, minute, 0)), part)
+    return packed.getvalue()
+
+
+SAVED = _export("The price is 5.", minute=1)
+
+
+@pytest.mark.parametrize(
+    ("saved", "content", "statuses", "read_again"),
+    [
+        pytest.param(SAVED, _export("The price is 5.", minute=9), ["completed"], False, id="same"),
+        pytest.param(SAVED, SAVED, ["completed"], False, id="same bytes"),
+        pytest.param(SAVED, SAVED, ["in_progress"], False, id="being read"),
+        pytest.param(SAVED, _export("The price is 6.", minute=9), ["completed"], True, id="edit"),
+        pytest.param(
+            SAVED,
+            _export("The price is 5.", minute=9, comment="Why?"),
+            ["completed"],
+            True,
+            id="new comment",
+        ),
+        pytest.param(SAVED, SAVED, ["failed"], True, id="not read before"),
+        pytest.param(SAVED, SAVED, [], True, id="never read"),
+        pytest.param(None, _export("x", minute=9), ["completed"], True, id="saved copy is gone"),
+        pytest.param(b"one", b"two", ["completed"], True, id="not an Office file"),
+    ],
+)
+def test_a_new_version_is_read_again_only_with_new_content(
+    saved, content, statuses, read_again
+) -> None:
+    source = _source(uuid4())
+    provider = FakeProvider()
+    provider.download = lambda *, credentials, file: (
+        credentials,
+        DownloadedConnectorFile(content=content, mime_type=file.content_mime_type),
+    )
+    [listed] = provider.list_items(credentials={}, root_external_id="folder-1")[2]
+    file = SimpleNamespace(
+        id=uuid4(),
+        project_id=source.project_id,
+        filename="Old name.md",
+        folder_path=listed.display_path,
+        sha256=hashlib.sha256(saved or b"").hexdigest(),
+        storage_key="key",
+        archived_at=None,
+    )
+    item = SimpleNamespace(
+        id=uuid4(),
+        connected_source_id=source.id,
+        project_id=source.project_id,
+        file_id=file.id,
+        item_type="file",
+        external_id=listed.external_id,
+        parent_external_id=listed.parent_external_id,
+        version="0",
+        checksum=listed.checksum,
+        external_modified_at=listed.external_modified_at,
+        sync_status="synced",
+        trashed=False,
+        ignored_at=None,
+    )
+    service = ConnectedSourceService(FakeSession(), providers={"google_drive": provider})
+    service._sources = FakeConnectedSourceRepository(source)  # noqa: SLF001
+    service._items = FakeConnectedSourceItemRepository([item])  # noqa: SLF001
+    service._members = OwnerIsMember()  # noqa: SLF001
+    service._changes = FakeRecorder()  # noqa: SLF001
+    service._notes = FakeNotes("New price")  # noqa: SLF001
+    service._files = FakeFileRepository([file])  # noqa: SLF001
+    service._stores = FakeStoreRepository()  # noqa: SLF001
+    service._store_files = FakeStoreFileRepository(*statuses)  # noqa: SLF001
+    service._file_access = FakeFileAccess()  # noqa: SLF001
+    service._storage = FakeStorage(saved)  # noqa: SLF001
+    service._queue = FakeQueue()  # noqa: SLF001
+
+    service.sync_source(source.id)
+
+    assert bool(service._queue.enqueued) == read_again  # noqa: SLF001
+    assert bool(service._storage.puts) == read_again  # noqa: SLF001
+    # The next sync does not download it again, and a new name still arrives.
+    assert (item.version, item.sync_status) == (listed.version, "synced")
+    assert file.filename == listed.name
+    actions = [change.action for _, change in service._changes.recorded]  # noqa: SLF001
+    assert "renamed" in actions
+    if not read_again:
+        assert actions == ["renamed"]
