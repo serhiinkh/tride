@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import logging
+import zipfile
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -1028,12 +1030,7 @@ class ConnectedSourceService:
         item.ignored_at = None
         item.ignored_by_user_id = None
         if unchanged:
-            changes.extend(_location_changes(existing_file, connector_file))
-            existing_file.filename = _safe_filename(connector_file.name)
-            existing_file.mime_type = connector_file.content_mime_type
-            existing_file.folder_path = connector_file.display_path
-            if existing_file.archived_at is not None:
-                existing_file.archived_at = None
+            self._keep_file(existing_file, connector_file, changes)
             return None
 
         if _unsupported(connector_file.name):
@@ -1047,6 +1044,15 @@ class ConnectedSourceService:
         )
         self._raise_if_source_removed(source)
         source.encrypted_credentials = encrypt_text(json.dumps(credentials))
+
+        # Google gives a file a new version for a lot more than edits, for example when it is
+        # shared. Reading it again costs model requests, so the content decides.
+        if existing_file is not None and self._is_read_already(existing_file, downloaded.content):
+            self._keep_file(existing_file, connector_file, changes)
+            item.sync_status = "synced"
+            item.last_error = None
+            item.last_synced_at = now
+            return None
 
         store = self._stores.get_default_for_project(source.project_id)
         if store is None:
@@ -1120,6 +1126,29 @@ class ConnectedSourceService:
         item.last_synced_at = now
         self._session.flush()
         return store_file.id
+
+    @staticmethod
+    def _keep_file(file: File, connector_file: ConnectorFile, changes: list[FileChange]) -> None:
+        """Its text stays, only the name or the place can be new."""
+        changes.extend(_location_changes(file, connector_file))
+        file.filename = _safe_filename(connector_file.name)
+        file.mime_type = connector_file.content_mime_type
+        file.folder_path = connector_file.display_path
+        file.archived_at = None
+
+    def _is_read_already(self, file: File, content: bytes) -> bool:
+        read = self._store_files.list_by_file(file.project_id, file.id)
+        if not read or any(row.status == "failed" for row in read):
+            return False
+        if file.sha256 == hashlib.sha256(content).hexdigest():
+            return True
+        try:
+            saved = self._storage.get(file.storage_key)
+        except Exception:
+            log.warning("could not compare file=%s with its saved copy", file.id, exc_info=True)
+            return False
+        parts = _zip_parts(content)
+        return parts is not None and parts == _zip_parts(saved)
 
     def _archive_missing_items(
         self,
@@ -1216,6 +1245,16 @@ class ConnectedSourceService:
     @staticmethod
     def _sync_interval() -> timedelta:
         return timedelta(minutes=get_settings().google_drive_sync_interval_minutes)
+
+
+def _zip_parts(content: bytes) -> dict[str, tuple[int, int]] | None:
+    """Checksum and size of every part of an Office file, or None for other files. Google
+    writes the current time into each export, so two exports of the same text never match."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(content)) as archive:
+            return {part.filename: (part.CRC, part.file_size) for part in archive.infolist()}
+    except (zipfile.BadZipFile, ValueError, NotImplementedError):
+        return None
 
 
 def _saved_position(position: ChangePosition, *, edited_at: str | None = None) -> dict[str, Any]:
