@@ -64,9 +64,8 @@ def test_the_api_gets_the_same_requests_as_in_the_cloud() -> None:
 @pytest.mark.parametrize("provider", ["gemini", "local"])
 def test_settings_can_only_be_read_by_this_person(tmp_path, provider) -> None:
     result = _run(
-        f"PROVIDER={provider}; KEY=secret-key; VERSION=1.2.3; SIZE=768; "
-        "BASE_URL=http://localhost:11434/v1; CHAT_MODEL=chat; EMBED_MODEL=embed; "
-        "DECISION=decide; write_settings",
+        f"ANSWERS={provider}; EMBEDS={provider}; DECIDES={provider}; KEY_gemini=secret-key; "
+        "VERSION=1.2.3; SIZE=768; write_settings",
         HOME=str(tmp_path),
     )
     assert (result.returncode, result.stdout, result.stderr) == (0, "", "")
@@ -80,8 +79,8 @@ def test_settings_can_only_be_read_by_this_person(tmp_path, provider) -> None:
         assert settings["GEMINI_API_KEY"] == "secret-key"
     else:
         # A model server on this computer has another address inside a container.
-        assert settings["OPENAI_BASE_URL"] == "http://host.docker.internal:11434/v1"
-        assert settings["CHAT_DECISION_MODEL"] == "decide"
+        assert settings["OPENAI_LLM_BASE_URL"] == "http://host.docker.internal:11434/v1"
+        assert settings["CHAT_DECISION_MODEL"] == "tride-d3:2b"
 
 
 @pytest.mark.parametrize("value", ["", "two words", 'quote"', "$HOME", "`id`", "a\nB=c", "a#b"])
@@ -156,16 +155,16 @@ def test_gemini_from_the_first_question_to_deleting(tmp_path) -> None:
     assert "does not accept this key" in screen and "right-secret" not in screen
     assert _settings(tmp_path)["GEMINI_API_KEY"] == "right-secret"
 
-    screen, status = _walk(tmp_path, ("What do you want", "2" + ENTER))
+    screen, status = _walk(tmp_path, ("What do you want", "3" + ENTER))
     assert status == 0 and "Stopping Tride" in screen
     screen, status = _walk(tmp_path, ("not running", "1" + ENTER))
     assert status == 0 and "Tride is ready" in screen
 
     # Enter alone keeps it.
-    screen, status = _walk(tmp_path, ("What do you want", "4" + ENTER), ("Delete all", ENTER))
+    screen, status = _walk(tmp_path, ("What do you want", "5" + ENTER), ("Delete all", ENTER))
     assert status == 1 and (tmp_path / ".tride-try").exists()
     _, status = _walk(
-        tmp_path, ("What do you want", "4" + ENTER), ("Delete all", DOWN), ("2)", ENTER)
+        tmp_path, ("What do you want", "5" + ENTER), ("Delete all", DOWN), ("2)", ENTER)
     )
     assert status == 0 and not (tmp_path / ".tride-try").exists()
 
@@ -176,7 +175,7 @@ def test_open_source_models_on_this_computer(tmp_path) -> None:
     for model in ("qwen3.5:4b", "bge-m3", "d3:2b"):
         assert f"pull {model}" in screen
     settings = _settings(tmp_path)
-    assert settings["OPENAI_BASE_URL"] == "http://host.docker.internal:11434/v1"
+    assert settings["OPENAI_LLM_BASE_URL"] == "http://host.docker.internal:11434/v1"
     assert (settings["OPENAI_LLM_MODEL"], settings["EMBEDDING_DIM"]) == ("tride-qwen3.5:4b", "4")
     assert settings["DECISION_PROVIDER"] == "ollama"
     assert settings["CHAT_DECISION_MODEL"] == "tride-d3:2b"
@@ -191,9 +190,63 @@ def test_open_source_models_need_enough_memory(tmp_path) -> None:
 def test_other_computers_get_no_open_source_models(tmp_path) -> None:
     screen, status = _walk(tmp_path, ("Which AI", ESC), FAKE_APPLE="0")
     assert status == 1 and "need a Mac with an Apple chip" in screen
-    assert "3)" not in screen and "2)" in screen
+    assert "Open source models   " not in screen and "3) Mix" in screen
     screen, status = _walk(tmp_path, FAKE_APPLE="0", TRIDE_PROVIDER="local")
     assert status == 1 and "need a Mac with an Apple chip" in screen
+
+
+def test_models_of_different_providers(tmp_path) -> None:
+    screen, status = _walk(
+        tmp_path,
+        ("Which AI", "4" + ENTER),
+        ("writes the answers", "1" + ENTER),
+        ("searchable", "2" + ENTER),
+        ("small decisions", "3" + ENTER),
+        ("Gemini API key", "google-key\n"),
+        ("OpenAI API key", "other-key\n"),
+        ("Start Tride with", ENTER),
+    )
+    assert status == 0 and "pull d3:2b" in screen and "pull qwen" not in screen
+    before = _settings(tmp_path)
+    assert (before["LLM_PROVIDER"], before["GEMINI_API_KEY"]) == ("gemini", "google-key")
+    assert before["OPENAI_EMBED_API_KEY"] == "other-key"
+    assert before["DECISION_PROVIDER"] == "ollama" and "OPENAI_LLM_API_KEY" not in before
+
+    # Later, with the saved keys. Secrets and the embedding model stay.
+    screen, status = _walk(
+        tmp_path,
+        ("What do you want", "2" + ENTER),
+        ("want to change", "1" + ENTER),
+        ("writes the answers", "2" + ENTER),
+    )
+    assert status == 0 and "Tride is ready" in screen and "Create a key" not in screen
+    after = _settings(tmp_path)
+    assert after["OPENAI_LLM_MODEL"] == "gpt-6-luna" and after["OPENAI_LLM_API_KEY"] == "other-key"
+    same = ("JWT_SECRET", "POSTGRES_PASSWORD", "EMBEDDING_DIM", "OPENAI_EMBED_MODEL")
+    assert [after[name] for name in same] == [before[name] for name in same]
+
+    screen, status = _walk(
+        tmp_path,
+        ("What do you want", "2" + ENTER),
+        ("want to change", "2" + ENTER),
+        ("small decisions", "4" + ENTER),
+    )
+    assert status == 0 and _settings(tmp_path)["CHAT_DECISION_MODEL"] == "off"
+
+
+def test_a_model_that_does_not_answer_changes_nothing(tmp_path) -> None:
+    _walk(tmp_path, ("Which AI", ENTER), ("API key", "a-key\n"), ("Start Tride with", ENTER))
+    before = _settings(tmp_path)
+    screen, status = _walk(
+        tmp_path,
+        ("What do you want", "2" + ENTER),
+        ("want to change", "1" + ENTER),
+        ("writes the answers", "2" + ENTER),
+        ("OpenAI API key", "wrong\n"),
+        ("want to change", "3" + ENTER),
+    )
+    assert status == 0 and "does not accept this key" in screen
+    assert _settings(tmp_path) == before
 
 
 def test_every_question_leads_back(tmp_path) -> None:
@@ -235,7 +288,7 @@ def test_a_failed_start_can_be_deleted(tmp_path) -> None:
         FAKE_START_FAILS="1",
     )
     assert status == 1 and "did not start" in screen
-    screen, status = _walk(tmp_path, ("not running", "3" + ENTER), ("Delete all", "2" + ENTER))
+    screen, status = _walk(tmp_path, ("not running", "4" + ENTER), ("Delete all", "2" + ENTER))
     assert status == 0 and not (tmp_path / ".tride-try").exists()
 
 

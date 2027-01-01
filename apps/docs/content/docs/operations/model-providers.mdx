@@ -20,6 +20,8 @@ These combinations are tested with Tride:
 Ollama is for trying Tride on one computer. For a team that needs full privacy, see
 [Private Inference](/operations/private-inference).
 
+You can mix providers. See [Mixing Providers](#mixing-providers).
+
 Tride can also use other services with an OpenAI-compatible API, but it may not work well with all of them. The
 answer model has to support tool calling. Try your own documents and questions before a team relies on it.
 
@@ -90,6 +92,28 @@ CHAT_DECISION_MODEL=d3:2b
 
 Restart the API and worker after a change. If documents are already stored, read
 [Changing the Embedding Model](#changing-the-embedding-model) first.
+
+## Mixing Providers
+
+Answers, embeddings and decisions can each come from another provider. This uses Gemini for answers and embeddings, and
+OpenAI for decisions:
+
+```env
+LLM_PROVIDER=gemini
+EMBEDDING_PROVIDER=gemini
+GEMINI_API_KEY=<your-gemini-key>
+
+DECISION_PROVIDER=openai
+CHAT_DECISION_MODEL=gpt-6-luna
+OPENAI_DECISION_BASE_URL=https://api.openai.com/v1
+OPENAI_DECISION_API_KEY=<your-openai-key>
+```
+
+`OPENAI_LLM_BASE_URL` and `OPENAI_LLM_API_KEY` do the same for answers, `OPENAI_EMBED_BASE_URL` and
+`OPENAI_EMBED_API_KEY` for embeddings. Each one that is empty uses `OPENAI_BASE_URL` and `OPENAI_API_KEY`.
+
+If the answers come from another provider, Tride uses Gemini for decisions only when `DECISION_PROVIDER=gemini` is set.
+So a private server never sends text to Gemini without your choice.
 
 ## Another Provider in Google Cloud
 
