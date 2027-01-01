@@ -51,8 +51,7 @@ from engine.services.ticket_text_service import TicketTextService
 
 log = logging.getLogger(__name__)
 
-# Due sources are looked for every 30 minutes. With the same time here, that look would come just
-# too early and every second one would find nothing.
+# Due sources are looked for every 5 minutes, so this means about every half an hour.
 SYNC_EVERY = timedelta(minutes=25)
 # Pub/Sub gives a job 10 minutes, so a large project is read in several.
 _JOB_SECONDS = 240

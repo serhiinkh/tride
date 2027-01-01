@@ -15,10 +15,12 @@ from engine.config import get_settings
 from engine.connectors import (
     GOOGLE_DRIVE_PROVIDER,
     GOOGLE_DRIVE_SCOPES,
+    ChangePosition,
     ConnectorFile,
     ConnectorFolder,
     ConnectorProvider,
     GoogleDriveAccessEndedError,
+    GoogleDriveChangesLostError,
     GoogleDriveProvider,
 )
 from engine.connectors.crypto import decrypt_text, encrypt_text
@@ -41,6 +43,7 @@ from engine.repositories import (
 from engine.repositories.connected_source_repository import OWNER_LEFT_REASON, PAUSED_STATUS
 from engine.services.app_settings_service import AppSettingsService
 from engine.services.change_recorder import Actor, ChangeRecorder, FileChange
+from engine.services.drive_changes import Reaction, reaction_to
 from engine.services.outdated_notes import remove_outdated_notes
 from engine.services.connector_access import ConnectorAccessService, StoredAccess
 from engine.storage import get_file_storage
@@ -49,6 +52,13 @@ from engine.storage import get_file_storage
 log = logging.getLogger(__name__)
 
 _KEYS_PER_JOB = 1000
+
+# A document that people are writing in is not read after every sentence. The regular sync does
+# not wait, so this never takes longer than the time between two of those.
+_QUIET_AFTER_EDIT = timedelta(minutes=10)
+
+# The place in the change log, in `provider_metadata`.
+_CHANGES = "changes"
 
 ALLOWED_CONNECTOR_EXTENSIONS = frozenset(
     {
@@ -284,7 +294,9 @@ class ConnectedSourceService:
         source.encrypted_credentials = encrypt_text(json.dumps(credentials))
         source.credential_metadata = _credential_metadata(credentials)
         source.scopes = list(GOOGLE_DRIVE_SCOPES)
-        metadata = {k: v for k, v in source.provider_metadata.items() if k != "account_id"}
+        metadata = {
+            k: v for k, v in source.provider_metadata.items() if k not in ("account_id", _CHANGES)
+        }
         source.provider_metadata = (
             {**metadata, "account_id": account_id} if account_id else metadata
         )
@@ -475,8 +487,124 @@ class ConnectedSourceService:
                 self._queue.enqueue(
                     "connected_source_access_job", {"connected_source_id": str(source.id)}
                 )
+        for source in self._sources.list_with_change_log():
+            if source.id not in syncing:
+                self._queue.enqueue(
+                    "connected_source_changes_job", {"connected_source_id": str(source.id)}
+                )
         self._session.commit()
         return len(due)
+
+    def check_changes(self, connected_source_id: UUID) -> None:
+        """Ask Google what changed since the last look, and start a sync if it matters for this
+        folder. Whatever this misses, the regular sync finds."""
+        source = self._sources.get_by_id(connected_source_id)
+        if (
+            source is None
+            or source.status != "active"
+            or not self._can_use_access(source)
+            or not self._apps.google_drive_is_on()
+            or _CHANGES not in source.provider_metadata
+        ):
+            return
+        project_id, used = source.project_id, source.encrypted_credentials
+        provider = self._providers[source.provider]
+        saved = source.provider_metadata[_CHANGES]
+        position = ChangePosition(saved["token"], saved.get("drive_id"))
+        known_ids = {i.external_id for i in self._items.list_by_source(source.id) if i.file_id}
+        before = json.loads(decrypt_text(used))
+        # No transaction stays open while Google answers.
+        self._session.commit()
+        error: str | None = None
+        lost = False
+        try:
+            credentials, changes, end = provider.list_changes(
+                credentials=before, position=position, known_ids=known_ids
+            )
+        except GoogleDriveAccessEndedError as exc:
+            error = str(exc)
+        except GoogleDriveChangesLostError:
+            log.warning("the change log of source=%s starts again", connected_source_id)
+            lost = True
+        except Exception:
+            log.warning(
+                "could not read the changes of source=%s", connected_source_id, exc_info=True
+            )
+            return
+
+        source = self._sources.lock(project_id, connected_source_id)
+        # A sync or a reconnect that came in between knows more.
+        if (
+            source is None
+            or source.status != "active"
+            or source.encrypted_credentials != used
+            or source.provider_metadata.get(_CHANGES) != saved
+        ):
+            self._session.rollback()
+            return
+        now = datetime.now(timezone.utc)
+        if error:
+            source.status = "error"
+            source.last_error = error
+            source.updated_at = now
+            self._session.commit()
+            return
+        if lost:
+            # The next regular sync saves a new place.
+            source.provider_metadata = {
+                k: v for k, v in source.provider_metadata.items() if k != _CHANGES
+            }
+            self._session.commit()
+            return
+        if credentials != before:
+            source.encrypted_credentials = encrypt_text(json.dumps(credentials))
+            source.credential_metadata = _credential_metadata(credentials)
+
+        if changes is None:
+            reaction = Reaction.SYNC_NOW
+        elif changes:
+            reaction = reaction_to(
+                changes,
+                root_external_id=source.root_external_id or "",
+                items={i.external_id: i for i in self._items.list_by_source(source.id)},
+                saved_access=self._file_access.list_by_file,
+            )
+        else:
+            reaction = Reaction.NOTHING
+        edited_at = saved.get("edited_at")
+        if reaction == Reaction.SYNC_WHEN_QUIET:
+            edited_at = now.isoformat()
+        elif edited_at and now - datetime.fromisoformat(edited_at) >= _QUIET_AFTER_EDIT:
+            reaction = Reaction.SYNC_NOW
+        if reaction == Reaction.SYNC_NOW:
+            # The place stays, so a sync that fails does not lose the changes. A finished sync
+            # saves a newer one.
+            source.status = "syncing"
+            source.updated_at = now
+            self._queue.enqueue(
+                "connected_source_sync_job", {"connected_source_id": str(source.id)}
+            )
+        else:
+            source.provider_metadata = {
+                **source.provider_metadata,
+                _CHANGES: _saved_position(end, edited_at=edited_at),
+            }
+        self._session.commit()
+
+    def _change_position(
+        self, provider: ConnectorProvider, source: ConnectedSource, credentials: dict[str, Any]
+    ) -> tuple[dict[str, Any], ChangePosition | None]:
+        """Taken before the folder is listed, so nothing falls between the two. A folder whose
+        change log cannot be read still syncs, only not as soon."""
+        try:
+            return provider.change_position(
+                credentials=credentials, root_external_id=source.root_external_id or ""
+            )
+        except GoogleDriveAccessEndedError:
+            raise
+        except Exception:
+            log.warning("no change log for source=%s", source.id, exc_info=True)
+            return credentials, None
 
     def check_access(self, connected_source_id: UUID) -> None:
         """Read again who can open each file, without syncing the files. If Google does not
@@ -591,6 +719,7 @@ class ConnectedSourceService:
         changes: list[FileChange] = []
         try:
             credentials = json.loads(decrypt_text(source.encrypted_credentials))
+            credentials, position = self._change_position(provider, source, credentials)
             credentials, connector_folders, connector_files = provider.list_items(
                 credentials=credentials,
                 root_external_id=source.root_external_id,
@@ -683,6 +812,11 @@ class ConnectedSourceService:
             self._archive_missing_items(source, seen_external_ids, now, changes)
             source.credential_metadata = _credential_metadata(credentials)
             source.status = "active"
+            if position is not None:
+                source.provider_metadata = {
+                    **source.provider_metadata,
+                    _CHANGES: _saved_position(position),
+                }
             source.last_sync_at = now
             source.access_checked_at = now
             source.next_sync_at = now + self._sync_interval()
@@ -1082,6 +1216,11 @@ class ConnectedSourceService:
     @staticmethod
     def _sync_interval() -> timedelta:
         return timedelta(minutes=get_settings().google_drive_sync_interval_minutes)
+
+
+def _saved_position(position: ChangePosition, *, edited_at: str | None = None) -> dict[str, Any]:
+    saved = {"token": position.token, "drive_id": position.drive_id, "edited_at": edited_at}
+    return {key: value for key, value in saved.items() if value is not None}
 
 
 def _credential_metadata(credentials: dict[str, Any]) -> dict[str, Any]:

@@ -43,7 +43,7 @@ def _run_scheduler(monkeypatch, *, interval_minutes: int, enqueue) -> list[int]:
     return waits
 
 
-@pytest.mark.parametrize(("interval", "wait"), [(360, 1800), (3, 180), (0, 60)])
+@pytest.mark.parametrize(("interval", "wait"), [(360, 300), (3, 180), (0, 60)])
 def test_worker_checks_more_often_than_folders_sync(monkeypatch, interval, wait) -> None:
     jobs = []
 
@@ -55,9 +55,8 @@ def test_worker_checks_more_often_than_folders_sync(monkeypatch, interval, wait)
     assert jobs == [("connected_sources_due_job", {})] * 3
 
 
-def test_folders_sync_every_hour_and_not_every_90_minutes() -> None:
+def test_folders_sync_about_every_hour() -> None:
     minutes = Settings.model_fields["google_drive_sync_interval_minutes"].default
-    # Two checks after the start of a sync, it is due again, also if it took some minutes.
     assert 30 < minutes <= 55
 
 
@@ -89,6 +88,7 @@ def test_folder_syncs_once_per_interval() -> None:
     service._sources = SimpleNamespace(
         list_paused_with_access=lambda: [],
         list_access_due=lambda now: [],
+        list_with_change_log=lambda: [],
         list_due=lambda now: [source] if source.next_sync_at <= now else [],
     )
 
@@ -124,6 +124,7 @@ def test_interrupted_sync_is_queued_once_per_wait() -> None:
     service._sources = SimpleNamespace(
         list_paused_with_access=lambda: [],
         list_access_due=lambda now: [],
+        list_with_change_log=lambda: [],
         list_due=lambda now: [source] if source.updated_at <= now - INTERRUPTED_SYNC_AFTER else [],
     )
 
