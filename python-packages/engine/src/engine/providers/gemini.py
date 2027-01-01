@@ -93,8 +93,9 @@ class GeminiEmbedding:
 
 def supports_thinking_level(model: str) -> bool:
     """Levels came with Gemini 3. Older models take a token budget instead."""
-    match = re.match(r"gemini-(\d+)", model)
-    return match is not None and int(match.group(1)) >= 3
+    match = re.match(r"gemini-(\d+)?", model)
+    # Newer names such as gemini-helium have no number.
+    return match is not None and int(match.group(1) or 4) >= 3
 
 
 def thinking_level_config(model: str, level: str) -> types.ThinkingConfig | None:

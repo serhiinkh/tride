@@ -10,6 +10,7 @@ from engine.providers.gemini import GeminiLLM, supports_thinking_level, thinking
     "model, expected",
     [
         ("gemini-4-hydrogen", True),
+        ("gemini-helium", True),
         ("gemini-3.5-flash-lite", True),
         ("gemini-2.5-flash", False),
         ("some-other-model", False),
