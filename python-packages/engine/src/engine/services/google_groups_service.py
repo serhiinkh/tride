@@ -33,7 +33,7 @@ log = logging.getLogger(__name__)
 
 GOOGLE = "google"
 GOOGLE_GROUPS_JOB = "google_groups_job"
-# Shorter than an hour, because the worker looks every 30 minutes.
+# Shorter than an hour, because a check comes some minutes after this time.
 CHECK_AFTER = timedelta(minutes=50)
 
 

@@ -131,6 +131,14 @@ def connected_source_access_job(payload: dict[str, Any]) -> None:
         GoogleGroupsService(session).enqueue_if_due()
 
 
+@register("connected_source_changes_job")
+def connected_source_changes_job(payload: dict[str, Any]) -> None:
+    from engine.services import ConnectedSourceService  # lazy: see module docstring
+
+    with get_sessionmaker()() as session:
+        ConnectedSourceService(session).check_changes(UUID(payload["connected_source_id"]))
+
+
 @register("jira_source_sync_job")
 def jira_source_sync_job(payload: dict[str, Any]) -> None:
     from engine.services import JiraSyncService  # lazy: see module docstring

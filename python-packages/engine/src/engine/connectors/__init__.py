@@ -1,5 +1,7 @@
 from engine.connectors.base import (
     AccessEntry,
+    ChangePosition,
+    ConnectorChange,
     ConnectorFile,
     ConnectorFolder,
     ConnectorProvider,
@@ -9,6 +11,7 @@ from engine.connectors.google_drive import (
     GOOGLE_DRIVE_PROVIDER,
     GOOGLE_DRIVE_SCOPES,
     GoogleDriveAccessEndedError,
+    GoogleDriveChangesLostError,
     GoogleDriveProvider,
 )
 from engine.connectors.google_groups import (
@@ -24,6 +27,8 @@ __all__ = [
     "GoogleGroupsForbiddenError",
     "GoogleGroupsProvider",
     "AccessEntry",
+    "ChangePosition",
+    "ConnectorChange",
     "ConnectorFile",
     "ConnectorFolder",
     "ConnectorProvider",
@@ -31,5 +36,6 @@ __all__ = [
     "GOOGLE_DRIVE_PROVIDER",
     "GOOGLE_DRIVE_SCOPES",
     "GoogleDriveAccessEndedError",
+    "GoogleDriveChangesLostError",
     "GoogleDriveProvider",
 ]

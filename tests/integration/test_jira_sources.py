@@ -770,5 +770,5 @@ def test_every_look_for_due_sources_finds_this_one(world) -> None:
     world.sync()
     with world.sessions() as session:
         source = session.get(TicketSource, world.source_id())
-        # The next look comes 30 minutes after the one that started this sync.
+        # Due sources are looked for every 5 minutes, so this is about every half an hour.
         assert source.next_sync_at < source.last_sync_at + timedelta(minutes=29)

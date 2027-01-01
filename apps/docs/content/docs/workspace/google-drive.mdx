@@ -55,8 +55,8 @@ at all, and Tride does not mention them.
 Your address in Tride has to be the one the file is shared with. You do not need to connect Google
 yourself.
 
-Tride checks the sharing lists about every hour and with each sync, so a change in Google Drive
-does not show up right away. If Tride cannot check a file for 7 days, only the person who connected the
+When somebody loses or gets access in Google Drive, Tride usually follows within about 10 minutes. It
+also checks all sharing lists about every hour. If Tride cannot check a file for 7 days, only the person who connected the
 folder still sees it. After a successful check, the others see it again.
 
 Some things can still contain text from a file you cannot open:
@@ -143,11 +143,18 @@ access. The guided cloud setup creates it.
 
 Tride keeps folder structure from Drive where possible. Each synced file is represented as a project file and can be searched after ingestion completes.
 
-Changes in Drive reach Tride with the next sync. Each folder syncs about every
-hour, or when you choose **Sync now**. Only new and changed files are processed. Tride only reads
-from Drive and never changes files there.
+Tride asks Google Drive every 5 minutes what changed, and starts a sync when it matters for your
+folder:
 
-The local worker (`make worker`) looks for due folders when it starts and every 30
+- New, moved, renamed and deleted files, and changed sharing, start a sync right away.
+- An edited file waits until nobody has changed it for about 10 minutes, so Tride does not read
+  half-finished text. If people keep writing, the next hourly sync reads it.
+
+Each folder also syncs about every hour, or when you choose **Sync now**. That finds everything Google did
+not report. Only new and changed files are processed. Tride only reads from Drive and never
+changes files there.
+
+The local worker (`make worker`) looks for changes and due folders when it starts and every 5
 minutes while it runs. In cloud, Cloud Scheduler does the same check. A failed sync is
 tried again for about 20 minutes, and then again after the interval.
 

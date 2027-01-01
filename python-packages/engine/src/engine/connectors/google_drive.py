@@ -13,6 +13,8 @@ import httpx
 from engine.config import get_settings
 from engine.connectors.base import (
     AccessEntry,
+    ChangePosition,
+    ConnectorChange,
     ConnectorFile,
     ConnectorFolder,
     DownloadedConnectorFile,
@@ -54,6 +56,8 @@ _EXPORTS: dict[str, tuple[str, str]] = {
 BROWSE_LOCATIONS = ("my_drive", "shared_with_me", "shared_drives")
 _DRIVE_ID = re.compile(r"^[A-Za-z0-9_-]{1,200}$")
 _BROWSE_PAGE_SIZE = 100
+# A longer log means a long break. Listing the folder is then simpler than reading all of it.
+_MAX_CHANGE_PAGES = 20
 
 
 @dataclass(frozen=True)
@@ -83,6 +87,10 @@ class GoogleDriveAccessEndedError(GoogleDriveAPIError):
         super().__init__(
             "Google no longer accepts this connection. Reconnect the folder to keep syncing."
         )
+
+
+class GoogleDriveChangesLostError(GoogleDriveAPIError):
+    """Google does not accept the saved place in the change log any more."""
 
 
 @dataclass(frozen=True)
@@ -413,6 +421,86 @@ class GoogleDriveProvider(GoogleAccess):
 
         return credentials, folders, files
 
+    def change_position(
+        self, *, credentials: dict[str, Any], root_external_id: str
+    ) -> tuple[dict[str, Any], ChangePosition]:
+        """Where the change log of this folder ends now."""
+        credentials = self._fresh_credentials(credentials)
+        drive_id = self._get_metadata(credentials, root_external_id).get("driveId")
+        response = self._client.get(
+            f"{_DRIVE_URL}/changes/startPageToken",
+            headers=self._headers(credentials),
+            params={"supportsAllDrives": "true", **({"driveId": drive_id} if drive_id else {})},
+        )
+        data = self._json_or_error(response, "find the end of the Google Drive change log")
+        return credentials, ChangePosition(str(data["startPageToken"]), drive_id)
+
+    def list_changes(
+        self, *, credentials: dict[str, Any], position: ChangePosition, known_ids: set[str]
+    ) -> tuple[dict[str, Any], list[ConnectorChange] | None, ChangePosition]:
+        """What changed since `position`, in the whole Drive of this account or in one shared
+        drive. None instead of a list means that only a full listing can tell."""
+        credentials = self._fresh_credentials(credentials)
+        params = {
+            "fields": (
+                "nextPageToken,newStartPageToken,changes(changeType,removed,fileId,"
+                "file(id,name,mimeType,parents,modifiedTime,md5Checksum,version,trashed,driveId,"
+                f"permissions({_PERMISSION_FIELDS})))"
+            ),
+            "pageSize": 1000,
+            "includeRemoved": "true",
+            "supportsAllDrives": "true",
+            "includeItemsFromAllDrives": "true",
+        }
+        if position.drive_id:
+            params["driveId"] = position.drive_id
+        token = position.token
+        changes: list[ConnectorChange] = []
+        for _ in range(_MAX_CHANGE_PAGES):
+            response = self._client.get(
+                f"{_DRIVE_URL}/changes",
+                headers=self._headers(credentials),
+                params={**params, "pageToken": token},
+            )
+            if response.status_code in (400, 404, 410) or (
+                response.status_code == 403 and "LimitExceeded" not in response.text
+            ):
+                raise GoogleDriveChangesLostError(
+                    f"Google refused the change log: {response.status_code} {response.text[:200]}"
+                )
+            payload = self._json_or_error(response, "read the Google Drive change log")
+            for entry in payload.get("changes", []):
+                if entry.get("changeType") == "drive":
+                    # Its members or settings changed, which can touch every file in it.
+                    if position.drive_id:
+                        return credentials, None, position
+                    continue
+                changes.append(self._to_change(credentials, entry, known_ids))
+            if "newStartPageToken" in payload:
+                end = replace(position, token=str(payload["newStartPageToken"]))
+                return credentials, changes, end
+            token = payload["nextPageToken"]
+        return credentials, None, position
+
+    def _to_change(
+        self, credentials: dict[str, Any], entry: dict[str, Any], known_ids: set[str]
+    ) -> ConnectorChange:
+        external_id = str(entry["fileId"])
+        item = entry.get("file")
+        if entry.get("removed") or not item or item.get("trashed"):
+            return ConnectorChange(external_id, removed=True)
+        parents = tuple(str(parent) for parent in item.get("parents") or ())
+        if item.get("mimeType") == GOOGLE_FOLDER_MIME_TYPE:
+            name = single_line(str(item.get("name") or external_id))
+            return ConnectorChange(external_id, False, name, parents, is_folder=True)
+        file = self._to_connector_file(
+            item, parent_external_id=parents[0] if parents else "", display_path=""
+        )
+        # The list can need a request of its own, and only saved files have one to compare with.
+        if file is not None and external_id in known_ids:
+            file = replace(file, access=self._access(credentials, item))
+        return ConnectorChange(external_id, False, file.name if file else "", parents, file=file)
+
     def download(
         self, *, credentials: dict[str, Any], file: ConnectorFile
     ) -> tuple[dict[str, Any], DownloadedConnectorFile]:
@@ -498,7 +586,7 @@ class GoogleDriveProvider(GoogleAccess):
             f"{_DRIVE_URL}/files/{file_id}",
             headers=self._headers(credentials),
             params={
-                "fields": "id,name,mimeType,trashed",
+                "fields": "id,name,mimeType,trashed,driveId",
                 "supportsAllDrives": "true",
             },
         )

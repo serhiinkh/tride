@@ -17,8 +17,7 @@ OWNER_LEFT_REASON = (
 # by a worker restart. Keep it well above the worker's 10 minute request limit in cloud.
 INTERRUPTED_SYNC_AFTER = timedelta(hours=1)
 
-# Sharing lists are read again every hour. The checks for due folders run every 30 minutes, so
-# a full hour here would often mean one and a half.
+# Sharing lists are read again every hour. The checks for due folders run every 5 minutes.
 ACCESS_CHECK_AFTER = timedelta(minutes=50)
 
 
@@ -158,6 +157,16 @@ class ConnectedSourceRepository:
                 )
             ).scalars()
         )
+
+    def list_with_change_log(self) -> list[ConnectedSource]:
+        """Sources in use that know since when to ask the provider for changes."""
+        rows = self._s.execute(
+            select(ConnectedSource).where(
+                ConnectedSource.status == "active",
+                ConnectedSource.encrypted_credentials.is_not(None),
+            )
+        ).scalars()
+        return [row for row in rows if "changes" in row.provider_metadata]
 
     def pause_owned_by(self, *, project_id: UUID, owner_user_id: UUID, reason: str) -> int:
         """Pause every source in the project that this user connected, and forget its

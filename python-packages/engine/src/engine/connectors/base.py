@@ -43,6 +43,28 @@ class ConnectorFile:
 
 
 @dataclass(frozen=True)
+class ConnectorChange:
+    """One entry of the provider's change log, with the current state of the item."""
+
+    external_id: str
+    # Deleted, in the trash, or no longer visible for the connected account.
+    removed: bool
+    name: str = ""
+    parent_external_ids: tuple[str, ...] = ()
+    is_folder: bool = False
+    # None for folders, removed items and kinds of files that are never listed.
+    file: ConnectorFile | None = None
+
+
+@dataclass(frozen=True)
+class ChangePosition:
+    """A place in the change log. Shared drives have a log of their own."""
+
+    token: str
+    drive_id: str | None = None
+
+
+@dataclass(frozen=True)
 class DownloadedConnectorFile:
     content: bytes
     mime_type: str
@@ -59,6 +81,14 @@ class ConnectorProvider(Protocol):
     def list_items(
         self, *, credentials: dict[str, Any], root_external_id: str
     ) -> tuple[dict[str, Any], list[ConnectorFolder], list[ConnectorFile]]: ...
+
+    def change_position(
+        self, *, credentials: dict[str, Any], root_external_id: str
+    ) -> tuple[dict[str, Any], ChangePosition]: ...
+
+    def list_changes(
+        self, *, credentials: dict[str, Any], position: ChangePosition, known_ids: set[str]
+    ) -> tuple[dict[str, Any], list[ConnectorChange] | None, ChangePosition]: ...
 
     def download(
         self, *, credentials: dict[str, Any], file: ConnectorFile

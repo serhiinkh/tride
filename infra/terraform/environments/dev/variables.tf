@@ -155,15 +155,15 @@ variable "google_drive_client_secret_version" {
 }
 
 variable "google_drive_sync_interval_minutes" {
-  description = "Minutes between the end of a sync and the next one. Due folders are looked for every 30 minutes, so 50 means about every hour."
+  description = "Minutes between the end of a sync and the next one. Changes in Google Drive start a sync sooner, so this one only finds what they missed."
   type        = number
   default     = 50
 }
 
 variable "connected_source_due_schedule" {
-  description = "Cloud Scheduler cron for checking whether connected sources are due for sync."
+  description = "Cloud Scheduler cron for checking whether connected sources changed or are due for sync."
   type        = string
-  default     = "*/30 * * * *"
+  default     = "*/5 * * * *"
 }
 
 variable "cloud_scheduler_time_zone" {
