@@ -44,8 +44,6 @@ REPOSITORY = "https://github.com/serhiinkh/tride"
 PUBLISHED_IMAGES = "serhiinkh/tride"  # On ghcr.io. The Release workflow writes them.
 VERSION_TAG = re.compile(r"v(\d+)\.(\d+)\.(\d+)(?:-rc\.(\d+))?")
 
-DEFAULT_GEMINI_LLM_MODEL = "gemini-4-hydrogen"
-RETIRED_MODELS = {"gemini-2.5-flash"}
 BILLING_LIMIT_URL = "https://support.google.com/code/contact/billing_quota_increase"
 
 REGIONS = [
@@ -95,13 +93,12 @@ SIZES = [
 
 RECOMMENDED_SIZE = "Team"
 
-OPENAI_DEFAULTS = {
-    "cloud_openai_base_url": "https://api.openai.com/v1",
-    "cloud_openai_llm_model": "gpt-4o-mini",
-    "cloud_openai_embed_model": "text-embedding-3-small",
-    "cloud_openai_embedding_dim": 1536,
-    "cloud_openai_llm_auth_mode": "static",
-    "cloud_openai_embed_auth_mode": "static",
+# The tested models that do not run on a server of your own. Tride has the full list in
+# engine/model_choice.py, and a test compares them. The first one is our default.
+MODELS = {
+    "base_model": {"gemini-4-hydrogen": "Gemini", "gpt-6-luna": "OpenAI"},
+    "embedding_model": {"gemini-embedding-001": "Gemini", "text-embedding-3-small": "OpenAI"},
+    "decision_model": {"gemini-decision-2": "Gemini", "gpt-6-luna": "OpenAI"},
 }
 
 # What each image contains, from its Dockerfile. A change here means a new version.
@@ -146,9 +143,9 @@ KEPT_TYPES = {
 ENTERED_SECRETS = {
     "iap_oauth_client_secret": "iap-oauth-client-secret",
     "google_drive_client_secret": "google-drive-client-secret",
-    "cloud_openai_api_key": "openai-api-key",
-    "cloud_openai_llm_api_key": "openai-llm-api-key",
-    "cloud_openai_embed_api_key": "openai-embed-api-key",
+    "openai_api_key": "openai-api-key",
+    "custom_api_key": "custom-api-key",
+    "custom_embedding_api_key": "custom-embedding-api-key",
 }
 # Made here once. Another connector secret would lock everybody out of their connected accounts.
 GENERATED_SECRETS = {
@@ -732,7 +729,7 @@ def find_running(project_id: str) -> dict | None:
             text = capture(["gcloud", "storage", "cat", f"{folder}settings.tfvars"])
             if text is None:
                 raise SystemExit("Cannot read the settings of the running setup. Nothing changed.")
-            settings = parse_tfvars(text)
+            settings = with_new_names(parse_tfvars(text))
         if not settings.get("region"):
             place = capture(
                 ["gcloud", "storage", "buckets", "describe", state_bucket(project_id)]
@@ -1008,7 +1005,7 @@ MENU = {
     "Configuration": [
         ("people", "People and admin", ("iap_allowed_members", "bootstrap_admin_email")),
         ("sign-in", "Google sign-in client", ("iap_oauth_",)),
-        ("model", "Model", ("cloud_",)),
+        ("model", "Model", (*MODELS, "openai_", "custom_", "cloud_")),
         ("drive", "Google Drive client", ("google_drive_client",)),
         ("alerts", "Alert email", ("alert_email",)),
     ],
@@ -1513,76 +1510,125 @@ def to_member(text: str) -> str:
 
 
 def ask_model(answers: dict, running: dict) -> None:
-    # Without a saved name, Terraform uses its own default.
-    if answers.get("cloud_gemini_llm_model") in RETIRED_MODELS:
-        answers["cloud_gemini_llm_model"] = DEFAULT_GEMINI_LLM_MODEL
-    gemini = answers.get("cloud_gemini_llm_model") or DEFAULT_GEMINI_LLM_MODEL
     if answers.get("use_private_inference"):
         print("Keeping the private model servers from your settings.")
         return
     explain(
-        "The model reads your documents and writes the answers in the web chat. Agents such as "
-        "Codex or Claude Code use their own model and get the search results from Tride.",
+        "Three models read your documents, answer in the web chat and make small decisions. Agents "
+        "such as Codex or Claude Code use their own model and get the search results from Tride.",
         {
             "Gemini": "Runs in your Google Cloud project, in the area of your region. No API key, "
             "and it is on the same bill.",
-            "Another service": "OpenAI, OpenRouter, or your own server, for example with vLLM or "
-            "Ollama. It needs an address and an API key, and gets the text of your documents.",
-            "Later": "Changing the service means that all documents are prepared for search again.",
+            "OpenAI": "Needs an API key and gets the text of your documents.",
+            "Your own server": "For example vLLM. It needs an OpenAI-compatible API.",
         },
     )
-    providers = ["gemini", "openai_compat"]
-    current = answers.get("cloud_model_provider", "gemini")
+    sets = ["Gemini", "OpenAI"]
+    current = {provider_of(name, answers) for name in MODELS}
+    default = sets.index(*current) if len(current) == 1 and current <= set(sets) else 3
+    if "Your own server" in current:
+        default = 2
     picked = choose(
-        "Which model service?",
+        "Which models?",
         [
-            f"Gemini ({gemini})",
-            "Another service with an OpenAI-compatible API",
+            "Gemini (recommended)",
+            "OpenAI",
+            "Your own server",
+            "Mix providers, choose each model yourself",
         ],
-        providers.index(current) if current in providers else 0,
+        default,
     )
-    if running and providers[picked] != running.get("cloud_model_provider", "gemini"):
-        warn("The documents were prepared for search with the current service. Tride does not")
-        warn("start with another one until its documents are prepared again.")
-        if not yes_no("Change it anyway?", default=False):
-            picked = providers.index(current)
-    if providers[picked] != current:
-        answers["cloud_model_provider"] = providers[picked]
-    if picked == 0:
-        return
-    for key, value in OPENAI_DEFAULTS.items():
-        answers.setdefault(key, value)
-    if str(answers["region"]).startswith("europe-"):
-        warn("Document text leaves the EU if this service runs elsewhere. Check where it runs.")
-    for key, label in (
-        ("cloud_openai_base_url", "Base URL"),
-        ("cloud_openai_llm_model", "Language model"),
-        ("cloud_openai_embed_model", "Embedding model"),
-    ):
-        answers[key] = prompt_required(label, str(answers[key]))
-    answers["cloud_openai_embedding_dim"] = int(
-        ask_valid(
-            "Embedding size",
-            str(answers["cloud_openai_embedding_dim"]),
-            r"[1-9]\d*",
-            "Enter a whole number.",
-        )
+    # The stored documents only fit the model that prepared them for search.
+    names = [name for name in MODELS if not (running and name == "embedding_model")]
+    if picked < len(sets):
+        others = [name for name in names if provider_of(name, answers) != sets[picked]]
+        for name in others:
+            answers[name] = next(m for m, p in MODELS[name].items() if p == sets[picked])
+    elif picked == 2:
+        ask_own_server(answers, names)
+    else:
+        for name in names:
+            ask_one_model(answers, name)
+    if running:
+        kept = answers.get("embedding_model") or next(iter(MODELS["embedding_model"]))
+        note(f"Search keeps {kept}, because your documents were prepared with it.")
+    if any(provider_of(name, answers) == "OpenAI" for name in MODELS):
+        if str(answers["region"]).startswith("europe-"):
+            warn("OpenAI can process the text of your documents outside the EU.")
+        ask_secret(answers, "OpenAI API key", "openai_api_key")
+
+
+def ask_one_model(answers: dict, name: str) -> None:
+    labels = {
+        "base_model": "Which model writes the answers?",
+        "embedding_model": "Which model makes your documents searchable?",
+        "decision_model": "Which model makes the small decisions?",
+    }
+    models = list(MODELS[name])
+    options = [f"{provider} ({model})" for model, provider in MODELS[name].items()]
+    options[0] += ", recommended"
+    if name == "decision_model":
+        models.append("off")
+        options.append("None, the chat searches for every message")
+    current = str(answers.get(name) or "") or next(
+        (m for m, provider in MODELS[name].items() if provider == provider_of(name, answers)), "off"
     )
-    ask_secret(answers, "API key", "cloud_openai_api_key")
-    for role, name in (("llm", "the language model"), ("embed", "the embedding model")):
-        if (
-            answers.get(f"cloud_openai_{role}_base_url")
-            and answers.get(f"cloud_openai_{role}_auth_mode", "static") == "static"
-        ):
-            ask_secret(answers, f"API key for {name}", f"cloud_openai_{role}_api_key")
-    print("Separate services for chat and embeddings: see terraform.tfvars.example.")
+    if current not in models:
+        models.append(current)
+        options.append(f"Keep {current}")
+    picked = choose(labels[name], options, models.index(current))
+    if models[picked] != current:
+        answers[name] = models[picked]
+
+
+def ask_own_server(answers: dict, names: list[str]) -> None:
+    answers["custom_base_url"] = prompt_required(
+        "Address of your server", str(answers.get("custom_base_url") or "https://")
+    )
+    for name, label in (("base_model", "Answer model"), ("embedding_model", "Embedding model")):
+        if name in names:
+            saved = str(answers.get(name) or "")
+            default = saved.removeprefix("custom/") if saved.startswith("custom/") else ""
+            answers[name] = f"custom/{prompt_required(label, default).removeprefix('custom/')}"
+    # No text goes to another provider without a choice.
+    answers["decision_model"] = "off"
+    if not answers.get("custom_google_auth"):
+        ask_secret(answers, "API key of your server", "custom_api_key")
+        if answers.get("custom_embedding_base_url"):
+            ask_secret(answers, "API key for the embedding model", "custom_embedding_api_key")
+    print("Another address for the embedding model: see terraform.tfvars.example.")
+
+
+def provider_of(name: str, answers: dict) -> str:
+    model = str(answers.get(name) or "")
+    if not model and name == "decision_model":
+        # It follows the base model.
+        provider = provider_of("base_model", answers)
+        return provider if provider in ("Gemini", "OpenAI") else ""
+    prefix, _, rest = (model or next(iter(MODELS[name]))).partition("/")
+    named = {"gemini": "Gemini", "openai": "OpenAI", "custom": "Your own server"}
+    return named.get(prefix, "") if rest else MODELS[name].get(prefix, "")
 
 
 # --- Saving ---
 
 
 def load_saved() -> dict:
-    return parse_tfvars(TFVARS_FILE.read_text(encoding="utf-8")) if TFVARS_FILE.exists() else {}
+    if not TFVARS_FILE.exists():
+        return {}
+    return with_new_names(parse_tfvars(TFVARS_FILE.read_text(encoding="utf-8")))
+
+
+def with_new_names(saved: dict) -> dict:
+    """Model settings from before 0.6.0. Losing them would send text to Gemini without a choice."""
+    if saved.get("cloud_model_provider") == "openai_compat" and "base_model" not in saved:
+        raise SystemExit(
+            "The model settings have new names since 0.6.0. Set base_model, embedding_model and "
+            f"decision_model in {TFVARS_FILE}, as described in Model Providers."
+        )
+    if "cloud_decision_model" in saved:
+        saved.setdefault("decision_model", saved["cloud_decision_model"])
+    return saved
 
 
 def load_unfinished() -> dict:
@@ -2305,9 +2351,7 @@ def print_post_deploy(admin_email: str) -> None:
 def model_name(answers: dict) -> str:
     if answers.get("use_private_inference"):
         return "private model servers"
-    if answers.get("cloud_model_provider") == "openai_compat":
-        return str(answers.get("cloud_openai_llm_model"))
-    return str(answers.get("cloud_gemini_llm_model") or DEFAULT_GEMINI_LLM_MODEL)
+    return str(answers.get("base_model") or next(iter(MODELS["base_model"])))
 
 
 def print_summary(answers: dict) -> None:

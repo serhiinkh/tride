@@ -35,7 +35,7 @@ With a `europe-*` region:
 Google makes [no data residency commitment](https://docs.cloud.google.com/gemini/platform/models/capabilities/decisions)
 for it, also not on the EU endpoint. If you need one, turn the model off in the folder you installed Tride from:
 
-1. Add `cloud_decision_model = "off"` to `infra/terraform/environments/dev/terraform.tfvars`.
+1. Set `decision_model = "off"` in `infra/terraform/environments/dev/terraform.tfvars`.
 2. Run `make apply-infra`. It shows the change before you confirm.
 3. The next `make gcp` says that the settings on this computer are different. Choose **This computer**, so that
    Tride keeps the change.

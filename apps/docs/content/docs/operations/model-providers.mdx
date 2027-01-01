@@ -66,7 +66,7 @@ Ollama is for trying Tride on one computer. For a team that needs full privacy, 
 To send all model calls through one gateway, see [AI Gateway](/operations/ai-gateway).
 
 This page starts with a local installation. For Google Cloud, see
-[Another Provider in Google Cloud](#another-provider-in-google-cloud).
+[Other Models in Google Cloud](#other-models-in-google-cloud).
 
 ## OpenAI
 
@@ -111,30 +111,28 @@ DECISION_MODEL=d3:2b
 OLLAMA_BASE_URL=http://localhost:11434/v1
 ```
 
-## Another Provider in Google Cloud
+## Other Models in Google Cloud
 
-Run `make gcp`, choose **Change settings** and then the model. Choose the service with an OpenAI-compatible API and
-enter its address, models and key. The key is stored in Secret Manager.
+Run `make gcp` and choose **Change settings**, then **Model**. You can take all models from one provider, mix them, or use
+your own server. Keys are stored in Secret Manager.
 
-If chat and embeddings run at different addresses, set them in
-`infra/terraform/environments/dev/terraform.tfvars`:
+The settings are in `infra/terraform/environments/dev/terraform.tfvars`:
 
 ```hcl
-cloud_model_provider = "openai_compat"
-
-cloud_openai_llm_base_url   = "https://llm.example.com/v1"
-cloud_openai_llm_model      = "<answer-model>"
-
-cloud_openai_embed_base_url = "https://embed.example.com/v1"
-cloud_openai_embed_model    = "<embedding-model>"
-cloud_openai_embedding_dim  = 1024
+base_model      = "gemini-4-hydrogen"
+embedding_model = "gemini-embedding-001"
+decision_model  = "gpt-6-luna"
 ```
 
-For a private Cloud Run service that expects Google tokens, set `cloud_openai_llm_auth_mode` and
-`cloud_openai_embed_auth_mode` to `"oidc_gcp"`. Other services use `"static"`, the default.
+For your own server, name the models `custom/<model>` and set its address:
 
-Then run `make gcp`, choose **Change settings** and the model. It asks for the key of each address. If documents are already stored, read
-[Changing the Embedding Model](#changing-the-embedding-model) first.
+```hcl
+custom_base_url           = "https://models.example.com/v1"
+custom_embedding_base_url = "https://vectors.example.com/v1"
+```
+
+The second address is only needed when the embedding model runs somewhere else. For private Cloud Run services, add
+`custom_google_auth = true`, and Tride signs in with its own Google account instead of a key.
 
 ## Changing the Embedding Model
 

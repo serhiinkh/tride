@@ -178,10 +178,10 @@ variable "use_private_inference" {
   description = <<-EOT
     When true, deploys the inference (vLLM + Qwen2.5 72B AWQ on RTX Pro
     6000) and embed (bge-large) Cloud Run services and points
-    api/worker at them via openai_compat. When false (default),
-    api/worker use Vertex AI Gemini for both LLM and embeddings.
+    api/worker at them. When false (default), api/worker use
+    base_model, embedding_model and decision_model.
 
-    SWITCHING MODES IS DESTRUCTIVE: EMBEDDING_DIM differs (768 ↔
+    SWITCHING MODES IS DESTRUCTIVE: the vector size differs (768 ↔
     1024), and pgvector column type is fixed at first migrate. Flip
     only on a fresh DB or accept that ingested data will need re-ingest.
   EOT
@@ -237,31 +237,66 @@ variable "inference_quantization" {
   default     = "awq_marlin"
 }
 
-# --- Custom cloud model provider (OpenAI-compatible, opt-in) ---
+# --- Models ---
 
-variable "cloud_model_provider" {
-  description = <<-EOT
-    Model provider for cloud deployments when use_private_inference=false.
-    "gemini" uses Vertex AI Gemini through service-account credentials.
-    "openai_compat" points api/worker at the OpenAI-compatible values below
-    and stores API keys in Secret Manager.
-
-    use_private_inference=true takes precedence and wires the built-in private
-    inference/embed Cloud Run services instead.
-  EOT
-  type        = string
-  default     = "gemini"
-
-  validation {
-    condition     = contains(["gemini", "openai_compat"], var.cloud_model_provider)
-    error_message = "cloud_model_provider must be either gemini or openai_compat."
-  }
-}
-
-variable "cloud_gemini_llm_model" {
-  description = "Gemini LLM model used by cloud Vertex AI deployments."
+variable "base_model" {
+  description = "Writes the answers and summaries. Model Providers in the docs lists the tested models."
   type        = string
   default     = "gemini-4-hydrogen"
+}
+
+variable "embedding_model" {
+  description = "Makes documents searchable. Do not change it after the first documents."
+  type        = string
+  default     = "gemini-embedding-001"
+}
+
+variable "decision_model" {
+  description = <<-EOT
+    Makes quick decisions: how much research a chat message needs, whether sources support
+    an answer, and which documents belong together. Empty uses the one from the provider of
+    base_model. "off" skips all three.
+    Warning: on Google Cloud the Gemini one is a preview. Google makes no data residency
+    commitment for it yet, also not in the EU. Use "off" if you need one.
+  EOT
+  type        = string
+  default     = ""
+}
+
+variable "openai_api_key_version" {
+  description = "Version of the secret openai-api-key in Secret Manager. Set by `make gcp`."
+  type        = string
+  default     = ""
+}
+
+variable "custom_base_url" {
+  description = "Address of your own OpenAI-compatible model server, for models named custom/MODEL."
+  type        = string
+  default     = ""
+}
+
+variable "custom_api_key_version" {
+  description = "Version of the secret custom-api-key in Secret Manager. Set by `make gcp`."
+  type        = string
+  default     = ""
+}
+
+variable "custom_embedding_base_url" {
+  description = "Address of the embedding model, if it differs from custom_base_url."
+  type        = string
+  default     = ""
+}
+
+variable "custom_embedding_api_key_version" {
+  description = "Version of the secret custom-embedding-api-key in Secret Manager. Empty uses the one of custom_base_url. Set by `make gcp`."
+  type        = string
+  default     = ""
+}
+
+variable "custom_google_auth" {
+  description = "Sign in to your own model server as the service account, for private Cloud Run services."
+  type        = bool
+  default     = false
 }
 
 variable "cloud_gemini_llm_location" {
@@ -274,106 +309,8 @@ variable "cloud_gemini_llm_location" {
   default     = ""
 }
 
-variable "cloud_decision_model" {
-  description = <<-EOT
-    Gemini model for quick decisions: how much research a chat message needs, whether
-    sources support an answer, and which documents belong together. "off" skips all three.
-    Warning: on Google Cloud this model is a preview. Google makes no data residency
-    commitment for it yet, also not in the EU. Use "off" if you need one.
-  EOT
-  type        = string
-  default     = "gemini-decision-2"
-}
-
 variable "document_connections" {
   description = "Find what the sections of documents say about each other. It uses extra model requests."
   type        = bool
   default     = true
-}
-
-variable "cloud_gemini_embed_model" {
-  description = "Gemini embedding model used by cloud Vertex AI deployments."
-  type        = string
-  default     = "gemini-embedding-001"
-}
-
-variable "cloud_openai_base_url" {
-  description = "Shared OpenAI-compatible base URL for cloud custom model deployments."
-  type        = string
-  default     = "https://api.openai.com/v1"
-}
-
-variable "cloud_openai_api_key_version" {
-  description = "Version of the secret openai-api-key in Secret Manager, the shared API key for OpenAI-compatible models. Set by `make gcp`."
-  type        = string
-  default     = ""
-}
-
-variable "cloud_openai_llm_model" {
-  description = "Chat/completions model for cloud OpenAI-compatible deployments."
-  type        = string
-  default     = "gpt-4o-mini"
-}
-
-variable "cloud_openai_embed_model" {
-  description = "Embedding model for cloud OpenAI-compatible deployments."
-  type        = string
-  default     = "text-embedding-3-small"
-}
-
-variable "cloud_openai_embedding_dim" {
-  description = "Embedding dimension for the cloud OpenAI-compatible embedding model. Must be set before first migration."
-  type        = number
-  default     = 1536
-
-  validation {
-    condition     = var.cloud_openai_embedding_dim > 0
-    error_message = "cloud_openai_embedding_dim must be greater than zero."
-  }
-}
-
-variable "cloud_openai_llm_base_url" {
-  description = "Optional per-role LLM base URL. Empty falls back to cloud_openai_base_url."
-  type        = string
-  default     = ""
-}
-
-variable "cloud_openai_llm_api_key_version" {
-  description = "Version of the secret openai-llm-api-key in Secret Manager, the API key for the language model. Empty uses the shared one. Set by `make gcp`."
-  type        = string
-  default     = ""
-}
-
-variable "cloud_openai_embed_base_url" {
-  description = "Optional per-role embedding base URL. Empty falls back to cloud_openai_base_url."
-  type        = string
-  default     = ""
-}
-
-variable "cloud_openai_embed_api_key_version" {
-  description = "Version of the secret openai-embed-api-key in Secret Manager, the API key for the embedding model. Empty uses the shared one. Set by `make gcp`."
-  type        = string
-  default     = ""
-}
-
-variable "cloud_openai_llm_auth_mode" {
-  description = "Auth mode for the cloud OpenAI-compatible LLM endpoint."
-  type        = string
-  default     = "static"
-
-  validation {
-    condition     = contains(["static", "oidc_gcp"], var.cloud_openai_llm_auth_mode)
-    error_message = "cloud_openai_llm_auth_mode must be static or oidc_gcp."
-  }
-}
-
-variable "cloud_openai_embed_auth_mode" {
-  description = "Auth mode for the cloud OpenAI-compatible embedding endpoint."
-  type        = string
-  default     = "static"
-
-  validation {
-    condition     = contains(["static", "oidc_gcp"], var.cloud_openai_embed_auth_mode)
-    error_message = "cloud_openai_embed_auth_mode must be static or oidc_gcp."
-  }
 }
