@@ -16,6 +16,9 @@ from typing import NamedTuple
 
 from setup_gcp import IMAGE_SOURCES, source_tag
 
+# The cloud uses Cloud SQL, so only the trial on one computer needs this image.
+POSTGRES_SOURCES = ("infra/postgres",)
+
 NUMBER = r"(0|[1-9]\d*)"
 VERSION = re.compile(rf"{NUMBER}\.{NUMBER}\.{NUMBER}(?:-rc\.([1-9]\d*))?")
 
@@ -86,7 +89,12 @@ def main() -> None:
         commit = run("git", "rev-parse", "HEAD")
         require_passed_ci(commit)
         # `make gcp` calculates the same tags, so it finds the images of its source code.
-        images = [{"app": app, "tag": source_tag(app)} for app in IMAGE_SOURCES]
+        images = [
+            {"app": app, "tag": source_tag(app), "file": f"apps/{app}/Dockerfile"}
+            for app in IMAGE_SOURCES
+        ]
+        postgres = source_tag("postgres", POSTGRES_SOURCES)
+        images.append({"app": "postgres", "tag": postgres, "file": "infra/postgres/Dockerfile"})
     outputs = {
         "version": version,
         "commit": commit,

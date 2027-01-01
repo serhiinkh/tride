@@ -31,8 +31,8 @@ bootstrap_admin_email = "admin@example.com"
 
 # Cloud model provider.
 # Default cloud deploys use Vertex AI Gemini via service-account identity.
-# Set cloud_model_provider = "openai_compat" to use OpenAI, OpenRouter,
-# Together, Groq, vLLM, Ollama, or another OpenAI-compatible endpoint.
+# Set cloud_model_provider = "openai_compat" to use another
+# service with an OpenAI-compatible API.
 cloud_model_provider = "gemini"
 
 # Gemini cloud defaults.

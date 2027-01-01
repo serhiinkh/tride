@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Plays Docker for the trial script. Nothing is started.
+state="$HOME/fake-docker"
+mkdir -p "$state"
+pause() { sleep "${FAKE_SECONDS:-0}"; }
+case "$*" in
+  "info --format"*) echo "${FAKE_MEMORY:-8000000000}" ;;
+  info*) [ -z "${FAKE_DOCKER_OFF:-}" ] ;;
+  "compose version"*) echo "${FAKE_COMPOSE:-2.40.3}" ;;
+  "image inspect"*) [ -f "$state/images" ] ;;
+  compose*" pull") echo " ✔ api ✔ web ✔ parse ✔ postgres (made up)" && pause && touch "$state/images" ;;
+  compose*" up "*) pause && [ -z "${FAKE_START_FAILS:-}" ] && touch "$state/running" ;;
+  compose*" ps "*) [ ! -f "$state/running" ] || echo web ;;
+  compose*" stop") pause && rm -f "$state/running" ;;
+  compose*" logs "*) echo "api-1  | made-up log" ;;
+  compose*" down "*) pause && rm -rf "$state" ;;
+  *) echo "the made-up docker does not know: $*" >&2 && exit 1 ;;
+esac

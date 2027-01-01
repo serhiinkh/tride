@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Plays a Mac with an Apple chip and this much memory. FAKE_APPLE=0 plays another computer.
+case "$*" in
+  *arm64) echo "${FAKE_APPLE:-1}" ;;
+  *) echo $((${FAKE_RAM:-16} * 1073741824)) ;;
+esac

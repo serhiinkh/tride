@@ -3,6 +3,7 @@
 USD per million tokens, checked 2026-12-20 against:
 https://aistudio.google.com/docs/pricing
 https://cloud.google.com/model-garden/pricing
+https://developers.openai.com/api/docs/models/gpt-6-luna
 https://developers.openai.com/api/docs/models/gpt-4o-mini
 https://developers.openai.com/api/docs/models/text-embedding-3-small
 """
@@ -20,6 +21,9 @@ _RATES = {
     ("gemini", "gemini-decision-2"): ("0.10", "0", "0.10"),
     ("vertex_ai", "gemini-decision-2"): ("0.10", "0", "0.10"),
     ("vertex_ai", "gemini-embedding-001"): ("0.15", "0", "0.15"),
+    # Checked 2027-01-01. Decisions cost the same input price and no output. Writing to the
+    # prompt cache costs 25 percent more, which is not counted here.
+    ("openai", "gpt-6-luna"): ("0.10", "0.50", "0.01"),
     ("openai", "gpt-4o-mini"): ("0.15", "0.60", "0.075"),
     ("openai", "gpt-4o-mini-2024-07-18"): ("0.15", "0.60", "0.075"),
     ("openai", "text-embedding-3-small"): ("0.02", "0", "0.02"),

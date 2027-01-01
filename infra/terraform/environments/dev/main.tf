@@ -864,7 +864,7 @@ module "inference" {
   count                 = var.use_private_inference ? 1 : 0
   source                = "../../modules/cloud-run-service"
   project_id            = var.project_id
-  region                = var.region # Must be us-central1 for RTX Pro 6000
+  region                = var.region # Only some regions have the RTX PRO 6000
   name                  = local.inference_name
   image                 = local.inference_image
   service_account_email = module.iam.inference_sa_email

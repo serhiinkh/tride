@@ -48,8 +48,10 @@ class Settings(BaseSettings):
     gemini_api_key: str = ""
     gemini_embed_model: str = "gemini-embedding-001"
     gemini_llm_model: str = "gemini-4-hydrogen"
-    # Gemini decision model. It routes chat messages, checks citations and finds connections
-    # between documents. Needs Gemini without a gateway. Other setups, and "off", skip all three.
+    # Decision model. It routes chat messages, checks citations and finds connections
+    # between documents. Needs Gemini or OpenAI without a gateway, or a decision model in
+    # Ollama. The last two use `openai_base_url`. Other setups, and "off", skip all three.
+    decision_provider: Literal["gemini", "openai", "ollama"] = "gemini"
     chat_decision_model: str = "gemini-decision-2"
     # How much Gemini thinks before it writes a normal chat answer. Thinking is billed as
     # output. Empty uses the model's default. Thinking mode ignores this.
@@ -134,6 +136,9 @@ class Settings(BaseSettings):
     openai_api_key: str = ""
     openai_llm_model: str = "gpt-4o-mini"
     openai_embed_model: str = "text-embedding-3-small"
+    # How much the model thinks before it answers. Small local models can think for minutes
+    # about a short question, and "none" turns it off. Empty uses the model's default.
+    openai_reasoning_effort: Literal["", "none", "minimal", "low", "medium", "high"] = ""
 
     openai_llm_base_url: str = ""  # falls back to openai_base_url
     openai_llm_api_key: str = ""  # falls back to openai_api_key

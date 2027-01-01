@@ -68,7 +68,7 @@ What Tride can reach depends on where the model runs:
 | Model | API, agents and worker |
 | --- | --- |
 | Gemini or another outside provider | Can reach the internet. Only traffic to private addresses, like the database, uses the private network. |
-| Private inference | Cannot reach the internet. Everything uses the private network, which leads only to Google Cloud services. |
+| [Private inference](/operations/private-inference) | Cannot reach the internet. Everything uses the private network, which leads only to Google Cloud services. |
 
 **Why this difference:** an outside model needs an address outside of the private network, also
 Gemini in the EU or US. It receives text from the documents by design, so closing the way out

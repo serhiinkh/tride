@@ -110,7 +110,7 @@ IMAGE_SOURCES = {
         "pyproject.toml",
         "uv.lock",
         "python-packages/engine",
-        "apps/worker/pyproject.toml",
+        "apps/worker",
         "apps/api",
     ),
     "web": (
@@ -1878,10 +1878,10 @@ def secret_manager(
     raise SystemExit("Secret Manager did not answer as expected. Nothing else was changed.")
 
 
-def source_tag(app: str) -> str:
+def source_tag(app: str, sources: tuple[str, ...] = ()) -> str:
     """The same source code always gives the same tag, so finished images are found again."""
     digest = hashlib.sha256()
-    for source in IMAGE_SOURCES[app]:
+    for source in sources or IMAGE_SOURCES[app]:
         path = ROOT / source
         for file in [path] if path.is_file() else sorted(path.rglob("*")):
             name = file.relative_to(ROOT)

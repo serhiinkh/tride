@@ -31,6 +31,8 @@ def _citation(content: str, name: str = "a.md") -> CitationDTO:
 class Decider:
     """Picks the first option containing one of the words, else none."""
 
+    max_options = 255
+
     def __init__(self, *words: str, error: str | None = None):
         self.words, self.error, self.calls = words, error, []
 

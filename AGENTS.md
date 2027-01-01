@@ -407,7 +407,8 @@ default engine is two nodes: `orchestrator` → `synthesizer`.
   towards research, and any decision error researches.
   `CHAT_DECISION_MODEL` defaults to `gemini-decision-2` (Gemini API key, or Google Cloud, where it is a
   preview without a data residency commitment, so the docs and the Models page warn about it).
-  Other setups and `off` skip routing. Do not route with the
+  `DECISION_PROVIDER=openai` or `ollama` uses a decision model at `OPENAI_BASE_URL` instead. A question that the
+  model refuses is missing from the answers. Other setups and `off` skip routing. Do not route with the
   chat model instead: measured, it saved little and skipped needed research. Unit tests run with routing off (`tests/unit/conftest.py`).
 - **Citation check** — after an answer is saved, the web app calls
   `POST /chats/{chat_id}/messages/{message_id}/citation-checks`. `agents/citation_check.py`

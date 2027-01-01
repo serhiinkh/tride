@@ -80,7 +80,10 @@ def test_the_newest_main_gets_the_images_that_the_setup_looks_for(
     answers = {"git tag": "", "git rev-parse": "abc", "gh run": '[{"conclusion": "success"}]'}
     found = outputs(release, monkeypatch, tmp_path, version, answers)
     images = {image["app"]: image["tag"] for image in json.loads(found["images"])}
+    postgres = images.pop("postgres")
     assert images == {app: release.source_tag(app) for app in ("api", "web", "parse")}
+    assert postgres == release.source_tag("postgres", ("infra/postgres",))
+    assert all((ROOT / image["file"]).is_file() for image in json.loads(found["images"]))
     assert (found["commit"], found["tested"]) == ("abc", "")
 
 
@@ -109,3 +112,11 @@ def test_only_main_is_published(release, monkeypatch, tmp_path) -> None:
     monkeypatch.setenv("GITHUB_REF", "refs/heads/feature")
     with pytest.raises(SystemExit, match="main branch"):
         outputs(release, monkeypatch, tmp_path, "0.1.0-rc.1", {})
+
+
+def test_the_trial_uses_the_images_that_are_published(release) -> None:
+    workflow = (ROOT / ".github/workflows/release.yml").read_text()
+    trial = (ROOT / "apps/site/public/try.sh").read_text()
+    assert set(release.IMAGE_SOURCES) == {"api", "web", "parse"}
+    assert workflow.count("for app in api web parse postgres; do") == 2
+    assert "for image in api web parse postgres; do" in trial

@@ -177,9 +177,13 @@ Raise the last number for fixes only (`0.2.1`) and the middle one for new featur
 (`0.3.0`). The notes say what is new, what to do before the update, and if going back is possible.
 A published version never changes. If a run fails, run it again with the same version.
 
-The images are `ghcr.io/serhiinkh/tride/api`, `web` and `parse`. Each also has a tag for its source
-code, which `make gcp` calculates in the same way. GitHub creates new packages as private, so make
-each one public once, in its package settings.
+The images are `ghcr.io/serhiinkh/tride/api`, `web`, `parse` and `postgres`, for Intel and AMD (`amd64`) and for
+Apple chips (`arm64`). A version name covers both. Each image also has a tag for its source code: `make gcp` calculates
+the same one and copies the `amd64` image, and the `arm64` image has the ending `-arm64`. Only the trial uses
+`postgres`.
+
+GitHub creates new packages as private. The workflow then stops before the release appears. Make the package public
+once, in its package settings, and run the workflow again with the same version.
 
 ## Documentation
 

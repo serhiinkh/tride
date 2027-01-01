@@ -7,14 +7,16 @@ description: Install Tride, add documents and connect an agent.
 
 ## Choose Where to Run Tride
 
-- **Your own computer:** the quickest way to try Tride. Follow the steps below.
+- **Try it on your computer:** the quickest way. One command starts everything in Docker, and you can delete it
+  again. Follow [Try Tride](/try-tride), then continue with [Create a Project](#create-a-project).
 - **Google Cloud:** for a team. A guided setup creates everything in your own Google Cloud
   project. Follow [Cloud Deployment](/operations/cloud#guided-setup), then continue with
   [Create a Project](#create-a-project).
+- **From the source code:** to develop Tride or to change its settings. Follow the steps below.
 
 ## Run Locally
 
-You need:
+This starts Tride from its source code. You need:
 
 - Git and [Docker](https://docs.docker.com/get-started/get-docker/), with Docker running
 - Python 3.12 or newer and [uv](https://docs.astral.sh/uv/getting-started/installation/) 0.14 or newer
@@ -90,8 +92,8 @@ The answer links to the text it used. Select a citation number to check it.
 
 ## Connect Your Agent
 
-Codex, Claude Code and other agents can use the same documents while they work. For a local
-installation, run one of these:
+Codex, Claude Code and other agents can use the same documents while they work. If you followed
+[Try Tride](/try-tride), use the commands it showed at the end. For an installation from the source code, run one of these:
 
 ```bash
 codex mcp add tride --url http://localhost:18000/mcp

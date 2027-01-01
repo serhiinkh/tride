@@ -60,7 +60,7 @@ from engine.providers.base import (
     TurnToolCall,
 )
 from engine.providers.cancellation import check_cancelled
-from engine.providers.decisions import GeminiDecisionProvider, get_decision_provider
+from engine.providers.decisions import DecisionProvider, get_decision_provider
 from engine.providers.usage_context import usage_context
 
 log = logging.getLogger(__name__)
@@ -291,6 +291,11 @@ def orchestrator_node(
             )
             if stray_text:
                 log.info("graph.orchestrator: discarded %d chars of round text", stray_text)
+            if not calls and stray_text and round_no > 1:
+                # Ollama does not enforce tool calls. After a search, a text instead of
+                # the `answer` call means that the model is done.
+                stop_reason = "answer"
+                break
             if not calls:
                 # Rounds require a tool call, and `answer` is one, so a
                 # compliant model never gets here. Fail clearly instead of
@@ -581,7 +586,7 @@ def _clip(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
-def _route(decider: GeminiDecisionProvider, state: AgentState, registry: _Registry) -> str:
+def _route(decider: DecisionProvider, state: AgentState, registry: _Registry) -> str:
     """Decide how much research the message needs: "direct", "lookup" or
     "research". Falls back to "research" when unsure or on any error."""
     criteria = {
@@ -620,10 +625,10 @@ def _route(decider: GeminiDecisionProvider, state: AgentState, registry: _Regist
                     }
                 },
             )
+        route = answers["route"]
     except Exception:  # noqa: BLE001 — the gate is optional, research still works
         log.warning("graph.orchestrator: decision gate failed, researching", exc_info=True)
         return "research"
-    route = answers["route"]
     direct = route.p("conversation") + route.p("saved_sources")
     decision = (
         "direct"
@@ -640,7 +645,7 @@ def _route(decider: GeminiDecisionProvider, state: AgentState, registry: _Regist
     return decision
 
 
-def _answered(decider: GeminiDecisionProvider, state: AgentState, found: list[CitationDTO]) -> bool:
+def _answered(decider: DecisionProvider, state: AgentState, found: list[CitationDTO]) -> bool:
     """Whether one search already answers the question."""
     passages = "\n".join(
         f"[{n}] {c.heading}: {_clip(' '.join(c.content.split()), GATE_PASSAGE_CHARS)}"
@@ -660,10 +665,10 @@ def _answered(decider: GeminiDecisionProvider, state: AgentState, found: list[Ci
                     }
                 },
             )
+        yes = answers["answered"].p("yes")
     except Exception:  # noqa: BLE001
         log.warning("graph.orchestrator: answered check failed, researching", exc_info=True)
         return False
-    yes = answers["answered"].p("yes")
     log.info("graph.orchestrator: lookup answered=%.2f", yes)
     return yes >= ANSWERED_THRESHOLD
 

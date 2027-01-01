@@ -113,6 +113,8 @@ def _openai_compat(*, gateway: bool = False) -> BaseChatModel:
         kwargs["http_client"] = _build_oidc_http_client(base_url)
         kwargs["api_key"] = "oidc"  # placeholder; hook overrides Authorization
 
+    if s.openai_reasoning_effort:
+        kwargs["reasoning_effort"] = s.openai_reasoning_effort
     return ChatOpenAI(**kwargs)
 
 

@@ -130,6 +130,15 @@ def test_gate_failure_falls_back_to_research(monkeypatch):
     assert len(llm.requests) == 1
 
 
+def test_refused_decisions_research(monkeypatch):
+    _with_decider(monkeypatch, SimpleNamespace(decide=lambda text, questions: {}))
+    llm = ScriptedLLM([[("answer", {})]])
+
+    _run(monkeypatch, llm, question="Hi")
+
+    assert len(llm.requests) == 1
+
+
 def test_without_decision_model_the_loop_is_unchanged(monkeypatch):
     _with_decider(monkeypatch, None)
     llm = ScriptedLLM([[("answer", {})]])

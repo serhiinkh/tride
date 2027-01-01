@@ -10,8 +10,9 @@ generative request.
 The Gemini Developer API has them, and Google Cloud as a preview since 2026-12-15.
 There Google makes no data residency commitment yet, also not for "eu", so the docs and
 the Models page warn about it. Remove the warning when the model is released.
-OpenAI-compatible providers and gateways get no decision provider, and chat then
-researches every message. Asking the chat model instead was measured
+OpenAI has a Decisions API too, with other names for the same kinds of questions. Ollama
+runs open decision models. Other OpenAI-compatible providers and gateways get no decision
+provider, and chat then researches every message. Asking the chat model instead was measured
 on the chat benchmark (2026-12-22): it saved about 6 percent, was slower on
 average and wrongly skipped research on a multi-step question.
 """
@@ -21,7 +22,11 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, field
 from functools import cache
-from typing import TYPE_CHECKING, Any
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, Any, Protocol
+from urllib.parse import urlparse
+
+import httpx
 
 from engine.providers._shared_client import shared_client
 from engine.config import get_settings
@@ -30,6 +35,7 @@ from engine.providers.usage import model_call
 
 if TYPE_CHECKING:
     from google import genai
+    from openai import OpenAI
 
     from engine.providers.gemini import GeminiAuthMode
 
@@ -49,7 +55,18 @@ class Decision:
         return self.probabilities.get(option, 0.0)
 
 
+class DecisionProvider(Protocol):
+    max_options: int
+    """The most options that one `choice` question can have."""
+
+    def decide(self, input_text: str, questions: dict[str, dict[str, Any]]) -> dict[str, Decision]:
+        """The answers by question name. One that the model refused is missing."""
+        ...
+
+
 class GeminiDecisionProvider:
+    max_options = 255
+
     def __init__(
         self,
         api_key: str,
@@ -99,14 +116,105 @@ class GeminiDecisionProvider:
         return {name: _decision(answer) for name, answer in result.answers.items()}
 
 
+class OpenAIDecisionProvider:
+    max_options = 255
+
+    def __init__(self, api_key: str, base_url: str, model: str) -> None:
+        self.api_key = api_key
+        self.base_url = base_url
+        self.model = model
+
+    @shared_client
+    def _client(self) -> OpenAI:
+        # lazy: slow to load, and most requests need no model
+        from openai import OpenAI
+
+        return OpenAI(api_key=self.api_key, base_url=self.base_url, max_retries=0, timeout=30)
+
+    def decide(self, input_text: str, questions: dict[str, dict[str, Any]]) -> dict[str, Decision]:
+        """Answer every question about `input_text` in one request."""
+        official = urlparse(self.base_url).hostname == "api.openai.com"
+        with model_call(
+            provider="openai_compat",
+            model=self.model,
+            kind="decision",
+            pricing_provider="openai" if official else None,
+        ) as usage:
+            result = self._client.decisions.create(
+                model=self.model,
+                input=input_text,
+                questions=[_openai_question(name, q) for name, q in questions.items()],
+                # Writing to the cache costs extra, and these texts are rarely sent twice.
+                prompt_cache_options={"mode": "explicit"},
+            )
+            usage.openai_decision(result.usage)
+        return {
+            answer.name: _openai_decision(answer)
+            for answer in result.answers
+            if answer.type != "refusal"
+        }
+
+
+def _openai_question(name: str, question: dict[str, Any]) -> dict[str, Any]:
+    same = {"name": name, "instructions": question["instructions"]}
+    if question["type"] == "noul":
+        return {"type": "predicate", **same}
+    if question["type"] != "choice":
+        raise ValueError(f"unknown decision question type {question['type']!r}")
+    choices = [{"value": key, "description": text} for key, text in question["criteria"].items()]
+    return {"type": "choice", **same, "choices": choices}
+
+
+def _openai_decision(answer: Any) -> Decision:
+    if answer.type == "predicate":
+        return _yes_or_no(answer.probability)
+    return Decision(
+        choice=str(answer.choice),
+        confidence=answer.confidence,
+        probabilities={str(option.value): option.probability for option in answer.probabilities},
+    )
+
+
+class OllamaDecisionProvider:
+    """Open decision models in Ollama, through `/v1/systemone` next to its OpenAI-compatible API."""
+
+    max_options = 26
+
+    def __init__(self, base_url: str, model: str) -> None:
+        self.url = f"{base_url.rstrip('/')}/systemone"
+        self.model = model
+
+    @shared_client
+    def _client(self) -> httpx.Client:
+        # The first request also loads the model.
+        return httpx.Client(timeout=httpx.Timeout(120, connect=10))
+
+    def decide(self, input_text: str, questions: dict[str, dict[str, Any]]) -> dict[str, Decision]:
+        """Answer every question about `input_text` in one request."""
+        with model_call(provider="openai_compat", model=self.model, kind="decision") as usage:
+            response = self._client.post(
+                self.url, json={"model": self.model, "state": input_text, "questions": questions}
+            )
+            response.raise_for_status()
+            result = response.json()
+            tokens = (result.get("usage") or {}).get("input_tokens")
+            usage.decision({"total_input_tokens": tokens, "total_tokens": tokens})
+        return {
+            name: _decision(SimpleNamespace(**answer)) for name, answer in result["answers"].items()
+        }
+
+
+def _yes_or_no(yes: float) -> Decision:
+    return Decision(
+        choice="yes" if yes >= 0.5 else "no",
+        confidence=max(yes, 1 - yes),
+        probabilities={"yes": yes, "no": 1 - yes},
+    )
+
+
 def _decision(answer: Any) -> Decision:
     if getattr(answer, "type", None) == "noul":
-        yes = float(answer.noul)
-        return Decision(
-            choice="yes" if yes >= 0.5 else "no",
-            confidence=max(yes, 1 - yes),
-            probabilities={"yes": yes, "no": 1 - yes},
-        )
+        return _yes_or_no(float(answer.noul))
     probabilities = {str(k): float(v) for k, v in (answer.probabilities or {}).items()}
     return Decision(
         choice=str(answer.choice), confidence=float(answer.confidence), probabilities=probabilities
@@ -114,12 +222,16 @@ def _decision(answer: Any) -> Decision:
 
 
 @cache
-def get_decision_provider() -> GeminiDecisionProvider | None:
+def get_decision_provider() -> DecisionProvider | None:
     """None when it is off or the setup has no decision model."""
     settings = get_settings()
     model = settings.chat_decision_model.strip()
     if model in ("", "off"):
         return None
+    if settings.decision_provider == "ollama":
+        return OllamaDecisionProvider(settings.openai_base_url, model)
+    if settings.decision_provider == "openai" and not settings.llm_gateway:
+        return OpenAIDecisionProvider(settings.openai_api_key, settings.openai_base_url, model)
     auth_mode, api_key = resolve_gemini_auth()
     if settings.llm_gateway or settings.llm_provider != "gemini":
         log.info("decision model %s needs Gemini without a gateway, so it is not used", model)

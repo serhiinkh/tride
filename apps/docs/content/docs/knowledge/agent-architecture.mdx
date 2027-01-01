@@ -20,13 +20,16 @@ Before research, a quick decision chooses how much work each message needs:
   Otherwise research continues with what was already found.
 - **Research** for everything else, and whenever the decision is unsure.
 
-By default the decision uses `gemini-decision-2`, a Gemini model that scores
-fixed options instead of writing text. It answers in well under a second and
-costs a small fraction of a research round. It works with a
-Gemini API key and on Google Cloud, where it is a
-[preview](/operations/cloud-security#region-and-eu-data). With an OpenAI-compatible provider or a gateway,
-or with `CHAT_DECISION_MODEL=off`, every message goes to research. If a
-decision fails, chat researches as usual.
+The decision model makes this choice. It scores fixed options instead of writing text, so it answers quickly
+and costs a small fraction of a research round. Tride can use:
+
+- `gemini-decision-2` with Gemini, the default. On Google Cloud it is a
+  [preview](/operations/cloud-security#region-and-eu-data).
+- `gpt-6-luna` with [OpenAI](/operations/model-providers#openai).
+- `d3:2b` with [Ollama](/operations/model-providers#ollama).
+
+Without a decision model, or with `CHAT_DECISION_MODEL=off`, every message goes to research. If a decision
+fails, chat researches as usual.
 
 ## Research
 
@@ -63,9 +66,15 @@ summaries help it structure overview answers, but they are not cited as facts.
 Stop works during research and while the answer streams. The partial answer and
 the sources found so far are saved.
 
+## Checking the sources
+
+After an answer, the decision model can check if the cited text supports each claim. With Ollama this works only
+for short sources of up to 25 sentences. Longer ones stay unchecked. Without a decision model there is no check.
+
 ## Models
 
-Research needs a model that supports tool calling, and requires a tool call in
-every research round. Gemini, OpenAI and most OpenAI-compatible servers support
-this. If the model or gateway does not support it, or returns text instead of a
-tool call, chat shows an error instead of answering without research.
+The answer model has to support tool calling, because it searches with tools. If it writes text instead of using a
+tool at the start, chat shows an error instead of answering without research. After at least one search, such a
+text ends the research, because Ollama does not force a model to use tools.
+
+See [Model Providers](/operations/model-providers) for the tested models.

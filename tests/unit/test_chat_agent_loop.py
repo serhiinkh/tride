@@ -225,6 +225,17 @@ def test_round_text_is_discarded(monkeypatch):
     assert "Draft answer" not in update["research_notes"]
 
 
+def test_text_after_a_search_ends_research(monkeypatch):
+    """Ollama does not enforce the `answer` call."""
+    llm = ScriptedLLM([[("search", {"query": "release"})], []], text="I can answer now.")
+
+    update, tools, events = _run(monkeypatch, llm)
+
+    assert len(llm.requests) == 2 and len(tools.calls) == 1
+    assert "I can answer now." not in update["research_notes"]
+    assert not any(e["event"] == "text_chunk" for e in events)
+
+
 def test_model_that_ignores_tools_fails_clearly(monkeypatch):
     llm = ScriptedLLM([[]], text="I can answer now.")
 

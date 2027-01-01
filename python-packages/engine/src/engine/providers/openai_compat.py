@@ -221,6 +221,8 @@ class OpenAICompatLLM:
         options: dict[str, Any] = {}
         if self.gateway:
             options["extra_headers"] = gateway_headers("generation")
+        elif effort := get_settings().openai_reasoning_effort:
+            options["reasoning_effort"] = effort
         if stream:
             options["stream_options"] = {"include_usage": True}
         return options
