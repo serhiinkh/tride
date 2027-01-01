@@ -235,8 +235,7 @@ try_role() { # role, provider
   case "$1 $2" in
     "EMBEDS gemini")
       try_model "embedding" "$google/$model:embedContent" "x-goog-api-key: $key" \
-        '{"content":{"parts":[{"text":"hello"}]}}' || return 1
-      SIZE=768
+        '{"content":{"parts":[{"text":"hello"}]}}'
       ;;
     "ANSWERS gemini")
       try_model "answer" "$google/$model:generateContent" "x-goog-api-key: $key" \
@@ -245,8 +244,7 @@ try_role() { # role, provider
     "DECIDES gemini") try_model "decision" "$google/$model" "x-goog-api-key: $key" "" ;;
     EMBEDS*)
       try_model "embedding" "$url/embeddings" "Authorization: Bearer $key" \
-        "{\"model\":\"$model\",\"input\":\"hello\",\"encoding_format\":\"float\"}" || return 1
-      measure_size "$model"
+        "{\"model\":\"$model\",\"input\":\"hello\",\"encoding_format\":\"float\"}"
       ;;
     ANSWERS*)
       # As Tride does it later: with tools and without reasoning. Small local models can think for
@@ -264,20 +262,6 @@ try_role() { # role, provider
         "{\"model\":\"$model\",\"state\":\"Hello\",\"questions\":{\"greeting\":{\"type\":\"noul\",\"instructions\":\"Is it a greeting?\"}}}"
       ;;
   esac
-}
-
-measure_size() { # model
-  # The database needs to know how many numbers a vector has.
-  SIZE="$(printf '%s' "$REPLY_TEXT" | tr -d '[:space:]' |
-    sed -n 's/.*"embedding":\[\([^]]*\)\].*/\1/p' | tr ',' '\n' | grep -c .)" || SIZE=0
-  if [ "$SIZE" -lt 2 ]; then
-    bad "$1 is not an embedding model."
-    return 1
-  fi
-  if [ "$SIZE" -gt 2000 ]; then
-    bad "$1 makes vectors with $SIZE numbers, and Tride can use up to 2000. Choose a smaller one."
-    return 1
-  fi
 }
 
 # Without a graphics chip, one answer took more than seven minutes in a test on Linux.
@@ -356,10 +340,10 @@ copy() { # model, its copy, more settings
 model_of() { # role, provider
   case "$1 $2" in
     "ANSWERS gemini") say "gemini-4-hydrogen" ;;
-    "ANSWERS openai") say "${TRIDE_CHAT_MODEL:-gpt-6-luna}" ;;
+    "ANSWERS openai") say "gpt-6-luna" ;;
     "ANSWERS local") say "$CHAT_LOCAL" ;;
     "EMBEDS gemini") say "gemini-embedding-001" ;;
-    "EMBEDS openai") say "${TRIDE_EMBED_MODEL:-text-embedding-3-small}" ;;
+    "EMBEDS openai") say "text-embedding-3-small" ;;
     "EMBEDS local") say "$EMBED_LOCAL" ;;
     "DECIDES gemini") say "gemini-decision-2" ;;
     "DECIDES openai") say "gpt-6-luna" ;;
@@ -493,10 +477,10 @@ show_models() {
 }
 
 change_models() {
-  ANSWERS="$(saved TRIDE_ANSWERS)" EMBEDS="$(saved TRIDE_EMBEDS)" DECIDES="$(saved TRIDE_DECIDES)"
-  KEY_gemini="$(saved GEMINI_API_KEY)" KEY_openai="$(saved TRIDE_OPENAI_KEY)"
-  VERSION="$(saved TRIDE_VERSION)" IMAGES="$(saved TRIDE_IMAGES)" SIZE="$(saved EMBEDDING_DIM)"
-  [ "$EMBEDS" != openai ] || TRIDE_EMBED_MODEL="$(saved OPENAI_EMBED_MODEL)"
+  ANSWERS="$(provider_from BASE_MODEL)" EMBEDS="$(provider_from EMBEDDING_MODEL)"
+  DECIDES="$(provider_from DECISION_MODEL)"
+  KEY_gemini="$(saved GEMINI_API_KEY)" KEY_openai="$(saved OPENAI_API_KEY)"
+  VERSION="$(saved TRIDE_VERSION)" IMAGES="$(saved TRIDE_IMAGES)"
   local role before
   while :; do
     title "Change the models"
@@ -541,8 +525,18 @@ secret() {
   say "${value:-$(random)}"
 }
 
-# Inside a container, localhost is the container itself.
-inside() { address_of "$1" | sed 's#//localhost:#//host.docker.internal:#'; }
+# "gemini/gemini-4-hydrogen", as Tride reads it. Local models come from Ollama.
+setting_of() { # role
+  local provider="${!1}"
+  [ "$provider" != none ] || { say off && return; }
+  say "${provider/local/ollama}/$(model_of "$1" "$provider")"
+}
+
+provider_from() { # setting
+  local value
+  value="$(saved "$1")"
+  case "$value" in off) say none ;; ollama/*) say local ;; *) say "${value%%/*}" ;; esac
+}
 
 write_settings() {
   umask 077
@@ -551,44 +545,14 @@ write_settings() {
     say "TRIDE_VERSION=$VERSION"
     say "TRIDE_IMAGES=$IMAGES"
     say "TRIDE_PORT=$PORT"
-    say "TRIDE_ANSWERS=$ANSWERS"
-    say "TRIDE_EMBEDS=$EMBEDS"
-    say "TRIDE_DECIDES=$DECIDES"
-    say "TRIDE_OPENAI_KEY=$(key_of openai)"
     say "POSTGRES_PASSWORD=$(secret POSTGRES_PASSWORD)"
     say "JWT_SECRET=$(secret JWT_SECRET)"
     say "CONNECTOR_TOKEN_SECRET=$(secret CONNECTOR_TOKEN_SECRET)"
+    say "BASE_MODEL=$(setting_of ANSWERS)"
+    say "EMBEDDING_MODEL=$(setting_of EMBEDS)"
+    say "DECISION_MODEL=$(setting_of DECIDES)"
     say "GEMINI_API_KEY=$(key_of gemini)"
-    say "EMBEDDING_DIM=$SIZE"
-    if [ "$ANSWERS" = gemini ]; then
-      say "LLM_PROVIDER=gemini"
-    else
-      say "LLM_PROVIDER=openai_compat"
-      say "OPENAI_LLM_BASE_URL=$(inside "$ANSWERS")"
-      say "OPENAI_LLM_API_KEY=$(key_of "$ANSWERS")"
-      say "OPENAI_LLM_MODEL=$(model_of ANSWERS "$ANSWERS")"
-      # gpt-6-luna uses tools only without reasoning, and small local models can think for
-      # minutes about a short question.
-      say "OPENAI_REASONING_EFFORT=none"
-    fi
-    if [ "$EMBEDS" = gemini ]; then
-      say "EMBEDDING_PROVIDER=gemini"
-    else
-      say "EMBEDDING_PROVIDER=openai_compat"
-      say "OPENAI_EMBED_BASE_URL=$(inside "$EMBEDS")"
-      say "OPENAI_EMBED_API_KEY=$(key_of "$EMBEDS")"
-      say "OPENAI_EMBED_MODEL=$(model_of EMBEDS "$EMBEDS")"
-    fi
-    case "$DECIDES" in
-      none) say "CHAT_DECISION_MODEL=off" ;;
-      gemini) say "DECISION_PROVIDER=gemini" ;;
-      *)
-        if [ "$DECIDES" = local ]; then say "DECISION_PROVIDER=ollama"; else say "DECISION_PROVIDER=openai"; fi
-        say "OPENAI_DECISION_BASE_URL=$(inside "$DECIDES")"
-        say "OPENAI_DECISION_API_KEY=$(key_of "$DECIDES")"
-        ;;
-    esac
-    [ "$DECIDES" = none ] || say "CHAT_DECISION_MODEL=$(model_of DECIDES "$DECIDES")"
+    say "OPENAI_API_KEY=$(key_of openai)"
   } > "$FOLDER/.env.new"
   mv "$FOLDER/.env.new" "$FOLDER/.env"
 }
@@ -607,20 +571,13 @@ x-tride: &tride
     QUEUE_BACKEND: postgres
     JWT_SECRET: ${JWT_SECRET}
     CONNECTOR_TOKEN_SECRET: ${CONNECTOR_TOKEN_SECRET}
-    LLM_PROVIDER: ${LLM_PROVIDER}
-    OPENAI_REASONING_EFFORT: ${OPENAI_REASONING_EFFORT:-}
-    DECISION_PROVIDER: ${DECISION_PROVIDER:-gemini}
-    CHAT_DECISION_MODEL: ${CHAT_DECISION_MODEL:-gemini-decision-2}
-    EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER}
+    BASE_MODEL: ${BASE_MODEL}
+    EMBEDDING_MODEL: ${EMBEDDING_MODEL}
+    DECISION_MODEL: ${DECISION_MODEL}
     GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-    OPENAI_LLM_BASE_URL: ${OPENAI_LLM_BASE_URL:-}
-    OPENAI_LLM_API_KEY: ${OPENAI_LLM_API_KEY:-}
-    OPENAI_LLM_MODEL: ${OPENAI_LLM_MODEL:-}
-    OPENAI_EMBED_BASE_URL: ${OPENAI_EMBED_BASE_URL:-}
-    OPENAI_EMBED_API_KEY: ${OPENAI_EMBED_API_KEY:-}
-    OPENAI_EMBED_MODEL: ${OPENAI_EMBED_MODEL:-}
-    OPENAI_DECISION_BASE_URL: ${OPENAI_DECISION_BASE_URL:-}
-    OPENAI_DECISION_API_KEY: ${OPENAI_DECISION_API_KEY:-}
+    OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    # Ollama runs on this computer, and localhost would be the container itself.
+    OLLAMA_BASE_URL: http://host.docker.internal:11434/v1
   extra_hosts:
     - host.docker.internal:host-gateway
   volumes:
@@ -645,9 +602,6 @@ services:
 
   migrate:
     <<: *tride
-    environment:
-      <<: *settings
-      EMBEDDING_DIM: ${EMBEDDING_DIM}
     working_dir: /workspace/python-packages/engine
     command: [/workspace/.venv/bin/alembic, upgrade, head]
     depends_on:

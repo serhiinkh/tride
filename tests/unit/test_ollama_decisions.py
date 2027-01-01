@@ -51,9 +51,8 @@ def test_claims_with_long_sources_stay_unchecked(sentences, requests) -> None:
 def test_it_is_used_when_the_settings_say_so(monkeypatch) -> None:
     settings = get_settings().model_copy(
         update={
-            "decision_provider": "ollama",
-            "chat_decision_model": "tride-d3:2b",
-            "openai_base_url": "http://models:11434/v1",
+            "decision_model": "tride-d3:2b",
+            "ollama_base_url": "http://models:11434/v1",
         }
     )
     monkeypatch.setattr(decisions, "get_settings", lambda: settings)

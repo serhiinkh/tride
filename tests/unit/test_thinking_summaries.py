@@ -11,6 +11,7 @@ from langchain_core.messages import AIMessageChunk
 from api.agents.graph import chat_model, runner, synthesizer
 from api.agents.graph.state import AgentState
 from api.agents.graph.stream_content import answer_text, gemini_summary
+from engine.config import Settings
 from engine.dto import ToolEventDTO
 from engine.providers.base import TurnTextChunk, TurnThought
 
@@ -50,12 +51,12 @@ def test_langchain_stream_gates_summary_and_records_usage_once(
     monkeypatch, thinking, gateway, expected
 ):
     state = AgentState(project_id=uuid4(), user_message="Question", thinking=thinking)
-    settings = SimpleNamespace(
+    settings = Settings(
+        _env_file=None,
         llm_gateway=gateway,
-        llm_provider="gemini",
-        gemini_llm_model="gemini-model",
+        base_model="gemini/gemini-model",
         llm_gateway_chat_model="alias",
-        llm_gateway_adapter="openai_compat",
+        llm_gateway_embedding_model="alias",
     )
     seen_usage = []
     usage_calls = []
@@ -164,7 +165,7 @@ def test_only_thinking_requests_enable_provider_summaries(monkeypatch):
     monkeypatch.setattr(
         chat_model,
         "get_settings",
-        lambda: SimpleNamespace(gemini_llm_model="gemini-4-hydrogen", chat_thinking_level="low"),
+        lambda: Settings(_env_file=None, chat_thinking_level="low"),
     )
     monkeypatch.setattr(chat_model, "resolve_gemini_auth", lambda: ("api_key", "dummy"))
     monkeypatch.setattr(langchain_google_genai, "ChatGoogleGenerativeAI", lambda **kw: kw)

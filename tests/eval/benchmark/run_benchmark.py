@@ -63,8 +63,8 @@ _CITATION = re.compile(r"\[\d+\]")
 
 # Engine variants: name -> environment for that run.
 ENGINES = {
-    "loop": {"CHAT_DECISION_MODEL": "off"},
-    "decision": {"CHAT_DECISION_MODEL": "gemini-decision-2"},
+    "loop": {"DECISION_MODEL": "off"},
+    "decision": {"DECISION_MODEL": "gemini-decision-2"},
 }
 
 

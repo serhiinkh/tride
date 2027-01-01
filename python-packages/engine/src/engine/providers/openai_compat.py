@@ -46,11 +46,10 @@ from engine.providers.base import (
     TurnTextChunk,
     TurnToolCall,
 )
+from engine.config import get_settings
 from engine.providers.gateway import gateway_headers
 from engine.providers.usage import model_call
 from engine.providers.cancellation import cancellable_stream
-from engine.config import get_settings
-from engine.embedding_sizes import known_embedding_dim
 
 log = logging.getLogger(__name__)
 
@@ -61,22 +60,6 @@ _RETRY = dict(
     retry=retry_if_exception_type(Exception),
     reraise=True,
 )
-
-
-def _warn_if_dim_mismatch(model: str, configured_dim: int) -> None:
-    """Log if the size in use is not the model's known one. Inserts would fail."""
-    expected = known_embedding_dim(model)
-    if expected is None:
-        log.info(
-            "openai_compat: the vector size of %r is not known, using %d.", model, configured_dim
-        )
-    elif expected != configured_dim:
-        log.error(
-            "openai_compat: %r returns vectors of size %d, but Tride is set up for %d.",
-            model,
-            expected,
-            configured_dim,
-        )
 
 
 AuthMode = Literal["static", "oidc_gcp"]
@@ -151,7 +134,6 @@ class OpenAICompatEmbedding:
         self.dim = dim
         self.auth_mode = auth_mode
         self.gateway = gateway
-        _warn_if_dim_mismatch(model, dim)
 
     @shared_client
     def _client(self) -> OpenAI:
@@ -192,10 +174,19 @@ class OpenAICompatEmbedding:
                 len(vectors) != len(batch) or any(len(vector) != self.dim for vector in vectors)
             ):
                 raise ValueError(
-                    "Gateway embeddings must return one vector per input with EMBEDDING_DIM dimensions"
+                    "Gateway embeddings must return one vector per input, with the size that the database stores"
                 )
             out.extend(vectors)
         return out
+
+
+def measure_vector_size(
+    api_key: str, base_url: str, model: str, auth_mode: AuthMode = "static"
+) -> int:
+    """Ask the model once, for a model whose size is not on the list."""
+    client = _build_openai_client(api_key=api_key, base_url=base_url, auth_mode=auth_mode)
+    result = client.embeddings.create(model=model, input=["Tride"], encoding_format="float")
+    return len(result.data[0].embedding)
 
 
 class OpenAICompatLLM:
@@ -210,19 +201,21 @@ class OpenAICompatLLM:
         auth_mode: AuthMode = "static",
         *,
         gateway: bool = False,
+        reasoning: str = "",
     ) -> None:
         self.api_key = api_key
         self.base_url = base_url
         self.model = model
         self.auth_mode = auth_mode
         self.gateway = gateway
+        self.reasoning = reasoning
 
     def _request_options(self, *, stream: bool = False) -> dict[str, Any]:
         options: dict[str, Any] = {}
         if self.gateway:
             options["extra_headers"] = gateway_headers("generation")
-        elif effort := get_settings().openai_reasoning_effort:
-            options["reasoning_effort"] = effort
+        elif self.reasoning:
+            options["reasoning_effort"] = self.reasoning
         if stream:
             options["stream_options"] = {"include_usage": True}
         return options

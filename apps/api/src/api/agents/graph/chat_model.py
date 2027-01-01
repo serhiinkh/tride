@@ -26,6 +26,7 @@ from typing import Any
 from langchain_core.language_models import BaseChatModel
 
 from engine.config import get_settings
+from engine.model_choice import choose_model
 from engine.providers import resolve_gemini_auth
 from engine.providers.gateway import gateway_headers
 from engine.providers.gemini import supports_thinking_level
@@ -39,20 +40,17 @@ _THINKING_BUDGET_TOKENS = 8192
 
 def get_synthesizer_chat_model(*, thinking: bool = False) -> BaseChatModel:
     """Build the chat model the synthesizer streams from. Honors the
-    configured `LLM_PROVIDER` and per-role openai_compat overrides
-    (so the cloud deploy with private vLLM works the same way the
+    configured `BASE_MODEL` (so the cloud deploy with private vLLM works the same way the
     rest of the LLM surface does)."""
     s = get_settings()
     if s.llm_gateway:
         return _openai_compat(gateway=True)
-    if s.llm_provider == "gemini":
+    if choose_model(s, "base").provider == "gemini":
         auth_mode, _ = resolve_gemini_auth()
         if auth_mode == "vertex_ai":
             raise RuntimeError("Vertex AI Gemini uses the direct provider path")
         return _gemini(thinking=thinking)
-    if s.llm_provider == "openai_compat":
-        return _openai_compat()
-    raise RuntimeError(f"unknown llm_provider: {s.llm_provider}")
+    return _openai_compat()
 
 
 def _gemini(*, thinking: bool) -> BaseChatModel:
@@ -60,8 +58,9 @@ def _gemini(*, thinking: bool) -> BaseChatModel:
 
     s = get_settings()
     _, api_key = resolve_gemini_auth()
+    model = choose_model(s, "base").model
     kwargs: dict[str, Any] = {
-        "model": s.gemini_llm_model,
+        "model": model,
         "google_api_key": api_key,
         "max_retries": 0,
     }
@@ -72,14 +71,14 @@ def _gemini(*, thinking: bool) -> BaseChatModel:
         # the entire 32k thinking budget on its own.
         kwargs["thinking_budget"] = _THINKING_BUDGET_TOKENS
         kwargs["include_thoughts"] = True
-    elif s.chat_thinking_level and supports_thinking_level(s.gemini_llm_model):
+    elif s.chat_thinking_level and supports_thinking_level(model):
         kwargs["thinking_level"] = s.chat_thinking_level
     return ChatGoogleGenerativeAI(**kwargs)
 
 
 def _openai_compat(*, gateway: bool = False) -> BaseChatModel:
-    """OpenAI-compatible synthesizer. Honors the same per-role override
-    + auth_mode pattern as `engine.providers.openai_compat.OpenAICompatLLM`,
+    """OpenAI-compatible synthesizer. Honors the same
+    auth_mode pattern as `engine.providers.openai_compat.OpenAICompatLLM`,
     so cloud deploys with private vLLM behind IAM work end-to-end."""
     from langchain_openai import ChatOpenAI  # lazy: optional dep path
 
@@ -94,27 +93,25 @@ def _openai_compat(*, gateway: bool = False) -> BaseChatModel:
             use_responses_api=False,
             max_retries=0,
         )
-    base_url = s.openai_llm_base_url or s.openai_base_url
-    api_key = s.openai_llm_api_key or s.openai_api_key
-    auth_mode = s.openai_llm_auth_mode
+    choice = choose_model(s, "base")
 
     kwargs: dict[str, Any] = {
-        "model": s.openai_llm_model,
-        "base_url": base_url,
-        "api_key": api_key or "unused",
+        "model": choice.model,
+        "base_url": choice.base_url,
+        "api_key": choice.api_key or "unused",
         "stream_usage": True,
         "max_retries": 0,
     }
 
-    if auth_mode == "oidc_gcp":
+    if choice.auth_mode == "oidc_gcp":
         # Mirror engine.providers.openai_compat._build_openai_client's
         # OIDC path. `langchain-openai` accepts `http_client=` so the
         # OIDC-injecting httpx.Client flows through the same way.
-        kwargs["http_client"] = _build_oidc_http_client(base_url)
+        kwargs["http_client"] = _build_oidc_http_client(choice.base_url)
         kwargs["api_key"] = "oidc"  # placeholder; hook overrides Authorization
 
-    if s.openai_reasoning_effort:
-        kwargs["reasoning_effort"] = s.openai_reasoning_effort
+    if choice.reasoning:
+        kwargs["reasoning_effort"] = choice.reasoning
     return ChatOpenAI(**kwargs)
 
 

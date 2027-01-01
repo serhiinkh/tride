@@ -12,7 +12,6 @@ from __future__ import annotations
 import json
 import logging
 
-from engine.embedding_sizes import KNOWN_EMBEDDING_DIMS
 from engine.providers.base import LlmMessage, ToolCall, ToolSpec
 from engine.providers.openai_compat import (
     OpenAICompatEmbedding,
@@ -22,7 +21,6 @@ from engine.providers.openai_compat import (
     _finalize_tool_calls,
     _to_openai_messages,
     _tool_specs_to_openai,
-    _warn_if_dim_mismatch,
 )
 
 
@@ -204,42 +202,6 @@ def test_accumulator_assigns_synthetic_id_when_missing() -> None:
     [call] = list(_finalize_tool_calls(buf))
     assert call.id.startswith("call_")
     assert call.name == "search"
-
-
-# --- dim mismatch warning ---
-
-
-def test_warn_logs_error_on_known_mismatch(caplog) -> None:
-    with caplog.at_level(logging.ERROR):
-        _warn_if_dim_mismatch("text-embedding-3-small", 768)
-    assert any("returns vectors of size 1536" in r.message for r in caplog.records)
-
-
-def test_warn_logs_info_only_for_unknown_model(caplog) -> None:
-    with caplog.at_level(logging.INFO):
-        _warn_if_dim_mismatch("private-finetune-v3", 999)
-    assert not any(r.levelname == "ERROR" for r in caplog.records)
-    assert any("is not known, using 999" in r.message for r in caplog.records)
-
-
-def test_warn_silent_when_dim_matches(caplog) -> None:
-    with caplog.at_level(logging.ERROR):
-        _warn_if_dim_mismatch("nomic-embed-text", 768)
-    assert not any(r.levelname == "ERROR" for r in caplog.records)
-
-
-# --- table sanity ---
-
-
-def test_known_dims_table_has_expected_entries() -> None:
-    """Guard against accidental table edits dropping common defaults the
-    README BYOM section advertises."""
-    assert KNOWN_EMBEDDING_DIMS["nomic-embed-text"] == 768
-    assert KNOWN_EMBEDDING_DIMS["text-embedding-3-small"] == 1536
-    assert KNOWN_EMBEDDING_DIMS["text-embedding-3-large"] == 3072
-    # bge-large is the embed model for our private-cloud deployment;
-    # locking it here so a casual edit doesn't break the planned dim.
-    assert KNOWN_EMBEDDING_DIMS["bge-large-en-v1.5"] == 1024
 
 
 # --- auth_mode wiring ---

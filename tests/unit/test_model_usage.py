@@ -13,6 +13,7 @@ from sqlalchemy.orm import sessionmaker
 from tenacity import stop_after_attempt, wait_none
 
 from api.agents.graph import synthesizer
+from engine.config import Settings
 from engine.logging import CloudLoggingFormatter
 from engine.models.model_usage import ModelUsage
 from engine.providers import usage
@@ -262,9 +263,7 @@ def test_usage_commits_in_its_own_transaction(records, monkeypatch, tmp_path):
 )
 def test_synthesizer_tracks_langchain_deltas_once(records, monkeypatch, content):
     state = SimpleNamespace(thinking=False, project_id=uuid4(), plan=None, evidence=[])
-    settings = SimpleNamespace(
-        llm_gateway="", llm_provider="gemini", gemini_llm_model="gemini-4-hydrogen"
-    )
+    settings = Settings(_env_file=None)
     monkeypatch.setattr(synthesizer, "get_settings", lambda: settings)
     monkeypatch.setattr(synthesizer, "_use_direct_provider", lambda: False)
     monkeypatch.setattr(synthesizer, "_build_user_prompt", lambda s: "synthetic")

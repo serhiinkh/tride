@@ -30,6 +30,7 @@ import httpx
 
 from engine.providers._shared_client import shared_client
 from engine.config import get_settings
+from engine.model_choice import choose_model
 from engine.providers.registry import resolve_gemini_auth, vertex_llm_location
 from engine.providers.usage import model_call
 
@@ -225,18 +226,17 @@ def _decision(answer: Any) -> Decision:
 def get_decision_provider() -> DecisionProvider | None:
     """None when it is off or the setup has no decision model."""
     settings = get_settings()
-    model = settings.chat_decision_model.strip()
-    if model in ("", "off"):
+    choice = choose_model(settings, "decision")
+    if choice is None:
         return None
-    base_url = settings.openai_decision_base_url or settings.openai_base_url
-    if settings.decision_provider == "ollama":
-        return OllamaDecisionProvider(base_url, model)
-    if settings.decision_provider == "openai" and not settings.llm_gateway:
-        api_key = settings.openai_decision_api_key or settings.openai_api_key
-        return OpenAIDecisionProvider(api_key, base_url, model)
-    if not settings.gemini_decides:
-        log.info("decision model %s is not used with these settings", model)
+    model = choice.model
+    if choice.provider == "ollama":
+        return OllamaDecisionProvider(choice.base_url, model)
+    if settings.llm_gateway:
+        log.info("decision model %s does not work behind a gateway, so it is not used", model)
         return None
+    if choice.provider == "openai":
+        return OpenAIDecisionProvider(choice.api_key, choice.base_url, model)
     auth_mode, api_key = resolve_gemini_auth()
     if auth_mode == "api_key":
         return GeminiDecisionProvider(api_key=api_key, model=model)
@@ -246,7 +246,7 @@ def get_decision_provider() -> DecisionProvider | None:
         return None
     log.warning(
         "decision model %s is a preview on Google Cloud, without a data residency commitment. "
-        "Set CHAT_DECISION_MODEL=off to stop using it.",
+        "Set DECISION_MODEL=off to stop using it.",
         model,
     )
     return GeminiDecisionProvider(

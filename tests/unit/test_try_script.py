@@ -14,6 +14,9 @@ from pathlib import Path
 import pytest
 import yaml
 
+from engine.config import Settings
+from engine.model_choice import choose_model
+
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "apps/site/public/try.sh"
 TEXT = SCRIPT.read_text()
@@ -65,22 +68,29 @@ def test_the_api_gets_the_same_requests_as_in_the_cloud() -> None:
 def test_settings_can_only_be_read_by_this_person(tmp_path, provider) -> None:
     result = _run(
         f"ANSWERS={provider}; EMBEDS={provider}; DECIDES={provider}; KEY_gemini=secret-key; "
-        "VERSION=1.2.3; SIZE=768; write_settings",
+        "VERSION=1.2.3; write_settings",
         HOME=str(tmp_path),
     )
     assert (result.returncode, result.stdout, result.stderr) == (0, "", "")
     file = tmp_path / ".tride-try/.env"
     settings = dict(line.split("=", 1) for line in file.read_text().splitlines())
     assert file.stat().st_mode & 0o777 == 0o600
-    assert (settings["TRIDE_VERSION"], settings["EMBEDDING_DIM"]) == ("1.2.3", "768")
+    assert settings["TRIDE_VERSION"] == "1.2.3"
     made = [settings[n] for n in ("POSTGRES_PASSWORD", "JWT_SECRET", "CONNECTOR_TOKEN_SECRET")]
     assert len(set(made)) == 3 and all(re.fullmatch(r"[0-9a-f]{64}", value) for value in made)
-    if provider == "gemini":
-        assert settings["GEMINI_API_KEY"] == "secret-key"
-    else:
-        # A model server on this computer has another address inside a container.
-        assert settings["OPENAI_LLM_BASE_URL"] == "http://host.docker.internal:11434/v1"
-        assert settings["CHAT_DECISION_MODEL"] == "tride-d3:2b"
+    assert settings["GEMINI_API_KEY"] == "secret-key"
+    model = {"gemini": "gemini/gemini-4-hydrogen", "local": "ollama/tride-qwen3.5:4b"}[provider]
+    assert settings["BASE_MODEL"] == model
+
+
+def test_tride_accepts_every_model_of_the_menu() -> None:
+    """The script cannot read Tride's list, so the names are compared here."""
+    for role, name in (("ANSWERS", "base"), ("EMBEDS", "embedding"), ("DECIDES", "decision")):
+        for provider in ("gemini", "openai", "local"):
+            value = _run(f"{role}={provider}; setting_of {role}").stdout.strip()
+            settings = Settings(_env_file=None, **{f"{name}_model": value})
+            choice = choose_model(settings, name)
+            assert choice.tested and value == f"{choice.provider}/{choice.model}"
 
 
 @pytest.mark.parametrize("value", ["", "two words", 'quote"', "$HOME", "`id`", "a\nB=c", "a#b"])
@@ -175,11 +185,8 @@ def test_open_source_models_on_this_computer(tmp_path) -> None:
     for model in ("qwen3.5:4b", "bge-m3", "d3:2b"):
         assert f"pull {model}" in screen
     settings = _settings(tmp_path)
-    assert settings["OPENAI_LLM_BASE_URL"] == "http://host.docker.internal:11434/v1"
-    assert (settings["OPENAI_LLM_MODEL"], settings["EMBEDDING_DIM"]) == ("tride-qwen3.5:4b", "4")
-    assert settings["DECISION_PROVIDER"] == "ollama"
-    assert settings["CHAT_DECISION_MODEL"] == "tride-d3:2b"
-    assert settings["OPENAI_REASONING_EFFORT"] == "none"
+    assert settings["EMBEDDING_MODEL"] == "ollama/bge-m3"
+    assert settings["DECISION_MODEL"] == "ollama/tride-d3:2b"
 
 
 def test_open_source_models_need_enough_memory(tmp_path) -> None:
@@ -208,9 +215,10 @@ def test_models_of_different_providers(tmp_path) -> None:
     )
     assert status == 0 and "pull d3:2b" in screen and "pull qwen" not in screen
     before = _settings(tmp_path)
-    assert (before["LLM_PROVIDER"], before["GEMINI_API_KEY"]) == ("gemini", "google-key")
-    assert before["OPENAI_EMBED_API_KEY"] == "other-key"
-    assert before["DECISION_PROVIDER"] == "ollama" and "OPENAI_LLM_API_KEY" not in before
+    assert before["BASE_MODEL"] == "gemini/gemini-4-hydrogen"
+    assert before["EMBEDDING_MODEL"] == "openai/text-embedding-3-small"
+    assert before["DECISION_MODEL"] == "ollama/tride-d3:2b"
+    assert (before["GEMINI_API_KEY"], before["OPENAI_API_KEY"]) == ("google-key", "other-key")
 
     # Later, with the saved keys. Secrets and the embedding model stay.
     screen, status = _walk(
@@ -221,9 +229,7 @@ def test_models_of_different_providers(tmp_path) -> None:
     )
     assert status == 0 and "Tride is ready" in screen and "Create a key" not in screen
     after = _settings(tmp_path)
-    assert after["OPENAI_LLM_MODEL"] == "gpt-6-luna" and after["OPENAI_LLM_API_KEY"] == "other-key"
-    same = ("JWT_SECRET", "POSTGRES_PASSWORD", "EMBEDDING_DIM", "OPENAI_EMBED_MODEL")
-    assert [after[name] for name in same] == [before[name] for name in same]
+    assert after == {**before, "BASE_MODEL": "openai/gpt-6-luna"}
 
     screen, status = _walk(
         tmp_path,
@@ -231,7 +237,7 @@ def test_models_of_different_providers(tmp_path) -> None:
         ("want to change", "2" + ENTER),
         ("small decisions", "4" + ENTER),
     )
-    assert status == 0 and _settings(tmp_path)["CHAT_DECISION_MODEL"] == "off"
+    assert status == 0 and _settings(tmp_path)["DECISION_MODEL"] == "off"
 
 
 def test_a_model_that_does_not_answer_changes_nothing(tmp_path) -> None:
@@ -312,9 +318,9 @@ def test_without_a_terminal_everything_comes_from_the_environment(tmp_path) -> N
     assert "The models work" in result.stdout
     lines = (tmp_path / ".tride-try/.env").read_text().splitlines()
     assert {
-        "OPENAI_REASONING_EFFORT=none",
-        "DECISION_PROVIDER=openai",
-        "CHAT_DECISION_MODEL=gpt-6-luna",
+        "BASE_MODEL=openai/gpt-6-luna",
+        "EMBEDDING_MODEL=openai/text-embedding-3-small",
+        "DECISION_MODEL=openai/gpt-6-luna",
     } <= set(lines)
 
 
@@ -323,17 +329,6 @@ def test_the_guide_exists_and_names_every_choice() -> None:
     assert 'GUIDE="https://serhiinkh.github.io/tride/docs/try-tride"' in TEXT
     for choice in ("Gemini", "OpenAI", "Open source models"):
         assert f'"{choice}  ' in TEXT and f"\n- **{choice}:**" in page
-
-
-def test_an_embedding_model_that_does_not_fit_stops_before_the_start(tmp_path) -> None:
-    screen, status = _walk(
-        tmp_path,
-        ("Which AI", "2" + ENTER),
-        ("API key", "a-key\n"),
-        ("What now", "2" + ENTER),
-        TRIDE_EMBED_MODEL="large",
-    )
-    assert status == 1 and "3072 numbers, and Tride can use up to 2000" in screen
 
 
 def test_a_key_is_asked_only_once_but_again_when_it_was_refused(tmp_path) -> None:

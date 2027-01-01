@@ -40,7 +40,8 @@ These values can be used locally and in cloud.
   needs `GEMINI_API_KEY`; cloud Vertex AI deployments use service-account
   identity instead.
 
-- `LLM_PROVIDER`, `EMBEDDING_PROVIDER`, `OPENAI_*`: Bring-your-own-model configuration for Gemini or OpenAI-compatible providers.
+- `BASE_MODEL`, `EMBEDDING_MODEL`, `DECISION_MODEL`: The models that Tride uses. Each provider has its own key or address, such as
+  `OPENAI_API_KEY`, `OLLAMA_BASE_URL` or `CUSTOM_BASE_URL`.
   In local development these values live in `.env`. In cloud, prefer the
   `cloud_*` Terraform variables documented in [Model Providers](/operations/model-providers).
 

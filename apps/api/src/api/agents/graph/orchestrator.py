@@ -79,7 +79,7 @@ MAX_TOOL_RESULT_CHARS = 16_000
 
 ANSWER_TOOL = "answer"
 
-# Decision gate (optional, CHAT_DECISION_MODEL). Thresholds lean towards
+# Decision gate (optional, DECISION_MODEL). Thresholds lean towards
 # research: a wrong "answer directly" means no research at all.
 DIRECT_THRESHOLD = 0.8
 LOOKUP_THRESHOLD = 0.6

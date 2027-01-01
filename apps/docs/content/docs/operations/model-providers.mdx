@@ -8,22 +8,60 @@ description: Choose the AI models that Tride uses.
 Tride uses an answer model, an embedding model and an optional decision model.
 [Try Tride](/try-tride#what-the-models-do) explains what each of them does.
 
-These combinations are tested with Tride:
+Set them by name. Each model can come from another provider:
 
-| Provider | Answers | Embeddings | Decisions |
-| --- | --- | --- | --- |
-| Gemini, the default | `gemini-4-hydrogen` | `gemini-embedding-001` | `gemini-decision-2` |
-| OpenAI | `gpt-6-luna` | `text-embedding-3-small` | `gpt-6-luna` |
-| Ollama | `qwen3.5:4b` | `bge-m3` | `d3:2b` |
-| [Private model in Google Cloud](/operations/private-inference) | Qwen2.5 72B Instruct | `bge-large` | None |
+```env
+BASE_MODEL=gemini-4-hydrogen
+EMBEDDING_MODEL=gemini-embedding-001
+DECISION_MODEL=gpt-6-luna
+
+GEMINI_API_KEY=<your-gemini-key>
+OPENAI_API_KEY=<your-openai-key>
+```
+
+These models are tested with Tride:
+
+| Provider | `BASE_MODEL` | `EMBEDDING_MODEL` | `DECISION_MODEL` | Needs |
+| --- | --- | --- | --- | --- |
+| Gemini, the default | `gemini-4-hydrogen` | `gemini-embedding-001` | `gemini-decision-2` | `GEMINI_API_KEY` |
+| OpenAI | `gpt-6-luna` | `text-embedding-3-small` | `gpt-6-luna` | `OPENAI_API_KEY` |
+| Ollama | `qwen3.5:4b` | `bge-m3` | `d3:2b` | `OLLAMA_BASE_URL` |
+| [Private model in Google Cloud](/operations/private-inference) | Qwen2.5 72B Instruct | `bge-large` | None | `CUSTOM_BASE_URL` |
+
+In Google Cloud, Gemini needs no key.
+
+If `DECISION_MODEL` is empty, Tride uses the one from the provider of `BASE_MODEL`. It never picks another provider by
+itself, so a private server does not send text to Gemini. `off` stops using a decision model.
+
+Tride checks the settings when it starts, and says which key or address is missing. Restart the API and the worker
+after a change. If documents are already stored, read
+[Changing the Embedding Model](#changing-the-embedding-model) first.
+
+## Another Model
+
+For a model that is not in the table, put the provider in front:
+
+```env
+BASE_MODEL=openai/<model>
+```
+
+Tride starts with a warning, because nobody tested this model with it. The base model has to support tool calling. Try
+your own documents and questions before a team relies on it.
+
+For a server of your own with an OpenAI-compatible API, such as vLLM, use `custom` and its address:
+
+```env
+BASE_MODEL=custom/<model>
+EMBEDDING_MODEL=custom/<embedding-model>
+
+CUSTOM_BASE_URL=https://models.example.com/v1
+CUSTOM_API_KEY=<your-key>
+```
+
+If the embedding model has another address, set `CUSTOM_EMBEDDING_BASE_URL` and `CUSTOM_EMBEDDING_API_KEY` too.
 
 Ollama is for trying Tride on one computer. For a team that needs full privacy, see
 [Private Inference](/operations/private-inference).
-
-You can mix providers. See [Mixing Providers](#mixing-providers).
-
-Tride can also use other services with an OpenAI-compatible API, but it may not work well with all of them. The
-answer model has to support tool calling. Try your own documents and questions before a team relies on it.
 
 To send all model calls through one gateway, see [AI Gateway](/operations/ai-gateway).
 
@@ -36,22 +74,12 @@ To try Tride with OpenAI, use [the one command](/try-tride). For an installation
 `.env`:
 
 ```env
-LLM_PROVIDER=openai_compat
-EMBEDDING_PROVIDER=openai_compat
-DECISION_PROVIDER=openai
+BASE_MODEL=gpt-6-luna
+EMBEDDING_MODEL=text-embedding-3-small
+DECISION_MODEL=gpt-6-luna
 
-OPENAI_BASE_URL=https://api.openai.com/v1
 OPENAI_API_KEY=<your-key>
-OPENAI_LLM_MODEL=gpt-6-luna
-OPENAI_EMBED_MODEL=text-embedding-3-small
-OPENAI_REASONING_EFFORT=none
-CHAT_DECISION_MODEL=gpt-6-luna
 ```
-
-Keep `OPENAI_REASONING_EFFORT=none`. `gpt-6-luna` can use Tride's search tools only without reasoning.
-
-Restart the API and worker after a change. If documents are already stored, read
-[Changing the Embedding Model](#changing-the-embedding-model) first.
 
 ## Ollama
 
@@ -76,44 +104,12 @@ ollama create tride-qwen3.5:4b -f Modelfile
 Then set the models in `.env`:
 
 ```env
-LLM_PROVIDER=openai_compat
-EMBEDDING_PROVIDER=openai_compat
-DECISION_PROVIDER=ollama
+BASE_MODEL=ollama/tride-qwen3.5:4b
+EMBEDDING_MODEL=bge-m3
+DECISION_MODEL=d3:2b
 
-OPENAI_BASE_URL=http://localhost:11434/v1
-OPENAI_API_KEY=ollama
-OPENAI_LLM_MODEL=tride-qwen3.5:4b
-OPENAI_EMBED_MODEL=bge-m3
-OPENAI_REASONING_EFFORT=none
-CHAT_DECISION_MODEL=d3:2b
+OLLAMA_BASE_URL=http://localhost:11434/v1
 ```
-
-`OPENAI_REASONING_EFFORT=none` stops the model from thinking for a long time before each short step.
-
-Restart the API and worker after a change. If documents are already stored, read
-[Changing the Embedding Model](#changing-the-embedding-model) first.
-
-## Mixing Providers
-
-Answers, embeddings and decisions can each come from another provider. This uses Gemini for answers and embeddings, and
-OpenAI for decisions:
-
-```env
-LLM_PROVIDER=gemini
-EMBEDDING_PROVIDER=gemini
-GEMINI_API_KEY=<your-gemini-key>
-
-DECISION_PROVIDER=openai
-CHAT_DECISION_MODEL=gpt-6-luna
-OPENAI_DECISION_BASE_URL=https://api.openai.com/v1
-OPENAI_DECISION_API_KEY=<your-openai-key>
-```
-
-`OPENAI_LLM_BASE_URL` and `OPENAI_LLM_API_KEY` do the same for answers, `OPENAI_EMBED_BASE_URL` and
-`OPENAI_EMBED_API_KEY` for embeddings. Each one that is empty uses `OPENAI_BASE_URL` and `OPENAI_API_KEY`.
-
-If the answers come from another provider, Tride uses Gemini for decisions only when `DECISION_PROVIDER=gemini` is set.
-So a private server never sends text to Gemini without your choice.
 
 ## Another Provider in Google Cloud
 
@@ -150,9 +146,6 @@ change to another model of the same size.
 
 There is no command yet that converts stored files to another model. To change it,
 create a new environment and add the files again.
-
-Tride knows the vector size of every tested model. For another model, Tride can ask you to set its size as
-`EMBEDDING_DIM` in `.env` before you create the database.
 
 If only the name changed, for example because a gateway uses its own alias for the
 same model, record the new name:

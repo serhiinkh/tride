@@ -405,10 +405,9 @@ default engine is two nodes: `orchestrator` → `synthesizer`.
   provider (`engine/providers/decisions.py`) to answer directly, do one
   lookup (then `_answered` checks the passages), or research. Thresholds lean
   towards research, and any decision error researches.
-  `CHAT_DECISION_MODEL` defaults to `gemini-decision-2` (Gemini API key, or Google Cloud, where it is a
-  preview without a data residency commitment, so the docs and the Models page warn about it).
-  `DECISION_PROVIDER=openai` or `ollama` uses a decision model at `OPENAI_BASE_URL` instead. A question that the
-  model refuses is missing from the answers. Other setups and `off` skip routing. Do not route with the
+  An empty `DECISION_MODEL` uses the one from the provider of `BASE_MODEL`, and never another provider. On Google
+  Cloud the Gemini one is a preview without a data residency commitment, so the docs and the Models page warn
+  about it. A question that the model refuses is missing from the answers. Setups without one, and `off`, skip routing. Do not route with the
   chat model instead: measured, it saved little and skipped needed research. Unit tests run with routing off (`tests/unit/conftest.py`).
 - **Citation check** — after an answer is saved, the web app calls
   `POST /chats/{chat_id}/messages/{message_id}/citation-checks`. `agents/citation_check.py`
@@ -600,7 +599,9 @@ For project MCP tools, prefer:
   `GOOGLE_DRIVE_CLIENT_ID` and its secret win when set. Ask the service for the client each time,
   never cache it, so a change applies right away in every process. Never return the secret.
   While Drive is off nothing syncs, but revoking access must still work.
-- **Bring your own model**: `LLM_PROVIDER` and `EMBEDDING_PROVIDER` switch between `gemini` (default) and `openai_compat` (anything OpenAI-API-shaped — Ollama, vLLM, OpenRouter, OpenAI Inc.). See README "Switching models" for the env block + the embedding-dim lookup table.
+- **Models**: `BASE_MODEL`, `EMBEDDING_MODEL` and `DECISION_MODEL` name the models, and `engine/model_choice.py` lists the tested ones with their
+  providers, roles and needs. Ask `choose_model(settings, role)`, never read the settings directly. Add a model to the list only after a real test
+  for that role. The menu in `apps/site/public/try.sh` has its own copy, compared in a test. Names from before 0.6.0 stop the start.
 - **Optional AI gateway**: non-empty `LLM_GATEWAY` takes precedence for all
   generation and embedding calls, including the LangChain synthesizer. Use
   separate gateway model aliases and credentials. Never silently fall back to
@@ -620,7 +621,7 @@ For project MCP tools, prefer:
 ## Reusable utilities to know about
 
 - `engine/queues/__init__.py` — `register("task_name")` decorator for handlers; `dispatch(name, payload)` for Pub/Sub push handler. Both `PostgresQueue.run_worker()` and `pubsub_push` route through `runner.py`.
-- `engine/providers/registry.py` — `get_embedding_provider()` and `get_llm_provider()` are the universal factories; both gated on `EMBEDDING_PROVIDER` / `LLM_PROVIDER`. Adding a new provider (e.g. Ollama, Anthropic) means subclassing the protocols in `engine/providers/base.py` and registering in `registry.py`.
+- `engine/providers/registry.py` — `get_embedding_provider()` and `get_llm_provider()` are the universal factories; both use `choose_model()` from `engine/model_choice.py`. Adding a new provider (e.g. Ollama, Anthropic) means subclassing the protocols in `engine/providers/base.py` and registering in `registry.py` and `model_choice.py`.
 - `engine/storage/__init__.py` — `get_file_storage()` returns the configured `FileStorage`. Used by both `FileService.upload` (api) and `IngestionService` (worker).
 - `engine/db.py` — `get_session()` is the FastAPI dependency; `get_sessionmaker()` is for worker handlers and CLI commands that need to manage their own session lifetime.
 - `engine/auth/passwords.py` — bcrypt hash + verify for user passwords.

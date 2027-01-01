@@ -32,12 +32,14 @@ def no_embedding_check_at_startup(monkeypatch):
         "EmbeddingStateService",
         lambda session: SimpleNamespace(check=lambda: None),
     )
+    # Most tests have no key for a model.
+    monkeypatch.setattr(embedding_state_service, "check_model_settings", lambda settings: None)
 
 
 @pytest.fixture(autouse=True)
 def no_decision_model(monkeypatch):
     """Chat routing makes model requests, so it is off unless a test enables it."""
-    monkeypatch.setenv("CHAT_DECISION_MODEL", "off")
+    monkeypatch.setenv("DECISION_MODEL", "off")
     decisions.get_decision_provider.cache_clear()
     yield
     decisions.get_decision_provider.cache_clear()

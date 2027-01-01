@@ -110,9 +110,7 @@ def test_usage_and_price() -> None:
 def test_it_is_used_when_the_settings_say_so(monkeypatch, gateway) -> None:
     settings = get_settings().model_copy(
         update={
-            "decision_provider": "openai",
-            "chat_decision_model": "gpt-6-luna",
-            "llm_provider": "openai_compat",
+            "decision_model": "gpt-6-luna",
             "llm_gateway": gateway,
         }
     )

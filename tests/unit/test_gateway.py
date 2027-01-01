@@ -28,14 +28,14 @@ def gateway_settings(monkeypatch):
         llm_gateway_chat_model="chat-alias",
         llm_gateway_embedding_model="embedding-alias",
         llm_gateway_adapter="litellm",
-        embedding_dim=2,
         # Direct settings must never be used in gateway mode.
-        llm_provider="gemini",
-        embedding_provider="gemini",
+        base_model="gemini-4-hydrogen",
+        embedding_model="gemini-embedding-001",
         gemini_api_key="direct-secret",
         openai_api_key="other-direct-secret",
-        openai_llm_auth_mode="oidc_gcp",
+        custom_google_auth=True,
     )
+    monkeypatch.setattr(registry, "_embedding_dim", lambda: 2)
     for module in (registry, chat_model, synthesizer, gateway):
         monkeypatch.setattr(module, "get_settings", lambda: settings)
     registry.get_llm_provider.cache_clear()
@@ -70,12 +70,12 @@ def test_empty_gateway_preserves_direct_provider_selection(gateway_settings):
     gateway_settings.llm_gateway = ""
     assert isinstance(registry.get_llm_provider(), GeminiLLM)
     assert isinstance(registry.get_embedding_provider(), GeminiEmbedding)
-    gateway_settings.llm_provider = "openai_compat"
-    gateway_settings.embedding_provider = "openai_compat"
+    gateway_settings.base_model = "gpt-6-luna"
+    gateway_settings.embedding_model = "text-embedding-3-small"
     registry.get_llm_provider.cache_clear()
     registry.get_embedding_provider.cache_clear()
     assert registry.get_llm_provider().base_url == gateway_settings.openai_base_url
-    assert registry.get_embedding_provider().model == gateway_settings.openai_embed_model
+    assert registry.get_embedding_provider().model == "text-embedding-3-small"
 
 
 def test_gateway_takes_precedence_for_both_roles_and_streaming(gateway_settings):
@@ -330,5 +330,5 @@ def test_gateway_rejects_wrong_embedding_dimensions(gateway_settings):
         embedding._client = OpenAI(
             api_key="key", base_url=embedding.base_url, http_client=http_client
         )
-        with pytest.raises(ValueError, match="EMBEDDING_DIM"):
+        with pytest.raises(ValueError, match="size that the database stores"):
             embedding.embed(["one"])

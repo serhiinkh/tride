@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from engine.config import Settings
+from engine.providers import openai_compat, registry
 from engine.services import EmbeddingMismatchError, EmbeddingStateService
 
 
@@ -35,8 +36,7 @@ class FakeState:
 
 
 def _settings(**values) -> Settings:
-    defaults = {"embedding_dim": None, "embedding_provider": "gemini", "llm_gateway": ""}
-    return Settings(_env_file=None, **{**defaults, "gemini_embed_model": "model-a", **values})
+    return Settings(_env_file=None, **{"embedding_model": "gemini/model-a", **values})
 
 
 def _check(state: FakeState, **values) -> str | None:
@@ -55,13 +55,13 @@ def test_first_start_records_the_model_and_later_starts_pass() -> None:
 def test_another_model_is_refused_once_vectors_are_stored() -> None:
     state = FakeState(recorded="model-a")
     with pytest.raises(EmbeddingMismatchError, match="Set the model back to 'model-a'"):
-        _check(state, gemini_embed_model="model-b")
+        _check(state, embedding_model="gemini/model-b")
     assert state.recorded == "model-a"
 
 
 def test_another_model_is_fine_while_nothing_is_stored() -> None:
     state = FakeState(recorded="model-a", vectors=False)
-    assert _check(state, gemini_embed_model="model-b") == "model-b"
+    assert _check(state, embedding_model="gemini/model-b") == "model-b"
 
 
 def test_a_missing_table_does_not_stop_tride() -> None:
@@ -70,12 +70,7 @@ def test_a_missing_table_does_not_stop_tride() -> None:
 
 def test_a_wrong_size_is_refused_even_before_vectors_are_stored() -> None:
     state = FakeState(vectors=False)
-    with pytest.raises(EmbeddingMismatchError, match="Remove EMBEDDING_DIM"):
-        _check(state, embedding_dim=1536)
-    direct = {
-        "embedding_provider": "openai_compat",
-        "openai_embed_model": "openai/text-embedding-3-small",
-    }
+    direct = {"embedding_model": "text-embedding-3-small"}
     with pytest.raises(
         EmbeddingMismatchError, match="size 1536, but this database stores size 768"
     ):
@@ -89,20 +84,22 @@ def test_a_wrong_size_is_refused_even_before_vectors_are_stored() -> None:
     assert _check(state, **direct, **gateway) == "text-embedding-3-small"
 
 
+def test_the_provider_in_front_is_not_part_of_the_recorded_model() -> None:
+    state = FakeState(recorded="text-embedding-3-small", size=1536)
+    assert _check(state, embedding_model="openai/text-embedding-3-small") == state.recorded
+
+
 @pytest.mark.parametrize(
     ("values", "size"),
     [
-        ({}, 768),
-        ({"embedding_dim": " "}, 768),
-        ({"embedding_dim": "1536"}, 1536),
-        ({"embedding_provider": "openai_compat", "openai_embed_model": "bge-m3:latest"}, 1024),
+        ({"embedding_model": "gemini-embedding-001"}, 768),
+        ({"embedding_model": "gemini/a-new-one"}, 768),
+        ({"embedding_model": "ollama/bge-m3:latest"}, 1024),
+        # Not on the list, so the model is asked.
+        ({"embedding_model": "custom/our-own", "custom_base_url": "http://models/v1"}, 5),
     ],
 )
-def test_size_for_a_new_database(values: dict, size: int) -> None:
-    assert _settings(**values).initial_embedding_dim() == size
-
-
-def test_a_new_database_needs_the_size_of_an_unknown_model() -> None:
-    settings = _settings(embedding_provider="openai_compat", openai_embed_model="our-own")
-    with pytest.raises(ValueError, match="Set EMBEDDING_DIM"):
-        settings.initial_embedding_dim()
+def test_size_for_a_new_database(monkeypatch, values: dict, size: int) -> None:
+    monkeypatch.setattr(registry, "get_settings", lambda: _settings(**values))
+    monkeypatch.setattr(openai_compat, "measure_vector_size", lambda *args: 5)
+    assert registry.new_database_vector_size() == size
