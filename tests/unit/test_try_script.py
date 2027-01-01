@@ -64,11 +64,10 @@ def test_the_api_gets_the_same_requests_as_in_the_cloud() -> None:
     assert cloud and here == cloud
 
 
-@pytest.mark.parametrize("provider", ["gemini", "local"])
+@pytest.mark.parametrize("provider", ["gemini", "ollama"])
 def test_settings_can_only_be_read_by_this_person(tmp_path, provider) -> None:
     result = _run(
-        f"ANSWERS={provider}; EMBEDS={provider}; DECIDES={provider}; KEY_gemini=secret-key; "
-        "VERSION=1.2.3; write_settings",
+        f"use_one_provider {provider}; KEY_gemini=secret-key; VERSION=1.2.3; write_settings",
         HOME=str(tmp_path),
     )
     assert (result.returncode, result.stdout, result.stderr) == (0, "", "")
@@ -79,18 +78,19 @@ def test_settings_can_only_be_read_by_this_person(tmp_path, provider) -> None:
     made = [settings[n] for n in ("POSTGRES_PASSWORD", "JWT_SECRET", "CONNECTOR_TOKEN_SECRET")]
     assert len(set(made)) == 3 and all(re.fullmatch(r"[0-9a-f]{64}", value) for value in made)
     assert settings["GEMINI_API_KEY"] == "secret-key"
-    model = {"gemini": "gemini/gemini-4-hydrogen", "local": "ollama/tride-qwen3.5:4b"}[provider]
+    model = {"gemini": "gemini/gemini-4-hydrogen", "ollama": "ollama/tride-qwen3.5:4b"}[provider]
     assert settings["BASE_MODEL"] == model
 
 
 def test_tride_accepts_every_model_of_the_menu() -> None:
     """The script cannot read Tride's list, so the names are compared here."""
     for role, name in (("ANSWERS", "base"), ("EMBEDS", "embedding"), ("DECIDES", "decision")):
-        for provider in ("gemini", "openai", "local"):
-            value = _run(f"{role}={provider}; setting_of {role}").stdout.strip()
-            settings = Settings(_env_file=None, **{f"{name}_model": value})
-            choice = choose_model(settings, name)
-            assert choice.tested and value == f"{choice.provider}/{choice.model}"
+        for line in _run(f"models_for {role}").stdout.splitlines():
+            model, *providers = line.split()
+            for provider in providers:
+                value = _run(f"setting_for {provider} {model}").stdout.strip()
+                choice = choose_model(Settings(_env_file=None, **{f"{name}_model": value}), name)
+                assert choice.tested and value == f"{choice.provider}/{choice.model}"
 
 
 @pytest.mark.parametrize("value", ["", "two words", 'quote"', "$HOME", "`id`", "a\nB=c", "a#b"])
@@ -146,6 +146,15 @@ def _walk(home: Path, *steps: tuple[str, str], **env: str) -> tuple[str, int]:
     return screen, status
 
 
+def _models(answers: str = "", documents: str = "", decisions: str = "") -> list[tuple[str, str]]:
+    """The three questions. Enter alone stays with the provider of the answers."""
+    return [
+        ("writes the answers", answers + ENTER),
+        ("searchable", documents + ENTER),
+        ("small decisions", decisions + ENTER),
+    ]
+
+
 def _settings(home: Path) -> dict[str, str]:
     lines = (home / ".tride-try/.env").read_text().splitlines()
     return dict(line.split("=", 1) for line in lines)
@@ -154,10 +163,10 @@ def _settings(home: Path) -> dict[str, str]:
 def test_gemini_from_the_first_question_to_deleting(tmp_path) -> None:
     screen, status = _walk(
         tmp_path,
-        ("Which AI", ENTER),
+        *_models(),
         ("API key", "wrong-secret\n"),
         ("What now", ENTER),
-        ("Which AI", ENTER),
+        *_models(),
         ("API key", "right-secret\n"),
         ("Start Tride with", ENTER),
     )
@@ -180,7 +189,7 @@ def test_gemini_from_the_first_question_to_deleting(tmp_path) -> None:
 
 
 def test_open_source_models_on_this_computer(tmp_path) -> None:
-    screen, status = _walk(tmp_path, ("Which AI", "3" + ENTER), ("Start Tride with", ENTER))
+    screen, status = _walk(tmp_path, *_models("3"), ("Start Tride with", ENTER))
     assert status == 0 and "They can be slow." in screen
     for model in ("qwen3.5:4b", "bge-m3", "d3:2b"):
         assert f"pull {model}" in screen
@@ -190,14 +199,14 @@ def test_open_source_models_on_this_computer(tmp_path) -> None:
 
 
 def test_open_source_models_need_enough_memory(tmp_path) -> None:
-    screen, status = _walk(tmp_path, ("Which AI", "3" + ENTER), ("Which AI", ESC), FAKE_RAM="8")
+    screen, status = _walk(tmp_path, *_models("3"), ("writes the answers", ESC), FAKE_RAM="8")
     assert status == 1 and "16 GB of memory, and this one has 8 GB" in screen
 
 
 def test_other_computers_get_no_open_source_models(tmp_path) -> None:
-    screen, status = _walk(tmp_path, ("Which AI", ESC), FAKE_APPLE="0")
+    screen, status = _walk(tmp_path, ("writes the answers", ESC), FAKE_APPLE="0")
     assert status == 1 and "need a Mac with an Apple chip" in screen
-    assert "Open source models   " not in screen and "3) Mix" in screen
+    assert "qwen" not in screen and "2) gpt-6-luna" in screen
     screen, status = _walk(tmp_path, FAKE_APPLE="0", TRIDE_PROVIDER="local")
     assert status == 1 and "need a Mac with an Apple chip" in screen
 
@@ -205,10 +214,7 @@ def test_other_computers_get_no_open_source_models(tmp_path) -> None:
 def test_models_of_different_providers(tmp_path) -> None:
     screen, status = _walk(
         tmp_path,
-        ("Which AI", "4" + ENTER),
-        ("writes the answers", "1" + ENTER),
-        ("searchable", "2" + ENTER),
-        ("small decisions", "3" + ENTER),
+        *_models("1", "2", "3"),
         ("Gemini API key", "google-key\n"),
         ("OpenAI API key", "other-key\n"),
         ("Start Tride with", ENTER),
@@ -241,7 +247,7 @@ def test_models_of_different_providers(tmp_path) -> None:
 
 
 def test_a_model_that_does_not_answer_changes_nothing(tmp_path) -> None:
-    _walk(tmp_path, ("Which AI", ENTER), ("API key", "a-key\n"), ("Start Tride with", ENTER))
+    _walk(tmp_path, *_models(), ("API key", "a-key\n"), ("Start Tride with", ENTER))
     before = _settings(tmp_path)
     screen, status = _walk(
         tmp_path,
@@ -258,14 +264,16 @@ def test_a_model_that_does_not_answer_changes_nothing(tmp_path) -> None:
 def test_every_question_leads_back(tmp_path) -> None:
     screen, status = _walk(
         tmp_path,
-        ("Which AI", "3" + ENTER),
+        *_models("3"),
         ("Is Ollama", "2" + ENTER),
-        ("Which AI", "1" + ENTER),
+        ("writes the answers", "1" + ENTER),
+        ("searchable", ESC),
+        *_models("1"),
         ("API key", "\n"),
-        ("Which AI", "1" + ENTER),
+        *_models(),
         ("API key", "a-key\n"),
         ("Start Tride with", "2" + ENTER),
-        ("Which AI", ESC),
+        ("writes the answers", ESC),
         FAKE_OLLAMA_OFF="1",
     )
     assert status == 1 and "Nothing was started" in screen
@@ -288,7 +296,7 @@ def test_a_computer_that_is_not_ready_says_why(tmp_path, env, message) -> None:
 def test_a_failed_start_can_be_deleted(tmp_path) -> None:
     screen, status = _walk(
         tmp_path,
-        ("Which AI", ENTER),
+        *_models(),
         ("API key", "a-key\n"),
         ("Start Tride with", ENTER),
         FAKE_START_FAILS="1",
@@ -324,23 +332,40 @@ def test_without_a_terminal_everything_comes_from_the_environment(tmp_path) -> N
     } <= set(lines)
 
 
-def test_the_guide_exists_and_names_every_choice() -> None:
+def test_the_guide_exists_and_names_every_model() -> None:
     page = (ROOT / "apps/docs/content/docs/try-tride.mdx").read_text()
     assert 'GUIDE="https://serhiinkh.github.io/tride/docs/try-tride"' in TEXT
-    for choice in ("Gemini", "OpenAI", "Open source models"):
-        assert f'"{choice}  ' in TEXT and f"\n- **{choice}:**" in page
+    for role in ("ANSWERS", "EMBEDS", "DECIDES"):
+        for line in _run(f"models_for {role}").stdout.splitlines():
+            assert f"`{line.split()[0]}`" in page
+
+
+def test_a_model_with_two_providers_asks_for_one(tmp_path, monkeypatch) -> None:
+    two = tmp_path / "try.sh"
+    two.write_text(TEXT.replace('"gpt-6-luna openai" "$CHAT', '"gpt-6-luna gemini openai" "$CHAT'))
+    monkeypatch.setitem(_walk.__globals__, "SCRIPT", two)
+    screen, status = _walk(
+        tmp_path,
+        ("writes the answers", "2" + ENTER),
+        ("Who should provide gpt-6-luna", "2" + ENTER),
+        *_models()[1:],
+        ("OpenAI API key", "a-key\n"),
+        ("Start Tride with", ENTER),
+    )
+    assert status == 0 and "Gemini or OpenAI" in screen
+    assert _settings(tmp_path)["BASE_MODEL"] == "openai/gpt-6-luna"
 
 
 def test_a_key_is_asked_only_once_but_again_when_it_was_refused(tmp_path) -> None:
     screen, status = _walk(
         tmp_path,
-        ("Which AI", "2" + ENTER),
+        *_models("2"),
         ("API key", "wrong\n"),
         ("What now", "1" + ENTER),
-        ("Which AI", "2" + ENTER),
+        *_models(),
         ("API key", "a-key\n"),
         ("Start Tride with this setup", "2" + ENTER),
-        ("Which AI", "2" + ENTER),
+        *_models(),
         ("Start Tride with this setup", "3" + ENTER),
     )
     assert status == 1 and "Using the OpenAI key you entered" in screen

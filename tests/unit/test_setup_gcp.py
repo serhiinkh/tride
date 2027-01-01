@@ -44,7 +44,9 @@ FIRST_RUN = [
     SECRET,
     "",  # me
     "",  # me as the admin
-    "",  # Gemini
+    "",  # Gemini for answers
+    "",  # and for documents
+    "",  # and for decisions
     "",  # show the plan
 ]
 
@@ -318,7 +320,7 @@ connector_token_secret = "keep-me"
 
 def test_new_computer_starts_from_the_running_setup(cloud: Cloud, capsys) -> None:
     # Only Enter: nothing about the running setup may change, and the region is not asked.
-    assert cloud.run(["1", *[""] * 11, "y"], *running(RUNNING)) == 0
+    assert cloud.run(["1", *[""] * 12, "y"], *running(RUNNING)) == 0
     assert "No settings changed." in capsys.readouterr().out
     before = cloud.script.parse_tfvars(RUNNING)
     settings = {key: value for key, value in before.items() if not key.endswith("_secret")}
@@ -328,7 +330,7 @@ def test_new_computer_starts_from_the_running_setup(cloud: Cloud, capsys) -> Non
 
 def test_turning_off_parts_in_use_needs_a_second_answer(cloud: Cloud, capsys) -> None:
     # No, and then Enter for "Turn off?", for the domain and for Drive.
-    typed = ["1", "", "n", "", "", "n", "", *[""] * 6, "n"]
+    typed = ["1", "", "n", "", "", "n", "", *[""] * 7, "n"]
     cloud.run(typed, *running(RUNNING))
     assert cloud.settings["app_domain"] == "tride.example.com"
     assert cloud.settings["google_drive_client_id"] == "drive-id"
@@ -346,7 +348,7 @@ def test_a_new_setup_does_not_ask_about_drive(cloud: Cloud, capsys) -> None:
 
 
 def test_changes_are_listed_without_secrets_and_can_be_refused(cloud: Cloud, capsys) -> None:
-    typed = ["1", "", "", "", "n", "y", "", "", "", "", "", "n"]
+    typed = ["1", "", "", "", "n", "y", *[""] * 6, "n"]
     with pytest.raises(FileNotFoundError):  # No settings were written.
         cloud.run(typed, *running(RUNNING))
     output = capsys.readouterr().out
@@ -1061,7 +1063,7 @@ def test_nothing_to_do_is_not_asked(
         cloud.tfvars.unlink()
     capsys.readouterr()
     if other_computer:
-        typed = ["1", *[""] * 8]
+        typed = ["1", *[""] * 9]
     else:
         # Change the size, or continue after the failed update.
         typed = ["2", *OTHER_SIZE] if database_updated else ["", ""]
@@ -1548,16 +1550,16 @@ def test_a_stopped_setup_leaves_no_secret_on_the_computer(cloud: Cloud) -> None:
 
 
 def test_the_provider_key_goes_only_to_secret_manager(cloud: Cloud) -> None:
-    cloud.run([*FIRST_RUN[:8], "2", "my-api-key", "", "n"])
+    cloud.run([*FIRST_RUN[:8], "2", "", "", "my-api-key", "", "n"])
     assert cloud.stored["openai-api-key"] == "my-api-key"
     assert cloud.settings["openai_api_key_version"] == "1"
     assert "my-api-key" not in cloud.tfvars.read_text()
-    models = ("gpt-6-luna", "text-embedding-3-small", "gpt-6-luna")
-    assert tuple(cloud.settings[name] for name in _models()) == models
+    assert cloud.settings["base_model"] == "gpt-6-luna"
+    assert cloud.settings["embedding_model"] == "text-embedding-3-small"
 
 
 def test_models_of_different_providers(cloud: Cloud) -> None:
-    cloud.run([*FIRST_RUN[:8], "4", "1", "1", "2", "my-api-key", "", "n"])
+    cloud.run([*FIRST_RUN[:8], "", "", "2", "my-api-key", "", "n"])
     # Our defaults are not written down, so a later version can change them.
     assert cloud.settings["decision_model"] == "gpt-6-luna"
     assert "base_model" not in cloud.settings and "embedding_model" not in cloud.settings
@@ -1566,9 +1568,10 @@ def test_models_of_different_providers(cloud: Cloud) -> None:
 def test_the_menu_has_only_models_from_the_list_of_tride() -> None:
     for name, models in _models().items():
         role = name.removesuffix("_model")
-        for model, provider in models.items():
-            choice = choose_model(Settings(_env_file=None, **{name: model}), role)
-            assert choice.tested and choice.provider == provider.lower()
+        for model, providers in models.items():
+            for provider in providers:
+                settings = Settings(_env_file=None, **{name: f"{provider}/{model}"})
+                assert choose_model(settings, role).tested
 
 
 def test_old_model_settings_never_turn_into_gemini(cloud: Cloud) -> None:
@@ -1659,24 +1662,12 @@ def test_a_server_of_your_own_with_two_addresses(cloud: Cloud) -> None:
     cloud.run([*FIRST_RUN, "n"])
     with cloud.tfvars.open("a") as file:
         file.write('custom_embedding_base_url = "https://vectors.example.com/v1"\n')
-    cloud.run(
-        [
-            "2",
-            "3",
-            "3",
-            "models.example.com/v1",
-            "my-model",
-            "my-vectors",
-            "one",
-            "two",
-            "8",
-            "",
-            "n",
-        ]
-    )
+    models = ["3", "my-model", "3", "my-vectors", ""]
+    cloud.run(["2", "3", *models, "models.example.com/v1", "one", "two", "8", "", "n"])
     assert cloud.stored["custom-api-key"] == "one"
     assert cloud.stored["custom-embedding-api-key"] == "two"
     assert cloud.settings["base_model"] == "custom/my-model"
     assert cloud.settings["embedding_model"] == "custom/my-vectors"
-    assert cloud.settings["decision_model"] == "off"
+    # Without a choice, no text goes to another provider.
+    assert not cloud.settings.get("decision_model")
     assert cloud.settings["custom_base_url"] == "https://models.example.com/v1"

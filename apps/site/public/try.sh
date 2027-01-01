@@ -65,7 +65,7 @@ trap 'restore_terminal; printf "\n"; exit 130' INT TERM
 # Arrow keys or the number, then Enter. Esc goes back. Sets CHOICE to 1, 2, ... or to 0 for Esc.
 choose() { # question, options...
   has_terminal || stop "There is no terminal to ask: $1"
-  local question="$1" at=1 count i key
+  local question="$1" at="${CHOOSE_AT:-1}" count i key
   shift
   count=$#
   printf '%s %s\n' "${BOLD}$question${OFF}" "${DIM}(arrow keys, Enter, Esc goes back)${OFF}"
@@ -217,22 +217,23 @@ try_model() { # what it is for, address, header, body. Sets REPLY_TEXT.
 check_models() { # hosted or local
   local role provider tried=""
   for role in EMBEDS ANSWERS DECIDES; do
-    provider="${!role}"
-    case "$1 $provider" in "hosted local" | "local gemini" | "local openai" | *" none") continue ;; esac
+    provider="$(provider_of "$role")"
+    case "$1 $provider" in "hosted ollama" | "local gemini" | "local openai" | *" off") continue ;; esac
     if [ -z "$tried" ]; then
       say
       say "Checking access to the models"
       tried=yes
     fi
-    try_role "$role" "$provider" || return 1
+    try_role "$role" || return 1
   done
   [ -z "$tried" ] || good "The models work"
 }
 
-try_role() { # role, provider
+try_role() { # role
   local google="https://generativelanguage.googleapis.com/v1beta/models" url model key
-  PROVIDER="$2" url="$(address_of "$2")" model="$(model_of "$1" "$2")" key="$(key_of "$2")"
-  case "$1 $2" in
+  PROVIDER="$(provider_of "$1")" model="$(model_of "$1")"
+  url="$(address_of "$PROVIDER")" key="$(key_of "$PROVIDER")"
+  case "$1 $PROVIDER" in
     "EMBEDS gemini")
       try_model "embedding" "$google/$model:embedContent" "x-goog-api-key: $key" \
         '{"content":{"parts":[{"text":"hello"}]}}'
@@ -257,7 +258,7 @@ try_role() { # role, provider
       try_model "decision" "$url/decisions" "Authorization: Bearer $key" \
         "{\"model\":\"$model\",\"input\":\"Hello\",\"questions\":[{\"type\":\"predicate\",\"name\":\"greeting\",\"instructions\":\"Is it a greeting?\"}]}"
       ;;
-    "DECIDES local")
+    "DECIDES ollama")
       try_model "decision" "$url/systemone" "Authorization: Bearer $key" \
         "{\"model\":\"$model\",\"state\":\"Hello\",\"questions\":{\"greeting\":{\"type\":\"noul\",\"instructions\":\"Is it a greeting?\"}}}"
       ;;
@@ -303,7 +304,7 @@ choose_local() {
     fi
     [ -z "${TRIDE_PROVIDER:-}" ] || return 1
     say
-    choose "Is Ollama running now?" "Yes, look again" "Choose another provider"
+    choose "Is Ollama running now?" "Yes, look again" "Choose another model"
     [ "$CHOICE" = 1 ] || return 1
     say
   done
@@ -315,7 +316,7 @@ download_local() { # roles
   local role
   mkdir -p "$FOLDER"
   for role in "$@"; do
-    [ "${!role}" = local ] || continue
+    [ "$(provider_of "$role")" = ollama ] || continue
     case "$role" in
       ANSWERS) fetch "$CHAT_SOURCE" && copy "$CHAT_SOURCE" "$CHAT_LOCAL" 'PARAMETER temperature 0.2\nPARAMETER presence_penalty 0\n' ;;
       EMBEDS) fetch "$EMBED_LOCAL" ;;
@@ -335,47 +336,55 @@ copy() { # model, its copy, more settings
   rm -f "$FOLDER/Modelfile"
 }
 
-# Each model has its own provider: gemini, openai or local. ANSWERS, EMBEDS and DECIDES name it,
-# and DECIDES can also be none.
-model_of() { # role, provider
-  case "$1 $2" in
-    "ANSWERS gemini") say "gemini-4-hydrogen" ;;
-    "ANSWERS openai") say "gpt-6-luna" ;;
-    "ANSWERS local") say "$CHAT_LOCAL" ;;
-    "EMBEDS gemini") say "gemini-embedding-001" ;;
-    "EMBEDS openai") say "text-embedding-3-small" ;;
-    "EMBEDS local") say "$EMBED_LOCAL" ;;
-    "DECIDES gemini") say "gemini-decision-2" ;;
-    "DECIDES openai") say "gpt-6-luna" ;;
-    "DECIDES local") say "$DECIDE_LOCAL" ;;
+# ANSWERS, EMBEDS and DECIDES hold the chosen models, as Tride reads them: openai/gpt-6-luna.
+# DECIDES can also be off. Each line here is a tested model and who provides it.
+models_for() { # role
+  case "$1" in
+    ANSWERS) printf '%s\n' "gemini-4-hydrogen gemini" "gpt-6-luna openai" "$CHAT_SOURCE ollama" ;;
+    EMBEDS) printf '%s\n' "gemini-embedding-001 gemini" "text-embedding-3-small openai" "$EMBED_LOCAL ollama" ;;
+    DECIDES) printf '%s\n' "gemini-decision-2 gemini" "gpt-6-luna openai" "$DECIDE_SOURCE ollama" ;;
   esac
 }
 
+# Two of the local models are used as a copy with more room for text.
+setting_for() { # provider, model
+  case "$1/$2" in
+    "ollama/$CHAT_SOURCE") say "ollama/$CHAT_LOCAL" ;;
+    "ollama/$DECIDE_SOURCE") say "ollama/$DECIDE_LOCAL" ;;
+    *) say "$1/$2" ;;
+  esac
+}
+
+provider_of() { say "${!1%%/*}"; }
+model_of() { say "${!1#*/}"; }
+
 name_of() {
-  case "$1" in gemini) say "Gemini" ;; openai) say "OpenAI" ;; local) say "Ollama" ;; none) say "None" ;; esac
+  case "$1" in gemini) say "Gemini" ;; openai) say "OpenAI" ;; ollama) say "Ollama" ;; esac
 }
 
 address_of() {
-  case "$1" in openai) say "https://api.openai.com/v1" ;; local) say "$OLLAMA/v1" ;; esac
+  case "$1" in openai) say "https://api.openai.com/v1" ;; ollama) say "$OLLAMA/v1" ;; esac
 }
 
 key_of() {
   local key="KEY_$1"
-  if [ "$1" = local ]; then say ollama; else say "${!key:-}"; fi
+  if [ "$1" = ollama ]; then say ollama; else say "${!key:-}"; fi
 }
 
-uses() { case " $ANSWERS $EMBEDS $DECIDES " in *" $1 "*) ;; *) return 1 ;; esac }
+uses() { case " $ANSWERS $EMBEDS $DECIDES" in *" $1/"*) ;; *) return 1 ;; esac }
 
-describe() { # role. "Gemini, gemini-4-hydrogen"
-  local model
-  model="$(model_of "$1" "${!1}")"
-  say "$(name_of "${!1}")${model:+, ${model#tride-}}"
+describe() { # role. "gpt-6-luna from OpenAI"
+  if [ "${!1}" = off ]; then
+    say "None"
+  else
+    say "$(model_of "$1" | sed 's/^tride-//') from $(name_of "$(provider_of "$1")")"
+  fi
 }
 
 # Asks for what the chosen providers need, or returns 1 to choose again.
 prepare_providers() {
   local provider
-  for provider in gemini openai local; do
+  for provider in gemini openai ollama; do
     ! uses "$provider" || prepare "$provider" || return 1
   done
 }
@@ -384,7 +393,7 @@ prepare() {
   case "$1" in
     gemini) ask_key gemini "https://aistudio.google.com/apikey" ;;
     openai) ask_key openai "https://platform.openai.com/api-keys" ;;
-    local) choose_local ;;
+    ollama) choose_local ;;
   esac
 }
 
@@ -392,71 +401,95 @@ ask_key() { # provider, where to create one
   # Remembered only while the script runs, so going back does not ask for it again.
   local entered="KEY_$1" key
   key="${TRIDE_API_KEY:-${!entered:-}}"
-  say
   if [ -n "${!entered:-}" ]; then
     say "Using the $(name_of "$1") key you entered."
   elif [ -z "$key" ]; then
     say "Create a key at ${CYAN}$2${OFF}"
     ask_hidden "$(name_of "$1") API key"
     key="$ANSWER"
+    say
     [ -n "$key" ] || return 1
   fi
   is_valid "The key" "$key" || return 1
   printf -v "$entered" '%s' "$key"
 }
 
-# Sets the provider of one model, or returns 1 to go back.
-choose_role() { # role, question
-  local providers=(gemini openai) options=() provider note
-  ! has_apple_chip || providers+=(local)
-  for provider in "${providers[@]}"; do
-    case "$provider" in gemini) note="default" ;; local) note="on this computer, slow" ;; *) note="" ;; esac
-    options+=("$(printf '%-10s%-26s%s' "$(name_of "$provider")" "$(model_of "$1" "$provider" | sed 's/^tride-//')" "$note")")
-  done
+# Sets one model, or returns 1 to go back. It starts at the provider that was chosen before.
+choose_role() { # role, question, provider to start at
+  local models=() providers=() options=() model from note start=1
+  while read -r model from; do
+    has_apple_chip || from="$(say " $from " | sed 's/ ollama / /')"
+    [ -n "${from// /}" ] || continue
+    note=""
+    [ "${#models[@]}" != 0 ] || note=", recommended"
+    [ "${from// /}" != ollama ] || note=" on this computer, free but slow"
+    case " $from " in *" $3 "*) start=$((${#models[@]} + 1)) ;; esac
+    models+=("$model")
+    providers+=("$from")
+    options+=("$(printf '%-26s%s' "$model" "$(names_of $from)$note")")
+  done < <(models_for "$1")
   if [ "$1" = DECIDES ]; then
-    providers+=(none)
-    options+=("None      the chat searches for every message")
+    options+=("None                      the chat searches for every message")
+    [ "$3" != off ] || start="${#options[@]}"
   fi
   say
-  choose "$2" "${options[@]}"
+  CHOOSE_AT="$start" choose "$2" "${options[@]}"
   [ "$CHOICE" != 0 ] || return 1
-  printf -v "$1" '%s' "${providers[CHOICE - 1]}"
+  if [ "$CHOICE" -gt "${#models[@]}" ]; then
+    printf -v "$1" off
+    return
+  fi
+  model="${models[CHOICE - 1]}"
+  # shellcheck disable=SC2206 # split at the spaces on purpose
+  from=(${providers[CHOICE - 1]})
+  if [ "${#from[@]}" -gt 1 ]; then
+    options=()
+    for note in "${from[@]}"; do options+=("$(name_of "$note")"); done
+    say
+    choose "Who should provide $model?" "${options[@]}"
+    [ "$CHOICE" != 0 ] || return 1
+    from="${from[CHOICE - 1]}"
+  fi
+  printf -v "$1" '%s' "$(setting_for "$from" "$model")"
 }
 
-choose_each() {
-  choose_role ANSWERS "Which model writes the answers?" &&
-    choose_role EMBEDS "Which model makes your documents searchable?" &&
-    choose_role DECIDES "Which model makes the small decisions?"
+names_of() { # providers
+  local all="" provider
+  for provider in "$@"; do all="$all${all:+ or }$(name_of "$provider")"; done
+  say "$all"
+}
+
+use_one_provider() {
+  local role model from
+  for role in ANSWERS EMBEDS DECIDES; do
+    while read -r model from; do
+      case " $from " in *" $1 "*) printf -v "$role" '%s' "$(setting_for "$1" "$model")" ;; esac
+    done < <(models_for "$role")
+  done
 }
 
 choose_models() {
   if [ -n "${TRIDE_PROVIDER:-}" ]; then
-    case "$TRIDE_PROVIDER" in gemini | openai | local) ;; *) stop "TRIDE_PROVIDER has to be gemini, openai or local." ;; esac
-    ANSWERS="$TRIDE_PROVIDER" EMBEDS="$TRIDE_PROVIDER" DECIDES="$TRIDE_PROVIDER"
+    case "$TRIDE_PROVIDER" in
+      gemini | openai) use_one_provider "$TRIDE_PROVIDER" ;;
+      local) use_one_provider ollama ;;
+      *) stop "TRIDE_PROVIDER has to be gemini, openai or local." ;;
+    esac
     prepare_providers || exit 1
     check_models hosted || stop "Nothing was started."
     return
   fi
+  local first
   while :; do
-    title "1 of 2  AI provider"
+    title "1 of 3  Models"
     say "Gemini and OpenAI get the text of your documents."
     say "More about the choices: ${CYAN}$GUIDE${OFF}"
-    say
-    local options=("Gemini                      needs a key" "OpenAI                      needs a key") sets=(gemini openai)
-    if has_apple_chip; then
-      options+=("Open source models          on this computer with Ollama, private but slow")
-      sets+=(local)
-    else
-      say "$NEEDS_APPLE_CHIP"
-      say
-    fi
-    choose "Which AI provider should Tride use?" "${options[@]}" "Mix providers               choose each model yourself"
-    [ "$CHOICE" != 0 ] || stop "Nothing was started."
-    if [ "$CHOICE" -gt "${#sets[@]}" ]; then
-      choose_each || continue
-    else
-      ANSWERS="${sets[CHOICE - 1]}" EMBEDS="${sets[CHOICE - 1]}" DECIDES="${sets[CHOICE - 1]}"
-    fi
+    has_apple_chip || say "$NEEDS_APPLE_CHIP"
+    first="$([ -z "${ANSWERS:-}" ] || provider_of ANSWERS)"
+    choose_role ANSWERS "Which model writes the answers?" "${first:-gemini}" || stop "Nothing was started."
+    choose_role EMBEDS "Which model makes your documents searchable?" "$(provider_of ANSWERS)" || continue
+    choose_role DECIDES "Which model makes the small decisions?" "$(provider_of ANSWERS)" || continue
+    title "2 of 3  Access"
     prepare_providers || continue
     # Local models are large, so they are downloaded and tried only after the last question.
     check_models hosted && return 0
@@ -467,21 +500,16 @@ choose_models() {
 }
 
 show_models() {
-  if [ "$ANSWERS" = "$EMBEDS" ] && [ "$ANSWERS" = "$DECIDES" ]; then
-    row "AI provider" "$(name_of "$ANSWERS")"
-  else
-    row "Answers" "$(describe ANSWERS)"
-    row "Search" "$(describe EMBEDS)"
-    row "Decisions" "$(describe DECIDES)"
-  fi
+  row "Answers" "$(describe ANSWERS)"
+  row "Search" "$(describe EMBEDS)"
+  row "Decisions" "$(describe DECIDES)"
 }
 
 change_models() {
-  ANSWERS="$(provider_from BASE_MODEL)" EMBEDS="$(provider_from EMBEDDING_MODEL)"
-  DECIDES="$(provider_from DECISION_MODEL)"
+  ANSWERS="$(saved BASE_MODEL)" EMBEDS="$(saved EMBEDDING_MODEL)" DECIDES="$(saved DECISION_MODEL)"
   KEY_gemini="$(saved GEMINI_API_KEY)" KEY_openai="$(saved OPENAI_API_KEY)"
   VERSION="$(saved TRIDE_VERSION)" IMAGES="$(saved TRIDE_IMAGES)"
-  local role before
+  local role before question
   while :; do
     title "Change the models"
     row "Answers" "$(describe ANSWERS)"
@@ -490,11 +518,14 @@ change_models() {
     say
     choose "What do you want to change?" "The model for answers" "The model for decisions" "Nothing, go back"
     case "$CHOICE" in
-      1) role=ANSWERS before="$ANSWERS" && choose_role ANSWERS "Which model writes the answers?" || continue ;;
-      2) role=DECIDES before="$DECIDES" && choose_role DECIDES "Which model makes the small decisions?" || continue ;;
+      1) role=ANSWERS question="Which model writes the answers?" ;;
+      2) role=DECIDES question="Which model makes the small decisions?" ;;
       *) return 0 ;;
     esac
-    if prepare "${!role}" && { [ "${!role}" != local ] || download_local "$role"; } && try_changed "$role"; then
+    before="${!role}"
+    choose_role "$role" "$question" "$(provider_of "$role")" || continue
+    say
+    if { [ "${!role}" = off ] || prepare "$(provider_of "$role")"; } && download_local "$role" && try_changed "$role"; then
       write_settings
       write_compose
       say
@@ -508,10 +539,10 @@ change_models() {
 }
 
 try_changed() {
-  [ "${!1}" != none ] || return 0
+  [ "${!1}" != off ] || return 0
   say
   say "Checking access to the model"
-  try_role "$1" "${!1}" && good "The model works"
+  try_role "$1" && good "The model works"
 }
 
 # --- Starting and deleting ---
@@ -525,19 +556,6 @@ secret() {
   say "${value:-$(random)}"
 }
 
-# "gemini/gemini-4-hydrogen", as Tride reads it. Local models come from Ollama.
-setting_of() { # role
-  local provider="${!1}"
-  [ "$provider" != none ] || { say off && return; }
-  say "${provider/local/ollama}/$(model_of "$1" "$provider")"
-}
-
-provider_from() { # setting
-  local value
-  value="$(saved "$1")"
-  case "$value" in off) say none ;; ollama/*) say local ;; *) say "${value%%/*}" ;; esac
-}
-
 write_settings() {
   umask 077
   mkdir -p "$FOLDER"
@@ -548,9 +566,9 @@ write_settings() {
     say "POSTGRES_PASSWORD=$(secret POSTGRES_PASSWORD)"
     say "JWT_SECRET=$(secret JWT_SECRET)"
     say "CONNECTOR_TOKEN_SECRET=$(secret CONNECTOR_TOKEN_SECRET)"
-    say "BASE_MODEL=$(setting_of ANSWERS)"
-    say "EMBEDDING_MODEL=$(setting_of EMBEDS)"
-    say "DECISION_MODEL=$(setting_of DECIDES)"
+    say "BASE_MODEL=$ANSWERS"
+    say "EMBEDDING_MODEL=$EMBEDS"
+    say "DECISION_MODEL=$DECIDES"
     say "GEMINI_API_KEY=$(key_of gemini)"
     say "OPENAI_API_KEY=$(key_of openai)"
   } > "$FOLDER/.env.new"
@@ -676,7 +694,7 @@ YAML
 }
 
 show_setup() {
-  title "2 of 2  Your setup"
+  title "3 of 3  Your setup"
   show_models
   row "Tride version" "$VERSION"
   row "Address" "$ADDRESS, only from this computer"
@@ -718,7 +736,7 @@ install() {
     choose_models
     show_setup
     [ -z "${TRIDE_PROVIDER:-}" ] || break
-    if uses local; then
+    if uses ollama; then
       say "The first download is about 3 GB for Tride and up to 8 GB for the models."
     else
       say "The first download is about 3 GB, and takes some minutes."
@@ -731,7 +749,7 @@ install() {
       *) stop "Nothing was started." ;;
     esac
   done
-  if uses local; then
+  if uses ollama; then
     say
     download_local ANSWERS EMBEDS DECIDES && check_models local || stop "Nothing was started."
   fi

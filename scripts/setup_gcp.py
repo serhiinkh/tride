@@ -93,13 +93,14 @@ SIZES = [
 
 RECOMMENDED_SIZE = "Team"
 
-# The tested models that do not run on a server of your own. Tride has the full list in
-# engine/model_choice.py, and a test compares them. The first one is our default.
-MODELS = {
-    "base_model": {"gemini-4-hydrogen": "Gemini", "gpt-6-luna": "OpenAI"},
-    "embedding_model": {"gemini-embedding-001": "Gemini", "text-embedding-3-small": "OpenAI"},
-    "decision_model": {"gemini-decision-2": "Gemini", "gpt-6-luna": "OpenAI"},
+# The tested models that do not run on a server of your own, and who provides them. Tride has the
+# full list in engine/model_choice.py, and a test compares them. The first one is our default.
+MODELS: dict[str, dict[str, tuple[str, ...]]] = {
+    "base_model": {"gemini-4-hydrogen": ("gemini",), "gpt-6-luna": ("openai",)},
+    "embedding_model": {"gemini-embedding-001": ("gemini",), "text-embedding-3-small": ("openai",)},
+    "decision_model": {"gemini-decision-2": ("gemini",), "gpt-6-luna": ("openai",)},
 }
+PROVIDERS = {"gemini": "Gemini", "openai": "OpenAI", "custom": "your own server"}
 
 # What each image contains, from its Dockerfile. A change here means a new version.
 IMAGE_SOURCES = {
@@ -1510,6 +1511,7 @@ def to_member(text: str) -> str:
 
 
 def ask_model(answers: dict, running: dict) -> None:
+    """First the models, then what their providers need."""
     if answers.get("use_private_inference"):
         print("Keeping the private model servers from your settings.")
         return
@@ -1523,75 +1525,59 @@ def ask_model(answers: dict, running: dict) -> None:
             "Your own server": "For example vLLM. It needs an OpenAI-compatible API.",
         },
     )
-    sets = ["Gemini", "OpenAI"]
-    current = {provider_of(name, answers) for name in MODELS}
-    default = sets.index(*current) if len(current) == 1 and current <= set(sets) else 3
-    if "Your own server" in current:
-        default = 2
-    picked = choose(
-        "Which models?",
-        [
-            "Gemini (recommended)",
-            "OpenAI",
-            "Your own server",
-            "Mix providers, choose each model yourself",
-        ],
-        default,
-    )
-    # The stored documents only fit the model that prepared them for search.
-    names = [name for name in MODELS if not (running and name == "embedding_model")]
-    if picked < len(sets):
-        others = [name for name in names if provider_of(name, answers) != sets[picked]]
-        for name in others:
-            answers[name] = next(m for m, p in MODELS[name].items() if p == sets[picked])
-    elif picked == 2:
-        ask_own_server(answers, names)
-    else:
-        for name in names:
-            ask_one_model(answers, name)
+    ask_one_model(answers, "base_model", "Which model writes the answers?")
     if running:
-        kept = answers.get("embedding_model") or next(iter(MODELS["embedding_model"]))
-        note(f"Search keeps {kept}, because your documents were prepared with it.")
-    if any(provider_of(name, answers) == "OpenAI" for name in MODELS):
+        # The stored documents only fit the model that prepared them for search.
+        note(f"Search keeps {current_model('embedding_model', answers)}, because your documents")
+        note("were prepared with it.")
+    else:
+        ask_one_model(answers, "embedding_model", "Which model makes your documents searchable?")
+    ask_one_model(answers, "decision_model", "Which model makes the small decisions?")
+    used = {provider_of(name, answers) for name in MODELS}
+    if "openai" in used:
         if str(answers["region"]).startswith("europe-"):
             warn("OpenAI can process the text of your documents outside the EU.")
         ask_secret(answers, "OpenAI API key", "openai_api_key")
+    if "custom" in used:
+        ask_own_server(answers)
 
 
-def ask_one_model(answers: dict, name: str) -> None:
-    labels = {
-        "base_model": "Which model writes the answers?",
-        "embedding_model": "Which model makes your documents searchable?",
-        "decision_model": "Which model makes the small decisions?",
-    }
+def ask_one_model(answers: dict, name: str, question: str) -> None:
+    current = current_model(name, answers)
     models = list(MODELS[name])
-    options = [f"{provider} ({model})" for model, provider in MODELS[name].items()]
-    options[0] += ", recommended"
+    options = [
+        f"{model}, from {' or '.join(PROVIDERS[p] for p in providers)}"
+        for model, providers in MODELS[name].items()
+    ]
+    options[0] += " (recommended)"
     if name == "decision_model":
         models.append("off")
         options.append("None, the chat searches for every message")
-    current = str(answers.get(name) or "") or next(
-        (m for m, provider in MODELS[name].items() if provider == provider_of(name, answers)), "off"
-    )
     if current not in models:
         models.append(current)
         options.append(f"Keep {current}")
-    picked = choose(labels[name], options, models.index(current))
-    if models[picked] != current:
-        answers[name] = models[picked]
+    if name != "decision_model":
+        models.append("custom/")
+        options.append("Another model on your own server")
+    # Before somebody chose, start at the provider of the answers, so Enter stays with it.
+    start = current
+    if not answers.get(name):
+        provider = provider_of("base_model", answers)
+        start = next((m for m, p in MODELS[name].items() if provider in p), current)
+    model = models[choose(question, options, models.index(start))]
+    if model == "custom/":
+        model += prompt_required("Name of the model").removeprefix("custom/")
+    elif len(providers := MODELS[name].get(model, ())) > 1:
+        picked = choose(f"Who should provide {model}?", [PROVIDERS[p] for p in providers], 0)
+        model = f"{providers[picked]}/{model}"
+    if model != current:
+        answers[name] = model
 
 
-def ask_own_server(answers: dict, names: list[str]) -> None:
+def ask_own_server(answers: dict) -> None:
     answers["custom_base_url"] = prompt_required(
         "Address of your server", str(answers.get("custom_base_url") or "https://")
     )
-    for name, label in (("base_model", "Answer model"), ("embedding_model", "Embedding model")):
-        if name in names:
-            saved = str(answers.get(name) or "")
-            default = saved.removeprefix("custom/") if saved.startswith("custom/") else ""
-            answers[name] = f"custom/{prompt_required(label, default).removeprefix('custom/')}"
-    # No text goes to another provider without a choice.
-    answers["decision_model"] = "off"
     if not answers.get("custom_google_auth"):
         ask_secret(answers, "API key of your server", "custom_api_key")
         if answers.get("custom_embedding_base_url"):
@@ -1599,15 +1585,20 @@ def ask_own_server(answers: dict, names: list[str]) -> None:
     print("Another address for the embedding model: see terraform.tfvars.example.")
 
 
-def provider_of(name: str, answers: dict) -> str:
-    model = str(answers.get(name) or "")
-    if not model and name == "decision_model":
+def current_model(name: str, answers: dict) -> str:
+    """The model in the settings, or the one that Tride uses without a setting."""
+    if answers.get(name):
+        return str(answers[name])
+    if name == "decision_model":
         # It follows the base model.
         provider = provider_of("base_model", answers)
-        return provider if provider in ("Gemini", "OpenAI") else ""
-    prefix, _, rest = (model or next(iter(MODELS[name]))).partition("/")
-    named = {"gemini": "Gemini", "openai": "OpenAI", "custom": "Your own server"}
-    return named.get(prefix, "") if rest else MODELS[name].get(prefix, "")
+        return next((m for m, p in MODELS[name].items() if provider in p), "off")
+    return next(iter(MODELS[name]))
+
+
+def provider_of(name: str, answers: dict) -> str:
+    prefix, _, rest = (model := current_model(name, answers)).partition("/")
+    return prefix if rest else MODELS[name].get(model, ("",))[0]
 
 
 # --- Saving ---
@@ -2351,7 +2342,7 @@ def print_post_deploy(admin_email: str) -> None:
 def model_name(answers: dict) -> str:
     if answers.get("use_private_inference"):
         return "private model servers"
-    return str(answers.get("base_model") or next(iter(MODELS["base_model"])))
+    return current_model("base_model", answers)
 
 
 def print_summary(answers: dict) -> None:

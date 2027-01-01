@@ -32,26 +32,30 @@ curl -fsSL https://serhiinkh.github.io/tride/try.sh | bash
 
 ## Choose the AI Models
 
-The setup asks which AI models to use:
+Tride uses three models. The setup asks for each one, and you can mix providers:
+
+- **Answer model:** writes the answers in the chat. Choose `gemini-4-hydrogen`, `gpt-6-luna` or `qwen3.5:4b`.
+- **Embedding model:** makes your documents searchable by meaning. Choose `gemini-embedding-001`,
+  `text-embedding-3-small` or `bge-m3`.
+- **Decision model:** decides if a chat message needs a search, checks if the sources support an answer, and finds
+  connections between documents. Choose `gemini-decision-2`, `gpt-6-luna` or `d3:2b`.
+
+Press Enter three times to use Gemini for everything.
+
+Then the setup asks for what the chosen providers need:
 
 - **Gemini:** paid, with a key from [Google AI Studio](https://aistudio.google.com/apikey).
 - **OpenAI:** paid, with a key from the [OpenAI platform](https://platform.openai.com/api-keys).
-- **Open source models:** free, with [Ollama](https://ollama.com/download). Your documents stay on your computer,
-  while Gemini and OpenAI receive their text.
-- **Mix providers:** you choose each of the three models yourself, for example answers from Gemini and decisions from
-  OpenAI. You need a key for each provider that you use.
+- **Ollama:** free, with the [Ollama app](https://ollama.com/download). See [Open Source Models](#open-source-models).
 
-The key is saved only on your computer, in the file `~/.tride-try/.env` that only your user account can open. It is
+Each provider receives the text that its models work with. With Ollama, it stays on your computer.
+
+The keys are saved only on your computer, in the file `~/.tride-try/.env` that only your user account can open. It is
 not encrypted, so use a key with a spending limit. Deleting Tride also deletes the file.
 
 The setup tries the models before it starts anything, and tells you if one does not answer.
 
-### What the Models Do
-
-- **Answer model:** writes the answers in the chat.
-- **Embedding model:** makes your documents searchable by meaning.
-- **Decision model:** decides if a chat message needs a search, checks if the sources support an answer, and finds
-  connections between documents.
+### Change the Models Later
 
 Run the same command again and choose **Change the models** to use another answer or decision model later. Your
 documents stay. The embedding model cannot be changed, because your documents were prepared with it.
