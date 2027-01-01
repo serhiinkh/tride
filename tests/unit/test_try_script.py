@@ -188,7 +188,7 @@ def test_gemini_from_the_first_question_to_deleting(tmp_path) -> None:
 
 
 def test_open_source_models_on_this_computer(tmp_path) -> None:
-    screen, status = _walk(tmp_path, *_models("3"), ("Start Tride with", ENTER))
+    screen, status = _walk(tmp_path, *_models("7"), ("Start Tride with", ENTER))
     assert status == 0 and "They can be slow." in screen
     for model in ("qwen3.5:4b", "bge-m3", "d3:2b"):
         assert f"pull {model}" in screen
@@ -198,14 +198,14 @@ def test_open_source_models_on_this_computer(tmp_path) -> None:
 
 
 def test_open_source_models_need_enough_memory(tmp_path) -> None:
-    screen, status = _walk(tmp_path, *_models("3"), ("writes the answers", ESC), FAKE_RAM="8")
+    screen, status = _walk(tmp_path, *_models("7"), ("writes the answers", ESC), FAKE_RAM="8")
     assert status == 1 and "16 GB of memory, and this one has 8 GB" in screen
 
 
 def test_other_computers_get_no_open_source_models(tmp_path) -> None:
     screen, status = _walk(tmp_path, ("writes the answers", ESC), FAKE_APPLE="0")
     assert status == 1 and "need a Mac with an Apple chip" in screen
-    assert "qwen" not in screen and "2) gpt-6-luna" in screen
+    assert "qwen" not in screen and "6) gpt-6-luna" in screen
     screen, status = _walk(tmp_path, FAKE_APPLE="0", TRIDE_PROVIDER="local")
     assert status == 1 and "need a Mac with an Apple chip" in screen
 
@@ -230,7 +230,7 @@ def test_models_of_different_providers(tmp_path) -> None:
         tmp_path,
         ("What do you want", "2" + ENTER),
         ("want to change", "1" + ENTER),
-        ("writes the answers", "2" + ENTER),
+        ("writes the answers", "6" + ENTER),
     )
     assert status == 0 and "Tride is ready" in screen and "Create a key" not in screen
     after = _settings(tmp_path)
@@ -252,7 +252,7 @@ def test_a_model_that_does_not_answer_changes_nothing(tmp_path) -> None:
         tmp_path,
         ("What do you want", "2" + ENTER),
         ("want to change", "1" + ENTER),
-        ("writes the answers", "2" + ENTER),
+        ("writes the answers", "6" + ENTER),
         ("OpenAI API key", "wrong\n"),
         ("want to change", "3" + ENTER),
     )
@@ -263,7 +263,7 @@ def test_a_model_that_does_not_answer_changes_nothing(tmp_path) -> None:
 def test_every_question_leads_back(tmp_path) -> None:
     screen, status = _walk(
         tmp_path,
-        *_models("3"),
+        *_models("7"),
         ("Is Ollama", "2" + ENTER),
         ("writes the answers", "1" + ENTER),
         ("searchable", ESC),
@@ -346,7 +346,7 @@ def test_a_model_with_two_providers_asks_for_one(tmp_path, monkeypatch) -> None:
     monkeypatch.setitem(_walk.__globals__, "SCRIPT", two)
     screen, status = _walk(
         tmp_path,
-        ("writes the answers", "2" + ENTER),
+        ("writes the answers", "6" + ENTER),
         ("Who should provide gpt-6-luna", "2" + ENTER),
         *_models()[1:],
         ("OpenAI API key", "a-key\n"),
@@ -359,7 +359,7 @@ def test_a_model_with_two_providers_asks_for_one(tmp_path, monkeypatch) -> None:
 def test_a_key_is_asked_only_once_but_again_when_it_was_refused(tmp_path) -> None:
     screen, status = _walk(
         tmp_path,
-        *_models("2"),
+        *_models("6"),
         ("API key", "wrong\n"),
         ("What now", "1" + ENTER),
         ("API key", "a-key\n"),
@@ -399,7 +399,7 @@ def test_gemini_answers_a_wrong_key_in_its_own_way(tmp_path) -> None:
 def test_any_model_can_be_typed(tmp_path) -> None:
     screen, status = _walk(
         tmp_path,
-        ("writes the answers", "4" + ENTER),
+        ("writes the answers", "8" + ENTER),
         ("Who provides", "1" + ENTER),
         ("Name of the model", "gemini/new\n"),
         ("Name of the model", "gemini-new\n"),
@@ -427,7 +427,7 @@ def test_any_model_can_be_typed(tmp_path) -> None:
 def test_vectors_that_are_too_large_are_refused_early(tmp_path) -> None:
     screen, status = _walk(
         tmp_path,
-        ("writes the answers", "2" + ENTER),
+        ("writes the answers", "6" + ENTER),
         ("searchable", "4" + ENTER),
         ("Who provides", "2" + ENTER),
         ("Name of the model", "large\n"),
@@ -442,12 +442,12 @@ def test_a_key_shows_stars_and_its_length_but_never_itself(tmp_path) -> None:
     key = "sk-" + "Ab1_" * 40
     screen, status = _walk(
         tmp_path,
-        *_models("2"),
+        *_models("6"),
         # An arrow key, a cleared line and a corrected mistake on the way.
         ("OpenAI API key", "typo\x15" + key[:80] + "x\x7f"),
-        ("80 characters", "\x1b[D" + key[80:] + "\n"),
+        ("*" * 40, "\x1b[D" + key[80:] + "\n"),
         ("Start Tride with", ENTER),
     )
     assert status == 0 and "Got a key with 163 characters" in screen
-    assert "*" * 24 + "\x1b" in screen and "Ab1_" not in screen and "typo" not in screen
+    assert "*" * 41 not in screen and "Ab1_" not in screen and "typo" not in screen
     assert _settings(tmp_path)["OPENAI_API_KEY"] == key

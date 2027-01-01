@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from types import SimpleNamespace
 
 import pytest
 from pydantic import ValidationError
@@ -10,6 +11,7 @@ from pydantic import ValidationError
 from engine import model_choice
 from engine.config import _OLD_NAMES, Settings
 from engine.model_choice import MODELS, ModelSettingsError, check_model_settings, choose_model
+from engine.providers.gemini import GeminiEmbedding
 
 
 @pytest.fixture(autouse=True)
@@ -122,3 +124,24 @@ def test_an_error_about_settings_never_shows_their_values(monkeypatch, wrong) ->
     with pytest.raises(ValidationError) as error:
         Settings(_env_file=None)
     assert "my-key" not in str(error.value)
+
+
+@pytest.mark.parametrize("vectors, fits", [(2, True), (1, False)])
+def test_a_gemini_model_has_to_return_one_vector_for_each_text(vectors: int, fits: bool) -> None:
+    sent = []
+
+    def embed_content(**request):
+        sent.append(request["contents"])
+        return SimpleNamespace(embeddings=[SimpleNamespace(values=[0.1])] * vectors)
+
+    provider = GeminiEmbedding("a-key", "gemini-embedding-2", dim=768)
+    provider.__dict__["_client"] = SimpleNamespace(
+        models=SimpleNamespace(embed_content=embed_content)
+    )
+    embed = GeminiEmbedding._embed_one_batch.__wrapped__
+    if fits:
+        assert embed(provider, ["one", "two"]) == [[0.1], [0.1]]
+    else:
+        with pytest.raises(ValueError, match="1 vectors for 2 texts"):
+            embed(provider, ["one", "two"])
+    assert [content.parts[0].text for content in sent[0]] == ["one", "two"]

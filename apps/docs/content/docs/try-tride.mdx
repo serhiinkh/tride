@@ -34,7 +34,9 @@ curl -fsSL https://serhiinkh.github.io/tride/try.sh | bash
 
 Tride uses three models. The setup asks for each one, and you can mix providers:
 
-- **Answer model:** writes the answers in the chat. Choose `gemini-4-hydrogen`, `gpt-6-luna` or `qwen3.5:4b`.
+- **Answer model:** writes the answers in the chat. Choose `gemini-4-hydrogen`, `gpt-6-luna` or
+  `qwen3.5:4b`. Four more Gemini models are in the menu: `gemini-helium`, `gemini-3.5-flash-lite`, `gemini-4-neon` and
+  `gemini-4-carbon`.
 - **Embedding model:** makes your documents searchable by meaning. Choose `gemini-embedding-001`,
   `text-embedding-3-small` or `bge-m3`.
 - **Decision model:** decides if a chat message needs a search, checks if the sources support an answer, and finds
@@ -43,12 +45,13 @@ Tride uses three models. The setup asks for each one, and you can mix providers:
 
 Press Enter three times to use Gemini for everything.
 
-These models were tested with Tride. With **Another model** you can type the name of any other model from Gemini, OpenAI
+The four extra Gemini models had only a short check. The others were tested more with Tride. With **Another model** you can type the name of any other model from Gemini, OpenAI
 or Ollama. The setup checks if it answers, but not how good its answers are.
 
 Then the setup asks for what the chosen providers need:
 
-- **Gemini:** paid, with a key from [Google AI Studio](https://aistudio.google.com/apikey).
+- **Gemini:** paid, with a key from [Google AI Studio](https://aistudio.google.com/apikey). With a free key, Google may
+  [use your texts to improve its products](https://ai.google.dev/gemini-api/docs/pricing).
 - **OpenAI:** paid, with a key from the [OpenAI platform](https://platform.openai.com/api-keys).
 - **Ollama:** free, with the [Ollama app](https://ollama.com/download). See [Open Source Models](#open-source-models).
 

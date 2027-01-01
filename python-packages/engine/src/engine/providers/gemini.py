@@ -78,11 +78,19 @@ class GeminiEmbedding:
         with _usage_call(self, "embedding") as usage:
             result = self._client.models.embed_content(
                 model=self.model,
-                contents=texts,
+                # Newer models join plain texts into one vector. Each text on its own stays separate.
+                contents=texts
+                if self.model == "gemini-embedding-001"
+                else [types.Content(parts=[types.Part(text=text)]) for text in texts],
                 config=types.EmbedContentConfig(output_dimensionality=self.dim),
             )
             usage.gemini(getattr(result, "usage_metadata", None), embedding=True)
-            return [e.values for e in result.embeddings]
+            vectors = [e.values for e in result.embeddings]
+            if len(vectors) != len(texts):
+                raise ValueError(
+                    f"{self.model} returned {len(vectors)} vectors for {len(texts)} texts"
+                )
+            return vectors
 
     def embed(self, texts: list[str]) -> list[list[float]]:
         out: list[list[float]] = []

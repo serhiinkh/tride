@@ -92,19 +92,14 @@ choose() { # question, options...
 }
 
 ask_hidden() {
-  local key stars="************************" erase=$'\177' back=$'\b' clear=$'\025' escape=$'\033'
+  local key stars="****************************************" erase=$'\177' back=$'\b' clear=$'\025' escape=$'\033'
   has_terminal || stop "There is no terminal to ask for the key. Set TRIDE_API_KEY."
   ANSWER=""
   TERMINAL="$(stty -g < /dev/tty)"
   stty -echo -icanon min 1 time 0 < /dev/tty
   while :; do
-    # Stars and a number show that something arrived, without the key itself.
-    printf '\r\033[2K%s ' "${BOLD}$1:${OFF}"
-    if [ -n "$ANSWER" ]; then
-      printf '%s  %s' "${CYAN}${stars:0:${#ANSWER}}${OFF}" "${DIM}${#ANSWER} characters, press Enter${OFF}"
-    else
-      printf '%s' "${DIM}paste it here, it stays hidden${OFF}"
-    fi
+    # Stars show that something arrived. Not more than fit on one line.
+    printf '\r\033[2K%s %s' "${BOLD}$1:${OFF}" "${stars:0:${#ANSWER}}"
     IFS= read -r -n 1 key < /dev/tty || break
     case "$key" in
       "") break ;;
@@ -363,7 +358,8 @@ copy() { # model, its copy, more settings
 # DECIDES can also be off. Each line here is a tested model and who provides it.
 models_for() { # role
   case "$1" in
-    ANSWERS) printf '%s\n' "gemini-4-hydrogen gemini" "gpt-6-luna openai" "qwen3.5:4b ollama" ;;
+    ANSWERS) printf '%s\n' "gemini-4-hydrogen gemini" "gemini-helium gemini" \
+      "gemini-3.5-flash-lite gemini" "gemini-4-neon gemini" "gemini-4-carbon gemini" "gpt-6-luna openai" "qwen3.5:4b ollama" ;;
     EMBEDS) printf '%s\n' "gemini-embedding-001 gemini" "text-embedding-3-small openai" "bge-m3 ollama" ;;
     DECIDES) printf '%s\n' "gemini-decision-2 gemini" "gpt-6-luna openai" "d3:2b ollama" "d3:4b ollama" ;;
   esac
