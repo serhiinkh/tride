@@ -65,10 +65,11 @@ def test_the_api_gets_the_same_requests_as_in_the_cloud() -> None:
 def test_settings_can_only_be_read_by_this_person(tmp_path, provider) -> None:
     result = _run(
         f"PROVIDER={provider}; KEY=secret-key; VERSION=1.2.3; SIZE=768; "
-        "BASE_URL=http://localhost:11434/v1; CHAT_MODEL=chat; EMBED_MODEL=embed; write_settings",
+        "BASE_URL=http://localhost:11434/v1; CHAT_MODEL=chat; EMBED_MODEL=embed; "
+        "DECISION=decide; write_settings",
         HOME=str(tmp_path),
     )
-    assert (result.returncode, result.stdout) == (0, ""), result.stderr
+    assert (result.returncode, result.stdout, result.stderr) == (0, "", "")
     file = tmp_path / ".tride-try/.env"
     settings = dict(line.split("=", 1) for line in file.read_text().splitlines())
     assert file.stat().st_mode & 0o777 == 0o600
@@ -80,6 +81,7 @@ def test_settings_can_only_be_read_by_this_person(tmp_path, provider) -> None:
     else:
         # A model server on this computer has another address inside a container.
         assert settings["OPENAI_BASE_URL"] == "http://host.docker.internal:11434/v1"
+        assert settings["CHAT_DECISION_MODEL"] == "decide"
 
 
 @pytest.mark.parametrize("value", ["", "two words", 'quote"', "$HOME", "`id`", "a\nB=c", "a#b"])
