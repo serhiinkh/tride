@@ -112,3 +112,13 @@ def test_the_embedding_model_can_have_its_own_server() -> None:
     choice = choose_model(settings, "embedding")
     assert (choice.base_url, choice.api_key) == ("http://vectors/v1", "key")
     assert choice.auth_mode == "oidc_gcp"
+
+
+@pytest.mark.parametrize("wrong", [{"LLM_PROVIDER": "gemini"}, {"DATABASE_POOL_SIZE": "my-key"}])
+def test_an_error_about_settings_never_shows_their_values(monkeypatch, wrong) -> None:
+    monkeypatch.setenv("GEMINI_API_KEY", "my-key")
+    for name, value in wrong.items():
+        monkeypatch.setenv(name, value)
+    with pytest.raises(ValidationError) as error:
+        Settings(_env_file=None)
+    assert "my-key" not in str(error.value)

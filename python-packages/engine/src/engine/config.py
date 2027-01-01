@@ -34,7 +34,8 @@ class MissingSecretsError(RuntimeError):
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    # An error would show the values otherwise, with keys and passwords, and end up in the logs.
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore", hide_input_in_errors=True)
 
     # core
     database_url: str = "postgresql+psycopg://tride:tride@localhost:15432/tride"
