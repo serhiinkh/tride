@@ -1,11 +1,29 @@
+import os
 from functools import lru_cache
 from typing import Literal
 from urllib.parse import urlsplit
 
+from dotenv import dotenv_values
 from pydantic import AliasChoices, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from engine.embedding_sizes import GEMINI_EMBEDDING_DIM, known_embedding_dim
+# Names from before 0.6.0 and what replaced them. Ignoring them could send the text of a private
+# server to Gemini, the default, so Tride refuses to start with them.
+_OLD_NAMES = {
+    "LLM_PROVIDER": "BASE_MODEL",
+    "GEMINI_LLM_MODEL": "BASE_MODEL",
+    "OPENAI_LLM_MODEL": "BASE_MODEL",
+    "EMBEDDING_PROVIDER": "EMBEDDING_MODEL",
+    "GEMINI_EMBED_MODEL": "EMBEDDING_MODEL",
+    "OPENAI_EMBED_MODEL": "EMBEDDING_MODEL",
+    "CHAT_DECISION_MODEL": "DECISION_MODEL",
+    "OPENAI_LLM_BASE_URL": "CUSTOM_BASE_URL",
+    "OPENAI_LLM_API_KEY": "CUSTOM_API_KEY",
+    "OPENAI_LLM_AUTH_MODE": "CUSTOM_GOOGLE_AUTH",
+    "OPENAI_EMBED_BASE_URL": "CUSTOM_EMBEDDING_BASE_URL",
+    "OPENAI_EMBED_API_KEY": "CUSTOM_EMBEDDING_API_KEY",
+    "OPENAI_EMBED_AUTH_MODE": "CUSTOM_GOOGLE_AUTH",
+}
 
 
 _LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
@@ -16,7 +34,8 @@ class MissingSecretsError(RuntimeError):
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    # An error would show the values otherwise, with keys and passwords, and end up in the logs.
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore", hide_input_in_errors=True)
 
     # core
     database_url: str = "postgresql+psycopg://tride:tride@localhost:15432/tride"
@@ -26,9 +45,6 @@ class Settings(BaseSettings):
     database_pool_size: int = 5
     database_max_overflow: int = 10
     database_pool_recycle_seconds: int = 3300
-    # Vector size. Optional: a fresh database takes the model's size, and after
-    # that the database itself is the source (D-034).
-    embedding_dim: int | None = Field(default=None, gt=0)
     max_file_bytes: int = 50 * 1024 * 1024
     # Hard cap on the parsed text size of a single document. Bytes-on-disk
     # ≠ word count: a 1MB CSV can hold 100K+ rows, each a chunk-candidate,
@@ -42,15 +58,24 @@ class Settings(BaseSettings):
     # The commit of this code, set when the image is built. Ends in -dirty with local changes.
     tride_commit: str = ""
 
-    # providers
-    embedding_provider: Literal["gemini", "openai_compat"] = "gemini"
-    llm_provider: Literal["gemini", "openai_compat"] = "gemini"
+    # Models. engine/model_choice.py lists them with their providers. An empty DECISION_MODEL
+    # uses the provider of the base model, and "off" stops using one. It routes chat messages,
+    # checks citations and finds connections between documents.
+    base_model: str = "gemini-4-hydrogen"
+    embedding_model: str = "gemini-embedding-001"
+    decision_model: str = ""
+
     gemini_api_key: str = ""
-    gemini_embed_model: str = "gemini-embedding-001"
-    gemini_llm_model: str = "gemini-4-hydrogen"
-    # Gemini decision model. It routes chat messages, checks citations and finds connections
-    # between documents. Needs Gemini without a gateway. Other setups, and "off", skip all three.
-    chat_decision_model: str = "gemini-decision-2"
+    openai_api_key: str = Field(default="", repr=False)
+    openai_base_url: str = "https://api.openai.com/v1"
+    ollama_base_url: str = ""
+    # A server of your own with an OpenAI-compatible API, such as vLLM. The embedding model can
+    # have its own address. With Google auth, Tride signs in to Cloud Run as its own account.
+    custom_base_url: str = ""
+    custom_api_key: str = Field(default="", repr=False)
+    custom_embedding_base_url: str = ""
+    custom_embedding_api_key: str = Field(default="", repr=False)
+    custom_google_auth: bool = False
     # How much Gemini thinks before it writes a normal chat answer. Thinking is billed as
     # output. Empty uses the model's default. Thinking mode ignores this.
     chat_thinking_level: Literal["", "low", "medium", "high"] = "low"
@@ -74,10 +99,15 @@ class Settings(BaseSettings):
         # `.env` files from before 0.3.0 still name it.
         return "postgres" if value == "redis" else value
 
-    @field_validator("embedding_dim", mode="before")
+    @model_validator(mode="before")
     @classmethod
-    def empty_embedding_dim_is_unset(cls, value: object) -> object:
-        return None if isinstance(value, str) and not value.strip() else value
+    def _old_names_are_refused(cls, values):
+        saved = {**dotenv_values(".env"), **os.environ}
+        old = [name for name in _OLD_NAMES if (saved.get(name) or "").strip()]
+        if old:
+            changes = ", ".join(f"{name} is now {_OLD_NAMES[name]}" for name in old)
+            raise ValueError(f"These settings have new names: {changes}. See Model Providers.")
+        return values
 
     @model_validator(mode="after")
     def validate_gateway(self) -> "Settings":
@@ -104,44 +134,6 @@ class Settings(BaseSettings):
                 "LLM_GATEWAY requires LLM_GATEWAY_CHAT_MODEL and LLM_GATEWAY_EMBEDDING_MODEL"
             )
         return self
-
-    # openai-compatible — works for any endpoint that speaks OpenAI's
-    # Chat Completions / Embeddings API: OpenAI itself, Ollama, vLLM,
-    # OpenRouter, Together, Groq, Anyscale, Fireworks. Picked when
-    # LLM_PROVIDER and/or EMBEDDING_PROVIDER is set to "openai_compat".
-    # See docs "Model Providers" for the full setup story.
-    #
-    # Two layers of settings:
-    #
-    # 1. Shared defaults (`openai_base_url`, `openai_api_key`,
-    #    `openai_llm_model`, `openai_embed_model`) — what local Ollama /
-    #    OpenAI-Inc / single-endpoint deployments use. One URL serves
-    #    both `/v1/chat/completions` and `/v1/embeddings`.
-    #
-    # 2. Per-role overrides (`openai_llm_*`, `openai_embed_*`) — for
-    #    deployments where LLM and embeddings live on SEPARATE services
-    #    (e.g. our private GCP setup: vLLM-on-GPU for the LLM + a tiny
-    #    CPU container for the embedder). Each override falls back to
-    #    the shared default when empty.
-    #
-    # `*_auth_mode` controls how the api_key is obtained:
-    # - "static": use the configured key literally (default; works for
-    #   OpenAI-Inc, OpenRouter, local Ollama).
-    # - "oidc_gcp": mint a fresh GCP OIDC token before each call (used
-    #   when the target is an internal Cloud Run service authenticated
-    #   via IAM `roles/run.invoker`). Token audience = base_url's host.
-    openai_base_url: str = "https://api.openai.com/v1"
-    openai_api_key: str = ""
-    openai_llm_model: str = "gpt-4o-mini"
-    openai_embed_model: str = "text-embedding-3-small"
-
-    openai_llm_base_url: str = ""  # falls back to openai_base_url
-    openai_llm_api_key: str = ""  # falls back to openai_api_key
-    openai_embed_base_url: str = ""  # falls back to openai_base_url
-    openai_embed_api_key: str = ""  # falls back to openai_api_key
-
-    openai_llm_auth_mode: Literal["static", "oidc_gcp"] = "static"
-    openai_embed_auth_mode: Literal["static", "oidc_gcp"] = "static"
 
     # backends
     queue_backend: Literal["postgres", "pubsub"] = "postgres"
@@ -225,29 +217,6 @@ class Settings(BaseSettings):
     # Remote Docling parse service. Required for ingestion. Local dev points to
     # Docker Compose; cloud points to the private parse Cloud Run service.
     parse_service_url: str = ""
-
-    @property
-    def embedding_model(self) -> str:
-        """Name of the embedding model in use, whichever way it is reached."""
-        if self.llm_gateway:
-            return self.llm_gateway_embedding_model
-        if self.embedding_provider == "gemini":
-            return self.gemini_embed_model
-        return self.openai_embed_model
-
-    def initial_embedding_dim(self) -> int:
-        """Vector size for a new database. Only the first migrations use this."""
-        if self.embedding_dim is not None:
-            return self.embedding_dim
-        known = known_embedding_dim(self.embedding_model)
-        if known is not None:
-            return known
-        if self.embedding_provider == "gemini" and not self.llm_gateway:
-            return GEMINI_EMBEDDING_DIM
-        raise ValueError(
-            f"The vector size of {self.embedding_model!r} is not known. "
-            "Set EMBEDDING_DIM to it before creating the database."
-        )
 
     def runs_locally(self) -> bool:
         """True while people reach both the app and the API on this computer only."""

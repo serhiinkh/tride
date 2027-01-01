@@ -16,6 +16,9 @@ from prompt_toolkit.application import create_app_session
 from prompt_toolkit.input import create_pipe_input
 from prompt_toolkit.output import DummyOutput
 
+from engine.config import Settings
+from engine.model_choice import choose_model
+
 ROOT = Path(__file__).resolve().parents[2]
 CLIENT_ID = "123-abc.apps.googleusercontent.com"
 SECRET = 'se"cret${x}\\'
@@ -41,7 +44,9 @@ FIRST_RUN = [
     SECRET,
     "",  # me
     "",  # me as the admin
-    "",  # Gemini
+    "",  # Gemini for answers
+    "",  # and for documents
+    "",  # and for decisions
     "",  # show the plan
 ]
 
@@ -62,6 +67,14 @@ for part, code, output in json.loads((home / "rules.json").read_text()):
         print(output, end=end, file=sys.stderr if code else sys.stdout)
         sys.exit(code)
 """
+
+
+def _models() -> dict:
+    """The models that the script offers."""
+    spec = importlib.util.spec_from_file_location("offered", ROOT / "scripts/setup_gcp.py")
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+    return script.MODELS
 
 
 class Cloud:
@@ -307,7 +320,7 @@ connector_token_secret = "keep-me"
 
 def test_new_computer_starts_from_the_running_setup(cloud: Cloud, capsys) -> None:
     # Only Enter: nothing about the running setup may change, and the region is not asked.
-    assert cloud.run(["1", *[""] * 11, "y"], *running(RUNNING)) == 0
+    assert cloud.run(["1", *[""] * 12, "y"], *running(RUNNING)) == 0
     assert "No settings changed." in capsys.readouterr().out
     before = cloud.script.parse_tfvars(RUNNING)
     settings = {key: value for key, value in before.items() if not key.endswith("_secret")}
@@ -317,7 +330,7 @@ def test_new_computer_starts_from_the_running_setup(cloud: Cloud, capsys) -> Non
 
 def test_turning_off_parts_in_use_needs_a_second_answer(cloud: Cloud, capsys) -> None:
     # No, and then Enter for "Turn off?", for the domain and for Drive.
-    typed = ["1", "", "n", "", "", "n", "", *[""] * 6, "n"]
+    typed = ["1", "", "n", "", "", "n", "", *[""] * 7, "n"]
     cloud.run(typed, *running(RUNNING))
     assert cloud.settings["app_domain"] == "tride.example.com"
     assert cloud.settings["google_drive_client_id"] == "drive-id"
@@ -335,7 +348,7 @@ def test_a_new_setup_does_not_ask_about_drive(cloud: Cloud, capsys) -> None:
 
 
 def test_changes_are_listed_without_secrets_and_can_be_refused(cloud: Cloud, capsys) -> None:
-    typed = ["1", "", "", "", "n", "y", "", "", "", "", "", "n"]
+    typed = ["1", "", "", "", "n", "y", *[""] * 6, "n"]
     with pytest.raises(FileNotFoundError):  # No settings were written.
         cloud.run(typed, *running(RUNNING))
     output = capsys.readouterr().out
@@ -1050,7 +1063,7 @@ def test_nothing_to_do_is_not_asked(
         cloud.tfvars.unlink()
     capsys.readouterr()
     if other_computer:
-        typed = ["1", *[""] * 8]
+        typed = ["1", *[""] * 9]
     else:
         # Change the size, or continue after the failed update.
         typed = ["2", *OTHER_SIZE] if database_updated else ["", ""]
@@ -1537,11 +1550,44 @@ def test_a_stopped_setup_leaves_no_secret_on_the_computer(cloud: Cloud) -> None:
 
 
 def test_the_provider_key_goes_only_to_secret_manager(cloud: Cloud) -> None:
-    typed = [*FIRST_RUN[:8], "2", "", "", "", "", "my-api-key", "", "n"]
-    cloud.run(typed)
+    cloud.run([*FIRST_RUN[:8], "2", "", "", "my-api-key", "", "n"])
     assert cloud.stored["openai-api-key"] == "my-api-key"
-    assert cloud.settings["cloud_openai_api_key_version"] == "1"
+    assert cloud.settings["openai_api_key_version"] == "1"
     assert "my-api-key" not in cloud.tfvars.read_text()
+    assert cloud.settings["base_model"] == "gpt-6-luna"
+    assert cloud.settings["embedding_model"] == "text-embedding-3-small"
+
+
+def test_models_of_different_providers(cloud: Cloud) -> None:
+    cloud.run([*FIRST_RUN[:8], "", "", "2", "my-api-key", "", "n"])
+    # Our defaults are not written down, so a later version can change them.
+    assert cloud.settings["decision_model"] == "gpt-6-luna"
+    assert "base_model" not in cloud.settings and "embedding_model" not in cloud.settings
+
+
+def test_the_menu_has_only_models_from_the_list_of_tride() -> None:
+    for name, models in _models().items():
+        role = name.removesuffix("_model")
+        for model, providers in models.items():
+            for provider in providers:
+                settings = Settings(_env_file=None, **{name: f"{provider}/{model}"})
+                assert choose_model(settings, role).tested
+
+
+def test_old_model_settings_never_turn_into_gemini(cloud: Cloud) -> None:
+    cloud.run([*FIRST_RUN, "n"])
+    before = cloud.tfvars.read_text()
+    cloud.tfvars.write_text(before.replace("decision_model", "cloud_decision_model"))
+    with cloud.tfvars.open("a") as file:
+        file.write('cloud_decision_model = "off"\n')
+    cloud.run(["", "", "n"])
+    assert cloud.settings["decision_model"] == "off"
+    with cloud.tfvars.open("a") as file:
+        file.write('cloud_model_provider = "openai_compat"\n')
+    text = cloud.tfvars.read_text()
+    cloud.tfvars.write_text("\n".join(x for x in text.splitlines() if "base_model" not in x) + "\n")
+    with pytest.raises(SystemExit, match="new names since 0.6.0"):
+        cloud.run([""])
 
 
 def test_terraform_letting_go_of_the_secrets_is_applied(cloud: Cloud, capsys) -> None:
@@ -1612,16 +1658,16 @@ def test_an_old_terraform_is_refused(cloud: Cloud) -> None:
         cloud.run([], ("terraform version", 0, "Terraform v1.10.5"))
 
 
-def test_separate_model_addresses_get_their_own_keys(cloud: Cloud) -> None:
+def test_a_server_of_your_own_with_two_addresses(cloud: Cloud) -> None:
     cloud.run([*FIRST_RUN, "n"])
     with cloud.tfvars.open("a") as file:
-        file.write('cloud_model_provider = "openai_compat"\n')
-        file.write('cloud_openai_llm_base_url = "https://llm.example.com/v1"\n')
-        file.write('cloud_openai_embed_base_url = "https://embed.example.com/v1"\n')
-        file.write('cloud_openai_embed_auth_mode = "oidc_gcp"\n')
-    typed = ["2", "3", "", "", "", "", "", "shared-key", "llm-key", "8", "", "n"]
-    cloud.run(typed)
-    assert cloud.stored["openai-api-key"] == "shared-key"
-    assert cloud.stored["openai-llm-api-key"] == "llm-key"
-    assert "openai-embed-api-key" not in cloud.stored
-    assert cloud.settings["cloud_openai_llm_api_key_version"] == "1"
+        file.write('custom_embedding_base_url = "https://vectors.example.com/v1"\n')
+    models = ["3", "my-model", "3", "my-vectors", ""]
+    cloud.run(["2", "3", *models, "models.example.com/v1", "one", "two", "8", "", "n"])
+    assert cloud.stored["custom-api-key"] == "one"
+    assert cloud.stored["custom-embedding-api-key"] == "two"
+    assert cloud.settings["base_model"] == "custom/my-model"
+    assert cloud.settings["embedding_model"] == "custom/my-vectors"
+    # Without a choice, no text goes to another provider.
+    assert not cloud.settings.get("decision_model")
+    assert cloud.settings["custom_base_url"] == "https://models.example.com/v1"

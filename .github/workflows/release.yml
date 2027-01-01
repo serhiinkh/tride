@@ -54,10 +54,11 @@ jobs:
         run: uv run --quiet --frozen --only-group setup python scripts/release.py
 
   build:
-    name: Build the ${{ matrix.image.app }} image
+    name: Build the ${{ matrix.image.app }} image (${{ matrix.arch }})
     needs: check
     if: needs.check.outputs.tested == ''
-    runs-on: ubuntu-latest
+    # Each image is built and tried on its own kind of chip. arm64 is for Apple chips.
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     timeout-minutes: 45
     permissions:
       contents: read
@@ -65,9 +66,14 @@ jobs:
     strategy:
       matrix:
         image: ${{ fromJSON(needs.check.outputs.images) }}
+        arch: [amd64, arm64]
     env:
       APP: ${{ matrix.image.app }}
-      TAG: ${{ matrix.image.tag }}
+      FILE: ${{ matrix.image.file }}
+      LICENSE: ${{ matrix.image.app == 'postgres' && 'PostgreSQL' || 'MIT' }}
+      ARCH: ${{ matrix.arch }}
+      # `make gcp` copies the tag without an ending, so that one stays an amd64 image.
+      TAG: ${{ matrix.image.tag }}${{ matrix.arch == 'arm64' && '-arm64' || '' }}
       COMMIT: ${{ needs.check.outputs.commit }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -92,8 +98,8 @@ jobs:
         timeout-minutes: 20
         # The labels replace those of the base image, which name another project.
         run: |
-          docker build --progress=plain --platform linux/amd64 --provenance=false \
-            --file "apps/$APP/Dockerfile" --tag "$IMAGE" \
+          docker build --progress=plain --platform "linux/$ARCH" --provenance=false \
+            --file "$FILE" --tag "$IMAGE" \
             --build-arg "TRIDE_COMMIT=$COMMIT" \
             --label "org.opencontainers.image.title=tride-$APP" \
             --label "org.opencontainers.image.description=The $APP image of Tride" \
@@ -101,7 +107,7 @@ jobs:
             --label "org.opencontainers.image.url=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
             --label "org.opencontainers.image.revision=$COMMIT" \
             --label "org.opencontainers.image.version=$TAG" \
-            --label "org.opencontainers.image.licenses=MIT" \
+            --label "org.opencontainers.image.licenses=$LICENSE" \
             .
       - name: Try the image
         if: steps.finished.outputs.found != 'true'
@@ -111,6 +117,17 @@ jobs:
             api) try=(.venv/bin/python -c "import api.main") ;;
             parse) try=(python -c "import parse.main") ;;
             web) try=(nginx -t) ;;
+            postgres)
+              docker run --detach --name try --env POSTGRES_PASSWORD=try "$IMAGE" \
+                postgres -c shared_preload_libraries=pg_textsearch
+              for _ in $(seq 60); do
+                if docker exec try pg_isready -h 127.0.0.1 -U postgres; then break; fi
+                sleep 1
+              done
+              docker exec try psql -U postgres -v ON_ERROR_STOP=1 \
+                -c "CREATE EXTENSION vector" -c "CREATE EXTENSION pg_textsearch"
+              exit
+              ;;
           esac
           docker run --rm "$IMAGE" "${try[@]}"
       - name: Upload the image
@@ -147,11 +164,25 @@ jobs:
         run: echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
       - name: Name the images
         run: |
-          for app in api web parse; do
-            tag="${TESTED:-$(jq -r --arg app "$app" '.[] | select(.app == $app).tag' <<< "$IMAGES")}"
-            # The same image gets another name. Nothing is built or changed.
-            docker buildx imagetools create --prefer-index=false \
-              --tag "$REGISTRY/$app:$VERSION" "$REGISTRY/$app:$tag"
+          for app in api web parse postgres; do
+            if [[ -n "$TESTED" ]]; then
+              from=("$REGISTRY/$app:$TESTED")
+            else
+              tag="$(jq -r --arg app "$app" '.[] | select(.app == $app).tag' <<< "$IMAGES")"
+              from=("$REGISTRY/$app:$tag" "$REGISTRY/$app:$tag-arm64")
+            fi
+            # One name for both kinds of chips. Nothing is built or changed.
+            docker buildx imagetools create --tag "$REGISTRY/$app:$VERSION" "${from[@]}"
+          done
+      - name: Check that everybody can download the images
+        # GitHub creates a new package as private.
+        run: |
+          docker logout ghcr.io
+          for app in api web parse postgres; do
+            if ! docker buildx imagetools inspect "$REGISTRY/$app:$VERSION" > /dev/null; then
+              echo "::error::Make the package $app public in its settings on GitHub, then run this again."
+              exit 1
+            fi
           done
       - name: Create the GitHub release
         # The last step, because the version counts as published from here on.

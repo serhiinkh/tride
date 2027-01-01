@@ -26,8 +26,8 @@ parameters, or fragments. The API key is optional for gateways without auth.
 Tride uses Bearer authentication in gateway mode.
 
 Both model aliases are required when the URL is set. They identify models in
-the gateway configuration, independently of `GEMINI_*_MODEL` and `OPENAI_*_MODEL`.
-Gateway mode takes precedence over `LLM_PROVIDER`, `EMBEDDING_PROVIDER`, direct
+the gateway configuration, independently of `BASE_MODEL` and `EMBEDDING_MODEL`.
+Gateway mode takes precedence over `BASE_MODEL`, `EMBEDDING_MODEL`, direct
 endpoints, and direct-provider credentials. Upstream credentials and provider
 routing belong in the gateway.
 

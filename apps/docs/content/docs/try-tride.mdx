@@ -1,0 +1,109 @@
+---
+title: Try Tride
+description: Start Tride on your own computer with one command, and delete it again.
+---
+
+# Try Tride
+
+One command starts Tride on your computer. It asks which AI models to use and does the rest. Only your
+computer can open this installation. For a team, see [Cloud Deployment](/operations/cloud).
+
+## Required Apps
+
+- [Docker Desktop](https://docs.docker.com/get-started/get-docker/) runs Tride. On Linux, Docker Engine with
+  Docker Compose 2.24 or newer is enough.
+- [Ollama](https://ollama.com/download) runs AI models on your computer. You need it only for
+  [open source models](#open-source-models).
+
+Install them and open them once before you start.
+
+Your computer also needs enough room:
+
+- **With Gemini or OpenAI:** 4 GB of memory for Docker and 12 GB of free disk space
+- **With open source models:** a Mac with an Apple chip, 16 GB of memory in total and 20 GB of free disk space
+
+## Start Tride
+
+Open a terminal and run:
+
+```bash
+curl -fsSL https://serhiinkh.github.io/tride/try.sh | bash
+```
+
+## Choose the AI Models
+
+Tride uses three models. The setup asks for each one, and you can mix providers:
+
+- **Answer model:** writes the answers in the chat. Choose `gpt-6-luna`, `gemini-4-hydrogen` or `qwen3.5:4b`. The menu
+  also has `gpt-6.1-terra`, `gpt-6.2-sol`, `gemini-helium` and `gemini-3.5-flash-lite`.
+- **Embedding model:** makes your documents searchable by meaning. Choose `text-embedding-3-small`,
+  `gemini-embedding-001` or `bge-m3`.
+- **Decision model:** decides if a chat message needs a search, checks if the sources support an answer, and finds
+  connections between documents. Choose `gpt-6-luna`, `gemini-decision-2`, `d3:2b` or `d3:4b`. The second `d3` model is
+  larger and made fewer mistakes in tests.
+
+Press Enter three times to use the recommended OpenAI models, with one key. In a small test with short documents,
+`gpt-6-luna` answered as well as `gemini-4-hydrogen` and cost much less. Agents such as Codex or Claude Code use their own
+model to answer, so this choice matters mostly for the web chat.
+
+The four extra answer models had only a short check. The others were tested more with Tride. With **Another model** you
+can type the name of any other model from OpenAI, Gemini or Ollama. The setup checks if it answers, but not how good its
+answers are.
+
+Then the setup asks for what the chosen providers need:
+
+- **Gemini:** paid, with a key from [Google AI Studio](https://aistudio.google.com/apikey). With a free key, Google may
+  [use your texts to improve its products](https://ai.google.dev/gemini-api/docs/pricing).
+- **OpenAI:** paid, with a key from the [OpenAI platform](https://platform.openai.com/api-keys).
+- **Ollama:** free, with the [Ollama app](https://ollama.com/download). See [Open Source Models](#open-source-models).
+
+Each provider receives the text that its models work with. With Ollama, it stays on your computer.
+
+The keys are saved only on your computer, in the file `~/.tride-try/.env` that only your user account can open. It is
+not encrypted, so use a key with a spending limit. Deleting Tride also deletes the file.
+
+The setup tries the models before it starts anything, and tells you if one does not answer.
+
+### Change the Models Later
+
+Run the same command again and choose **Change the models** to use another answer or decision model later. Your
+documents stay. The embedding model cannot be changed, because your documents were prepared with it.
+
+Tride also works without a decision model. Then the chat searches for every message, sources are not checked a
+second time, and documents are connected only when one names the other.
+
+## Open Source Models
+
+Only for a Mac with an Apple chip. The models need its graphics chip to answer in a reasonable time. In a test on Linux
+without a graphics chip, the first answer took more than seven minutes while Tride still prepared four short documents.
+On other computers, choose Gemini or OpenAI.
+
+If your team needs AI models that run only on its own systems, see [Private Inference](/operations/private-inference).
+
+[Ollama](https://ollama.com/download) runs all three models on your computer:
+
+- `qwen3.5:4b` writes the answers
+- `bge-m3` makes documents searchable
+- `d3:2b` makes the decisions
+
+The models are an extra download of about 8 GB.
+
+<Callout type="warn" title="Local models can be slow">
+Use them to try Tride without a key. For regular use, Gemini or OpenAI is recommended.
+
+On a Mac with an M1 Pro and 16 GB of memory, with a few short documents, expect this:
+
+- **First answer:** about 40 seconds, because the models have to load
+- **Next answers:** about 20 seconds
+- **Quality:** more mistakes than with large models, so check the sources
+- **Source check:** only for short sources of up to 25 sentences
+
+**If it gets very slow,** the memory is probably full. Close large apps, such as your code editor or browser tabs.
+</Callout>
+
+## Stop or Delete It
+
+Run the same command again. It shows a menu to stop Tride, start it again, see its logs or delete it.
+
+Deleting removes the account, projects, documents, the saved key and the downloaded images. Models
+that Ollama downloaded stay.

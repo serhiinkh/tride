@@ -78,11 +78,19 @@ class GeminiEmbedding:
         with _usage_call(self, "embedding") as usage:
             result = self._client.models.embed_content(
                 model=self.model,
-                contents=texts,
+                # Newer models join plain texts into one vector. Each text on its own stays separate.
+                contents=texts
+                if self.model == "gemini-embedding-001"
+                else [types.Content(parts=[types.Part(text=text)]) for text in texts],
                 config=types.EmbedContentConfig(output_dimensionality=self.dim),
             )
             usage.gemini(getattr(result, "usage_metadata", None), embedding=True)
-            return [e.values for e in result.embeddings]
+            vectors = [e.values for e in result.embeddings]
+            if len(vectors) != len(texts):
+                raise ValueError(
+                    f"{self.model} returned {len(vectors)} vectors for {len(texts)} texts"
+                )
+            return vectors
 
     def embed(self, texts: list[str]) -> list[list[float]]:
         out: list[list[float]] = []
@@ -93,8 +101,9 @@ class GeminiEmbedding:
 
 def supports_thinking_level(model: str) -> bool:
     """Levels came with Gemini 3. Older models take a token budget instead."""
-    match = re.match(r"gemini-(\d+)", model)
-    return match is not None and int(match.group(1)) >= 3
+    match = re.match(r"gemini-(\d+)?", model)
+    # Newer names such as gemini-helium have no number.
+    return match is not None and int(match.group(1) or 4) >= 3
 
 
 def thinking_level_config(model: str, level: str) -> types.ThinkingConfig | None:

@@ -15,7 +15,7 @@ from typing import Any
 from uuid import UUID
 
 from engine.dto import CitationCheckDTO, CitationDTO
-from engine.providers.decisions import Decision, GeminiDecisionProvider
+from engine.providers.decisions import Decision, DecisionProvider
 from engine.providers.usage_context import usage_context
 
 log = logging.getLogger(__name__)
@@ -24,7 +24,6 @@ NONE = "none"
 MAX_CLAIMS = 40
 WORKERS = 8
 TIMEOUT_SECONDS = 15
-# The Decisions API allows 255 options, and "none" takes one.
 MAX_SENTENCES = 250
 _OPTION_CHARS = 200
 
@@ -112,7 +111,7 @@ def find_claims(answer: str, citation_count: int) -> list[Claim]:
 
 
 def check_citations(
-    decider: GeminiDecisionProvider,
+    decider: DecisionProvider,
     *,
     project_id: UUID,
     question: str,
@@ -154,18 +153,21 @@ def check_citations(
 
 
 def check_claim(
-    decider: GeminiDecisionProvider, question: str, claim: Claim, citations: list[CitationDTO]
+    decider: DecisionProvider, question: str, claim: Claim, citations: list[CitationDTO]
 ) -> dict[int, str | None] | None:
     """The supporting sentence for each cited passage. Empty when nothing supports the
-    claim, None when the passages are too long to check."""
+    claim, None when the passages are too long or the model refused to check them."""
     sentences: list[tuple[int, str]] = [
         (ref, sentence) for ref in claim.refs for sentence in split_passage(citations[ref].content)
     ]
-    if not sentences or len(sentences) > MAX_SENTENCES:
+    # "none" takes one of the options.
+    if not sentences or len(sentences) > min(MAX_SENTENCES, decider.max_options - 1):
         return None
     answers = decider.decide(
         _input(question, claim, sentences, citations), _questions(claim, sentences)
     )
+    if "support" not in answers:
+        return None
     picked = _pick(answers["support"], sentences)
     if picked is None:
         return {}

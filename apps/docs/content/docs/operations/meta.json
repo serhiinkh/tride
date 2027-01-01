@@ -4,6 +4,7 @@
     "environment",
     "sign-in",
     "model-providers",
+    "private-inference",
     "ai-gateway",
     "model-usage",
     "cloud",

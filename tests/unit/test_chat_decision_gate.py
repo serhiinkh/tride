@@ -130,6 +130,15 @@ def test_gate_failure_falls_back_to_research(monkeypatch):
     assert len(llm.requests) == 1
 
 
+def test_refused_decisions_research(monkeypatch):
+    _with_decider(monkeypatch, SimpleNamespace(decide=lambda text, questions: {}))
+    llm = ScriptedLLM([[("answer", {})]])
+
+    _run(monkeypatch, llm, question="Hi")
+
+    assert len(llm.requests) == 1
+
+
 def test_without_decision_model_the_loop_is_unchanged(monkeypatch):
     _with_decider(monkeypatch, None)
     llm = ScriptedLLM([[("answer", {})]])
@@ -140,7 +149,7 @@ def test_without_decision_model_the_loop_is_unchanged(monkeypatch):
 
 
 def _provider(monkeypatch, model, **env):
-    monkeypatch.setenv("CHAT_DECISION_MODEL", model)
+    monkeypatch.setenv("DECISION_MODEL", model)
     monkeypatch.setenv("GEMINI_API_KEY", "key")
     for key, value in env.items():
         monkeypatch.setenv(key, value)
@@ -163,7 +172,6 @@ def test_decision_model_on_the_gemini_developer_api(monkeypatch):
             "LLM_GATEWAY_CHAT_MODEL": "m",
             "LLM_GATEWAY_EMBEDDING_MODEL": "e",
         },
-        {"LLM_PROVIDER": "openai_compat"},
         {"GEMINI_API_KEY": "", "VERTEX_AI_PROJECT": ""},
         # Never "global" when somebody chose one region.
         {

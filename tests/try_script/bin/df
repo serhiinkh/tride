@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Plays a disk with this much free space.
+echo "Filesystem 1024-blocks Used Available Capacity Mounted"
+echo "disk 500000000 1 ${FAKE_FREE:-100}000000 1% /"

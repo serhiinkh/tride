@@ -1,161 +1,142 @@
 ---
 title: Model Providers
-description: Configure Gemini or an OpenAI-compatible model provider.
+description: Choose the AI models that Tride uses.
 ---
 
 # Model Providers
 
-To route all model calls through an optional gateway, see [AI Gateway](/operations/ai-gateway).
-Leaving `LLM_GATEWAY` empty keeps the direct-provider behavior described below.
+Tride uses an answer model, an embedding model and an optional decision model.
+[Try Tride](/try-tride#choose-the-ai-models) explains what each of them does.
 
-The default Tride stack uses Google Gemini. You can also point Tride at any
-OpenAI-compatible endpoint, including Ollama, vLLM, OpenRouter, Together, Groq,
-or OpenAI.
-
-This page starts with a local installation. For Google Cloud, see
-[Another Provider in Google Cloud](#another-provider-in-google-cloud).
-
-## OpenAI-Compatible Provider
-
-Set the providers in `.env`:
+Set them by name. Each model can come from another provider:
 
 ```env
-LLM_PROVIDER=openai_compat
-EMBEDDING_PROVIDER=openai_compat
+BASE_MODEL=gemini-4-hydrogen
+EMBEDDING_MODEL=gemini-embedding-001
+DECISION_MODEL=gpt-6-luna
 
-OPENAI_BASE_URL=http://localhost:11434/v1
-OPENAI_API_KEY=ollama
-OPENAI_LLM_MODEL=qwen2.5:14b
-OPENAI_EMBED_MODEL=nomic-embed-text
+GEMINI_API_KEY=<your-gemini-key>
+OPENAI_API_KEY=<your-openai-key>
 ```
 
-Restart the API and worker after changing providers. You can mix providers by
-setting `LLM_PROVIDER` and `EMBEDDING_PROVIDER` independently.
+These models are tested with Tride:
 
-## Example: Fully Private Setup
+| Provider | `BASE_MODEL` | `EMBEDDING_MODEL` | `DECISION_MODEL` | Needs |
+| --- | --- | --- | --- | --- |
+| Gemini, the default | `gemini-4-hydrogen` | `gemini-embedding-001` | `gemini-decision-2` | `GEMINI_API_KEY` |
+| OpenAI | `gpt-6-luna` | `text-embedding-3-small` | `gpt-6-luna` | `OPENAI_API_KEY` |
+| Ollama | `qwen3.5:4b` | `bge-m3` | `d3:2b` or `d3:4b` | `OLLAMA_BASE_URL` |
+| [Private model in Google Cloud](/operations/private-inference) | Qwen2.5 72B Instruct | `bge-large` | None | `CUSTOM_BASE_URL` |
 
-With your own model server, Tride needs no outside service. For example, a team could
-run everything on a private server that has no outgoing internet access and can only be
-reached through a VPN:
+These models also work as `BASE_MODEL`, after a short check: `gemini-helium`, `gemini-3.5-flash-lite`, `gemini-4-neon`,
+`gemini-4-carbon`, `gpt-6.1-terra` and `gpt-6.2-sol`. Tride was developed and tested mostly with the models in the table,
+so start with one of those.
 
-```mermaid
-flowchart LR
-  user["Laptop<br/>browser or coding agent"]
-  subgraph server["Private server"]
-    tride["Tride<br/>web app and MCP"]
-    model["Open-source models<br/>for example with vLLM"]
-    data["PostgreSQL,<br/>files and parsing"]
-  end
-  user -->|VPN| tride
-  user -->|VPN| model
-  tride --> model
-  tride --> data
-```
+In Google Cloud, Gemini needs no key.
 
-An agent that supports open-source models, such as Qwen Code, could use the same model
-server and read project documents through [MCP](/agents/mcp). Google Drive sync and
-Google or Microsoft sign-in need internet access, so this setup would use file uploads
-and passwords. Agents can have their own web access or usage reporting, so check their
-settings too.
+If `DECISION_MODEL` is empty, Tride uses the one from the provider of `BASE_MODEL`. It never picks another provider by
+itself, so a private server does not send text to Gemini. `off` stops using a decision model.
 
-This is one possible setup, not a tested installation guide.
-
-## Another Provider in Google Cloud
-
-Run `make gcp`, choose **Change settings** and then the model. Choose the service with an OpenAI-compatible API and
-enter its address, models and key. The key is stored in Secret Manager.
-
-If chat and embeddings run at different addresses, set them in
-`infra/terraform/environments/dev/terraform.tfvars`:
-
-```hcl
-cloud_model_provider = "openai_compat"
-
-cloud_openai_llm_base_url   = "https://llm.example.com/v1"
-cloud_openai_llm_model      = "qwen2.5-72b-instruct"
-
-cloud_openai_embed_base_url = "https://embed.example.com/v1"
-cloud_openai_embed_model    = "bge-large-en-v1.5"
-cloud_openai_embedding_dim  = 1024
-```
-
-For a private Cloud Run service that expects Google tokens, set `cloud_openai_llm_auth_mode` and
-`cloud_openai_embed_auth_mode` to `"oidc_gcp"`. Other services use `"static"`, the default.
-
-Then run `make gcp`, choose **Change settings** and the model. It asks for the key of each address. If documents are already stored, read
+Tride checks the settings when it starts, and says which key or address is missing. Restart the API and the worker
+after a change. If documents are already stored, read
 [Changing the Embedding Model](#changing-the-embedding-model) first.
 
-## Open Source Model in Google Cloud
+## Another Model
 
-Tride can run an open source model inside your own project. No document text goes to an outside model, and the
-[network is closed](/operations/cloud-security#network) to the internet. The model needs a GPU, which costs much more than
-the rest of Tride.
+For a model that is not in the table, put the provider in front:
 
-Add this to `terraform.tfvars`:
+```env
+BASE_MODEL=openai/<model>
+```
+
+Tride starts with a warning, because nobody tested this model with it. The base model has to support tool calling. Try
+your own documents and questions before a team relies on it.
+
+For a server of your own with an OpenAI-compatible API, such as vLLM, use `custom` and its address:
+
+```env
+BASE_MODEL=custom/<model>
+EMBEDDING_MODEL=custom/<embedding-model>
+
+CUSTOM_BASE_URL=https://models.example.com/v1
+CUSTOM_API_KEY=<your-key>
+```
+
+If the embedding model has another address, set `CUSTOM_EMBEDDING_BASE_URL` and `CUSTOM_EMBEDDING_API_KEY` too.
+
+Ollama is for trying Tride on one computer. For a team that needs full privacy, see
+[Private Inference](/operations/private-inference).
+
+To send all model calls through one gateway, see [AI Gateway](/operations/ai-gateway).
+
+This page starts with a local installation. For Google Cloud, see
+[Other Models in Google Cloud](#other-models-in-google-cloud).
+
+## OpenAI
+
+To try Tride with OpenAI, use [the one command](/try-tride). For an installation from the source code, set this in
+`.env`:
+
+```env
+BASE_MODEL=gpt-6-luna
+EMBEDDING_MODEL=text-embedding-3-small
+DECISION_MODEL=gpt-6-luna
+
+OPENAI_API_KEY=<your-key>
+```
+
+## Ollama
+
+To try Tride with Ollama, use [the one command](/try-tride#open-source-models). It does all of this for you.
+
+For an installation from the source code, download the models first:
+
+```bash
+ollama pull qwen3.5:4b
+ollama pull bge-m3
+ollama pull d3:2b
+```
+
+Ollama can give a model too little room for the text that Tride sends, and then a part of it is missing without an
+error. Create a copy of the answer model with more room:
+
+```bash
+printf 'FROM qwen3.5:4b\nPARAMETER num_ctx 16384\nPARAMETER temperature 0.2\n' > Modelfile
+ollama create tride-qwen3.5:4b -f Modelfile
+```
+
+Then set the models in `.env`:
+
+```env
+BASE_MODEL=ollama/tride-qwen3.5:4b
+EMBEDDING_MODEL=bge-m3
+DECISION_MODEL=d3:2b
+
+OLLAMA_BASE_URL=http://localhost:11434/v1
+```
+
+## Other Models in Google Cloud
+
+Run `make gcp` and choose **Change settings**, then **Model**. You can take all models from one provider, mix them, or use
+your own server. Keys are stored in Secret Manager.
+
+The settings are in `infra/terraform/environments/dev/terraform.tfvars`:
 
 ```hcl
-use_private_inference = true
-inference_image_tag   = "latest"
-embed_image_tag       = "latest"
+base_model      = "gemini-4-hydrogen"
+embedding_model = "gemini-embedding-001"
+decision_model  = "gpt-6-luna"
 ```
 
-Then create the services and build the model images:
+For your own server, name the models `custom/<model>` and set its address:
 
-```bash
-make apply-infra
-make push-private-inference
+```hcl
+custom_base_url           = "https://models.example.com/v1"
+custom_embedding_base_url = "https://vectors.example.com/v1"
 ```
 
-This runs Qwen2.5 72B Instruct for chat and `bge-large` for embeddings. The first build downloads the model, which takes about 20
-to 30 minutes. Later builds take about 5. To use another model, set `inference_model_repo`,
-`inference_served_model_name` and `inference_quantization`.
-
-### Switching Between Gemini and the Private Model
-
-The two need embeddings of a different size, so each has its own database: `tride_gemini` and `tride_private`. Change
-`use_private_inference` and run `make apply-infra`. The first time, also create the tables:
-
-```bash
-gcloud run jobs execute migrate --region=<your-region> --project=<your-project> --wait
-```
-
-The other database stays as it is, so you can switch back. Users, projects and files are not shared
-between the two.
-
-## Recommended Agent Models
-
-The chat agent uses structured planning and synthesis, so very small models can
-struggle.
-
-| Environment | Models |
-| --- | --- |
-| Local laptop | `qwen2.5:14b`, `llama3.1:8b` |
-| Local GPU | `qwen2.5:32b`, `mistral-small:24b` |
-| Cloud OpenAI-compatible | Qwen 2.5 72B, Llama 3.3 70B, similar large instruct models |
-| OpenAI | `gpt-4o-mini`, `gpt-4o` |
-
-## Embedding Dimensions
-
-Pick the embedding model before the first migration. A new database takes the
-model's size from the table below, and pgvector then keeps that width. Set
-`EMBEDDING_DIM` only for a model that is not in the table, or to choose another
-size for a model that supports it. Later the database decides, so you can remove
-the setting. The local `make migrate` and the cloud migrate job work the same way.
-
-| Model | Dimension |
-| --- | --- |
-| `gemini-embedding-001` | 768 |
-| `nomic-embed-text` | 768 |
-| `bge-base-en-v1.5` | 768 |
-| `all-mpnet-base-v2` | 768 |
-| `mxbai-embed-large` | 1024 |
-| `bge-large-en-v1.5` | 1024 |
-| `bge-m3` | 1024 |
-| `multilingual-e5-large` | 1024 |
-| `text-embedding-3-small` | 1536 |
-| `text-embedding-ada-002` | 1536 |
-| `text-embedding-3-large` | 3072 |
-| `all-minilm` | 384 |
+The second address is only needed when the embedding model runs somewhere else. For private Cloud Run services, add
+`custom_google_auth = true`, and Tride signs in with its own Google account instead of a key.
 
 ## Changing the Embedding Model
 

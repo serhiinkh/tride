@@ -1022,7 +1022,7 @@ class FakeStorage:
 def build_world(database_url, monkeypatch) -> Iterator:
     monkeypatch.setenv("DATABASE_URL", database_url)
     monkeypatch.setenv("JWT_SECRET", "test-secret-with-enough-characters-for-hs256")
-    monkeypatch.setenv("CHAT_DECISION_MODEL", "off")
+    monkeypatch.setenv("DECISION_MODEL", "off")
     get_settings.cache_clear()
     # These read the settings when they are imported.
     import api.main as main

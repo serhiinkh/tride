@@ -1,4 +1,4 @@
-# Local PostgreSQL with the two extensions Tride needs. Cloud SQL provides both.
+# PostgreSQL for local use and the trial, with the two extensions Tride needs. Cloud SQL provides both.
 # pg_textsearch works with PostgreSQL 17 and 18 on Cloud SQL, not yet with 19.
 FROM alpine:3 AS textsearch
 ARG TARGETARCH

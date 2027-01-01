@@ -108,6 +108,35 @@ class CallUsage:
             cached_input_tokens=_integer(_get(usage, "total_cached_tokens")),
         )
 
+    def openai_decision(self, usage: Any) -> None:
+        """OpenAI Decisions API usage: output is not charged."""
+        if usage is None:
+            return
+        self._snapshot(
+            input_tokens=_integer(_get(usage, "input_tokens")),
+            output_tokens=_integer(_get(usage, "output_tokens")),
+            total_tokens=_integer(_get(usage, "total_tokens")),
+            cached_input_tokens=_integer(
+                _get(_get(usage, "input_tokens_details"), "cached_tokens")
+            ),
+        )
+
+    def openai_response(self, usage: Any) -> None:
+        """OpenAI Responses API usage. Reasoning is part of the output tokens."""
+        if usage is None:
+            return
+        self._snapshot(
+            input_tokens=_integer(_get(usage, "input_tokens")),
+            output_tokens=_integer(_get(usage, "output_tokens")),
+            total_tokens=_integer(_get(usage, "total_tokens")),
+            cached_input_tokens=_integer(
+                _get(_get(usage, "input_tokens_details"), "cached_tokens")
+            ),
+            reasoning_tokens=_integer(
+                _get(_get(usage, "output_tokens_details"), "reasoning_tokens")
+            ),
+        )
+
     def openai(self, usage: Any, *, embedding: bool = False, reported_usd: bool = False) -> None:
         if usage is None:
             return

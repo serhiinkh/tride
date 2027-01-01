@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from engine.config import Settings, get_settings
 from engine.db import get_sessionmaker
-from engine.embedding_sizes import known_embedding_dim
+from engine.model_choice import check_model_settings, choose_model
 from engine.repositories import EmbeddingStateRepository
 
 log = logging.getLogger(__name__)
@@ -33,7 +33,7 @@ class EmbeddingStateService:
         if not self._state.is_available():
             log.warning("embedding model not checked: run the database migrations")
             return
-        model = self._settings.embedding_model
+        model = self._model_name()
         self._state.record_if_missing(model)
         recorded = self._state.recorded_model()
         if recorded != model:
@@ -50,35 +50,34 @@ class EmbeddingStateService:
     def accept_configured_model(self) -> tuple[str | None, str]:
         """Record the configured model name without a check. Returns old and new."""
         previous = self._state.recorded_model()
-        self._state.replace_model(self._settings.embedding_model)
+        model = self._model_name()
+        self._state.replace_model(model)
         self._session.commit()
-        return previous, self._settings.embedding_model
+        return previous, model
+
+    def _model_name(self) -> str:
+        """Without the provider, because the same model makes the same vectors everywhere."""
+        if self._settings.llm_gateway:
+            return self._settings.llm_gateway_embedding_model
+        return choose_model(self._settings, "embedding").model
 
     def _check_size(self) -> None:
         stored = self._state.vector_size()
         if stored is None:
             return
-        settings = self._settings
-        if settings.embedding_dim is not None:
-            if settings.embedding_dim != stored:
-                raise EmbeddingMismatchError(
-                    f"EMBEDDING_DIM is {settings.embedding_dim}, but this database stores vectors "
-                    f"of size {stored}. Remove EMBEDDING_DIM to use the stored size."
-                )
+        # Gemini and gateways are asked for the stored size. Others return the size of the model.
+        if self._settings.llm_gateway:
             return
-        # Gemini and gateways are asked for the stored size. Other endpoints
-        # return whatever size their model has.
-        if settings.llm_gateway or settings.embedding_provider != "openai_compat":
-            return
-        size = known_embedding_dim(settings.embedding_model)
-        if size is not None and size != stored:
+        choice = choose_model(self._settings, "embedding")
+        if choice.provider != "gemini" and choice.size not in (None, stored):
             raise EmbeddingMismatchError(
-                f"The embedding model {settings.embedding_model!r} returns vectors of size {size}, "
+                f"The embedding model {choice.model!r} returns vectors of size {choice.size}, "
                 f"but this database stores size {stored}. Choose a model with size {stored} or "
                 "start with an empty database."
             )
 
 
 def check_embedding_setup() -> None:
+    check_model_settings(get_settings())
     with get_sessionmaker()() as session:
         EmbeddingStateService(session).check()

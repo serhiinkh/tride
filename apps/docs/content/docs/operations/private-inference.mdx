@@ -1,0 +1,92 @@
+---
+title: Private Inference
+description: Run the AI models yourself, so no document text goes to an outside model.
+---
+
+# Private Inference
+
+For teams that need full privacy, the AI models can run in your own Google Cloud project or on your own server. No
+document text then goes to an outside model.
+
+To only try Tride with open source models on one computer, use [Try Tride](/try-tride#open-source-models).
+
+## In Google Cloud
+
+Tride can run these models inside your project:
+
+- **Answers:** Qwen2.5 72B Instruct, on a GPU
+- **Embeddings:** `bge-large`, without a GPU
+
+The [network is closed](/operations/cloud-security#network) to the internet. There is no decision model, so the chat
+searches for every message, sources are not checked a second time, and documents are connected only when one names
+the other.
+
+### Before You Start
+
+- **Cost:** the GPU costs much more than the rest of Tride.
+- **Region:** the model needs an NVIDIA RTX PRO 6000 in Cloud Run. Only
+  [some regions](https://docs.cloud.google.com/run/docs/configuring/services/gpu#supported-regions) have it, and Tride
+  has to run in the same one.
+- **Quota:** Google may have to approve the GPU for your project first.
+- **Jira:** does not work there, because Tride cannot reach the internet.
+
+### Set It Up
+
+Add this to `infra/terraform/environments/dev/terraform.tfvars`:
+
+```hcl
+use_private_inference = true
+inference_image_tag   = "latest"
+embed_image_tag       = "latest"
+```
+
+Then create the services and build the model images:
+
+```bash
+make apply-infra
+make push-private-inference
+```
+
+The first build downloads the model, which takes about 20 to 30 minutes. Later builds take about 5.
+
+To use another model, set `inference_model_repo`, `inference_served_model_name` and `inference_quantization`.
+
+### Switch Between Gemini and the Private Model
+
+The two need embeddings of a different size, so each has its own database: `tride_gemini` and `tride_private`. Change
+`use_private_inference` and run `make apply-infra`. The first time, also create the tables:
+
+```bash
+gcloud run jobs execute migrate --region=<your-region> --project=<your-project> --wait
+```
+
+The other database stays as it is, so you can switch back. Users, projects and files are not shared
+between the two.
+
+## On Your Own Server
+
+With your own model server, Tride needs no outside service. For example, a team could run everything on a private
+server that has no outgoing internet access and can only be reached through a VPN:
+
+```mermaid
+flowchart LR
+  user["Laptop<br/>browser or coding agent"]
+  subgraph server["Private server"]
+    tride["Tride<br/>web app and MCP"]
+    model["Open source models"]
+    data["PostgreSQL,<br/>files and parsing"]
+  end
+  user -->|VPN| tride
+  user -->|VPN| model
+  tride --> model
+  tride --> data
+```
+
+- **Models:** connect the model server through its OpenAI-compatible API, as in
+  [Model Providers](/operations/model-providers).
+- **Agents:** an agent that supports open source models can use the same model server and read project documents
+  through [MCP](/agents/mcp). Agents can have their own web access or usage reporting, so check their settings too.
+- **Files and sign-in:** Google Drive sync and Google or Microsoft sign-in need internet access. Use file uploads and
+  passwords instead.
+
+This is one possible setup, not a tested installation guide.

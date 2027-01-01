@@ -17,7 +17,7 @@ from alembic import op
 from pgvector.sqlalchemy import Vector
 from sqlalchemy.dialects import postgresql
 
-from engine.config import get_settings
+from engine.providers.registry import new_database_vector_size
 
 revision: str = "0003"
 down_revision: Union[str, None] = "0002"
@@ -38,7 +38,7 @@ def upgrade() -> None:
     op.drop_table("workspaces")
     postgresql.ENUM(name="vsf_status").drop(op.get_bind(), checkfirst=True)
 
-    dim = get_settings().initial_embedding_dim()
+    dim = new_database_vector_size()
 
     # --- new enums ---
     store_file_status = postgresql.ENUM(

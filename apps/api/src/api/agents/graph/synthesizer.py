@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timezone
-from urllib.parse import urlparse
 from typing import Any
 from uuid import uuid4
 
@@ -33,6 +32,7 @@ from engine.dto import ToolEventDTO
 from engine.providers.cancellation import cancellable_stream, check_cancelled
 from engine.providers.base import LlmMessage, TurnTextChunk, TurnThought
 from engine.config import get_settings
+from engine.model_choice import choose_model
 from engine.providers import get_llm_provider, resolve_gemini_auth
 from engine.providers.usage_context import usage_context
 from engine.providers.usage import model_call
@@ -152,27 +152,14 @@ def synthesizer_node(
     parts: list[str] = []
     summaries = _SummaryStream(writer)
     settings = get_settings()
-    is_openai = bool(settings.llm_gateway) or settings.llm_provider == "openai_compat"
-    provider = "openai_compat" if is_openai else "gemini"
-    configured_model = (
-        settings.llm_gateway_chat_model
-        if settings.llm_gateway
-        else (settings.openai_llm_model if is_openai else settings.gemini_llm_model)
+    choice = None if settings.llm_gateway else choose_model(settings, "base")
+    provider = "gemini" if choice and choice.provider == "gemini" else "openai_compat"
+    configured_model = choice.model if choice else settings.llm_gateway_chat_model
+    # Other addresses, such as the one of OpenAI in the EU, can have other prices.
+    official = choice and (
+        provider == "gemini" or choice.base_url.startswith("https://api.openai.com/")
     )
-    pricing_provider = (
-        None
-        if settings.llm_gateway
-        else (
-            "gemini"
-            if not is_openai
-            else (
-                "openai"
-                if urlparse(settings.openai_llm_base_url or settings.openai_base_url).hostname
-                == "api.openai.com"
-                else None
-            )
-        )
-    )
+    pricing_provider = choice.provider if official else None
     with (
         usage_context(state.project_id, "chat.synthesize"),
         model_call(
@@ -188,7 +175,7 @@ def synthesizer_node(
                 reported = (chunk.response_metadata.get("token_usage") or {}).get("cost")
                 if reported is not None:
                     usage.reported_usd(reported)
-            if state.thinking and not is_openai:
+            if state.thinking and provider == "gemini":
                 summaries.append(gemini_summary(chunk))
             text = answer_text(chunk)
             if text:
@@ -259,7 +246,7 @@ def _use_direct_provider() -> bool:
     if s.llm_gateway:
         return False
     auth_mode, _ = resolve_gemini_auth()
-    return s.llm_provider == "gemini" and auth_mode == "vertex_ai"
+    return choose_model(s, "base").provider == "gemini" and auth_mode == "vertex_ai"
 
 
 def _history_messages(state: AgentState):

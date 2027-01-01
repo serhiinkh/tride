@@ -29,39 +29,24 @@ bootstrap_admin_email = "admin@example.com"
 #   Authorized redirect URI: https://<terraform output app_domain>/v1/connectors/google-drive/callback
 # google_drive_client_id = "your-drive-oauth-client-id.apps.googleusercontent.com"
 
-# Cloud model provider.
-# Default cloud deploys use Vertex AI Gemini via service-account identity.
-# Set cloud_model_provider = "openai_compat" to use OpenAI, OpenRouter,
-# Together, Groq, vLLM, Ollama, or another OpenAI-compatible endpoint.
-cloud_model_provider = "gemini"
-
-# Gemini cloud defaults.
-cloud_gemini_llm_model   = "gemini-4-hydrogen"
-cloud_gemini_embed_model = "gemini-embedding-001"
-
-# A preview on Google Cloud, without a data residency commitment yet. "off" stops using it.
-# cloud_decision_model = "off"
+# Models. Model Providers in the docs lists the tested ones. `make gcp` asks for the keys.
+# In Google Cloud, Gemini needs no key.
+base_model      = "gemini-4-hydrogen"
+embedding_model = "gemini-embedding-001"
+# Empty uses the one from the provider of base_model. The Gemini one is a preview on Google
+# Cloud, without a data residency commitment yet. "off" stops using it.
+decision_model = ""
 
 # Finds which later text replaced a section of a document. False saves these model requests.
 # document_connections = false
 
-# OpenAI-compatible cloud settings. Used only when cloud_model_provider is
-# "openai_compat" and use_private_inference is false.
-cloud_openai_base_url      = "https://api.openai.com/v1"
-cloud_openai_llm_model     = "gpt-4o-mini"
-cloud_openai_embed_model   = "text-embedding-3-small"
-cloud_openai_embedding_dim = 1536
-
-# Optional per-role overrides when chat and embeddings are served by different
-# endpoints. Empty values fall back to the shared cloud_openai_* values. `make gcp` asks
-# for the API key of each address.
-cloud_openai_llm_base_url    = ""
-cloud_openai_embed_base_url  = ""
-cloud_openai_llm_auth_mode   = "static" # static | oidc_gcp
-cloud_openai_embed_auth_mode = "static" # static | oidc_gcp
+# Your own OpenAI-compatible server, for models named custom/MODEL.
+# custom_base_url           = "https://models.example.com/v1"
+# custom_embedding_base_url = "https://vectors.example.com/v1"
+# custom_google_auth        = true # for private Cloud Run services
 
 # Built-in private inference mode. This takes precedence over
-# cloud_model_provider and deploys Tride-managed inference/embed Cloud Run
+# the models above and deploys Tride-managed inference/embed Cloud Run
 # services in the project. Use only on a fresh DB or after planned re-ingest.
 use_private_inference = false
 inference_image_tag   = "latest"

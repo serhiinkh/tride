@@ -109,9 +109,7 @@ def test_language_model_and_embeddings_use_locations_that_offer_them(
 ) -> None:
     monkeypatch.setenv("GEMINI_API_KEY", "")
     monkeypatch.setenv("LLM_GATEWAY", "")
-    monkeypatch.setenv("LLM_PROVIDER", "gemini")
-    monkeypatch.setenv("EMBEDDING_PROVIDER", "gemini")
-    monkeypatch.setenv("EMBEDDING_DIM", "768")
+    monkeypatch.setattr(registry, "_embedding_dim", lambda: 768)
     monkeypatch.setenv("VERTEX_AI_PROJECT", "example-project")
     monkeypatch.setenv("VERTEX_AI_LOCATION", region)
     monkeypatch.setenv("VERTEX_AI_LLM_LOCATION", chosen)

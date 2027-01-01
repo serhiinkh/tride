@@ -13,7 +13,7 @@ from alembic import op
 from pgvector.sqlalchemy import Vector
 from sqlalchemy.dialects import postgresql
 
-from engine.config import get_settings
+from engine.providers.registry import new_database_vector_size
 
 revision: str = "0001"
 down_revision: Union[str, None] = None
@@ -24,7 +24,7 @@ depends_on: Union[str, Sequence[str], None] = None
 def upgrade() -> None:
     op.execute("CREATE EXTENSION IF NOT EXISTS vector")
 
-    dim = get_settings().initial_embedding_dim()
+    dim = new_database_vector_size()
 
     vsf_status = postgresql.ENUM(
         "in_progress", "completed", "failed", name="vsf_status", create_type=True

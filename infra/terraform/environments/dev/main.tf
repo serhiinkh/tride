@@ -7,7 +7,7 @@
 #   OpenAI-compatible endpoints configured by terraform.tfvars.
 # - Private inference: adds inference (RTX Pro 6000, Qwen2.5 72B AWQ) and
 #   embed (CPU, bge-large) Cloud Run services. This takes precedence over
-#   cloud_model_provider and wires api/worker to internal URLs via OIDC.
+#   base_model and wires api/worker to internal URLs via OIDC.
 #
 # Network protection layers (in order of how requests are blocked):
 #  0. Cloud Armor at the LB limits sign-in attempts per IP address.
@@ -313,7 +313,7 @@ module "secret_google_drive_client_secret" {
 }
 
 module "secret_openai_api_key" {
-  count      = !var.use_private_inference && var.cloud_model_provider == "openai_compat" && var.cloud_openai_api_key_version != "" ? 1 : 0
+  count      = var.openai_api_key_version != "" ? 1 : 0
   source     = "../../modules/secret-manager"
   project_id = var.project_id
   secret_id  = "openai-api-key"
@@ -325,11 +325,11 @@ module "secret_openai_api_key" {
   depends_on = [google_project_service.apis]
 }
 
-module "secret_openai_llm_api_key" {
-  count      = !var.use_private_inference && var.cloud_model_provider == "openai_compat" && var.cloud_openai_llm_api_key_version != "" ? 1 : 0
+module "secret_custom_api_key" {
+  count      = var.custom_api_key_version != "" ? 1 : 0
   source     = "../../modules/secret-manager"
   project_id = var.project_id
-  secret_id  = "openai-llm-api-key"
+  secret_id  = "custom-api-key"
   accessor_sa_emails = [
     module.iam.api_sa_email,
     module.iam.worker_sa_email,
@@ -338,11 +338,11 @@ module "secret_openai_llm_api_key" {
   depends_on = [google_project_service.apis]
 }
 
-module "secret_openai_embed_api_key" {
-  count      = !var.use_private_inference && var.cloud_model_provider == "openai_compat" && var.cloud_openai_embed_api_key_version != "" ? 1 : 0
+module "secret_custom_embedding_api_key" {
+  count      = var.custom_embedding_api_key_version != "" ? 1 : 0
   source     = "../../modules/secret-manager"
   project_id = var.project_id
-  secret_id  = "openai-embed-api-key"
+  secret_id  = "custom-embedding-api-key"
   accessor_sa_emails = [
     module.iam.api_sa_email,
     module.iam.worker_sa_email,
@@ -459,62 +459,48 @@ resource "google_cloud_run_v2_service_iam_member" "iap_web_invoker" {
 # --- Env composition: model-mode flips the LLM/embed env block ---
 
 locals {
-  custom_openai_env = merge(
+  model_env = merge(
     {
-      LLM_PROVIDER           = "openai_compat"
-      EMBEDDING_PROVIDER     = "openai_compat"
-      EMBEDDING_DIM          = tostring(var.cloud_openai_embedding_dim)
-      OPENAI_BASE_URL        = var.cloud_openai_base_url
-      OPENAI_LLM_MODEL       = var.cloud_openai_llm_model
-      OPENAI_EMBED_MODEL     = var.cloud_openai_embed_model
-      OPENAI_LLM_AUTH_MODE   = var.cloud_openai_llm_auth_mode
-      OPENAI_EMBED_AUTH_MODE = var.cloud_openai_embed_auth_mode
+      VERTEX_AI_PROJECT  = var.project_id
+      VERTEX_AI_LOCATION = var.region
+      # The embedding model needs a single region, Gemini 4 a multi-region.
+      VERTEX_AI_LLM_LOCATION = var.cloud_gemini_llm_location
+      DOCUMENT_CONNECTIONS   = tostring(var.document_connections)
     },
-    var.cloud_openai_llm_base_url != "" ? { OPENAI_LLM_BASE_URL = var.cloud_openai_llm_base_url } : {},
-    var.cloud_openai_embed_base_url != "" ? { OPENAI_EMBED_BASE_URL = var.cloud_openai_embed_base_url } : {}
+    var.use_private_inference ? {
+      BASE_MODEL                = "custom/qwen2.5-72b-instruct-awq"
+      EMBEDDING_MODEL           = "custom/bge-large"
+      DECISION_MODEL            = "off"
+      CUSTOM_BASE_URL           = "${local.predicted_inference_url}/v1"
+      CUSTOM_EMBEDDING_BASE_URL = "${local.predicted_embed_url}/v1"
+      CUSTOM_GOOGLE_AUTH        = "true"
+      } : {
+      BASE_MODEL                = var.base_model
+      EMBEDDING_MODEL           = var.embedding_model
+      DECISION_MODEL            = var.decision_model
+      CUSTOM_BASE_URL           = var.custom_base_url
+      CUSTOM_EMBEDDING_BASE_URL = var.custom_embedding_base_url
+      CUSTOM_GOOGLE_AUTH        = tostring(var.custom_google_auth)
+    }
   )
-
-  model_env = var.use_private_inference ? {
-    LLM_PROVIDER           = "openai_compat"
-    EMBEDDING_PROVIDER     = "openai_compat"
-    OPENAI_LLM_BASE_URL    = "${local.predicted_inference_url}/v1"
-    OPENAI_EMBED_BASE_URL  = "${local.predicted_embed_url}/v1"
-    OPENAI_LLM_MODEL       = "qwen2.5-72b-instruct-awq"
-    OPENAI_EMBED_MODEL     = "bge-large"
-    OPENAI_LLM_AUTH_MODE   = "oidc_gcp"
-    OPENAI_EMBED_AUTH_MODE = "oidc_gcp"
-    EMBEDDING_DIM          = "1024"
-    } : var.cloud_model_provider == "openai_compat" ? local.custom_openai_env : {
-    LLM_PROVIDER       = "gemini"
-    EMBEDDING_PROVIDER = "gemini"
-    GEMINI_LLM_MODEL   = var.cloud_gemini_llm_model
-    GEMINI_EMBED_MODEL = var.cloud_gemini_embed_model
-    VERTEX_AI_PROJECT  = var.project_id
-    VERTEX_AI_LOCATION = var.region
-    # The embedding model needs a single region, Gemini 4 a multi-region.
-    VERTEX_AI_LLM_LOCATION = var.cloud_gemini_llm_location
-    CHAT_DECISION_MODEL    = var.cloud_decision_model
-    DOCUMENT_CONNECTIONS   = tostring(var.document_connections)
-    EMBEDDING_DIM          = "768"
-  }
 
   model_secret_env = merge(
     try(module.secret_openai_api_key[0].secret_id, null) != null ? {
       OPENAI_API_KEY = {
         secret_id = module.secret_openai_api_key[0].secret_id
-        version   = var.cloud_openai_api_key_version
+        version   = var.openai_api_key_version
       }
     } : {},
-    try(module.secret_openai_llm_api_key[0].secret_id, null) != null ? {
-      OPENAI_LLM_API_KEY = {
-        secret_id = module.secret_openai_llm_api_key[0].secret_id
-        version   = var.cloud_openai_llm_api_key_version
+    try(module.secret_custom_api_key[0].secret_id, null) != null ? {
+      CUSTOM_API_KEY = {
+        secret_id = module.secret_custom_api_key[0].secret_id
+        version   = var.custom_api_key_version
       }
     } : {},
-    try(module.secret_openai_embed_api_key[0].secret_id, null) != null ? {
-      OPENAI_EMBED_API_KEY = {
-        secret_id = module.secret_openai_embed_api_key[0].secret_id
-        version   = var.cloud_openai_embed_api_key_version
+    try(module.secret_custom_embedding_api_key[0].secret_id, null) != null ? {
+      CUSTOM_EMBEDDING_API_KEY = {
+        secret_id = module.secret_custom_embedding_api_key[0].secret_id
+        version   = var.custom_embedding_api_key_version
       }
     } : {}
   )
@@ -864,7 +850,7 @@ module "inference" {
   count                 = var.use_private_inference ? 1 : 0
   source                = "../../modules/cloud-run-service"
   project_id            = var.project_id
-  region                = var.region # Must be us-central1 for RTX Pro 6000
+  region                = var.region # Only some regions have the RTX PRO 6000
   name                  = local.inference_name
   image                 = local.inference_image
   service_account_email = module.iam.inference_sa_email

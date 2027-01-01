@@ -26,7 +26,7 @@ from engine.document_dates import format_date, parse_date
 from engine.document_text import DOCUMENT_RULE, document_block, new_block_id
 from engine.ingestion.sections import Section, has_own_titles, split_chunks, split_markdown
 from engine.models import Card, DocumentMetadata, File, StoreFile
-from engine.providers.decisions import Decision, GeminiDecisionProvider, get_decision_provider
+from engine.providers.decisions import Decision, DecisionProvider, get_decision_provider
 from engine.providers.usage_context import usage_context
 from engine.queues import get_queue
 from engine.repositories import (
@@ -258,9 +258,7 @@ class DocumentCardService:
             card.project_id, sorted(before)[:_CONNECTED_BEFORE]
         )
 
-    def _ask(
-        self, decider: GeminiDecisionProvider, card: Card, candidates: list[Card]
-    ) -> list[Link]:
+    def _ask(self, decider: DecisionProvider, card: Card, candidates: list[Card]) -> list[Link]:
         block, own = new_block_id(), "THIS TEXT"
         texts = [DOCUMENT_RULE, f"{own}\n{_describe(card, _OWN_CHARS, block)}"]
         questions: dict[str, dict[str, Any]] = {}

@@ -35,7 +35,7 @@ With a `europe-*` region:
 Google makes [no data residency commitment](https://docs.cloud.google.com/gemini/platform/models/capabilities/decisions)
 for it, also not on the EU endpoint. If you need one, turn the model off in the folder you installed Tride from:
 
-1. Add `cloud_decision_model = "off"` to `infra/terraform/environments/dev/terraform.tfvars`.
+1. Set `decision_model = "off"` in `infra/terraform/environments/dev/terraform.tfvars`.
 2. Run `make apply-infra`. It shows the change before you confirm.
 3. The next `make gcp` says that the settings on this computer are different. Choose **This computer**, so that
    Tride keeps the change.
@@ -68,7 +68,7 @@ What Tride can reach depends on where the model runs:
 | Model | API, agents and worker |
 | --- | --- |
 | Gemini or another outside provider | Can reach the internet. Only traffic to private addresses, like the database, uses the private network. |
-| Private inference | Cannot reach the internet. Everything uses the private network, which leads only to Google Cloud services. |
+| [Private inference](/operations/private-inference) | Cannot reach the internet. Everything uses the private network, which leads only to Google Cloud services. |
 
 **Why this difference:** an outside model needs an address outside of the private network, also
 Gemini in the EU or US. It receives text from the documents by design, so closing the way out
