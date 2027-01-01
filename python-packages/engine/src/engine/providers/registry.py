@@ -65,6 +65,11 @@ def new_database_vector_size() -> int:
 
 @lru_cache
 def get_embedding_provider() -> EmbeddingProvider:
+    return build_embedding_provider(_embedding_dim())
+
+
+def build_embedding_provider(dim: int) -> EmbeddingProvider:
+    """For a known vector size. Needs no database."""
     s = get_settings()
     if s.llm_gateway:
         # lazy: slow to load, and most requests need no model
@@ -74,7 +79,7 @@ def get_embedding_provider() -> EmbeddingProvider:
             api_key=s.llm_gateway_api_key,
             base_url=s.llm_gateway,
             model=s.llm_gateway_embedding_model,
-            dim=_embedding_dim(),
+            dim=dim,
             gateway=True,
         )
     choice = choose_model(s, "embedding")
@@ -86,7 +91,7 @@ def get_embedding_provider() -> EmbeddingProvider:
         return GeminiEmbedding(
             api_key=api_key,
             model=choice.model,
-            dim=_embedding_dim(),
+            dim=dim,
             auth_mode=auth_mode,
             project=s.vertex_ai_project or s.gcp_project_id,
             location=s.vertex_ai_location,
@@ -98,7 +103,7 @@ def get_embedding_provider() -> EmbeddingProvider:
         api_key=choice.api_key,
         base_url=choice.base_url,
         model=choice.model,
-        dim=_embedding_dim(),
+        dim=dim,
         auth_mode=choice.auth_mode,
     )
 
