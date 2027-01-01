@@ -38,9 +38,13 @@ Tride uses three models. The setup asks for each one, and you can mix providers:
 - **Embedding model:** makes your documents searchable by meaning. Choose `gemini-embedding-001`,
   `text-embedding-3-small` or `bge-m3`.
 - **Decision model:** decides if a chat message needs a search, checks if the sources support an answer, and finds
-  connections between documents. Choose `gemini-decision-2`, `gpt-6-luna` or `d3:2b`.
+  connections between documents. Choose `gemini-decision-2`, `gpt-6-luna`, `d3:2b` or `d3:4b`. The second
+  `d3` model is larger and made fewer mistakes in tests.
 
 Press Enter three times to use Gemini for everything.
+
+These models were tested with Tride. With **Another model** you can type the name of any other model from Gemini, OpenAI
+or Ollama. The setup checks if it answers, but not how good its answers are.
 
 Then the setup asks for what the chosen providers need:
 

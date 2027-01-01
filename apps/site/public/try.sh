@@ -17,14 +17,7 @@ IMAGES="${TRIDE_IMAGES:-ghcr.io/$REPOSITORY}"
 PORT="${TRIDE_PORT:-15180}"
 ADDRESS="http://localhost:$PORT"
 OLLAMA="http://localhost:11434"
-# The open source models that were tested together. Tride needs more room for text than Ollama
-# gives by default, so two of them get a copy with other settings. A copy takes no extra space.
-CHAT_SOURCE="qwen3.5:4b"
-DECIDE_SOURCE="d3:2b"
 NEEDS_APPLE_CHIP="Open source models need a Mac with an Apple chip. They are too slow on other computers."
-CHAT_LOCAL="tride-$CHAT_SOURCE"
-DECIDE_LOCAL="tride-$DECIDE_SOURCE"
-EMBED_LOCAL="bge-m3"
 LOCAL_MEMORY_GB=16
 LOCAL_FREE_GB=20
 GUIDE="https://serhiinkh.github.io/tride/docs/try-tride"
@@ -100,7 +93,7 @@ choose() { # question, options...
 
 ask_hidden() {
   has_terminal || stop "There is no terminal to ask for the key. Set TRIDE_API_KEY."
-  printf '%s %s: ' "${BOLD}$1${OFF}" "${DIM}(stays hidden, empty goes back)${OFF}"
+  printf '%s %s: ' "${BOLD}$1${OFF}" "${DIM}(stays hidden)${OFF}"
   TERMINAL="$(stty -g < /dev/tty)"
   stty -echo < /dev/tty
   IFS= read -r ANSWER < /dev/tty || ANSWER=""
@@ -201,13 +194,16 @@ try_model() { # what it is for, address, header, body. Sets REPLY_TEXT.
   status="${answer##*$'\n'}"
   REPLY_TEXT="${answer%$'\n'*}"
   [ "$status" != 200 ] || return 0
-  # Ask again for a key that was refused. Gemini answers 400 to a wrong one.
-  case "$status" in 400 | 401 | 403) unset "KEY_$PROVIDER" ;; esac
+  # Gemini answers 400 to a wrong key, and to other mistakes too.
+  case "$status $REPLY_TEXT" in 400*API_KEY_INVALID* | 400*"API key not valid"*) status=401 ;; esac
   case "$status" in
-    401 | 403) bad "The service does not accept this key." ;;
-    404) bad "The service does not know the $1 model." ;;
-    429) bad "The service refuses more requests. Check the limit or the payment settings of the key." ;;
-    *) bad "The $1 model did not answer at ${2%%\?*}" ;;
+    401 | 403)
+      unset "KEY_$PROVIDER"
+      bad "$(name_of "$PROVIDER") does not accept this key."
+      ;;
+    404) bad "$(name_of "$PROVIDER") does not have the $1 model $(model_of "$ROLE"), or the key cannot use it." ;;
+    429) bad "$(name_of "$PROVIDER") refuses more requests. Check the limit or the payment settings of the key." ;;
+    *) bad "The $1 model $(model_of "$ROLE") did not answer as Tride needs it." ;;
   esac
   printf '%s\n' "$REPLY_TEXT" | head -c 400 | sed 's/^/    /'
   say
@@ -231,7 +227,7 @@ check_models() { # hosted or local
 
 try_role() { # role
   local google="https://generativelanguage.googleapis.com/v1beta/models" url model key
-  PROVIDER="$(provider_of "$1")" model="$(model_of "$1")"
+  ROLE="$1" PROVIDER="$(provider_of "$1")" model="$(model_of "$1")"
   url="$(address_of "$PROVIDER")" key="$(key_of "$PROVIDER")"
   case "$1 $PROVIDER" in
     "EMBEDS gemini")
@@ -245,14 +241,22 @@ try_role() { # role
     "DECIDES gemini") try_model "decision" "$google/$model" "x-goog-api-key: $key" "" ;;
     EMBEDS*)
       try_model "embedding" "$url/embeddings" "Authorization: Bearer $key" \
-        "{\"model\":\"$model\",\"input\":\"hello\",\"encoding_format\":\"float\"}"
+        "{\"model\":\"$model\",\"input\":\"hello\",\"encoding_format\":\"float\"}" || return 1
+      # The search index of the database has this limit.
+      if [ "$(printf '%s' "$REPLY_TEXT" | tr -cd , | wc -c)" -gt 2010 ]; then
+        bad "$model makes vectors with more than 2,000 numbers, which Tride cannot search."
+        say
+        return 1
+      fi
       ;;
     ANSWERS*)
       # As Tride does it later: with tools and without reasoning. Small local models can think for
       # minutes, and some models take tools only without it.
+      local reasoning=""
+      case "$PROVIDER/$model" in ollama/* | openai/gpt-6-luna) reasoning='"reasoning_effort":"none",' ;; esac
       local tool='{"type":"function","function":{"name":"search","parameters":{"type":"object","properties":{}}}}'
       try_model "answer" "$url/chat/completions" "Authorization: Bearer $key" \
-        "{\"model\":\"$model\",\"messages\":[{\"role\":\"user\",\"content\":\"Say hello.\"}],\"reasoning_effort\":\"none\",\"tools\":[$tool]}"
+        "{\"model\":\"$model\",\"messages\":[{\"role\":\"user\",\"content\":\"Say hello.\"}],$reasoning\"tools\":[$tool]}"
       ;;
     "DECIDES openai")
       try_model "decision" "$url/decisions" "Authorization: Bearer $key" \
@@ -313,14 +317,15 @@ choose_local() {
 
 # Ollama shows its own progress. Models that are there already take a moment.
 download_local() { # roles
-  local role
+  local role model
   mkdir -p "$FOLDER"
   for role in "$@"; do
     [ "$(provider_of "$role")" = ollama ] || continue
+    model="$(shown_model "$role")"
+    fetch "$model" || return 1
     case "$role" in
-      ANSWERS) fetch "$CHAT_SOURCE" && copy "$CHAT_SOURCE" "$CHAT_LOCAL" 'PARAMETER temperature 0.2\nPARAMETER presence_penalty 0\n' ;;
-      EMBEDS) fetch "$EMBED_LOCAL" ;;
-      DECIDES) fetch "$DECIDE_SOURCE" && copy "$DECIDE_SOURCE" "$DECIDE_LOCAL" ;;
+      ANSWERS) copy "$model" "tride-$model" 'PARAMETER temperature 0.2\nPARAMETER presence_penalty 0\n' ;;
+      DECIDES) copy "$model" "tride-$model" ;;
     esac || return 1
   done
 }
@@ -340,23 +345,26 @@ copy() { # model, its copy, more settings
 # DECIDES can also be off. Each line here is a tested model and who provides it.
 models_for() { # role
   case "$1" in
-    ANSWERS) printf '%s\n' "gemini-4-hydrogen gemini" "gpt-6-luna openai" "$CHAT_SOURCE ollama" ;;
-    EMBEDS) printf '%s\n' "gemini-embedding-001 gemini" "text-embedding-3-small openai" "$EMBED_LOCAL ollama" ;;
-    DECIDES) printf '%s\n' "gemini-decision-2 gemini" "gpt-6-luna openai" "$DECIDE_SOURCE ollama" ;;
+    ANSWERS) printf '%s\n' "gemini-4-hydrogen gemini" "gpt-6-luna openai" "qwen3.5:4b ollama" ;;
+    EMBEDS) printf '%s\n' "gemini-embedding-001 gemini" "text-embedding-3-small openai" "bge-m3 ollama" ;;
+    DECIDES) printf '%s\n' "gemini-decision-2 gemini" "gpt-6-luna openai" "d3:2b ollama" "d3:4b ollama" ;;
   esac
 }
 
-# Two of the local models are used as a copy with more room for text.
-setting_for() { # provider, model
-  case "$1/$2" in
-    "ollama/$CHAT_SOURCE") say "ollama/$CHAT_LOCAL" ;;
-    "ollama/$DECIDE_SOURCE") say "ollama/$DECIDE_LOCAL" ;;
-    *) say "$1/$2" ;;
+# Tride needs more room for text than Ollama gives by default, so these models get a copy with other
+# settings. A copy takes no extra space.
+setting_for() { # role, provider, model
+  case "$1 $2" in
+    "ANSWERS ollama" | "DECIDES ollama") say "ollama/tride-$3" ;;
+    *) say "$2/$3" ;;
   esac
 }
 
 provider_of() { say "${!1%%/*}"; }
 model_of() { say "${!1#*/}"; }
+# Without the mark of a copy.
+shown_model() { local model="${!1#*/}"; say "${model#tride-}"; }
+is_listed() { models_for "$1" | grep -q "^$(shown_model "$1") .*$(provider_of "$1")"; }
 
 name_of() {
   case "$1" in gemini) say "Gemini" ;; openai) say "OpenAI" ;; ollama) say "Ollama" ;; esac
@@ -377,7 +385,7 @@ describe() { # role. "gpt-6-luna from OpenAI"
   if [ "${!1}" = off ]; then
     say "None"
   else
-    say "$(model_of "$1" | sed 's/^tride-//') from $(name_of "$(provider_of "$1")")"
+    say "$(shown_model "$1") from $(name_of "$(provider_of "$1")")$(is_listed "$1" || say ", not tested")"
   fi
 }
 
@@ -399,31 +407,44 @@ prepare() {
 
 ask_key() { # provider, where to create one
   # Remembered only while the script runs, so going back does not ask for it again.
-  local entered="KEY_$1" key
-  key="${TRIDE_API_KEY:-${!entered:-}}"
+  local entered="KEY_$1" key="${TRIDE_API_KEY:-}" name
+  name="$(name_of "$1")"
   if [ -n "${!entered:-}" ]; then
-    say "Using the $(name_of "$1") key you entered."
-  elif [ -z "$key" ]; then
-    say "Create a key at ${CYAN}$2${OFF}"
-    ask_hidden "$(name_of "$1") API key"
-    key="$ANSWER"
-    say
-    [ -n "$key" ] || return 1
+    say "Using the $name key you entered."
+    return
   fi
-  is_valid "The key" "$key" || return 1
-  printf -v "$entered" '%s' "$key"
+  if [ -n "$key" ]; then
+    is_valid "The key" "$key" || return 1
+    printf -v "$entered" '%s' "$key"
+    return
+  fi
+  say "Create a key at ${CYAN}$2${OFF}"
+  while :; do
+    ask_hidden "$name API key"
+    if is_valid "The $name key" "$ANSWER"; then
+      # It stays hidden, so the length shows that it arrived.
+      good "Got a key with ${#ANSWER} characters"
+      say
+      printf -v "$entered" '%s' "$ANSWER"
+      return
+    fi
+    say
+    choose "What now?" "Enter the $name key again" "Go back to the models"
+    [ "$CHOICE" = 1 ] || return 1
+    say
+  done
 }
 
 # Sets one model, or returns 1 to go back. It starts at the provider that was chosen before.
 choose_role() { # role, question, provider to start at
-  local models=() providers=() options=() model from note start=1
+  local models=() providers=() options=() model from note start=""
   while read -r model from; do
     has_apple_chip || from="$(say " $from " | sed 's/ ollama / /')"
     [ -n "${from// /}" ] || continue
     note=""
     [ "${#models[@]}" != 0 ] || note=", recommended"
     [ "${from// /}" != ollama ] || note=" on this computer, free but slow"
-    case " $from " in *" $3 "*) start=$((${#models[@]} + 1)) ;; esac
+    case " $from " in *" $3 "*) start="${start:-$((${#models[@]} + 1))}" ;; esac
     models+=("$model")
     providers+=("$from")
     options+=("$(printf '%-26s%s' "$model" "$(names_of $from)$note")")
@@ -432,10 +453,14 @@ choose_role() { # role, question, provider to start at
     options+=("None                      the chat searches for every message")
     [ "$3" != off ] || start="${#options[@]}"
   fi
+  options+=("Another model             you type its name, not tested with Tride")
   say
-  CHOOSE_AT="$start" choose "$2" "${options[@]}"
+  CHOOSE_AT="${start:-1}" choose "$2" "${options[@]}"
   [ "$CHOICE" != 0 ] || return 1
-  if [ "$CHOICE" -gt "${#models[@]}" ]; then
+  if [ "$CHOICE" = "${#options[@]}" ]; then
+    ask_other_model "$1" || choose_role "$@"
+    return
+  elif [ "$CHOICE" -gt "${#models[@]}" ]; then
     printf -v "$1" off
     return
   fi
@@ -450,7 +475,29 @@ choose_role() { # role, question, provider to start at
     [ "$CHOICE" != 0 ] || return 1
     from="${from[CHOICE - 1]}"
   fi
-  printf -v "$1" '%s' "$(setting_for "$from" "$model")"
+  printf -v "$1" '%s' "$(setting_for "$1" "$from" "$model")"
+}
+
+ask_other_model() { # role
+  local from=(gemini openai) options=("Gemini" "OpenAI")
+  if has_apple_chip; then
+    from+=(ollama)
+    options+=("Ollama")
+  fi
+  say
+  choose "Who provides the model?" "${options[@]}"
+  [ "$CHOICE" != 0 ] || return 1
+  from="${from[CHOICE - 1]}"
+  while :; do
+    printf '%s %s: ' "${BOLD}Name of the model${OFF}" "${DIM}(as $(name_of "$from") writes it, empty goes back)${OFF}"
+    IFS= read -r ANSWER < /dev/tty || ANSWER=""
+    [ -n "$ANSWER" ] || return 1
+    case "$ANSWER" in
+      *[!A-Za-z0-9._:-]*) bad "A name has only letters, numbers, dots, colons and hyphens." ;;
+      *) break ;;
+    esac
+  done
+  printf -v "$1" '%s' "$(setting_for "$1" "$from" "$ANSWER")"
 }
 
 names_of() { # providers
@@ -463,7 +510,7 @@ use_one_provider() {
   local role model from
   for role in ANSWERS EMBEDS DECIDES; do
     while read -r model from; do
-      case " $from " in *" $1 "*) printf -v "$role" '%s' "$(setting_for "$1" "$model")" ;; esac
+      case " $from " in *" $1 "*) printf -v "$role" '%s' "$(setting_for "$role" "$1" "$model")" && break ;; esac
     done < <(models_for "$role")
   done
 }
@@ -479,7 +526,7 @@ choose_models() {
     check_models hosted || stop "Nothing was started."
     return
   fi
-  local first
+  local first provider
   while :; do
     title "1 of 3  Models"
     say "Gemini and OpenAI get the text of your documents."
@@ -493,9 +540,16 @@ choose_models() {
     prepare_providers || continue
     # Local models are large, so they are downloaded and tried only after the last question.
     check_models hosted && return 0
-    say
-    choose "What now?" "Try again" "Stop"
-    [ "$CHOICE" = 1 ] || stop "Nothing was started."
+    while :; do
+      choose "What now?" "Try again" "Go back to the models" "Stop"
+      case "$CHOICE" in 3) stop "Nothing was started." ;; 1) ;; *) break ;; esac
+      say
+      # Only a refused key is asked again.
+      for provider in gemini openai; do
+        ! uses "$provider" || [ -n "$(key_of "$provider")" ] || prepare "$provider" || break 2
+      done
+      check_models hosted && return 0
+    done
   done
 }
 
@@ -765,6 +819,7 @@ install() {
 }
 
 delete() {
+  local model
   if [ "${1:-}" != --yes ]; then
     say
     say "This deletes the Tride you tried out: its account, projects, documents, the saved key"
@@ -776,7 +831,10 @@ delete() {
   quietly "Deleting Tride" compose down --volumes --remove-orphans --rmi "${TRIDE_REMOVE_IMAGES:-all}" ||
     stop "Docker could not delete everything. Run the script again."
   if command -v ollama > /dev/null; then
-    ollama rm "$CHAT_LOCAL" "$DECIDE_LOCAL" > /dev/null 2>&1 || true
+    # Only the copies made here, never a model of the person.
+    for model in "$(saved BASE_MODEL)" "$(saved DECISION_MODEL)" ollama/tride-qwen3.5:4b ollama/tride-d3:2b; do
+      case "$model" in ollama/tride-*) ollama rm "${model#ollama/}" > /dev/null 2>&1 || true ;; esac
+    done
   fi
   rm -f "$FOLDER/.env" "$FOLDER/docker-compose.yml" "$FOLDER/last.log" "$FOLDER/Modelfile"
   rmdir "$FOLDER" 2> /dev/null || true

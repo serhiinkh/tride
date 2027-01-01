@@ -58,6 +58,7 @@ MODELS = (
     ListedModel("qwen3.5:4b", ("base",), ("ollama",)),
     ListedModel("bge-m3", ("embedding",), ("ollama",), size=1024),
     ListedModel("d3:2b", ("decision",), ("ollama",)),
+    ListedModel("d3:4b", ("decision",), ("ollama",)),
     # The private model servers in Google Cloud.
     ListedModel("qwen2.5-72b-instruct-awq", ("base",), ("custom",)),
     ListedModel("bge-large", ("embedding",), ("custom",), size=1024),

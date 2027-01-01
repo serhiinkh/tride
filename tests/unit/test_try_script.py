@@ -88,7 +88,7 @@ def test_tride_accepts_every_model_of_the_menu() -> None:
         for line in _run(f"models_for {role}").stdout.splitlines():
             model, *providers = line.split()
             for provider in providers:
-                value = _run(f"setting_for {provider} {model}").stdout.strip()
+                value = _run(f"setting_for {role} {provider} {model}").stdout.strip()
                 choice = choose_model(Settings(_env_file=None, **{f"{name}_model": value}), name)
                 assert choice.tested and value == f"{choice.provider}/{choice.model}"
 
@@ -166,7 +166,6 @@ def test_gemini_from_the_first_question_to_deleting(tmp_path) -> None:
         *_models(),
         ("API key", "wrong-secret\n"),
         ("What now", ENTER),
-        *_models(),
         ("API key", "right-secret\n"),
         ("Start Tride with", ENTER),
     )
@@ -241,7 +240,7 @@ def test_models_of_different_providers(tmp_path) -> None:
         tmp_path,
         ("What do you want", "2" + ENTER),
         ("want to change", "2" + ENTER),
-        ("small decisions", "4" + ENTER),
+        ("small decisions", "5" + ENTER),
     )
     assert status == 0 and _settings(tmp_path)["DECISION_MODEL"] == "off"
 
@@ -270,6 +269,7 @@ def test_every_question_leads_back(tmp_path) -> None:
         ("searchable", ESC),
         *_models("1"),
         ("API key", "\n"),
+        ("What now", "2" + ENTER),
         *_models(),
         ("API key", "a-key\n"),
         ("Start Tride with", "2" + ENTER),
@@ -342,7 +342,7 @@ def test_the_guide_exists_and_names_every_model() -> None:
 
 def test_a_model_with_two_providers_asks_for_one(tmp_path, monkeypatch) -> None:
     two = tmp_path / "try.sh"
-    two.write_text(TEXT.replace('"gpt-6-luna openai" "$CHAT', '"gpt-6-luna gemini openai" "$CHAT'))
+    two.write_text(TEXT.replace('"gpt-6-luna openai" "qwen', '"gpt-6-luna gemini openai" "qwen'))
     monkeypatch.setitem(_walk.__globals__, "SCRIPT", two)
     screen, status = _walk(
         tmp_path,
@@ -362,7 +362,6 @@ def test_a_key_is_asked_only_once_but_again_when_it_was_refused(tmp_path) -> Non
         *_models("2"),
         ("API key", "wrong\n"),
         ("What now", "1" + ENTER),
-        *_models(),
         ("API key", "a-key\n"),
         ("Start Tride with this setup", "2" + ENTER),
         *_models(),
@@ -371,3 +370,69 @@ def test_a_key_is_asked_only_once_but_again_when_it_was_refused(tmp_path) -> Non
     assert status == 1 and "Using the OpenAI key you entered" in screen
     assert screen.count("Create a key at") == 2 and "a-key" not in screen
     assert not (tmp_path / ".tride-try").exists()
+
+
+@pytest.mark.parametrize("mistake", ["", "two words"])
+def test_a_key_that_did_not_arrive_says_so_and_asks_again(tmp_path, mistake) -> None:
+    screen, status = _walk(
+        tmp_path,
+        *_models(),
+        ("Gemini API key", mistake + "\n"),
+        ("What now", ENTER),
+        ("Gemini API key", "a-key\n"),
+        ("Start Tride with", ENTER),
+    )
+    assert status == 0 and "The Gemini key" in screen and "Got a key with 5 characters" in screen
+    assert screen.count("writes the answers") == 1
+
+
+def test_gemini_answers_a_wrong_key_in_its_own_way(tmp_path) -> None:
+    screen, status = _walk(
+        tmp_path,
+        *_models(),
+        ("Gemini API key", "google-wrong\n"),
+        ("What now", "3" + ENTER),
+    )
+    assert status == 1 and "Gemini does not accept this key" in screen
+
+
+def test_any_model_can_be_typed(tmp_path) -> None:
+    screen, status = _walk(
+        tmp_path,
+        ("writes the answers", "4" + ENTER),
+        ("Who provides", "1" + ENTER),
+        ("Name of the model", "gemini/new\n"),
+        ("Name of the model", "gemini-new\n"),
+        ("searchable", "4" + ENTER),
+        ("Who provides", "2" + ENTER),
+        ("Name of the model", "\n"),
+        ("searchable", ENTER),
+        ("small decisions", "6" + ENTER),
+        ("Who provides", "3" + ENTER),
+        ("Name of the model", "tiny:1b\n"),
+        ("Gemini API key", "a-key\n"),
+        ("Start Tride with", ENTER),
+    )
+    assert (
+        status == 0 and "gemini-new from Gemini, not tested" in screen and "pull tiny:1b" in screen
+    )
+    settings = _settings(tmp_path)
+    assert settings["BASE_MODEL"] == "gemini/gemini-new"
+    assert settings["DECISION_MODEL"] == "ollama/tride-tiny:1b"
+    for name in ("base", "embedding", "decision"):
+        value = settings[f"{name.upper()}_MODEL"]
+        assert choose_model(Settings(_env_file=None, **{f"{name}_model": value}), name)
+
+
+def test_vectors_that_are_too_large_are_refused_early(tmp_path) -> None:
+    screen, status = _walk(
+        tmp_path,
+        ("writes the answers", "2" + ENTER),
+        ("searchable", "4" + ENTER),
+        ("Who provides", "2" + ENTER),
+        ("Name of the model", "large\n"),
+        ("small decisions", ENTER),
+        ("OpenAI API key", "a-key\n"),
+        ("What now", "3" + ENTER),
+    )
+    assert status == 1 and "more than 2,000 numbers" in screen
