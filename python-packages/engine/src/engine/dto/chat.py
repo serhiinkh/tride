@@ -17,11 +17,15 @@ class CitationCheckDTO(BaseModel):
 class CitationDTO(BaseModel):
     """A snapshot of one chunk the LLM was shown when generating an
     assistant message. Stored denormalized on the message so the citation
-    survives even if the source chunk is later edited or re-ingested."""
+    survives even if the source chunk is later edited or re-ingested.
+
+    It is a part of a file or of a Jira ticket. A ticket has a `ticket_id`, no file ids, and its
+    key and title as `filename`."""
 
     chunk_id: UUID
-    file_id: UUID
-    store_file_id: UUID
+    file_id: UUID | None = None
+    store_file_id: UUID | None = None
+    ticket_id: UUID | None = None
     filename: str
     folder_path: str = "/"
     page_no: int | None
@@ -36,7 +40,8 @@ class CitationDTO(BaseModel):
     def heading(self) -> str:
         """How prompts introduce this passage."""
         page = f" p.{self.page_no}" if self.page_no is not None else ""
-        return f"{self.filename}{page}{f' ({self.dates})' if self.dates else ''}"
+        name = f"Jira ticket {self.filename}" if self.ticket_id else self.filename
+        return f"{name}{page}{f' ({self.dates})' if self.dates else ''}"
 
 
 class ToolResultItemDTO(BaseModel):
@@ -44,6 +49,7 @@ class ToolResultItemDTO(BaseModel):
     title: str
     # Not saved before Drive files had their own access rule.
     file_id: UUID | None = None
+    ticket_id: UUID | None = None
     excerpt: str = ""
     path: str | None = None
     source: CitationDTO | None = None

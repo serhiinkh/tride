@@ -13,6 +13,9 @@ from engine.cards import CARD_FORMAT, CardDraft
 from engine.models import CardConnection
 from engine.repositories import CardRepository
 
+# Not turned into text for the database.
+_AS_THEY_ARE = ("file_id", "ticket_source_id", "happened_at")
+
 
 @dataclass(frozen=True)
 class Link:
@@ -31,10 +34,9 @@ class CardService:
 
     def save(self, project_id: UUID, draft: CardDraft) -> UUID:
         """Adds the card or replaces it with its connections. The caller commits."""
-        values = draft.model_dump(mode="json", exclude={"connections", "file_id", "happened_at"})
+        values = draft.model_dump(mode="json", exclude={"connections", *_AS_THEY_ARE})
         values |= {
-            "file_id": draft.file_id,
-            "happened_at": draft.happened_at,
+            **{name: getattr(draft, name) for name in _AS_THEY_ARE},
             "format_version": CARD_FORMAT,
         }
         self._cards.add_if_missing({"id": uuid4(), "project_id": project_id, **values})
@@ -103,19 +105,27 @@ class CardService:
         cards = [card for i in sorted(sources) if (card := self._cards.lock(i)) is not None]
         owners = self._cards.owners_of(project_id, {m for card in cards for m in card.mentions})
         for card in cards:
-            wanted = {ids[0] for m in card.mentions if len(ids := owners.get(m, [])) == 1}
-            wanted.discard(card.id)
+            target_of = {m: ids[0] for m in card.mentions if len(ids := owners.get(m, [])) == 1}
+            linked = {
+                (target_of[link["name"]], link["kind"])
+                for link in card.links
+                if link["name"] in target_of
+            }
+            # A name in the text adds nothing to "blocks" between the same two.
+            with_kind = {target for target, _ in linked}
+            wanted = linked | {(t, "mentions") for t in target_of.values() if t not in with_kind}
+            wanted = {(target, kind) for target, kind in wanted if target != card.id}
             for row in self._cards.connections_from(card.id):
-                if (row.kind, row.found_by) != ("mentions", "source"):
+                if row.found_by != "source" or (row.kind != "mentions" and card.kind != "ticket"):
                     continue
-                if row.to_card_id in wanted:
-                    wanted.remove(row.to_card_id)
+                if (row.to_card_id, row.kind) in wanted:
+                    wanted.remove((row.to_card_id, row.kind))
                 else:
                     self._cards.delete_connection(row)
-            for target in sorted(wanted):
+            for target, kind in sorted(wanted):
                 self._cards.add_connection(
                     CardConnection(
-                        from_card_id=card.id, to_card_id=target, kind="mentions", found_by="source"
+                        from_card_id=card.id, to_card_id=target, kind=kind, found_by="source"
                     )
                 )
         self._session.flush()

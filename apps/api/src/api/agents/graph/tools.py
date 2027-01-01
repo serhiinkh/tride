@@ -43,6 +43,7 @@ from api.agents.edit_tools import (
     READ_FILE_TOOL,
 )
 from api.agents.graph.tool_results import build_tool_result, file_chunk_hits
+from api.agents.ticket_tools import READ_TICKET_TOOL, SEARCH_TICKETS_TOOL, has_tickets
 from api.folder_paths import display_path_for_folder_id
 from api.services.file_service import FileService
 from engine.providers.cancellation import check_cancelled
@@ -67,6 +68,7 @@ def make_context(
         session=session,
         history_lines=history_lines,
         user_id=user_id,
+        has_tickets=has_tickets(session, project_id, user_id),
     )
 
 
@@ -103,7 +105,7 @@ def run_tool_with_sources(
         )
 
     check_cancelled()
-    citation_start = len(ctx.citations)
+    citation_start, ticket_start = len(ctx.citations), len(ctx.ticket_sources)
     handler = TOOL_HANDLERS.get(name) or EDIT_TOOL_HANDLERS.get(name)
     if handler is None:
         result: dict[str, Any] = {"error": f"unknown tool: {name}"}
@@ -122,6 +124,7 @@ def run_tool_with_sources(
     sources = live[citation_start:]
     if name == "get_file_chunks" and "error" not in result:
         sources = build_citations(ctx.session, file_chunk_hits(result))
+    sources = sources + ctx.ticket_sources[ticket_start:]
     snapshot = build_tool_result(name, result, sources)
     summary = _summarize(name, result)
     if writer is not None:
@@ -192,7 +195,12 @@ def _summarize(name: str, result: dict[str, Any]) -> str:
     if "error" in result:
         return f"error: {result['error']}"
     if name == "search":
-        return f"{len(result.get('results', []))} results for {result.get('query', '')!r}"
+        count = len(result.get("results", [])) + result.get("tickets", 0)
+        return f"{count} results for {result.get('query', '')!r}"
+    if name == SEARCH_TICKETS_TOOL:
+        return f"{result['count']} tickets for {result['query']!r}"
+    if name == READ_TICKET_TOOL:
+        return f"read {result['title']}"
     if name == "list_folders":
         n = len(result.get("folders", []))
         root = result.get("root_file_count", 0)

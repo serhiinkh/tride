@@ -8,11 +8,14 @@ model participates in autogeneration.
 from engine.models.access_group import AccessGroup, AccessGroupMember, GroupConnection
 from engine.models.app_setting import AppSetting
 from engine.models.base import Base
+from engine.models.ticket_source import TicketSource
+from engine.models.ticket_text import TicketChunk, TicketText
 from engine.models.card import Card, CardConnection, CardReader
 from engine.models.chat_stop_request import ChatStopRequest
 from engine.models.chat import Chat
 from engine.models.chat_message import ChatMessage, ChatMessageRole
 from engine.models.chunk import Chunk
+from engine.models.connected_account import ConnectedAccount
 from engine.models.connected_source import ConnectedSource, ConnectedSourceItem
 from engine.models.document_metadata import DocumentMetadata
 from engine.models.embedding_state import EmbeddingState
@@ -40,6 +43,9 @@ from engine.models.user import User
 from engine.models.user_identity import UserIdentity
 
 __all__ = [
+    "TicketChunk",
+    "TicketSource",
+    "TicketText",
     "AccessGroup",
     "AccessGroupMember",
     "GroupConnection",
@@ -53,6 +59,7 @@ __all__ = [
     "ChatMessage",
     "ChatMessageRole",
     "Chunk",
+    "ConnectedAccount",
     "ConnectedSource",
     "ConnectedSourceItem",
     "DocumentMetadata",

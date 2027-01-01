@@ -3,6 +3,9 @@ from engine.repositories.card_repository import CardRepository
 from engine.repositories.chat_message_repository import ChatMessageRepository
 from engine.repositories.chat_repository import ChatRepository
 from engine.repositories.chunk_repository import ChunkRepository
+from engine.repositories.ticket_source_repository import TicketSourceRepository
+from engine.repositories.ticket_text_repository import TicketTextRepository
+from engine.repositories.connected_account_repository import ConnectedAccountRepository
 from engine.repositories.connected_source_repository import (
     ConnectedSourceItemRepository,
     ConnectedSourceRepository,
@@ -26,11 +29,14 @@ from engine.repositories.user_identity_repository import UserIdentityRepository
 from engine.repositories.user_repository import UserRepository
 
 __all__ = [
+    "TicketSourceRepository",
+    "TicketTextRepository",
     "AccessGroupRepository",
     "CardRepository",
     "ChatMessageRepository",
     "ChatRepository",
     "ChunkRepository",
+    "ConnectedAccountRepository",
     "ConnectedSourceItemRepository",
     "ConnectedSourceRepository",
     "DocumentCandidate",

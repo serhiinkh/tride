@@ -258,8 +258,10 @@ class CitationCheckOut(BaseModel):
 
 class CitationOut(BaseModel):
     chunk_id: UUID
-    file_id: UUID
-    store_file_id: UUID
+    # A part of a Jira ticket has a `ticket_id` and no file.
+    file_id: UUID | None = None
+    store_file_id: UUID | None = None
+    ticket_id: UUID | None = None
     filename: str
     folder_path: str = "/"
     page_no: int | None
@@ -273,6 +275,7 @@ class ToolResultItemOut(BaseModel):
     kind: Literal["passage", "file", "folder"]
     title: str
     file_id: UUID | None = None
+    ticket_id: UUID | None = None
     excerpt: str = ""
     path: str | None = None
     source: CitationOut | None = None
@@ -499,6 +502,121 @@ class GoogleDriveAppUpdate(BaseModel):
     client_secret: str | None = Field(
         default=None, max_length=500, description="Empty to keep the saved one."
     )
+
+
+class JiraAppOut(BaseModel):
+    status: Literal["not_set_up", "on", "off"]
+    client_id: str
+    redirect_uri: str = Field(description="The callback address that the Atlassian app needs.")
+    connected_accounts: int = Field(description="People who connected their account.")
+
+
+class JiraAppUpdate(BaseModel):
+    enabled: bool
+    client_id: str = Field(min_length=1, max_length=255)
+    client_secret: str | None = Field(
+        default=None, max_length=500, description="Empty to keep the saved one."
+    )
+
+
+class JiraAccountOut(BaseModel):
+    """The Jira account of the person who asks."""
+
+    is_on: bool = Field(description="Whether an administrator turned Jira on.")
+    status: Literal["not_connected", "connected", "error"]
+    name: str | None = None
+    sites: list[str]
+    last_error: str | None = None
+
+
+class JiraSourceOut(BaseModel):
+    id: UUID
+    key: str
+    name: str
+    site_name: str
+    url: str
+    status: Literal["syncing", "active", "error"]
+    last_error: str | None = None
+    last_sync_at: datetime | None = None
+    ticket_count: int = Field(description="Tickets that the caller can see.")
+    can_remove: bool = Field(description="Whether the caller may remove it from the project.")
+
+
+class JiraSourcesOut(BaseModel):
+    is_on: bool = Field(description="Whether an administrator turned Jira on.")
+    needs_account: bool = Field(
+        description="The project uses Jira, and the caller has to connect an account to see it."
+    )
+    sources: list[JiraSourceOut]
+
+
+class JiraProjectOut(BaseModel):
+    site_id: str
+    site_name: str
+    id: str
+    key: str
+    name: str
+    is_added: bool
+
+
+class JiraProjectChoice(BaseModel):
+    site_id: str = Field(pattern=r"^[A-Za-z0-9-]{1,64}$")
+    id: str = Field(pattern=r"^[0-9]{1,20}$")
+
+
+class JiraProjectsAdd(BaseModel):
+    projects: list[JiraProjectChoice] = Field(min_length=1, max_length=25)
+
+
+class JiraTicketOut(BaseModel):
+    id: UUID
+    title: str
+    summary: str
+    status: str | None = None
+    url: str | None = None
+    updated_at: datetime | None = None
+
+
+class JiraConnectionOut(BaseModel):
+    """Another ticket or a file that belongs to a ticket. The caller can open it."""
+
+    kind: str
+    outgoing: bool = Field(description="Whether this ticket says it about the other one.")
+    title: str
+    ticket_id: UUID | None = None
+    file_id: UUID | None = None
+
+
+class JiraTicketPageOut(BaseModel):
+    ticket: JiraTicketOut
+    source_id: UUID
+    source_name: str
+    labels: list[str]
+    summary: str | None = Field(
+        default=None, description="Markdown. None for a ticket with only a title."
+    )
+    summary_is_coming: bool
+    description: str = Field(description="Markdown, as of the last sync.")
+    connections: list[JiraConnectionOut]
+
+
+class JiraCommentOut(BaseModel):
+    author: str
+    text: str
+    created_at: datetime | None = None
+
+
+class JiraTicketTextOut(BaseModel):
+    """As Jira has it now."""
+
+    ticket: JiraTicketOut
+    labels: list[str]
+    summary_is_coming: bool = Field(
+        description="The saved summary is older than this text, and a new one is being written."
+    )
+    description: str = Field(description="Markdown.")
+    comments: list[JiraCommentOut]
+    has_more_comments: bool
 
 
 class GoogleDriveStatusOut(BaseModel):

@@ -7,7 +7,7 @@ import { SideDrawer } from "@/components/SideDrawer";
 import { Button } from "@/components/ui/button";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { type Citation, type CitationCheck } from "@/lib/api";
-import { isAvailable, readableDates, UNAVAILABLE_SOURCE } from "@/lib/citations";
+import { isAvailable, readableDates, sourcePath, textName, UNAVAILABLE_SOURCE } from "@/lib/citations";
 
 type Props = {
   projectId: string;
@@ -41,7 +41,7 @@ export function SourcePanel(props: Props) {
       onClose={props.onClose}
       side="right"
       title={`Source: ${props.citation.filename}`}
-      description="The cited text from this file."
+      description="The cited text from this source."
     >
       <SourceContent {...props} />
     </SideDrawer>
@@ -66,7 +66,7 @@ function SourceContent({ projectId, citation, index, truncated = false, check, o
           <span className="flex-1 text-xs font-medium text-muted-foreground">
             {index != null ? `Source ${index}` : "Source"}
           </span>
-          {available && (
+          {available && !citation.ticket_id && (
             <Button variant="ghost" size="icon" className="size-8" asChild>
               <a href={downloadHref} download={citation.filename} aria-label="Download file" title="Download file">
                 <Download aria-hidden="true" className="size-4" />
@@ -80,8 +80,8 @@ function SourceContent({ projectId, citation, index, truncated = false, check, o
         <h2 className="text-sm font-semibold leading-6 [overflow-wrap:anywhere]">
           {available ? (
             <Link
-              to={`/projects/${projectId}/files/${citation.file_id}`}
-              title="Open file"
+              to={sourcePath(projectId, citation)}
+              title={citation.ticket_id ? "Open ticket" : "Open file"}
               className="underline-offset-4 hover:underline"
             >
               {citation.filename}
@@ -105,7 +105,7 @@ function SourceContent({ projectId, citation, index, truncated = false, check, o
             <h3 className="mb-3 text-xs font-medium text-muted-foreground">
               {truncated ? "Cited text, shortened" : "Cited text"}
             </h3>
-            <DocumentText filename={citation.filename} content={citation.content} quote={quote} />
+            <DocumentText filename={textName(citation)} content={citation.content} quote={quote} />
           </>
         ) : (
           <p className="text-sm text-muted-foreground">{UNAVAILABLE_SOURCE}</p>

@@ -12,7 +12,6 @@ import { DeleteProjectDialog } from "@/components/DeleteProjectDialog";
 import { PageContainer } from "@/components/PageContainer";
 import { PageHeader } from "@/components/PageHeader";
 import { ProjectMembersSection } from "@/components/ProjectMembersSection";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
@@ -34,6 +33,10 @@ import {
   GoogleDriveFolderBrowser,
   startGoogleDriveConsent,
 } from "@/components/GoogleDriveFolderBrowser";
+import { JiraSourcesCard } from "@/components/JiraSources";
+import { GoogleDriveIcon } from "@/components/AppIcons";
+import { SourceAppCard } from "@/components/SourceAppCard";
+import { SourceStatusBadge } from "@/components/SourceStatusBadge";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -42,6 +45,7 @@ import {
   useSyncConnectedSource,
 } from "@/hooks/useConnectedSources";
 import { useGoogleDriveStatus } from "@/hooks/useApps";
+import { useJiraSources } from "@/hooks/useJira";
 import { useProject, useUpdateProject } from "@/hooks/useProjects";
 import type { ConnectedSource } from "@/lib/api";
 import { formatRelative } from "@/lib/utils";
@@ -335,6 +339,9 @@ function ConnectedSourcesCard({
   const driveStatus = useGoogleDriveStatus(projectId);
   const driveIsOn = driveStatus.data?.is_on ?? false;
   const driveIsOff = driveStatus.data?.is_on === false;
+  const jira = useJiraSources(projectId);
+  // An app that is off is shown only while the project uses it.
+  const showsJira = !!jira.data && (jira.data.is_on || jira.data.needs_account || jira.data.sources.length > 0);
   const disconnectSource = useDisconnectConnectedSource(projectId);
   const [disconnectTarget, setDisconnectTarget] = useState<ConnectedSource | null>(null);
 
@@ -361,46 +368,59 @@ function ConnectedSourcesCard({
 
   return (
     <section className="space-y-4" aria-labelledby="sources-heading">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 id="sources-heading" className="text-base font-semibold">Sources</h2>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            External folders synced into this project.
-          </p>
-        </div>
-        {driveIsOn && (
-          <Button type="button" size="sm" onClick={() => openBrowser(null)}>Connect Google Drive</Button>
-        )}
+      <div>
+        <h2 id="sources-heading" className="text-base font-semibold">Sources</h2>
+        <p className="mt-0.5 text-xs text-muted-foreground">
+          What this project reads from other apps.
+        </p>
       </div>
+      {isError && (
+        <p className="text-sm text-destructive">
+          Failed to load connected sources: {errorMessage ?? "unknown error"}
+        </p>
+      )}
       {driveStatus.isError && (
         <p className="text-sm text-destructive">
           Failed to check Google Drive: {driveStatus.error.detail()}
         </p>
       )}
-      {driveIsOff && sources.length > 0 && (
-        <p className="text-sm text-muted-foreground">
-          Google Drive is turned off, so these folders do not sync. After 7 days
-          only the person who connected a folder still sees its files.
-        </p>
+      {jira.isError && (
+        <p className="text-sm text-destructive">Failed to load Jira: {jira.error.detail()}</p>
       )}
-      <Card className="overflow-hidden p-0">
-        {isLoading ? (
-          <div className="h-24 animate-pulse bg-muted/20" />
-        ) : isError ? (
-          <p className="p-4 text-sm text-destructive">
-            Failed to load connected sources: {errorMessage ?? "unknown error"}
+      {(isLoading || driveStatus.isLoading || jira.isLoading) && (
+        <Card className="h-20 animate-pulse bg-muted/20" />
+      )}
+      {driveIsOff && sources.length === 0 && jira.data && !showsJira && (
+        <Card className="space-y-1 p-6">
+          <p className="text-sm font-medium">No app is available</p>
+          <p className="text-xs text-muted-foreground">
+            An administrator can turn one on under Administration, Apps.
           </p>
-        ) : sources.length === 0 ? (
-          <div className="space-y-1 p-6">
-            <p className="text-sm font-medium">No connected sources</p>
-            <p className="text-xs text-muted-foreground">
-              {driveIsOff
-                ? "Google Drive is not available. An administrator can turn it on under Administration, Apps."
-                : "Connect Google Drive folders to make their files available in project chat."}
-            </p>
-          </div>
-        ) : (
-          sources.map((source) => (
+        </Card>
+      )}
+      {(driveIsOn || sources.length > 0) && (
+        <SourceAppCard
+          icon={<GoogleDriveIcon className="size-7 shrink-0" />}
+          name="Google Drive"
+          description={
+            driveIsOff
+              ? "Google Drive is turned off, so these folders do not sync. After 7 days only the person who connected a folder still sees its files."
+              : "Bring files from your folders into this project. Everybody sees only the files they can open in Google Drive."
+          }
+          actions={
+            driveIsOn && (
+              <Button
+                type="button"
+                variant={sources.length > 0 ? "outline" : "default"}
+                size="sm"
+                onClick={() => openBrowser(null)}
+              >
+                {sources.length > 0 ? "Add folders" : "Connect"}
+              </Button>
+            )
+          }
+        >
+          {sources.map((source) => (
             <div
               key={source.id}
               className="flex flex-col gap-3 border-b p-4 last:border-b-0 lg:flex-row lg:items-center lg:justify-between"
@@ -413,10 +433,9 @@ function ConnectedSourcesCard({
                   <SourceStatusBadge status={driveIsOff ? "paused" : source.status} />
                 </div>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  Google Drive
                   {source.last_sync_at
-                    ? ` · Last synced ${formatRelative(source.last_sync_at)}`
-                    : " · No successful sync yet"}
+                    ? `Last synced ${formatRelative(source.last_sync_at)}`
+                    : "No successful sync yet"}
                 </p>
                 {source.last_error && (
                   <p className="mt-1 line-clamp-2 text-xs text-destructive">
@@ -473,9 +492,10 @@ function ConnectedSourcesCard({
                 )}
               </div>
             </div>
-          ))
-        )}
-      </Card>
+          ))}
+        </SourceAppCard>
+      )}
+      {jira.data && showsJira && <JiraSourcesCard projectId={projectId} jira={jira.data} />}
       <GoogleDriveFolderBrowser
         projectId={projectId}
         projectUuid={projectUuid}
@@ -566,12 +586,4 @@ function DisconnectConnectedSourceDialog({
       </DialogContent>
     </Dialog>
   );
-}
-
-function SourceStatusBadge({ status }: { status: string }) {
-  if (status === "active") return <Badge variant="success">Active</Badge>;
-  if (status === "syncing") return <Badge variant="secondary">Syncing</Badge>;
-  if (status === "error") return <Badge variant="destructive">Error</Badge>;
-  if (status === "paused") return <Badge variant="outline">Paused</Badge>;
-  return <Badge variant="outline">{status}</Badge>;
 }

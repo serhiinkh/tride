@@ -12,10 +12,11 @@ your documents, and Tride sends them no usage data.
 
 | Goes to | What | When |
 | --- | --- | --- |
-| Your [model provider](/operations/model-providers) | Text of your documents | To prepare each file for search, and to write its summary and tags |
+| Your [model provider](/operations/model-providers) | Text of your documents and connected Jira tickets | To prepare each file for search, and to write its summary and tags |
 | Your model provider | Questions, and the text needed to answer them | For search and chat |
 | The company behind your agent | Everything the agent reads in Tride | When you use a connected agent |
 | Google | Requests for the connected folders and, if an admin connects Google Groups, for the members of groups | Only if you connect Drive. Tride never changes anything there |
+| Atlassian | Requests for the tickets of connected Jira projects | Only if you connect Jira. Tride never changes anything there |
 
 Reading PDF, Office and image files happens inside Tride, not at an outside service.
 
@@ -32,6 +33,7 @@ To keep all document text on your own systems, use
 | --- | --- |
 | Uploaded files, and their notes, suggestions and history | All members of the project |
 | Files from a connected Google Drive folder | Members who [can open the file in Google Drive](/workspace/google-drive#who-can-see-the-files), and the person who connected the folder |
+| Tickets from a connected Jira project | Members who connected their Jira account and [can open the ticket there](/workspace/jira#who-can-see-a-ticket) |
 | Chats, and files that chat has drafted but nobody created yet | Only the person who started the chat |
 | Agent connections | Only the person who approved them |
 
@@ -63,7 +65,7 @@ loaded, because that could tell somebody that you opened the file.
 ## How Access Is Stored
 
 - Passwords and agent tokens are stored as hashes, so they cannot be read back.
-- Access to Google Drive and Google Groups is stored encrypted.
+- Access to Google Drive, Google Groups and Jira is stored encrypted.
 - A sign-in lasts up to seven days.
 
 Tride does not encrypt documents itself. Use disk encryption on your own computer or server. Google
@@ -75,6 +77,7 @@ Cloud encrypts stored data by default.
 - **Delete** removes a file with its saved versions. The history keeps the name of the file and who
   deleted it.
 - **Disconnect** on a Google Drive folder deletes its files in Tride, not in Google Drive.
+- **Remove** on a Jira project deletes its tickets in Tride, not in Jira.
 - **Delete project** removes everything in it, also the stored files.
 - Backups keep deleted data until they expire. See [Google Cloud](/operations/cloud-security#region-and-eu-data)
   for the times there. Google Cloud can also restore deleted files for a few days.

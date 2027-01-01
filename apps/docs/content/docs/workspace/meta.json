@@ -2,6 +2,7 @@
   "pages": [
     "files",
     "google-drive",
+    "jira",
     "suggested-updates",
     "members"
   ],

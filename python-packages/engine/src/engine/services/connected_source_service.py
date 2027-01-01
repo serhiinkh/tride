@@ -11,7 +11,6 @@ from uuid import UUID, uuid4
 
 from sqlalchemy.orm import Session
 
-from engine.chat_sources import without_files
 from engine.config import get_settings
 from engine.connectors import (
     GOOGLE_DRIVE_PROVIDER,
@@ -373,12 +372,8 @@ class ConnectedSourceService:
         keys = [file.storage_key for file in files]
         keys += self._history.version_keys_of(source.project_id, ids)
 
-        gone = {str(file_id) for file_id in ids}
         names = {file.filename for file in files}
-        for message in self._chat_messages.list_with_sources(source.project_id):
-            citations, events = without_files(message.citations, message.tool_events, gone, names)
-            if citations != message.citations or events != message.tool_events:
-                message.citations, message.tool_events = citations, events
+        self._chat_messages.forget_sources(source.project_id, ids, names)
         self._history.forget_files(source.project_id, ids)
         self._files.delete_many(ids)
         return keys

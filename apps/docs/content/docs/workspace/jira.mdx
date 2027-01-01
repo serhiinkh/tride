@@ -1,0 +1,135 @@
+---
+title: Jira
+description: Find and read Jira tickets next to your documents.
+---
+
+# Jira
+
+Connect Jira Cloud projects to a Tride project. Search, chat and connected agents then find tickets
+beside your documents. People see only the tickets that they can also open in Jira.
+
+Tride only reads. It never changes anything in Jira.
+
+An admin [sets up Jira](#set-up-jira) once for the whole Tride installation. After that there are two steps:
+
+| Step | Who | How often |
+| --- | --- | --- |
+| [Add the Jira project](#add-a-jira-project) | One member | Once for each Tride project |
+| [Connect a Jira account](#connect-your-account) | Every member who wants to see tickets | Once for all projects |
+
+## Add a Jira Project
+
+1. Open **Sources** in the project's **Settings**.
+2. Next to **Jira**, choose **Connect**. An Atlassian window opens.
+3. Choose your Jira site and allow access. The window closes.
+4. Tick the Jira projects you need, up to 25 at once, and choose **Connect project**.
+
+If you connected your account before, choose **Add projects** instead.
+
+Tride now reads the tickets. Each Jira project appears as a folder on the Context page.
+
+## Connect Your Account
+
+When someone has already added a Jira project, you only connect your own account:
+
+1. Open **Sources** in the project's **Settings**.
+2. Next to **Jira**, choose **Connect** and allow access in the Atlassian window.
+
+Your tickets appear after the next sync, which starts right away. The account works in all your Tride projects.
+
+If your browser blocks the Atlassian window, allow popups for Tride and try again.
+
+## Who Can See a Ticket
+
+Tride asks Jira with your own account which tickets you can open, and shows you only those. Project
+owners and admins have no exception. The same rule applies to search, chat and your connected agents.
+
+- Without a connected account you see no tickets. The Sources page then tells you that the project uses Jira.
+- When you lose access to a ticket in Jira, it disappears in Tride after the next sync.
+- If Tride cannot check your access for about 7 days, your tickets are hidden until a check works again.
+- Comments that are limited to a role or group, and internal notes of a service desk, are left out for everyone.
+
+Someone who can open a ticket, or their agent, can save its text in a project file. The whole project can
+read that file.
+
+## Use Tickets
+
+- **Context page:** open a ticket to read its summary, description, comments and connected tickets.
+  **Open in Jira** leads to the original.
+- **Chat:** ask about a topic, or name a ticket such as `SHOP-12`. Answers cite tickets like documents, and
+  ticket keys in an answer become links.
+- **Agents:** they can [search and read tickets](/agents/tools).
+
+## What Tride Saves
+
+Tride saves the title, description, status, assignee and other details of each ticket, and a summary written by
+your [model provider](/operations/model-providers). The summary also uses the comments.
+
+Comments themselves are read from Jira when somebody opens a ticket. Tride keeps a comment only when a chat answer
+uses it as a source.
+
+## Sync
+
+Tride checks for changed tickets about every 30 minutes. To check sooner, choose **Sync now** on the
+Sources page. When you open a ticket, Tride reads its current text and status from Jira.
+
+A ticket that was deleted in Jira, or that no member could open for about 7 days, is deleted in Tride too.
+
+## Remove a Jira Project
+
+The person who added a Jira project and the project's owners can remove it. Open its actions menu on the Sources page
+and choose **Remove**. Its tickets disappear for every member, also from the sources of chat answers.
+Nothing changes in Jira, and you can add the project again.
+
+When the person who added it leaves the Tride project, it stays as long as another member can open its
+tickets. After 7 days without anyone, Tride removes it.
+
+## Disconnect Your Account
+
+On the Sources page, open the actions menu next to **Jira** and choose **Disconnect your account**. You stop seeing
+tickets in all projects right away. Other members keep theirs.
+
+Tride deletes its access to your account. To remove Tride at Atlassian too, open your
+[connected apps](https://id.atlassian.com/manage-profile/apps).
+
+## Set Up Jira
+
+You need Jira Cloud. Jira Data Center is not supported.
+
+Tride must be able to reach the internet. With [private inference](/operations/cloud-security#network) on Google Cloud it
+cannot, so Jira does not work there.
+
+1. In Tride, open **Administration**, select **Apps** and choose **Set up** next to Jira. Keep this window open.
+2. In the [Atlassian developer console](https://developer.atlassian.com/console/myapps/), choose **Create** and
+   then **OAuth 2.0 integration**.
+   - **Name:** Tride, so people recognize it when they connect.
+   - **Access type:** **Resource-level**. Each person then allows only the Jira sites they select. With
+     **Account-level**, one approval can cover several sites.
+3. Open **Permissions**. Find **Jira API** in the list, choose **Add** and then **Configure**. On the **Classic scopes**
+   tab, choose **Edit scopes**. Select `read:jira-work` and `read:jira-user`, and save.
+4. Open **Authorization** and choose **Configure** next to **OAuth 2.0 (3LO)**. Enter the callback URL that Tride shows,
+   and save.
+5. Open **Distribution** and share the app within your organization. Before that, only you can connect.
+6. Open **Settings** and copy the client ID and the secret into Tride. Choose **Save and turn on**.
+
+Members can connect right away. The secret is stored encrypted and never shown again.
+
+**Turn off** stops the sync and new connections. After 7 days all tickets are hidden. Everything continues after
+**Turn on**.
+
+**Change client** replaces the secret or the whole client. With another client ID, everybody has to connect
+their account again.
+
+On a server, set a stable `CONNECTOR_TOKEN_SECRET`. It encrypts the client secret and the stored access.
+The guided cloud setup creates it.
+
+## If Something Does Not Work
+
+| What you see | What to do |
+| --- | --- |
+| Jira is missing on the Sources page, or has no **Connect** button | Ask an admin to set up Jira or turn it on |
+| Atlassian refuses to connect a colleague | Share the app under **Distribution** |
+| Atlassian reports a wrong redirect address | Copy the callback URL from Tride again. It changes with the address of Tride |
+| Tride may not read any Jira site | Connect again, choose a site and allow all permissions |
+| **Connect again** next to Jira | Atlassian no longer accepts the access. Connect your account again |
+| A ticket is missing | Check that you can open it in Jira with the connected account, then choose **Sync now** |

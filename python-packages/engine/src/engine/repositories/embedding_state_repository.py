@@ -1,8 +1,8 @@
-from sqlalchemy import func, select, text
+from sqlalchemy import func, or_, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from engine.models import Chunk, EmbeddingState
+from engine.models import Chunk, EmbeddingState, TicketChunk
 
 
 class EmbeddingStateRepository:
@@ -23,9 +23,8 @@ class EmbeddingStateRepository:
         ).scalar()
 
     def has_vectors(self) -> bool:
-        return self._s.execute(
-            select(select(Chunk.id).where(Chunk.embedding.is_not(None)).exists())
-        ).scalar_one()
+        of_files = select(Chunk.id).where(Chunk.embedding.is_not(None)).exists()
+        return self._s.execute(select(or_(of_files, select(TicketChunk.id).exists()))).scalar_one()
 
     def recorded_model(self) -> str | None:
         return self._s.execute(select(EmbeddingState.model)).scalar_one_or_none()

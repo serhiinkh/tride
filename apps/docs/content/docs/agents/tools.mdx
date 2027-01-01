@@ -38,6 +38,16 @@ The MCP server exposes project-scoped tools.
   later text replaced a section or made a part of it outdated. Connections found by a model are marked
   as probable. Agents see only connections between texts that the person can open.
 
+- `search_tickets`: Searches the Jira tickets of the project. `search` and `query` also show the best few. Agents
+  find only tickets that the person who connected them can open in Jira.
+
+- `read_ticket`: Reads one Jira ticket by its key, with its description, comments, and connected tickets, as they
+  are in Jira at that moment.
+
+When a file or ticket names other tickets by their key, such as `SHOP-12`, the reply of `search`, `query`,
+`grep`, `context`, `read_file`, `search_tickets` or `read_ticket` also lists those tickets with their
+title, status, and link. Only tickets that the person can open are listed.
+
 - `list_tree`: Browses the project tree without reading chunk text. It can list the project
   root, connected source roots, and nested folders inside a connected source.
 

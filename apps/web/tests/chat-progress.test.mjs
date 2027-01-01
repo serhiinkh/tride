@@ -137,3 +137,16 @@ test("file metadata, folders, and missing-source results never become invented p
   assert.deepEqual(groups.map((group) => group.item), items);
   assert.deepEqual(groupActionResults([]), []);
 });
+
+test("tickets are named as tickets and grouped apart from files", () => {
+  const read = { ...item("read_ticket", "read SHOP-1"), arguments: { ticket: "SHOP-1" } };
+  assert.equal(chatProgressLabel([item("search_tickets")]), "Searching tickets");
+  assert.equal(
+    chatActivitySummary([item("search_tickets", "2 tickets"), read, { ...read, id: "again" }]).label,
+    "Searched tickets, read 1 source",
+  );
+  const part = (ticketId, fileId, chunkId) => ({kind:"passage", title:chunkId, excerpt:"", path:"/",
+    source:{ticket_id:ticketId, file_id:fileId, chunk_id:chunkId, filename:chunkId, content:"x"}, source_truncated:false});
+  const groups = groupActionResults([part("t1", null, "a"), part("t2", null, "b"), part("t1", null, "c"), part(null, "f", "d")]);
+  assert.deepEqual(groups.map((group) => group.passages.length), [2, 1, 1]);
+});

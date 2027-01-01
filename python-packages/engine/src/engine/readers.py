@@ -23,7 +23,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, and_, event, exists, func, or_, select
+from sqlalchemy import ColumnElement, and_, event, exists, false, func, or_, select
 from sqlalchemy.orm import ORMExecuteState, Session, with_loader_criteria
 
 from engine.models import (
@@ -42,6 +42,8 @@ from engine.models import (
     ProjectChange,
     StoreFile,
     SuggestedUpdate,
+    TicketChunk,
+    TicketText,
     User,
 )
 
@@ -67,6 +69,12 @@ NOBODY = Reader()
 
 def read_as(session: Session, reader: Reader) -> None:
     session.info[_READER] = reader
+
+
+def read_like(session: Session, other: Session) -> None:
+    """Give `session` the reader of `other`."""
+    if (reader := other.info.get(_READER)) is not None:
+        read_as(session, reader)
 
 
 @contextmanager
@@ -142,6 +150,8 @@ def _rules(reader: Reader) -> dict[type, ColumnElement[bool]]:
             _is_visible_card(reader, visible, CardConnection.from_card_id),
             _is_visible_card(reader, visible, CardConnection.to_card_id),
         ),
+        TicketText: _sees_ticket(reader, TicketText.card_id),
+        TicketChunk: _sees_ticket(reader, TicketChunk.card_id),
         # Folder names are filtered by `ConnectedSourceItemRepository.folders_with_files`.
         ConnectedSourceItem: or_(
             ConnectedSourceItem.item_type == "folder",
@@ -174,15 +184,18 @@ def _is_visible_card(reader: Reader, visible_files: Any, card_id: Any) -> Column
 def _can_read_card(reader: Reader, visible_files: Any, card: Any) -> ColumnElement[bool]:
     """`card` has the columns of a card: the model or an alias of its table."""
     of_visible_file = card.file_id.in_(visible_files)
+    return or_(of_visible_file, and_(card.file_id.is_(None), _sees_ticket(reader, card.id)))
+
+
+def _sees_ticket(reader: Reader, card_id: Any) -> ColumnElement[bool]:
+    """Asked for each row, because a person can see very many and a query needs only a few."""
     if reader.user_id is None:
-        return of_visible_file
-    # Asked for each card, because a person can see very many and a query needs only a few.
-    seen_at_source = exists().where(
-        _card_readers.c.card_id == card.id,
+        return false()
+    return exists().where(
+        _card_readers.c.card_id == card_id,
         _card_readers.c.user_id == reader.user_id,
         _card_readers.c.checked_at > datetime.now(timezone.utc) - ACCESS_VALID_FOR,
     )
-    return or_(of_visible_file, and_(card.file_id.is_(None), seen_at_source))
 
 
 def _can_read(reader: Reader, file: Any) -> ColumnElement[bool]:

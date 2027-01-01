@@ -172,6 +172,18 @@ export function readableDates(dates: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+/** The page in Tride that shows the whole file or ticket. */
+export function sourcePath(projectId: string, citation: Citation): string {
+  return citation.ticket_id
+    ? `/projects/${projectId}/files/t/${citation.ticket_id}`
+    : `/projects/${projectId}/files/${citation.file_id}`;
+}
+
+/** The name that decides how the text is shown. A ticket is Markdown, whatever its title says. */
+export function textName(citation: Citation): string {
+  return citation.ticket_id ? "ticket.md" : citation.filename;
+}
+
 export const UNAVAILABLE_SOURCE = "This source is no longer available to you.";
 
 /** The API empties a source that the person can no longer open, and one from a disconnected

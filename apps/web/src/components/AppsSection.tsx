@@ -2,7 +2,9 @@ import { type FormEvent, useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { GoogleDriveIcon, GoogleIcon } from "@/components/AppIcons";
+import { ExternalLink } from "@/components/ExternalLink";
 import { HelpTooltip } from "@/components/HelpTooltip";
+import { JiraAppCard } from "@/components/JiraAppCard";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -10,6 +12,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useDisconnectGoogleGroups, useGoogleClientCheck, useGoogleDriveApp, useGoogleGroups, useSaveGoogleDriveApp } from "@/hooks/useApps";
+import { useJiraApp } from "@/hooks/useJira";
 import { api, type GoogleDriveApp } from "@/lib/api";
 import {
   GOOGLE_GROUPS,
@@ -38,6 +41,7 @@ const folders = (count: number) => (count === 1 ? "1 connected folder" : `${coun
 
 export function AppsSection() {
   const drive = useGoogleDriveApp();
+  const jira = useJiraApp();
   return (
     <section className="space-y-4" aria-labelledby="apps-heading">
       <div>
@@ -51,6 +55,15 @@ export function AppsSection() {
           <GoogleApp app={drive.data} />
         ) : drive.isError ? (
           <p className="p-4 text-sm text-destructive">Failed to load apps: {drive.error.detail()}</p>
+        ) : (
+          <div className="h-24 animate-pulse bg-muted/20" />
+        )}
+      </Card>
+      <Card className="overflow-hidden p-0">
+        {jira.data ? (
+          <JiraAppCard app={jira.data} />
+        ) : jira.isError ? (
+          <p className="p-4 text-sm text-destructive">Failed to load Jira: {jira.error.detail()}</p>
         ) : (
           <div className="h-24 animate-pulse bg-muted/20" />
         )}
@@ -437,13 +450,5 @@ function GoogleSetup({ app, onClose }: { app: GoogleDriveApp; onClose: () => voi
         </Button>
       </DialogFooter>
     </form>
-  );
-}
-
-function ExternalLink({ href, children }: { href: string; children: string }) {
-  return (
-    <a href={href} target="_blank" rel="noreferrer" className="underline underline-offset-4">
-      {children}
-    </a>
   );
 }

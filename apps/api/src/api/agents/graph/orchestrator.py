@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import time
 from datetime import datetime, timezone
 from dataclasses import dataclass, field
@@ -43,6 +44,7 @@ from api.agents.edit_tools import (
     PROPOSE_FILE_TOOL,
     READ_FILE_TOOL,
 )
+from api.agents.ticket_tools import READ_TICKET_TOOL, SEARCH_TICKETS_TOOL, TICKET_TOOL_SPECS
 from api.agents.graph.state import AgentState, Evidence
 from api.agents.graph.tools import make_context, run_tool_with_sources
 from engine.document_dates import DATE_RULE
@@ -135,6 +137,8 @@ LOOP_TOOLS: list[ToolSpec] = [
 ]
 
 _EDIT_TOOLS = {spec.name for spec in EDIT_TOOL_SPECS}
+_TICKET_TOOLS = {spec.name for spec in TICKET_TOOL_SPECS}
+_TICKET_KEY = re.compile(r"\b[A-Za-z][A-Za-z0-9_]*-\d+\b")
 
 _SYSTEM_PROMPT = f"""You research questions about this project's documents. You do not write the answer. A separate step writes it from the numbered sources you gather.
 
@@ -188,6 +192,14 @@ Changes suggested earlier, by chat, people or connected agents, are suggested up
 - If it is not clear which text is right, prepare nothing. Say in the notes what the file says now, what the suggestion says, and that the user must choose."""
 
 
+_TICKET_PROMPT = """
+
+The project also has Jira tickets:
+- search adds the best few tickets to the documents, unless you set a filter. Use search_tickets for questions about tickets, tasks, bugs or who works on something.
+- What a search says about a ticket is from the last sync. Call read_ticket when the answer depends on a ticket's status, assignee or comments, or when the user names a ticket.
+- You cannot create or change tickets. If asked, say so in the notes."""
+
+
 class ResearchModelError(RuntimeError):
     """The configured model cannot take part in the research loop."""
 
@@ -236,7 +248,9 @@ def orchestrator_node(
     deadline = time.monotonic() + DEADLINE_SECONDS
 
     decider = get_decision_provider()
-    route = _route(decider, state, registry) if decider is not None else "research"
+    # A search has a ticket's status only as of the last sync, so one that is named gets read.
+    names_ticket = ctx.has_tickets and _TICKET_KEY.search(state.user_message)
+    route = _route(decider, state, registry) if decider and not names_ticket else "research"
     if route == "lookup":
         # One search with the question, rewritten with the conversation so
         # follow-ups resolve. If the passages answer it, research is done.
@@ -273,7 +287,7 @@ def orchestrator_node(
                 stop_reason = "time"
                 break
             calls, native_state, stray_text = _run_round(
-                llm, messages, can_edit=user_id is not None
+                llm, messages, can_edit=user_id is not None, has_tickets=ctx.has_tickets
             )
             if stray_text:
                 log.info("graph.orchestrator: discarded %d chars of round text", stray_text)
@@ -349,15 +363,20 @@ def _result(
 
 
 def _run_round(
-    llm: Any, messages: list[LlmMessage], *, can_edit: bool = False
+    llm: Any, messages: list[LlmMessage], *, can_edit: bool = False, has_tickets: bool = False
 ) -> tuple[list[ToolCall], Any, int]:
+    system, tools = _SYSTEM_PROMPT, LOOP_TOOLS
+    if has_tickets:
+        system, tools = system + _TICKET_PROMPT, tools + TICKET_TOOL_SPECS
+    if can_edit:
+        system, tools = system + _EDIT_PROMPT, tools + EDIT_TOOL_SPECS
     calls: list[ToolCall] = []
     native_state: Any = None
     stray_text = 0
     for event in llm.generate_with_tools_stream(
-        _SYSTEM_PROMPT + _EDIT_PROMPT if can_edit else _SYSTEM_PROMPT,
+        system,
         messages,
-        LOOP_TOOLS + EDIT_TOOL_SPECS if can_edit else LOOP_TOOLS,
+        tools,
         tool_choice="required",
     ):
         if isinstance(event, TurnToolCall):
@@ -383,7 +402,8 @@ def _run_tool(
     `shown` holds the numbers of passages whose text is already in the
     conversation. It is updated here.
     """
-    if call.name not in _TOOL_DESCRIPTIONS and call.name not in _EDIT_TOOLS:
+    known = {*_TOOL_DESCRIPTIONS, *_EDIT_TOOLS, *(_TICKET_TOOLS if ctx.has_tickets else ())}
+    if call.name not in known:
         result: dict[str, Any] = {"error": f"unknown tool: {call.name}"}
         sources: list[CitationDTO] = []
         tool_events.append(
@@ -452,7 +472,7 @@ def _render_for_model(
             "folder_path": result["folder_path"],
             "note": "Shown to the user, who decides. The file does not exist yet.",
         }
-    elif name in ("search", "get_file_chunks"):
+    elif name in ("search", "get_file_chunks", SEARCH_TICKETS_TOOL, READ_TICKET_TOOL):
         passages: list[dict[str, Any]] = []
         for source, number in zip(sources, numbers, strict=True):
             if number in shown or number in new_passages:
@@ -464,16 +484,22 @@ def _render_for_model(
             passages.append(
                 {
                     "source": number,
-                    "file_id": str(source.file_id),
-                    "filename": source.filename,
-                    "folder_path": source.folder_path,
-                    "page_no": source.page_no,
+                    **(
+                        {"ticket_id": str(source.ticket_id), "ticket": source.filename}
+                        if source.ticket_id
+                        else {
+                            "file_id": str(source.file_id),
+                            "filename": source.filename,
+                            "folder_path": source.folder_path,
+                            "page_no": source.page_no,
+                        }
+                    ),
                     **({"dates": source.dates} if source.dates else {}),
                     "content": new_passages[number],
                 }
             )
         payload = {"passages": passages}
-        if name == "search":
+        if name in ("search", SEARCH_TICKETS_TOOL):
             payload["query"] = result.get("query", "")
             if result.get("filtered_files"):
                 payload["filtered_files"] = result["filtered_files"]

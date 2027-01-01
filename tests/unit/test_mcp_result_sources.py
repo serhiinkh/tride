@@ -45,6 +45,9 @@ def call(monkeypatch):
         def search(self, **kwargs):
             return hits
 
+        def search_tickets(self, **kwargs):
+            return []
+
         def summarize(self, **kwargs):
             return SimpleNamespace(answer="In May.")
 

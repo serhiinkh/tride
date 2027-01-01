@@ -178,6 +178,9 @@ def test_chat_searches_only_what_the_person_can_open(world) -> None:
                 "read_file": ids,
                 "propose_edit": {**ids, "title": "T", "edits": [{"find": "x", "replace": "y"}]},
                 "propose_file": {"filename": f"{word}-plan.md", "content": "x"},
+                # Tickets have their own tests in `test_ticket_chat.py`. A file is none.
+                "search_tickets": {"query": f"{word.lower()[:4]} code word"},
+                "read_ticket": {"ticket": str(world.files[word])},
             }
             assert set(calls) == {*TOOL_HANDLERS, *EDIT_TOOL_HANDLERS}
             del calls["propose_file"]  # Repeats the name it was given.
@@ -392,6 +395,16 @@ NO_FILE_CONTENT = {
     ("POST", P + "/connected-sources/{source_id}/reconnect"),
     # Deletes the folder for the project. Has its own test.
     ("DELETE", P + "/connected-sources/{source_id}"),
+    # Tickets of Jira, which `test_jira_sources.py` checks.
+    ("GET", P + "/jira"),
+    ("GET", P + "/jira/projects"),
+    ("POST", P + "/jira/sources"),
+    ("POST", P + "/jira/sources/{source_id}/sync"),
+    ("GET", P + "/jira/sources/{source_id}/tickets"),
+    ("DELETE", P + "/jira/sources/{source_id}"),
+    ("GET", P + "/jira/ticket-links"),
+    ("GET", P + "/jira/tickets/{ticket_id}"),
+    ("GET", P + "/jira/tickets/{ticket_id}/text"),
     # Chat management without messages.
     ("DELETE", P + "/chats/{chat_id}"),
     ("PATCH", P + "/chats/{chat_id}"),
@@ -951,6 +964,9 @@ class World:
                 {**file, "steps": 2},
                 {**file, "chunk_id": str(self.chunks[word]), "steps": 2},
             ],
+            "search_tickets": [{"query": "code word budget"}, {"query": half}],
+            # Tickets have their own test. A file is none.
+            "read_ticket": [{"ticket": half}, {"ticket": file["file_id"]}],
             "search_documents": [{"query": "code word budget"}, {"query": half}],
             "suggest_update": [
                 {

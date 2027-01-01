@@ -29,6 +29,9 @@ class CardDTO(BaseModel):
 
     @property
     def date(self) -> str | None:
+        # Jira also gives the time of a change, which only sorting needs.
+        if self.happened_at and self.date_precision == "day":
+            return f"{self.happened_at:%Y-%m-%d}"
         return format_date(self.happened_at, self.date_precision)
 
 

@@ -43,6 +43,9 @@ class Card(Base):
     file_id: Mapped[UUID | None] = mapped_column(
         ForeignKey("files.id", ondelete="CASCADE"), index=True
     )
+    ticket_source_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("ticket_sources.id", ondelete="CASCADE"), index=True
+    )
     title: Mapped[str] = mapped_column(Text, nullable=False)
     summary: Mapped[str] = mapped_column(Text, nullable=False)
     url: Mapped[str | None] = mapped_column(Text)
@@ -59,6 +62,9 @@ class Card(Base):
     # others. Lowercase.
     names: Mapped[list[str]] = mapped_column(JSONB, server_default="[]", nullable=False)
     mentions: Mapped[list[str]] = mapped_column(JSONB, server_default="[]", nullable=False)
+    # What the source itself says about others, as {"name", "kind"}. The others can come later, so
+    # `CardService.link_mentions` makes the connections. Each name is also in `mentions`.
+    links: Mapped[list[dict[str, str]]] = mapped_column(JSON, server_default="[]", nullable=False)
     # Only for sections: the chunks that hold the text.
     chunk_ids: Mapped[list[str]] = mapped_column(JSONB, server_default="[]", nullable=False)
     # Different while the connections of the newest content still have to be looked for.

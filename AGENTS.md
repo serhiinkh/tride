@@ -15,7 +15,7 @@ This file is the single source of truth for backend/frontend conventions. It is 
   More. Preserve functional selection, disclosure, and status indicators.
 - Exception: the bottom Tride logo dropdown may use icons beside its menu items,
   as explicitly requested by the user.
-- Exception: the Apps page shows the logo of each app (`AppIcons.tsx`), also requested by the user.
+- Exception: the Apps page and the Sources page show the logo of each app (`AppIcons.tsx`), also requested by the user.
 
 ## Contribution workflow
 
@@ -179,6 +179,40 @@ decisions and a link. Only a section's card holds its text, because Tride stores
 - A card of a document has the readers of its file. The others are visible to people in `card_readers`, for
   7 days after `checked_at`.
 - Connections never cross projects.
+
+### Tickets from Jira
+
+A Jira project is added once to a Tride project (`ticket_sources`) and read with the account of every
+member who connected one (`connected_accounts`). Jira's answer to each account decides what that person
+sees (`card_readers`, valid for 7 days).
+
+- `JiraSourceService` is for people, `JiraSyncService` for the worker, `JiraAccountService` for a
+  person's own account. Adding a source changes the project for everybody. Connecting an account does
+  not, and must stay open to every member.
+- Never name a Jira project or ticket to somebody whose account cannot open it. An unknown one and a
+  hidden one get the same answer.
+- Get credentials only from `JiraAccountService.access`. Atlassian replaces the refresh token at each
+  renewal, and it has to be saved before anything else can fail.
+- Tride saves a ticket's title, facts, connections and description, never its comments, except as sources of a chat answer. People and agents
+  read those live with their own account.
+- `TicketTextService` splits the text into `ticket_chunks` for search and writes a summary of the description
+  and comments of every ticket. It is made again only when these change. A ticket with only a title has none, and
+  the page then shows nothing in its place.
+- The ticket page shows what was saved at once, and then what Jira says now. When the text differs, opening the
+  ticket also queues a new summary (`JiraSourceService.ticket_text`). `TextLoader` stands for text that is coming.
+- `ticket_texts` and `ticket_chunks` have the readers of the card, by a rule in `engine/readers.py`. Search
+  shows tickets apart from files, because scores of two indexes cannot be compared.
+- In the web chat, parts of tickets are sources like parts of files (`agents/ticket_tools.py`), with a
+  `ticket_id` and no `file_id`. A saved answer keeps them, also those with comments. Each time the chat is
+  opened, `ChatService` empties the ones the person cannot see now. Removing the Jira project or the ticket
+  deletes them from all chats. The ticket tools exist only for a person who sees tickets.
+- A ticket key in an answer or ticket is a link only for a person who sees the ticket. The key is looked up
+  when the text is shown (`TicketLinks`), and saved text never changes. MCP tools list such tickets after the
+  text (`_with_named_tickets`). Never say that a key belongs to a hidden ticket.
+- When the person who added a Jira project has left and nobody could open its tickets for 7 days, the sync
+  removes it. Nobody sees it then, so nobody could remove it.
+- No transaction stays open while Jira answers, and one job reads for about 4 minutes at most.
+- `tests/integration/test_jira_sources.py` simulates Jira. Extend it for each change to who sees what.
 
 ### Change history
 

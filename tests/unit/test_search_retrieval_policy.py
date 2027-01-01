@@ -166,6 +166,7 @@ def _search_service(*, store_id: UUID, vector_store: FakeVectorStore) -> SearchS
     service._stores = FakeStores(store_id)
     service._embedding = FakeEmbeddingProvider()
     service._llm = None
+    service._query_embeddings = {}
     service._vector_store = vector_store
     service._chunks = SimpleNamespace(list_notes=lambda store_file_ids: [])
     return service

@@ -50,6 +50,13 @@ class Connection(_Form):
     ended_at: datetime | None = None
 
 
+class NamedLink(_Form):
+    """To another card by its name, because it may not be saved yet."""
+
+    name: str = Field(min_length=1)
+    kind: ConnectionKind
+
+
 class CardDraft(_Form):
     source: str = Field(min_length=1, max_length=64)
     external_id: str = Field(min_length=1, max_length=512)
@@ -57,6 +64,7 @@ class CardDraft(_Form):
     title: str = Field(min_length=1)
     summary: str
     file_id: UUID | None = None
+    ticket_source_id: UUID | None = None
     url: str | None = None
     status: str | None = Field(default=None, max_length=128)
     place: Named | None = None
@@ -66,6 +74,7 @@ class CardDraft(_Form):
     decisions: list[Decision] = []
     names: list[str] = []
     mentions: list[str] = []
+    links: list[NamedLink] = []
     chunk_ids: list[str] = []
     content_hash: str | None = None
     happened_at: datetime | None = None

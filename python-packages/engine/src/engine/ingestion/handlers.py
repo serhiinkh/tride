@@ -9,6 +9,7 @@ import cycle: `engine.services` → `IngestionService` → `engine.ingestion`
 """
 
 import logging
+from datetime import datetime
 from typing import Any
 from uuid import UUID
 
@@ -130,6 +131,25 @@ def connected_source_access_job(payload: dict[str, Any]) -> None:
         GoogleGroupsService(session).enqueue_if_due()
 
 
+@register("jira_source_sync_job")
+def jira_source_sync_job(payload: dict[str, Any]) -> None:
+    from engine.services import JiraSyncService  # lazy: see module docstring
+
+    started = payload.get("round_started")
+    with get_sessionmaker()() as session:
+        JiraSyncService(session).sync(
+            UUID(payload["source_id"]), datetime.fromisoformat(started) if started else None
+        )
+
+
+@register("ticket_text_job")
+def ticket_text_job(payload: dict[str, Any]) -> None:
+    from engine.services import TicketTextService  # lazy: see module docstring
+
+    with get_sessionmaker()() as session:
+        TicketTextService(session).prepare(UUID(payload["source_id"]))
+
+
 @register("google_groups_job")
 def google_groups_job(payload: dict[str, Any]) -> None:
     from engine.services import GoogleGroupsService  # lazy: see module docstring
@@ -160,6 +180,7 @@ def connected_sources_due_job(payload: dict[str, Any]) -> None:
 
     from engine.services import (  # lazy: see module docstring
         ConnectedSourceService,
+        JiraSyncService,
         retry_failed_jobs,
     )
 
@@ -167,3 +188,4 @@ def connected_sources_due_job(payload: dict[str, Any]) -> None:
     with sessionmaker() as session:
         retry_failed_jobs(session)
         ConnectedSourceService(session).enqueue_due_sources()
+        JiraSyncService(session).enqueue_due()
