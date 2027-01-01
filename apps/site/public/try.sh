@@ -92,11 +92,29 @@ choose() { # question, options...
 }
 
 ask_hidden() {
+  local key stars="************************" erase=$'\177' back=$'\b' clear=$'\025' escape=$'\033'
   has_terminal || stop "There is no terminal to ask for the key. Set TRIDE_API_KEY."
-  printf '%s %s: ' "${BOLD}$1${OFF}" "${DIM}(stays hidden)${OFF}"
+  ANSWER=""
   TERMINAL="$(stty -g < /dev/tty)"
-  stty -echo < /dev/tty
-  IFS= read -r ANSWER < /dev/tty || ANSWER=""
+  stty -echo -icanon min 1 time 0 < /dev/tty
+  while :; do
+    # Stars and a number show that something arrived, without the key itself.
+    printf '\r\033[2K%s ' "${BOLD}$1:${OFF}"
+    if [ -n "$ANSWER" ]; then
+      printf '%s  %s' "${CYAN}${stars:0:${#ANSWER}}${OFF}" "${DIM}${#ANSWER} characters, press Enter${OFF}"
+    else
+      printf '%s' "${DIM}paste it here, it stays hidden${OFF}"
+    fi
+    IFS= read -r -n 1 key < /dev/tty || break
+    case "$key" in
+      "") break ;;
+      "$erase" | "$back") [ -z "$ANSWER" ] || ANSWER="${ANSWER%?}" ;;
+      "$clear") ANSWER="" ;;
+      # An arrow key or similar sends more characters, which are not part of the key.
+      "$escape") IFS= read -r -t 1 -n 2 key < /dev/tty || true ;;
+      *) ANSWER="$ANSWER$key" ;;
+    esac
+  done
   restore_terminal
   printf '\n'
 }

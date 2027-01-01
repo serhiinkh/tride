@@ -436,3 +436,18 @@ def test_vectors_that_are_too_large_are_refused_early(tmp_path) -> None:
         ("What now", "3" + ENTER),
     )
     assert status == 1 and "more than 2,000 numbers" in screen
+
+
+def test_a_key_shows_stars_and_its_length_but_never_itself(tmp_path) -> None:
+    key = "sk-" + "Ab1_" * 40
+    screen, status = _walk(
+        tmp_path,
+        *_models("2"),
+        # An arrow key, a cleared line and a corrected mistake on the way.
+        ("OpenAI API key", "typo\x15" + key[:80] + "x\x7f"),
+        ("80 characters", "\x1b[D" + key[80:] + "\n"),
+        ("Start Tride with", ENTER),
+    )
+    assert status == 0 and "Got a key with 163 characters" in screen
+    assert "*" * 24 + "\x1b" in screen and "Ab1_" not in screen and "typo" not in screen
+    assert _settings(tmp_path)["OPENAI_API_KEY"] == key
