@@ -11,7 +11,11 @@ from __future__ import annotations
 
 import sys
 
-from engine.providers.registry import get_embedding_provider, get_llm_provider
+from engine.providers.registry import (
+    build_embedding_provider,
+    get_llm_provider,
+    new_database_vector_size,
+)
 
 
 def check_model() -> list[str]:
@@ -23,7 +27,8 @@ def check_model() -> list[str]:
     except Exception as error:
         problems.append(f"The language model did not answer: {type(error).__name__}")
     try:
-        if len(get_embedding_provider().embed(["Tride"])) != 1:
+        # The stored vector size is in the database, which this command cannot reach.
+        if len(build_embedding_provider(new_database_vector_size()).embed(["Tride"])) != 1:
             problems.append("The embedding model gave no vector.")
     except Exception as error:
         problems.append(f"The embedding model did not answer: {type(error).__name__}")
