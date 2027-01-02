@@ -2,6 +2,7 @@
 
 USD per million tokens, checked 2026-12-20 against:
 https://aistudio.google.com/docs/pricing
+https://aistudio.google.com/docs/caching
 https://cloud.google.com/model-garden/pricing
 https://developers.openai.com/api/docs/models/gpt-6-luna
 https://developers.openai.com/api/docs/models/gpt-4o-mini
@@ -11,7 +12,7 @@ https://developers.openai.com/api/docs/models/text-embedding-3-small
 from datetime import datetime, timezone
 from decimal import Decimal
 
-PRICING_VERSION = "2026-12-20"
+PRICING_VERSION = "2027-01-02"
 # provider/model -> input, output (including reasoning), cached input.
 _RATES = {
     ("gemini", "gemini-4-hydrogen"): ("1.50", "7.50", "0.075"),
@@ -36,6 +37,10 @@ _RATES = {
     ("openai", "text-embedding-3-small"): ("0.02", "0", "0.02"),
 }
 _GEMINI_4 = {"gemini-4-hydrogen", "gemini-helium", "gemini-4-neon", "gemini-4-carbon"}
+# From this day on, text that Gemini 4 writes to its cache costs 1.25 times the input price. Google
+# does not document how many tokens that were, so all input outside of the cache counts as written.
+# The estimate can be a little too high.
+_GEMINI_4_CACHE_WRITES_COST = datetime(2027, 1, 12, tzinfo=timezone.utc)
 
 
 def estimate_cost(
@@ -51,13 +56,12 @@ def estimate_cost(
     rates = _RATES.get((provider, model))
     if rates is None or input_tokens is None or output_tokens is None:
         return None
-    # Gemini 4 cache-write billing changes after this reviewed snapshot's validity.
-    if model in _GEMINI_4 and started_at >= datetime(2027, 1, 12, tzinfo=timezone.utc):
-        return None
     cached = cached_input_tokens or 0
     if cached > input_tokens:
         return None
     input_rate, output_rate, cached_rate = map(Decimal, rates)
+    if model in _GEMINI_4 and started_at >= _GEMINI_4_CACHE_WRITES_COST:
+        input_rate *= Decimal("1.25")
     if provider == "vertex_ai" and model == "gemini-4-hydrogen":
         if not location:
             return None

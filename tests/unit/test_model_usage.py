@@ -118,7 +118,7 @@ def test_nonstandard_gemini_tier_has_no_standard_price_estimate(records):
     assert records[0]["estimated_cost_usd"] is None
 
 
-def test_price_estimates_cache_discount_and_expiry():
+def test_price_estimates_and_cache_discount():
     stamp = datetime(2026, 12, 20, tzinfo=timezone.utc)
     assert estimate_cost("gemini", "gemini-4-hydrogen", stamp, 100, 30, 40) == Decimal("0.000318")
     assert estimate_cost(
@@ -128,12 +128,20 @@ def test_price_estimates_cache_discount_and_expiry():
     assert estimate_cost(None, "gpt-4o-mini", stamp, 100, 30, None) is None
     assert estimate_cost("gemini", "gemini-4-hydrogen", stamp, 100, None, None) is None
     assert estimate_cost("gemini", "gemini-4-hydrogen", stamp, 100, 30, 200) is None
-    assert (
-        estimate_cost(
-            "gemini", "gemini-4-hydrogen", datetime(2027, 1, 12, tzinfo=timezone.utc), 100, 30, 0
-        )
-        is None
-    )
+
+
+def test_gemini_4_input_costs_more_when_cache_writes_are_billed():
+    before = datetime(2027, 1, 11, 23, 59, tzinfo=timezone.utc)
+    after = datetime(2027, 1, 12, tzinfo=timezone.utc)
+    tokens = (100, 30, 40)
+    hydrogen = ("gemini", "gemini-4-hydrogen")
+    assert estimate_cost(*hydrogen, before, *tokens) == Decimal("0.000318")
+    assert estimate_cost(*hydrogen, after, *tokens) == Decimal("0.0003405")
+    assert estimate_cost(
+        "vertex_ai", "gemini-4-hydrogen", after, *tokens, location="us"
+    ) == Decimal("0.00037455")
+    for other in (("gemini", "gemini-3.5-flash-lite"), ("openai", "gpt-6-luna")):
+        assert estimate_cost(*other, after, *tokens) == estimate_cost(*other, before, *tokens)
 
 
 def test_context_and_structured_logs_are_content_free(records, monkeypatch, caplog):
