@@ -109,11 +109,12 @@ separately; adding these workflows does not enable them.
 GitHub Actions runs on PRs and pushes to `main`:
 
 - **Python lint and unit tests**: Ruff lint/format checks and the complete unit suite.
+- **Python database tests**: the tests in `tests/integration`, with a temporary PostgreSQL.
 - **JavaScript typecheck and build**: workspace TypeScript checks and web/docs builds.
 - **Conventional PR title**: title validation on PR events, including title edits.
 
 CI uses Python 3.12, uv 0.14.0, Node 22, pnpm 12.30.1, and frozen lockfile installs.
-It requires no application secrets, running database, or parse service.
+It requires no application secrets or parse service.
 Smoke tests and model evaluations remain separate because they need a live stack.
 Web/docs lint scripts are currently placeholders and are not represented as a
 passing frontend lint check.

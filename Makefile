@@ -377,12 +377,12 @@ smoke:
 	uv run --group dev pytest tests/smoke/ -v
 
 unit:
-	uv run --group dev pytest tests/unit/ -v
+	uv run --group dev pytest tests/unit/ -q -n 4
 
 # Who can read which files, and the job queue, on the PostgreSQL from `make up`. Uses its own
 # temporary database.
 integration:
-	TEST_DATABASE_URL=postgresql+psycopg://tride:tride@localhost:15432/tride uv run --group dev pytest tests/integration/ -q
+	TEST_DATABASE_URL=postgresql+psycopg://tride:tride@localhost:15432/tride uv run --group dev pytest tests/integration/ -q -n 4
 
 # End-to-end agent eval. Drives the live API with a curated question
 # set, scores answers via deterministic checks + LLM-as-judge, and

@@ -6,7 +6,7 @@ import re
 from contextlib import nullcontext
 from datetime import datetime, timezone
 from types import SimpleNamespace
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -28,7 +28,8 @@ from engine.dto import ToolEventDTO
 from engine.providers.base import ToolCall, TurnToolCall
 from engine.providers.cancellation import cancellation_scope
 
-FILE_ID = uuid4()
+# Fixed, because it is part of test names, and parallel runs compare those.
+FILE_ID = UUID("4a507f3a-970c-4c3a-af59-a3f8b80dd669")
 TEXT = "# Plan\n\nLaunch on 1 May.\nOwner: Sam\n"
 
 
