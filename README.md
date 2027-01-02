@@ -1,8 +1,8 @@
 [![The Tride logo made of many small sheets of paper, with the text: Shared context for your team and its AI agents.](apps/site/public/preview.png)](https://serhiinkh.github.io/tride/)
 
-Tride brings documents, Google Drive, and Jira into one private workspace that people and AI
-agents can search, cite, and keep up to date. It runs on your own computer or server, or in
-your own Google Cloud project.
+Tride brings your team's documents and connected apps into one private workspace that people
+and AI agents can search, cite, and keep up to date. It runs on your own computer or server,
+or in your own Google Cloud project.
 
 ## Try It
 
@@ -18,8 +18,8 @@ delete it. [Try Tride](https://serhiinkh.github.io/tride/docs/try-tride) explain
 
 ## What It Does
 
-- **One place for team knowledge.** Upload files, sync Google Drive folders, or
-  connect Jira projects, and search them together.
+- **One place for team knowledge.** Upload files and connect sources such as
+  Google Drive and Jira, and search everything together.
 - **Answers you can check.** Chat reads your documents and links its answers to the
   text it used.
 - **Works with your agents.** Codex, Claude, and other MCP clients can search and read
