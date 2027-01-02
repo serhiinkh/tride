@@ -45,6 +45,8 @@ class ListedModel:
     providers: tuple[ProviderName, ...]
     size: int | None = None
     reasoning: str = ""
+    # In the menus. The others can be set by name.
+    offered: bool = True
 
 
 # Only models that were tested with Tride, each for its own role.
@@ -53,8 +55,8 @@ MODELS = (
     # These four had only a short check: they call tools and answer.
     ListedModel("gemini-helium", ("base",), ("gemini",)),
     ListedModel("gemini-3.5-flash-lite", ("base",), ("gemini",)),
-    ListedModel("gemini-4-neon", ("base",), ("gemini",)),
-    ListedModel("gemini-4-carbon", ("base",), ("gemini",)),
+    ListedModel("gemini-4-neon", ("base",), ("gemini",), offered=False),
+    ListedModel("gemini-4-carbon", ("base",), ("gemini",), offered=False),
     ListedModel("gemini-embedding-001", ("embedding",), ("gemini",), size=GEMINI_EMBEDDING_SIZE),
     ListedModel("gemini-decision-2", ("decision",), ("gemini",)),
     # It takes tools only without reasoning.
@@ -124,6 +126,15 @@ def choose_model(settings: Settings, role: Role) -> ModelChoice | None:
         api_key=api_key,
         auth_mode="oidc_gcp" if provider == "custom" and settings.custom_google_auth else "static",
     )
+
+
+def stored_embedding_model(settings: Settings, model: str, provider: str | None) -> ModelChoice:
+    """The model that made stored vectors, which can be another one than in the settings."""
+    configured = choose_model(settings, "embedding")
+    if model in ("", configured.model):
+        return configured
+    value = f"{provider}/{model}" if provider else model
+    return choose_model(settings.model_copy(update={"embedding_model": value}), "embedding")
 
 
 def check_model_settings(settings: Settings) -> None:

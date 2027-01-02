@@ -14,7 +14,10 @@ from engine.repositories.document_metadata_repository import (
     DocumentCandidate,
     DocumentMetadataRepository,
 )
-from engine.repositories.embedding_state_repository import EmbeddingStateRepository
+from engine.repositories.embedding_state_repository import (
+    EmbeddingModelChangedError,
+    EmbeddingStateRepository,
+)
 from engine.repositories.file_access_repository import FileAccessRepository
 from engine.repositories.file_note_repository import FileNoteRepository
 from engine.repositories.file_repository import FileRepository
@@ -41,6 +44,7 @@ __all__ = [
     "ConnectedSourceRepository",
     "DocumentCandidate",
     "DocumentMetadataRepository",
+    "EmbeddingModelChangedError",
     "EmbeddingStateRepository",
     "FileAccessRepository",
     "FileNoteRepository",

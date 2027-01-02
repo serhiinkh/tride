@@ -6,12 +6,15 @@ from uuid import UUID, uuid4
 
 import pytest
 
+from api.services import search_service
 from api.services.search_service import (
     SearchService,
     _adaptive_candidates_per_ranker,
     _select_diverse_hits,
 )
 from api.vectors import Hit
+from engine.vectors import VectorSet
+from tests.unit.fake_vectors import FakeVectors
 
 
 @pytest.mark.parametrize(
@@ -142,6 +145,7 @@ class FakeVectorStore:
         *,
         project_id: UUID,
         store_ids: list[UUID],
+        vectors: VectorSet,
         filter: dict[str, Any] | None = None,
         file_ids: list[UUID] | None = None,
     ) -> int:
@@ -160,11 +164,18 @@ class FakeVectorStore:
         return self._hits[: kwargs["top_k"]]
 
 
+@pytest.fixture(autouse=True)
+def embedding(monkeypatch):
+    monkeypatch.setattr(
+        search_service, "get_embedding_provider", lambda vectors: FakeEmbeddingProvider()
+    )
+
+
 def _search_service(*, store_id: UUID, vector_store: FakeVectorStore) -> SearchService:
     service = SearchService.__new__(SearchService)
     service._session = object()
     service._stores = FakeStores(store_id)
-    service._embedding = FakeEmbeddingProvider()
+    service._vectors, service._used = FakeVectors(size=3), None
     service._llm = None
     service._query_embeddings = {}
     service._vector_store = vector_store

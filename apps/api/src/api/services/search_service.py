@@ -21,9 +21,11 @@ from engine.providers.usage_context import usage_context
 from engine.repositories import (
     CardRepository,
     ChunkRepository,
+    EmbeddingStateRepository,
     StoreRepository,
     TicketTextRepository,
 )
+from engine.vectors import VectorSet
 
 log = logging.getLogger(__name__)
 
@@ -145,7 +147,8 @@ class SearchService:
         self._session = session
         self._stores = StoreRepository(session)
         self._chunks = ChunkRepository(session)
-        self._embedding = get_embedding_provider()
+        self._vectors = EmbeddingStateRepository(session)
+        self._used: VectorSet | None = None
         self._llm = get_llm_provider()
         self._vector_store = get_vector_store()
         self._tickets = TicketTextRepository(session)
@@ -187,7 +190,7 @@ class SearchService:
         embedding = self._embed_query(project_id, query)
         scores: dict[UUID, float] = {}
         for ranking in (
-            self._tickets.nearest(project_id, embedding, limit),
+            self._tickets.nearest(project_id, embedding, limit, self._vector_set()),
             self._tickets.matching(project_id, query, limit),
         ):
             for rank, chunk_id in enumerate(ranking, start=1):
@@ -219,8 +222,15 @@ class SearchService:
         """Once, also when files and tickets are searched for the same query."""
         if query not in self._query_embeddings:
             with usage_context(project_id, "search.embed"):
-                [self._query_embeddings[query]] = self._embedding.embed([query])
+                embedding = get_embedding_provider(self._vector_set())
+                [self._query_embeddings[query]] = embedding.embed([query])
         return self._query_embeddings[query]
+
+    def _vector_set(self) -> VectorSet:
+        """The same for the whole search, because a query fits only the vectors of its model."""
+        if self._used is None:
+            self._used = self._vectors.active()
+        return self._used
 
     def _with_notes(self, hits: list[Hit]) -> list[Hit]:
         """Put the notes of a file right after its first passage, also when the search did
@@ -270,6 +280,7 @@ class SearchService:
             self._session,
             project_id=project_id,
             store_ids=[store_id],
+            vectors=self._vector_set(),
             filter=filter,
             file_ids=file_ids,
         )
@@ -284,6 +295,7 @@ class SearchService:
             store_ids=[store_id],
             query_text=query,
             query_embedding=embedding,
+            vectors=self._vector_set(),
             top_k=candidates_per_ranker,
             score_threshold=score_threshold,
             filter=filter,

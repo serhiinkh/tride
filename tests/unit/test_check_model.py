@@ -1,7 +1,7 @@
 import pytest
 from api.commands import check_model
 
-from engine.providers import registry
+from engine import db
 from engine.providers.gemini import GeminiEmbedding
 
 
@@ -21,7 +21,7 @@ class Model:
 
 
 def use(monkeypatch: pytest.MonkeyPatch, llm: Model, embedding: Model) -> None:
-    monkeypatch.setattr(check_model, "get_llm_provider", lambda: llm)
+    monkeypatch.setattr(check_model, "build_llm_provider", lambda settings: llm)
     monkeypatch.setattr(check_model, "build_embedding_provider", lambda dim: embedding)
 
 
@@ -54,7 +54,7 @@ def test_the_check_needs_no_database(monkeypatch) -> None:
     def no_database():
         raise RuntimeError("no database")
 
-    monkeypatch.setattr(registry, "get_sessionmaker", no_database)
-    monkeypatch.setattr(check_model, "get_llm_provider", lambda: Model())
+    monkeypatch.setattr(db, "get_engine", no_database)
+    monkeypatch.setattr(check_model, "build_llm_provider", lambda settings: Model())
     monkeypatch.setattr(GeminiEmbedding, "embed", lambda self, texts: [[0.1] * self.dim])
     assert check_model.check_model() == []

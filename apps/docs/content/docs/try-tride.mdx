@@ -67,7 +67,8 @@ The setup tries the models before it starts anything, and tells you if one does 
 ### Change the Models Later
 
 Run the same command again and choose **Change the models** to use another answer or decision model later. Your
-documents stay. The embedding model cannot be changed, because your documents were prepared with it.
+documents stay. From version 0.7.0 on, you can also change the model for search. Tride keeps using the old one until you
+[prepare your documents](/operations/model-providers#changing-the-embedding-model) for the new one.
 
 Tride also works without a decision model. Then the chat searches for every message, sources are not checked a
 second time, and documents are connected only when one names the other.

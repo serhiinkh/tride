@@ -4,6 +4,8 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
+from engine.vectors import VectorSet
+
 
 @dataclass
 class Hit:
@@ -38,6 +40,7 @@ class VectorStore(Protocol):
         *,
         project_id: UUID,
         store_ids: list[UUID],
+        vectors: VectorSet,
         filter: dict[str, Any] | None = None,
         file_ids: list[UUID] | None = None,
     ) -> int: ...
@@ -50,6 +53,7 @@ class VectorStore(Protocol):
         store_ids: list[UUID],
         query_text: str,
         query_embedding: list[float],
+        vectors: VectorSet,
         top_k: int = 5,
         score_threshold: float = 0.0,
         filter: dict[str, Any] | None = None,

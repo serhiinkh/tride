@@ -18,7 +18,12 @@ from engine.models.chunk import Chunk
 from engine.models.connected_account import ConnectedAccount
 from engine.models.connected_source import ConnectedSource, ConnectedSourceItem
 from engine.models.document_metadata import DocumentMetadata
-from engine.models.embedding_state import EmbeddingState
+from engine.models.embedding_state import (
+    ChunkVector,
+    EmbeddingSet,
+    EmbeddingState,
+    TicketChunkVector,
+)
 from engine.models.file import File
 from engine.models.file_access import FileAccess
 from engine.models.file_note import FileNote
@@ -37,12 +42,14 @@ from engine.models.project import Project
 from engine.models.project_brief import ProjectBrief
 from engine.models.project_change import ProjectChange
 from engine.models.project_member import ProjectMember, ProjectRole
+from engine.models.saved_model_choice import SavedModelChoice
 from engine.models.store import Store
 from engine.models.store_file import StoreFile, StoreFileStatus
 from engine.models.user import User
 from engine.models.user_identity import UserIdentity
 
 __all__ = [
+    "SavedModelChoice",
     "TicketChunk",
     "TicketSource",
     "TicketText",
@@ -63,7 +70,10 @@ __all__ = [
     "ConnectedSource",
     "ConnectedSourceItem",
     "DocumentMetadata",
+    "ChunkVector",
+    "EmbeddingSet",
     "EmbeddingState",
+    "TicketChunkVector",
     "File",
     "FileAccess",
     "FileNote",

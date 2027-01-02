@@ -31,6 +31,7 @@ from engine.document_text import DOCUMENT_RULE, document_block, new_block_id
 from engine.dto import ToolEventDTO
 from engine.providers.cancellation import cancellable_stream, check_cancelled
 from engine.providers.base import LlmMessage, TurnTextChunk, TurnThought
+from engine.chosen_models import with_chosen_models
 from engine.config import get_settings
 from engine.model_choice import choose_model
 from engine.providers import get_llm_provider, resolve_gemini_auth
@@ -151,7 +152,7 @@ def synthesizer_node(
     # events the runner forwards as SSE text_chunk.
     parts: list[str] = []
     summaries = _SummaryStream(writer)
-    settings = get_settings()
+    settings = with_chosen_models(get_settings())
     choice = None if settings.llm_gateway else choose_model(settings, "base")
     provider = "gemini" if choice and choice.provider == "gemini" else "openai_compat"
     configured_model = choice.model if choice else settings.llm_gateway_chat_model
@@ -242,7 +243,7 @@ def _direct_provider_synthesizer_node(
 
 
 def _use_direct_provider() -> bool:
-    s = get_settings()
+    s = with_chosen_models(get_settings())
     if s.llm_gateway:
         return False
     auth_mode, _ = resolve_gemini_auth()

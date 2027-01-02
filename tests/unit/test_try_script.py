@@ -245,6 +245,36 @@ def test_models_of_different_providers(tmp_path) -> None:
     assert status == 0 and _settings(tmp_path)["DECISION_MODEL"] == "off"
 
 
+def test_the_model_for_search_changes_with_versions_that_can(tmp_path) -> None:
+    _walk(tmp_path, *_models("4"), ("API key", "a-key\n"), ("Start Tride with", ENTER))
+    before = _settings(tmp_path)
+    screen, status = _walk(
+        tmp_path,
+        ("What do you want", "2" + ENTER),
+        ("want to change", "3" + ENTER),
+        ("searchable", "1" + ENTER),
+        ("OpenAI API key", "other-key\n"),
+    )
+    assert status == 0 and "prepare your documents" in screen
+    after = _settings(tmp_path)
+    # Search needs the old model until then.
+    assert after["GEMINI_API_KEY"] == "a-key"
+    assert after == {
+        **before,
+        "EMBEDDING_MODEL": "openai/text-embedding-3-small",
+        "OPENAI_API_KEY": "other-key",
+    }
+
+    file = tmp_path / ".tride-try/.env"
+    version = f"TRIDE_VERSION={before['TRIDE_VERSION']}"
+    file.write_text(file.read_text().replace(version, "TRIDE_VERSION=0.6.0"))
+    screen, status = _walk(
+        tmp_path, ("What do you want", "2" + ENTER), ("want to change", "3" + ENTER)
+    )
+    assert status == 0 and "Stays, your documents" in screen
+    assert "The model for search" not in screen
+
+
 def test_a_model_that_does_not_answer_changes_nothing(tmp_path) -> None:
     _walk(tmp_path, *_models("4"), ("API key", "a-key\n"), ("Start Tride with", ENTER))
     before = _settings(tmp_path)
@@ -254,7 +284,7 @@ def test_a_model_that_does_not_answer_changes_nothing(tmp_path) -> None:
         ("want to change", "1" + ENTER),
         ("writes the answers", "1" + ENTER),
         ("OpenAI API key", "wrong\n"),
-        ("want to change", "3" + ENTER),
+        ("want to change", "4" + ENTER),
     )
     assert status == 0 and "does not accept this key" in screen
     assert _settings(tmp_path) == before

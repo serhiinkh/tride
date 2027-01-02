@@ -68,7 +68,7 @@ class Models:
 def desk(world, monkeypatch):  # noqa: F811
     with world.sessions() as session:
         models = Models(EmbeddingStateRepository(session).vector_size())
-    monkeypatch.setattr(search_service, "get_embedding_provider", lambda: models)
+    monkeypatch.setattr(search_service, "get_embedding_provider", lambda vectors: models)
     monkeypatch.setattr(search_service, "get_llm_provider", lambda: models)
     monkeypatch.setattr(mcp_server, "get_sessionmaker", lambda: world.sessions)
     monkeypatch.setattr(

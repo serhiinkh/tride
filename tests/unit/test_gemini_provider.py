@@ -5,17 +5,18 @@ import pytest
 from engine.config import get_settings
 import engine.providers.gemini as gemini
 import engine.providers.registry as registry
+from engine.vectors import VectorSet
 
 
 @pytest.fixture(autouse=True)
 def clear_provider_settings() -> None:
     get_settings.cache_clear()
     registry.get_embedding_provider.cache_clear()
-    registry.get_llm_provider.cache_clear()
+    registry._llm_provider.cache_clear()
     yield
     get_settings.cache_clear()
     registry.get_embedding_provider.cache_clear()
-    registry.get_llm_provider.cache_clear()
+    registry._llm_provider.cache_clear()
 
 
 def test_resolve_gemini_auth_prefers_configured_api_key(monkeypatch) -> None:
@@ -109,10 +110,9 @@ def test_language_model_and_embeddings_use_locations_that_offer_them(
 ) -> None:
     monkeypatch.setenv("GEMINI_API_KEY", "")
     monkeypatch.setenv("LLM_GATEWAY", "")
-    monkeypatch.setattr(registry, "_embedding_dim", lambda: 768)
     monkeypatch.setenv("VERTEX_AI_PROJECT", "example-project")
     monkeypatch.setenv("VERTEX_AI_LOCATION", region)
     monkeypatch.setenv("VERTEX_AI_LLM_LOCATION", chosen)
 
     assert registry.get_llm_provider().location == expected
-    assert registry.get_embedding_provider().location == region
+    assert registry.get_embedding_provider(VectorSet(1, "", 768)).location == region

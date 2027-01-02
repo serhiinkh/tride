@@ -41,6 +41,19 @@ Tride checks the settings when it starts, and says which key or address is missi
 after a change. If documents are already stored, read
 [Changing the Embedding Model](#changing-the-embedding-model) first.
 
+## Choosing Models in Tride
+
+From version 0.7.0 on, an admin can also choose the answer model and the decision model under **Administration**, then
+**Models**. The choice counts for everybody and needs no restart. The worker and other API instances use it a few
+seconds later.
+
+The menus show tested models from Gemini and OpenAI, when the server settings have access to the provider. Tride sends
+the new model one tiny request first. If it does not answer, nothing changes.
+
+A choice comes before `BASE_MODEL` and `DECISION_MODEL`. Choose the entry marked **Server default** to use
+those again. Keys stay in the server settings and are never shown. With an [AI gateway](/operations/ai-gateway), the
+gateway settings decide, and there are no menus.
+
 ## Another Model
 
 For a model that is not in the table, put the provider in front:
@@ -140,14 +153,35 @@ The second address is only needed when the embedding model runs somewhere else. 
 
 ## Changing the Embedding Model
 
-Vectors of different models cannot be compared, even at the same size. Tride
-records which model prepared the stored files and compares it with the settings at
-every start. The API and the worker refuse to start when they do not match, or
-when the size does not fit. While no file has been prepared yet, you can still
-change to another model of the same size.
+The embedding model makes your documents searchable. Vectors of different models cannot be
+compared, so a new model needs new vectors for every document. From version 0.7.0 on, Tride makes
+them from the text it already stored. You don't add any file again, and search keeps working.
 
-There is no command yet that converts stored files to another model. To change it,
-create a new environment and add the files again.
+1. Set the new `EMBEDDING_MODEL` and restart Tride. Keep the key of the old provider. Search still
+   uses the old model, and nothing is sent to the new one yet.
+2. Open **Administration**, then **Models**. It shows both models, the number of texts and an estimated
+   price. Choose **Prepare documents**.
+3. Search changes to the new model when all documents and tickets are ready. Files that arrive in
+   the meantime are included. You can cancel until then.
+
+After the change, you can remove the key of the old provider if no other model needs it.
+
+The same works without a browser. Run the command again to see how far it is:
+
+```bash
+make prepare-embeddings
+```
+
+**Going back:** the old vectors stay, so Tride only has to prepare what is new since the change. Set the
+old model again and repeat the steps. When you don't need them anymore, delete them on the same
+page. They take about as much space in the database as the new ones.
+
+**Large collections:** vectors with 768, 1024 or 1536 numbers have a search index. Other sizes work
+too, but Tride compares every text, which gets slow with many documents.
+
+Tride refuses to start when it cannot use the model of the stored vectors, for example because its
+key is missing. Two different servers of your own cannot be used at the same time, and
+models behind an [AI gateway](/operations/ai-gateway) cannot be changed this way yet.
 
 If only the name changed, for example because a gateway uses its own alias for the
 same model, record the new name:

@@ -9,6 +9,12 @@ from sqlalchemy.orm import Session
 from engine.models import ModelUsage, Project
 
 
+# The test request before an admin changes a model.
+MODEL_CHECK = "model.check"
+# A model that failed the test is not used, so it says nothing about the models in use.
+_IN_USE = or_(ModelUsage.operation != MODEL_CHECK, ModelUsage.status == "success")
+
+
 class UsageRepository:
     def __init__(self, session: Session) -> None:
         self._session = session
@@ -20,7 +26,7 @@ class UsageRepository:
         """The newest request that ended by itself."""
         return self._session.scalar(
             select(ModelUsage)
-            .where(ModelUsage.kind == kind, ModelUsage.status != "cancelled")
+            .where(ModelUsage.kind == kind, ModelUsage.status != "cancelled", _IN_USE)
             .order_by(ModelUsage.started_at.desc())
             .limit(1)
         )
@@ -36,6 +42,7 @@ class UsageRepository:
             select(func.count(), func.min(ModelUsage.started_at)).where(
                 ModelUsage.kind == kind,
                 ModelUsage.status == "error",
+                _IN_USE,
                 or_(last_success.is_(None), ModelUsage.started_at > last_success),
             )
         ).one()

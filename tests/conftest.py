@@ -3,6 +3,15 @@ from __future__ import annotations
 import pytest
 
 
+@pytest.fixture(autouse=True)
+def no_models_chosen_by_an_admin(monkeypatch: pytest.MonkeyPatch) -> None:
+    """They are saved in the database, which most tests do not have."""
+    from engine import chosen_models  # lazy: not every test needs the engine
+
+    chosen_models.read_again()
+    monkeypatch.setattr(chosen_models, "_read", dict)
+
+
 @pytest.fixture
 def offline_tokenizer(monkeypatch: pytest.MonkeyPatch) -> None:
     """Exercise the real chunker without downloading a pretrained tokenizer."""

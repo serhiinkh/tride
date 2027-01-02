@@ -11,7 +11,11 @@ import pytest
 from api.agents.citation_check import check_claim, find_claims
 from engine.config import get_settings
 from engine.providers import decisions
-from engine.providers.decisions import OllamaDecisionProvider, get_decision_provider
+from engine.providers.decisions import (
+    OllamaDecisionProvider,
+    _decision_provider,
+    get_decision_provider,
+)
 
 
 def _provider(answer) -> tuple[OllamaDecisionProvider, list[dict]]:
@@ -56,10 +60,10 @@ def test_it_is_used_when_the_settings_say_so(monkeypatch) -> None:
         }
     )
     monkeypatch.setattr(decisions, "get_settings", lambda: settings)
-    get_decision_provider.cache_clear()
+    _decision_provider.cache_clear()
     try:
         provider = get_decision_provider()
         assert isinstance(provider, OllamaDecisionProvider)
         assert provider.url == "http://models:11434/v1/systemone"
     finally:
-        get_decision_provider.cache_clear()
+        _decision_provider.cache_clear()

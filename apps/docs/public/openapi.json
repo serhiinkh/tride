@@ -1245,6 +1245,102 @@
         "title": "EditableTextUpdate",
         "type": "object"
       },
+      "EmbeddingStatusOut": {
+        "properties": {
+          "estimated_cost_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "None when the price is not known.",
+            "title": "Estimated Cost Usd"
+          },
+          "estimated_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Estimated Tokens"
+          },
+          "model": {
+            "description": "The model that search uses.",
+            "title": "Model",
+            "type": "string"
+          },
+          "next_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Model"
+          },
+          "old": {
+            "description": "Vectors that search does not use.",
+            "items": {
+              "$ref": "#/components/schemas/OldVectorsOut"
+            },
+            "title": "Old",
+            "type": "array"
+          },
+          "ready": {
+            "description": "How many of them the next model has prepared.",
+            "title": "Ready",
+            "type": "integer"
+          },
+          "seconds_left": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seconds Left"
+          },
+          "state": {
+            "description": "`waiting`: another model is in the settings and nothing was started. `stopped`: the work failed several times and has to be started again.",
+            "enum": [
+              "current",
+              "waiting",
+              "preparing",
+              "stopped"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "texts": {
+            "description": "Parts of documents and tickets that search can find.",
+            "title": "Texts",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "state",
+          "model",
+          "next_model",
+          "texts",
+          "ready",
+          "estimated_tokens",
+          "estimated_cost_usd",
+          "seconds_left",
+          "old"
+        ],
+        "title": "EmbeddingStatusOut",
+        "type": "object"
+      },
       "ExtractedTextOut": {
         "properties": {
           "content": {
@@ -2840,6 +2936,37 @@
         "title": "MessagePairOut",
         "type": "object"
       },
+      "ModelOptionOut": {
+        "properties": {
+          "model": {
+            "description": "`off` for no decision model.",
+            "title": "Model",
+            "type": "string"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "model",
+          "provider"
+        ],
+        "title": "ModelOptionOut",
+        "type": "object"
+      },
       "ModelStateOut": {
         "properties": {
           "failing": {
@@ -3245,6 +3372,34 @@
           "redirect_url"
         ],
         "title": "OAuthRedirectOut",
+        "type": "object"
+      },
+      "OldVectorsOut": {
+        "properties": {
+          "deleting": {
+            "title": "Deleting",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "texts": {
+            "title": "Texts",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "model",
+          "texts",
+          "deleting"
+        ],
+        "title": "OldVectorsOut",
         "type": "object"
       },
       "ProfileUpdate": {
@@ -3878,6 +4033,87 @@
           "activation_url"
         ],
         "title": "ResendInviteOut",
+        "type": "object"
+      },
+      "RoleChoiceIn": {
+        "properties": {
+          "model": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The value of an option, or None for the server setting.",
+            "title": "Model"
+          }
+        },
+        "required": [
+          "model"
+        ],
+        "title": "RoleChoiceIn",
+        "type": "object"
+      },
+      "RoleChoiceOut": {
+        "properties": {
+          "chosen": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "None when the server setting counts.",
+            "title": "Chosen"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/ModelOptionOut"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "enum": [
+                  "unknown",
+                  "no_key"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the chosen model cannot be used. The server setting counts then.",
+            "title": "Problem"
+          },
+          "role": {
+            "enum": [
+              "base",
+              "decision"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "server_setting": {
+            "$ref": "#/components/schemas/ModelOptionOut"
+          }
+        },
+        "required": [
+          "role",
+          "chosen",
+          "problem",
+          "server_setting",
+          "options"
+        ],
+        "title": "RoleChoiceOut",
         "type": "object"
       },
       "SearchRequest": {
@@ -4981,6 +5217,198 @@
           }
         },
         "summary": "Save Jira App",
+        "tags": [
+          "administration"
+        ]
+      }
+    },
+    "/v1/admin/embeddings": {
+      "get": {
+        "operationId": "get_embeddings_v1_admin_embeddings_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmbeddingStatusOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Embeddings",
+        "tags": [
+          "administration"
+        ]
+      }
+    },
+    "/v1/admin/embeddings/cancel": {
+      "post": {
+        "operationId": "cancel_embeddings_v1_admin_embeddings_cancel_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmbeddingStatusOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Cancel Embeddings",
+        "tags": [
+          "administration"
+        ]
+      }
+    },
+    "/v1/admin/embeddings/prepare": {
+      "post": {
+        "description": "Sends the stored texts to the embedding model in the settings. Search changes to it when\nall of them are ready. Also goes on after the work stopped.",
+        "operationId": "prepare_embeddings_v1_admin_embeddings_prepare_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmbeddingStatusOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Prepare Embeddings",
+        "tags": [
+          "administration"
+        ]
+      }
+    },
+    "/v1/admin/embeddings/{set_id}": {
+      "delete": {
+        "description": "Deletes vectors that search does not use, in the background.",
+        "operationId": "delete_old_embeddings_v1_admin_embeddings__set_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "set_id",
+            "required": true,
+            "schema": {
+              "title": "Set Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Old Embeddings",
+        "tags": [
+          "administration"
+        ]
+      }
+    },
+    "/v1/admin/model-choices": {
+      "get": {
+        "description": "Empty behind an AI gateway, which decides by itself.",
+        "operationId": "get_model_choices_v1_admin_model_choices_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RoleChoiceOut"
+                  },
+                  "title": "Response Get Model Choices V1 Admin Model Choices Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Model Choices",
+        "tags": [
+          "administration"
+        ]
+      }
+    },
+    "/v1/admin/model-choices/{role}": {
+      "put": {
+        "description": "Sends the model one tiny request first, and changes nothing when it does not answer.",
+        "operationId": "save_model_choice_v1_admin_model_choices__role__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "role",
+            "required": true,
+            "schema": {
+              "enum": [
+                "base",
+                "decision"
+              ],
+              "title": "Role",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoleChoiceIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RoleChoiceOut"
+                  },
+                  "title": "Response Save Model Choice V1 Admin Model Choices  Role  Put",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Model Choice",
         "tags": [
           "administration"
         ]

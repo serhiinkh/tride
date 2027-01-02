@@ -32,7 +32,11 @@ from engine.providers.base import EmbeddingProvider, LLMProvider
 from engine.providers.usage_context import usage_context
 from engine.queues import get_queue
 from engine.readers import ACCESS_VALID_FOR
-from engine.repositories import CardRepository, TicketTextRepository
+from engine.repositories import (
+    CardRepository,
+    EmbeddingStateRepository,
+    TicketTextRepository,
+)
 from engine.services.app_settings_service import AppSettingsService
 from engine.services.jira_account_service import JiraAccountMissingError, JiraAccountService
 
@@ -80,6 +84,7 @@ class TicketTextService:
         self._accounts = JiraAccountService(session, provider=self._provider)
         self._cards = CardRepository(session)
         self._texts = TicketTextRepository(session)
+        self._vectors = EmbeddingStateRepository(session)
         self._embedding = embedding
         self._llm = llm
 
@@ -146,8 +151,14 @@ class TicketTextService:
         }
         hashes = {card.id: row.text_hash for card, row in claimed}
         texts = [text for card, _ in claimed for text in parts[card.id]]
+        used = self._vectors.active()
+        # No transaction stays open while the model answers.
+        self._session.commit()
         with usage_context(project_id, "document.embed"):
-            vectors = iter((self._embedding or get_embedding_provider()).embed(texts))
+            embedding = self._embedding or get_embedding_provider(used)
+            vectors = iter(embedding.embed(texts))
+        self._vectors.hold(used)
+        others = {}
         for card, _ in claimed:
             chunks = [
                 TicketChunk(
@@ -155,10 +166,14 @@ class TicketTextService:
                     card_id=card.id,
                     ordinal=ordinal,
                     content=text,
-                    embedding=next(vectors),
                 )
                 for ordinal, text in enumerate(parts[card.id])
             ]
+            for chunk in chunks:
+                if used.in_columns:
+                    chunk.embedding = next(vectors)
+                else:
+                    others[chunk] = next(vectors)
             row = self._texts.lock(card.id)
             # Deleted while the model answered.
             if row is None:
@@ -168,6 +183,8 @@ class TicketTextService:
             if row.text_hash == hashes[card.id]:
                 self._texts.replace_chunks(card.id, chunks)
                 row.indexed_hash = row.text_hash
+        if others:
+            self._vectors.save(TicketChunk, used, {c.id: v for c, v in others.items() if c.id})
         self._session.commit()
 
     def _summarize(self, source_id: UUID, deadline: float) -> bool:

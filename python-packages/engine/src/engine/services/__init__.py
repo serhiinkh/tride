@@ -26,6 +26,7 @@ from engine.services.connected_source_service import (
 )
 from engine.services.connector_access import ConnectorAccessService
 from engine.services.embedding_state_service import (
+    EmbeddingChangeError,
     EmbeddingMismatchError,
     EmbeddingStateService,
     check_embedding_setup,
@@ -81,6 +82,7 @@ __all__ = [
     "ConnectedSourceSyncError",
     "ConnectorAccessService",
     "EMBED_BATCH_SIZE",
+    "EmbeddingChangeError",
     "EmbeddingMismatchError",
     "EmbeddingStateService",
     "FileChange",

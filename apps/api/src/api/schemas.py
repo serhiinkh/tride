@@ -165,6 +165,50 @@ class ModelStateOut(BaseModel):
     )
 
 
+class ModelOptionOut(BaseModel):
+    value: str
+    model: str = Field(description="`off` for no decision model.")
+    provider: str | None
+
+
+class RoleChoiceOut(BaseModel):
+    role: Literal["base", "decision"]
+    chosen: str | None = Field(description="None when the server setting counts.")
+    problem: Literal["unknown", "no_key"] | None = Field(
+        description="Why the chosen model cannot be used. The server setting counts then."
+    )
+    server_setting: ModelOptionOut
+    options: list[ModelOptionOut]
+
+
+class RoleChoiceIn(BaseModel):
+    model: str | None = Field(
+        max_length=255, description="The value of an option, or None for the server setting."
+    )
+
+
+class OldVectorsOut(BaseModel):
+    id: int
+    model: str
+    texts: int
+    deleting: bool
+
+
+class EmbeddingStatusOut(BaseModel):
+    state: Literal["current", "waiting", "preparing", "stopped"] = Field(
+        description="`waiting`: another model is in the settings and nothing was started. "
+        "`stopped`: the work failed several times and has to be started again."
+    )
+    model: str = Field(description="The model that search uses.")
+    next_model: str | None
+    texts: int = Field(description="Parts of documents and tickets that search can find.")
+    ready: int = Field(description="How many of them the next model has prepared.")
+    estimated_tokens: int | None
+    estimated_cost_usd: str | None = Field(description="None when the price is not known.")
+    seconds_left: int | None
+    old: list[OldVectorsOut] = Field(description="Vectors that search does not use.")
+
+
 class SystemStatusOut(BaseModel):
     commit: str | None = Field(description="The commit that the running code comes from.")
     local_changes: bool

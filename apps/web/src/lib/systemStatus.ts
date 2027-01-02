@@ -15,6 +15,8 @@ const TASKS: Record<string, string> = {
   connected_source_changes_job: "Look for changes in Google Drive",
   jira_source_sync_job: "Read tickets from Jira",
   ticket_text_job: "Prepare tickets for search",
+  prepare_embeddings_job: "Prepare documents for another search model",
+  delete_embeddings_job: "Delete old vectors",
   google_groups_job: "Read Google Groups",
   connected_sources_due_job: "Look for Google Drive folders to sync",
 };

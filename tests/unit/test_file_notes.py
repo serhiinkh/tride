@@ -27,6 +27,7 @@ from engine.file_notes import MAX_FIELD_CHARS, note_text
 from engine.models import DocumentMetadata, FileNote, StoreFile, SuggestedUpdate
 from engine.services import IngestionService
 from tests.unit.test_change_history import _patch, _upload, call_tool, env  # noqa: F401
+from tests.unit.fake_vectors import FakeVectors
 
 OLD, NEW = "The notice period is 30 days.\n", "The notice period is 60 days.\n"
 
@@ -288,15 +289,16 @@ class _Chunks:
         return 7 + len(self.rows)
 
     def add_and_flush(self, chunk):
+        chunk.id = uuid4()
         self.rows.append(chunk)
 
 
 def _ingestion(env, monkeypatch, embed):  # noqa: F811
     monkeypatch.setattr(
-        ingestion_service, "get_embedding_provider", lambda: SimpleNamespace(embed=embed)
+        ingestion_service, "get_embedding_provider", lambda vectors: SimpleNamespace(embed=embed)
     )
     service = IngestionService(env.session)
-    service._chunks = _Chunks()
+    service._chunks, service._vectors = _Chunks(), FakeVectors()
     return service
 
 
@@ -315,7 +317,7 @@ def test_notes_become_chunks_once_the_file_was_parsed(env, queue, monkeypatch) -
 
     [chunk] = service._chunks.rows
     assert chunk.content.startswith("Note added to contract.pdf on ")
-    assert (chunk.ordinal, chunk.embedding) == (7, [0.5])
+    assert (chunk.ordinal, service._vectors.saved) == (7, {chunk.id: [0.5]})
     assert chunk.file_note_id == env.session.query(FileNote).one().id
 
 
@@ -338,7 +340,8 @@ def test_a_failed_embedding_keeps_the_file_and_is_tried_again(env, queue, monkey
         service.index_file_notes(file.id)
     assert env.session.get(StoreFile, store_file.id).status == "completed"
     service.index_file_notes(file.id)
-    assert [chunk.embedding for chunk in service._chunks.rows] == [[0.5]]
+    assert service._vectors.saved == {chunk.id: [0.5] for chunk in service._chunks.rows}
+    assert len(service._chunks.rows) == 1
 
 
 def test_a_note_makes_a_photo_without_text_searchable(env, queue, monkeypatch) -> None:  # noqa: F811

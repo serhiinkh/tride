@@ -30,7 +30,8 @@ class Chunk(Base):
         TSVECTOR,
         Computed("to_tsvector('english', content)", persisted=True),
     )
-    # The migrations create it with a fixed size, which the database then owns.
+    # The migrations create it with a fixed size, which the database then owns. Search can use
+    # vectors of another model instead, see `EmbeddingSet`.
     embedding: Mapped[list[float] | None] = mapped_column(Vector())
     page_no: Mapped[int | None] = mapped_column(Integer)
     token_count: Mapped[int | None] = mapped_column(Integer)

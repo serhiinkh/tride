@@ -1526,12 +1526,11 @@ def ask_model(answers: dict, running: dict) -> None:
         },
     )
     ask_one_model(answers, "base_model", "Which model writes the answers?")
-    if running:
-        # The stored documents only fit the model that prepared them for search.
-        note(f"Search keeps {current_model('embedding_model', answers)}, because your documents")
-        note("were prepared with it.")
-    else:
-        ask_one_model(answers, "embedding_model", "Which model makes your documents searchable?")
+    before = current_model("embedding_model", answers)
+    ask_one_model(answers, "embedding_model", "Which model makes your documents searchable?")
+    if running and current_model("embedding_model", answers) != before:
+        note(f"Search keeps {before} until you prepare your documents for the new model. Open")
+        note("Administration, Models in Tride after the update. It shows the price first.")
     ask_one_model(answers, "decision_model", "Which model makes the small decisions?")
     used = {provider_of(name, answers) for name in MODELS}
     if "openai" in used:

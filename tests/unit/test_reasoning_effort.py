@@ -27,10 +27,10 @@ def test_both_connections_send_it_only_when_the_model_needs_it(monkeypatch, mode
     )
     monkeypatch.setattr(registry, "get_settings", lambda: settings)
     monkeypatch.setattr(chat_model, "get_settings", lambda: settings)
-    registry.get_llm_provider.cache_clear()
+    registry._llm_provider.cache_clear()
     try:
         llm = registry.get_llm_provider()
     finally:
-        registry.get_llm_provider.cache_clear()
+        registry._llm_provider.cache_clear()
     assert llm._request_options().get("reasoning_effort") == effort
     assert chat_model.get_synthesizer_chat_model().reasoning_effort == effort
