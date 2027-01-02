@@ -1,21 +1,25 @@
-# Tride
+[![The Tride logo made of many small sheets of paper, with the text: Shared context for your team and its AI agents.](apps/site/public/preview.png)](https://serhiinkh.github.io/tride/)
 
-**Tride is a shared context layer for teams and their AI agents.** It brings
-documents, connected sources, and the history of what changed into one private
-workspace that people and agents can search, cite, and keep up to date.
+Tride brings documents, Google Drive, and Jira into one private workspace that people and AI
+agents can search, cite, and keep up to date. It runs on your own computer or server, or in
+your own Google Cloud project.
 
-Answers cite their sources. Agents can correct documents after you agree,
-and the history shows who changed what and when. Your team and its agents work
-from the same knowledge instead of rediscovering it in separate tools.
+## Try It
 
-Tride can run on your own computer or server, or in your own Google Cloud project. With
-self-hosted open-source models it can be fully private: your documents never leave your
-infrastructure, and once installed, Tride can work without internet access.
+With [Docker](https://docs.docker.com/get-started/get-docker/) running on your computer:
+
+```bash
+curl -fsSL https://serhiinkh.github.io/tride/try.sh | bash
+```
+
+It asks which AI models to use and starts Tride. You need an OpenAI or Gemini API key. On a Mac
+with an Apple chip, free open-source models work too. Run the same command again to stop Tride or
+delete it. [Try Tride](https://serhiinkh.github.io/tride/docs/try-tride) explains the choices.
 
 ## What It Does
 
-- **One place for team knowledge.** Upload files or sync Google Drive folders, and
-  search them together.
+- **One place for team knowledge.** Upload files, sync Google Drive folders, or
+  connect Jira projects, and search them together.
 - **Answers you can check.** Chat reads your documents and links its answers to the
   text it used.
 - **Works with your agents.** Codex, Claude, and other MCP clients can search and read
@@ -26,7 +30,8 @@ infrastructure, and once installed, Tride can work without internet access.
 - **Helps fix outdated documents.** When an agent sees that documents disagree, or you
   correct something, it asks you and then updates the document.
 - **Runs where you want.** Use your laptop, your own server, or your own Google Cloud
-  project, with Gemini, an OpenAI-compatible provider, or self-hosted open-source models.
+  project, with Gemini, OpenAI, or self-hosted open-source models. With your own models,
+  your documents never leave your infrastructure, and Tride can work without internet access.
 
 ## Design Choices
 
@@ -98,10 +103,11 @@ decisions may matter more there.
 
 ## Get Started
 
-Tride runs on your own computer with Docker, Python, Node, and a Gemini API key or
-another [model provider](apps/docs/content/docs/operations/model-providers.mdx).
-[Getting Started](apps/docs/content/docs/getting-started.mdx) explains how to install it,
-create a project, and ask the first question.
+- **On your computer:** the [one command](#try-it) above is the quickest way to try Tride.
+- **For a team:** [Cloud Deployment](apps/docs/content/docs/operations/cloud.mdx) installs it in
+  your own Google Cloud project.
+- **From the source code:** [Getting Started](apps/docs/content/docs/getting-started.mdx) needs
+  Docker, Python, and Node.
 
 ## Documentation
 
@@ -115,6 +121,7 @@ Open [http://localhost:15174](http://localhost:15174) locally.
 
 Key docs:
 
+- [Try Tride](apps/docs/content/docs/try-tride.mdx)
 - [Local Installation](apps/docs/content/docs/operations/local.mdx)
 - [Environment Configuration](apps/docs/content/docs/operations/environment.mdx)
 - [Google Drive](apps/docs/content/docs/workspace/google-drive.mdx)
