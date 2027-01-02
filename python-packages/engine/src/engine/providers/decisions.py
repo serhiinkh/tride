@@ -29,7 +29,8 @@ from urllib.parse import urlparse
 import httpx
 
 from engine.providers._shared_client import shared_client
-from engine.config import get_settings
+from engine.chosen_models import with_chosen_models
+from engine.config import Settings, get_settings
 from engine.model_choice import choose_model
 from engine.providers.registry import resolve_gemini_auth, vertex_llm_location
 from engine.providers.usage import model_call
@@ -222,10 +223,20 @@ def _decision(answer: Any) -> Decision:
     )
 
 
-@cache
 def get_decision_provider() -> DecisionProvider | None:
-    """None when it is off or the setup has no decision model."""
-    settings = get_settings()
+    """None when it is off or the setup has no decision model. An admin can change it while
+    Tride runs."""
+    settings = with_chosen_models(get_settings())
+    return _decision_provider(settings.base_model, settings.decision_model)
+
+
+@cache
+def _decision_provider(base_model: str, decision_model: str) -> DecisionProvider | None:
+    values = {"base_model": base_model, "decision_model": decision_model}
+    return build_decision_provider(get_settings().model_copy(update=values))
+
+
+def build_decision_provider(settings: Settings) -> DecisionProvider | None:
     choice = choose_model(settings, "decision")
     if choice is None:
         return None

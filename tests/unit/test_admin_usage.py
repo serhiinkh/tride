@@ -381,3 +381,22 @@ def test_the_report_loads_with_every_operation(session):
     assert response.status_code == 200
     shown = {item["activity"] for item in response.json()["activities"]}
     assert shown == {*_ACTIVITIES.values(), "other"}
+
+
+def test_a_refused_model_does_not_change_the_status(session):
+    now = datetime.now(timezone.utc)
+    _record(session, None, model="in-use", started_at=now - timedelta(minutes=5))
+    for minute in range(1, 5):
+        _record(
+            session,
+            None,
+            model="refused",
+            operation="model.check",
+            status="error",
+            error_status=403,
+            started_at=now - timedelta(minutes=minute),
+        )
+    (state,) = UsageService(session).model_states()
+    assert (state.model, state.failing, state.failures) == ("in-use", False, 0)
+    _record(session, None, model="new", operation="model.check", started_at=now)
+    assert UsageService(session).model_states()[0].model == "new"

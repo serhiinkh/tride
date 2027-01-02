@@ -12,11 +12,11 @@ from engine.vectors import VectorSet
 def clear_provider_settings() -> None:
     get_settings.cache_clear()
     registry.get_embedding_provider.cache_clear()
-    registry.get_llm_provider.cache_clear()
+    registry._llm_provider.cache_clear()
     yield
     get_settings.cache_clear()
     registry.get_embedding_provider.cache_clear()
-    registry.get_llm_provider.cache_clear()
+    registry._llm_provider.cache_clear()
 
 
 def test_resolve_gemini_auth_prefers_configured_api_key(monkeypatch) -> None:

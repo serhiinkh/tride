@@ -154,7 +154,7 @@ def _provider(monkeypatch, model, **env):
     for key, value in env.items():
         monkeypatch.setenv(key, value)
     get_settings.cache_clear()
-    decisions.get_decision_provider.cache_clear()
+    decisions._decision_provider.cache_clear()
     return decisions.get_decision_provider()
 
 

@@ -3,6 +3,7 @@ import { CircleHelp } from "lucide-react";
 import * as Popover from "@radix-ui/react-popover";
 
 import { EmbeddingModel } from "@/components/EmbeddingModel";
+import { ModelChoices } from "@/components/ModelChoices";
 import { ModelStates } from "@/components/ModelStates";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -120,10 +121,11 @@ export function ModelsSection() {
       <div>
         <h2 id="models-heading" className="text-base font-semibold">Models</h2>
         <p className="mt-0.5 text-xs text-muted-foreground">
-          Whether the AI models work and how much they are used. The server configuration sets which ones Tride uses.
+          Which AI models Tride uses, whether they work and how much they are used.
         </p>
       </div>
       <ModelStates />
+      <ModelChoices />
       <EmbeddingModel />
       <h3 className="text-sm font-semibold">Usage</h3>
       <div className="flex flex-wrap items-center gap-2">

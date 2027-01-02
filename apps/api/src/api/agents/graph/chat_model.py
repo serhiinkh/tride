@@ -25,6 +25,7 @@ from typing import Any
 
 from langchain_core.language_models import BaseChatModel
 
+from engine.chosen_models import with_chosen_models
 from engine.config import get_settings
 from engine.model_choice import choose_model
 from engine.providers import resolve_gemini_auth
@@ -42,7 +43,7 @@ def get_synthesizer_chat_model(*, thinking: bool = False) -> BaseChatModel:
     """Build the chat model the synthesizer streams from. Honors the
     configured `BASE_MODEL` (so the cloud deploy with private vLLM works the same way the
     rest of the LLM surface does)."""
-    s = get_settings()
+    s = with_chosen_models(get_settings())
     if s.llm_gateway:
         return _openai_compat(gateway=True)
     if choose_model(s, "base").provider == "gemini":
@@ -56,7 +57,7 @@ def get_synthesizer_chat_model(*, thinking: bool = False) -> BaseChatModel:
 def _gemini(*, thinking: bool) -> BaseChatModel:
     from langchain_google_genai import ChatGoogleGenerativeAI  # lazy: optional dep path
 
-    s = get_settings()
+    s = with_chosen_models(get_settings())
     _, api_key = resolve_gemini_auth()
     model = choose_model(s, "base").model
     kwargs: dict[str, Any] = {
@@ -82,7 +83,7 @@ def _openai_compat(*, gateway: bool = False) -> BaseChatModel:
     so cloud deploys with private vLLM behind IAM work end-to-end."""
     from langchain_openai import ChatOpenAI  # lazy: optional dep path
 
-    s = get_settings()
+    s = with_chosen_models(get_settings())
     if gateway:
         return ChatOpenAI(
             model=s.llm_gateway_chat_model,

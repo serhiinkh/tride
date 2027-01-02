@@ -2936,6 +2936,37 @@
         "title": "MessagePairOut",
         "type": "object"
       },
+      "ModelOptionOut": {
+        "properties": {
+          "model": {
+            "description": "`off` for no decision model.",
+            "title": "Model",
+            "type": "string"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "model",
+          "provider"
+        ],
+        "title": "ModelOptionOut",
+        "type": "object"
+      },
       "ModelStateOut": {
         "properties": {
           "failing": {
@@ -4002,6 +4033,87 @@
           "activation_url"
         ],
         "title": "ResendInviteOut",
+        "type": "object"
+      },
+      "RoleChoiceIn": {
+        "properties": {
+          "model": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The value of an option, or None for the server setting.",
+            "title": "Model"
+          }
+        },
+        "required": [
+          "model"
+        ],
+        "title": "RoleChoiceIn",
+        "type": "object"
+      },
+      "RoleChoiceOut": {
+        "properties": {
+          "chosen": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "None when the server setting counts.",
+            "title": "Chosen"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/ModelOptionOut"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "enum": [
+                  "unknown",
+                  "no_key"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the chosen model cannot be used. The server setting counts then.",
+            "title": "Problem"
+          },
+          "role": {
+            "enum": [
+              "base",
+              "decision"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "server_setting": {
+            "$ref": "#/components/schemas/ModelOptionOut"
+          }
+        },
+        "required": [
+          "role",
+          "chosen",
+          "problem",
+          "server_setting",
+          "options"
+        ],
+        "title": "RoleChoiceOut",
         "type": "object"
       },
       "SearchRequest": {
@@ -5210,6 +5322,93 @@
           }
         },
         "summary": "Delete Old Embeddings",
+        "tags": [
+          "administration"
+        ]
+      }
+    },
+    "/v1/admin/model-choices": {
+      "get": {
+        "description": "Empty behind an AI gateway, which decides by itself.",
+        "operationId": "get_model_choices_v1_admin_model_choices_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RoleChoiceOut"
+                  },
+                  "title": "Response Get Model Choices V1 Admin Model Choices Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Model Choices",
+        "tags": [
+          "administration"
+        ]
+      }
+    },
+    "/v1/admin/model-choices/{role}": {
+      "put": {
+        "description": "Sends the model one tiny request first, and changes nothing when it does not answer.",
+        "operationId": "save_model_choice_v1_admin_model_choices__role__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "role",
+            "required": true,
+            "schema": {
+              "enum": [
+                "base",
+                "decision"
+              ],
+              "title": "Role",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoleChoiceIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RoleChoiceOut"
+                  },
+                  "title": "Response Save Model Choice V1 Admin Model Choices  Role  Put",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Model Choice",
         "tags": [
           "administration"
         ]

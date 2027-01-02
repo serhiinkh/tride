@@ -1,4 +1,5 @@
 from dataclasses import asdict
+from typing import Literal
 from uuid import UUID
 
 import httpx
@@ -13,6 +14,7 @@ from api.dependencies import (
     get_google_drive_provider,
     get_google_groups_provider,
     get_google_groups_service,
+    get_model_choice_service,
     get_system_status_service,
     get_usage_service,
 )
@@ -25,9 +27,16 @@ from api.schemas import (
     JiraAppOut,
     JiraAppUpdate,
     ModelStateOut,
+    RoleChoiceIn,
+    RoleChoiceOut,
     SystemStatusOut,
     UsageProjectOut,
     UsageReportOut,
+)
+from api.services.model_choice_service import (
+    ModelChoiceService,
+    ModelDoesNotAnswerError,
+    ModelNotOfferedError,
 )
 from api.services.system_status_service import SystemStatusService
 from api.services.usage_service import UsageService
@@ -65,6 +74,31 @@ def get_usage(
 @router.get("/models", response_model=list[ModelStateOut])
 def get_model_states(svc: UsageService = Depends(get_usage_service)) -> list[ModelStateOut]:
     return [ModelStateOut(**asdict(state)) for state in svc.model_states()]
+
+
+@router.get("/model-choices", response_model=list[RoleChoiceOut])
+def get_model_choices(
+    choices: ModelChoiceService = Depends(get_model_choice_service),
+) -> list[RoleChoiceOut]:
+    """Empty behind an AI gateway, which decides by itself."""
+    return [RoleChoiceOut.model_validate(asdict(choice)) for choice in choices.list()]
+
+
+@router.put("/model-choices/{role}", response_model=list[RoleChoiceOut])
+def save_model_choice(
+    role: Literal["base", "decision"],
+    body: RoleChoiceIn,
+    admin: UserDTO = Depends(require_admin),
+    choices: ModelChoiceService = Depends(get_model_choice_service),
+) -> list[RoleChoiceOut]:
+    """Sends the model one tiny request first, and changes nothing when it does not answer."""
+    try:
+        choices.save(role, body.model, admin.id)
+    except ModelNotOfferedError as error:
+        raise HTTPException(422, str(error))
+    except ModelDoesNotAnswerError as error:
+        raise HTTPException(409, str(error))
+    return [RoleChoiceOut.model_validate(asdict(choice)) for choice in choices.list()]
 
 
 @router.get("/embeddings", response_model=EmbeddingStatusOut)

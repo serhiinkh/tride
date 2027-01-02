@@ -45,6 +45,8 @@ class ListedModel:
     providers: tuple[ProviderName, ...]
     size: int | None = None
     reasoning: str = ""
+    # In the menus. The others can be set by name.
+    offered: bool = True
 
 
 # Only models that were tested with Tride, each for its own role.
@@ -53,8 +55,8 @@ MODELS = (
     # These four had only a short check: they call tools and answer.
     ListedModel("gemini-helium", ("base",), ("gemini",)),
     ListedModel("gemini-3.5-flash-lite", ("base",), ("gemini",)),
-    ListedModel("gemini-4-neon", ("base",), ("gemini",)),
-    ListedModel("gemini-4-carbon", ("base",), ("gemini",)),
+    ListedModel("gemini-4-neon", ("base",), ("gemini",), offered=False),
+    ListedModel("gemini-4-carbon", ("base",), ("gemini",), offered=False),
     ListedModel("gemini-embedding-001", ("embedding",), ("gemini",), size=GEMINI_EMBEDDING_SIZE),
     ListedModel("gemini-decision-2", ("decision",), ("gemini",)),
     # It takes tools only without reasoning.

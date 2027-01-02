@@ -235,6 +235,17 @@ export type ModelState = {
   no_residency: boolean;
 };
 
+export type ModelOption = { value: string; model: string; provider: string | null };
+
+export type RoleChoice = {
+  role: "base" | "decision";
+  /** null when the server setting counts. */
+  chosen: string | null;
+  problem: "unknown" | "no_key" | null;
+  server_setting: ModelOption;
+  options: ModelOption[];
+};
+
 export type EmbeddingStatus = {
   /** "waiting": another model is in the settings. "stopped": the work failed several times. */
   state: "current" | "waiting" | "preparing" | "stopped";
@@ -973,6 +984,9 @@ export const api = {
     usageProjects: (): Promise<Array<{ id: string; name: string }>> =>
       apiFetch('/v1/admin/usage/projects'),
     models: (): Promise<ModelState[]> => apiFetch("/v1/admin/models"),
+    modelChoices: (): Promise<RoleChoice[]> => apiFetch("/v1/admin/model-choices"),
+    saveModelChoice: ({ role, model }: { role: RoleChoice["role"]; model: string | null }): Promise<RoleChoice[]> =>
+      apiFetch(`/v1/admin/model-choices/${role}`, { method: "PUT", body: JSON.stringify({ model }) }),
     embeddings: (): Promise<EmbeddingStatus> => apiFetch("/v1/admin/embeddings"),
     prepareEmbeddings: (): Promise<EmbeddingStatus> =>
       apiFetch("/v1/admin/embeddings/prepare", { method: "POST" }),

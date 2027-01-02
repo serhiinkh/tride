@@ -165,6 +165,28 @@ class ModelStateOut(BaseModel):
     )
 
 
+class ModelOptionOut(BaseModel):
+    value: str
+    model: str = Field(description="`off` for no decision model.")
+    provider: str | None
+
+
+class RoleChoiceOut(BaseModel):
+    role: Literal["base", "decision"]
+    chosen: str | None = Field(description="None when the server setting counts.")
+    problem: Literal["unknown", "no_key"] | None = Field(
+        description="Why the chosen model cannot be used. The server setting counts then."
+    )
+    server_setting: ModelOptionOut
+    options: list[ModelOptionOut]
+
+
+class RoleChoiceIn(BaseModel):
+    model: str | None = Field(
+        max_length=255, description="The value of an option, or None for the server setting."
+    )
+
+
 class OldVectorsOut(BaseModel):
     id: int
     model: str

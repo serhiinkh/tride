@@ -21,7 +21,7 @@ class Model:
 
 
 def use(monkeypatch: pytest.MonkeyPatch, llm: Model, embedding: Model) -> None:
-    monkeypatch.setattr(check_model, "get_llm_provider", lambda: llm)
+    monkeypatch.setattr(check_model, "build_llm_provider", lambda settings: llm)
     monkeypatch.setattr(check_model, "build_embedding_provider", lambda dim: embedding)
 
 
@@ -55,6 +55,6 @@ def test_the_check_needs_no_database(monkeypatch) -> None:
         raise RuntimeError("no database")
 
     monkeypatch.setattr(db, "get_engine", no_database)
-    monkeypatch.setattr(check_model, "get_llm_provider", lambda: Model())
+    monkeypatch.setattr(check_model, "build_llm_provider", lambda settings: Model())
     monkeypatch.setattr(GeminiEmbedding, "embed", lambda self, texts: [[0.1] * self.dim])
     assert check_model.check_model() == []

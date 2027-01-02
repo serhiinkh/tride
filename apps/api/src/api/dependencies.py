@@ -31,6 +31,7 @@ from api.services import (
     SearchService,
 )
 from api.services.system_status_service import SystemStatusService
+from api.services.model_choice_service import ModelChoiceService
 from api.services.usage_service import UsageService
 from engine.connectors import GoogleDriveProvider, GoogleGroupsProvider
 from engine.connectors.jira import JiraProvider
@@ -210,6 +211,10 @@ def get_embedding_state_service(
     session: Session = Depends(get_session),
 ) -> EmbeddingStateService:
     return EmbeddingStateService(session)
+
+
+def get_model_choice_service(session: Session = Depends(get_session)) -> ModelChoiceService:
+    return ModelChoiceService(session)
 
 
 def get_usage_service(session: Session = Depends(get_session)) -> UsageService:

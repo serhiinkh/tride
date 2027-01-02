@@ -40,10 +40,10 @@ def gateway_settings(monkeypatch):
     )
     for module in (registry, chat_model, synthesizer, gateway):
         monkeypatch.setattr(module, "get_settings", lambda: settings)
-    registry.get_llm_provider.cache_clear()
+    registry._llm_provider.cache_clear()
     registry.get_embedding_provider.cache_clear()
     yield settings
-    registry.get_llm_provider.cache_clear()
+    registry._llm_provider.cache_clear()
     registry.get_embedding_provider.cache_clear()
 
 
@@ -74,7 +74,7 @@ def test_empty_gateway_preserves_direct_provider_selection(gateway_settings):
     assert isinstance(registry.get_embedding_provider(VECTORS), GeminiEmbedding)
     gateway_settings.base_model = "gpt-6-luna"
     gateway_settings.embedding_model = "text-embedding-3-small"
-    registry.get_llm_provider.cache_clear()
+    registry._llm_provider.cache_clear()
     registry.get_embedding_provider.cache_clear()
     assert registry.get_llm_provider().base_url == gateway_settings.openai_base_url
     assert registry.get_embedding_provider(VECTORS).model == "text-embedding-3-small"

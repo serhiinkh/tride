@@ -11,9 +11,10 @@ from __future__ import annotations
 
 import sys
 
+from engine.config import get_settings
 from engine.providers.registry import (
     build_embedding_provider,
-    get_llm_provider,
+    build_llm_provider,
     new_database_vector_size,
 )
 
@@ -22,7 +23,11 @@ def check_model() -> list[str]:
     """The problems found. Error texts can hold addresses or keys, so only the type is kept."""
     problems = []
     try:
-        if not get_llm_provider().generate("Answer with one word.", "Say OK.").strip():
+        if (
+            not build_llm_provider(get_settings())
+            .generate("Answer with one word.", "Say OK.")
+            .strip()
+        ):
             problems.append("The language model gave an empty answer.")
     except Exception as error:
         problems.append(f"The language model did not answer: {type(error).__name__}")

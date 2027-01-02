@@ -52,7 +52,7 @@ from api.services.folder_service import FolderService
 from api.services.project_service import ProjectService
 from engine.config import get_settings
 from engine.db import get_sessionmaker
-from engine.providers.decisions import get_decision_provider
+from engine.providers.decisions import _decision_provider
 from engine.services import Actor
 
 HERE = Path(__file__).parent
@@ -135,7 +135,7 @@ def run(engines: list[str], repeats: int, only: set[str] | None) -> Path:
         for engine in engines:
             os.environ.update(ENGINES[engine])
             get_settings.cache_clear()
-            get_decision_provider.cache_clear()
+            _decision_provider.cache_clear()
             with get_sessionmaker()() as session:
                 project = _project(session)
                 if project is None:

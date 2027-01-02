@@ -602,6 +602,9 @@ For project MCP tools, prefer:
 - **Models**: `BASE_MODEL`, `EMBEDDING_MODEL` and `DECISION_MODEL` name the models, and `engine/model_choice.py` lists the tested ones with their
   providers, roles and needs. Ask `choose_model(settings, role)`, never read the settings directly. Add a model to the list only after a real test
   for that role. The menu in `apps/site/public/try.sh` has its own copy, compared in a test. Names from before 0.6.0 stop the start.
+- **Chosen models** (`model_choices`, `engine/chosen_models.py`): an admin can choose the answer and decision model while Tride runs. Get them with
+  `get_llm_provider()` and `get_decision_provider()`, or `with_chosen_models(get_settings())`, each time you need them, and never keep the result in a
+  module or a long-lived object. Keys stay in the environment.
 - **Vectors** (`embedding_sets`, `EmbeddingStateService`): search uses one set of vectors at a time, and an admin can prepare another one in the
   background. The first set is in `chunks.embedding` and `ticket_chunks.embedding`, others are in `chunk_vectors` and `ticket_chunk_vectors`. Never read
   those columns directly. Ask `EmbeddingStateRepository.active()`, build queries with `engine/vectors.py`, and get the model with

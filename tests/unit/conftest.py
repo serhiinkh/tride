@@ -40,9 +40,9 @@ def no_embedding_check_at_startup(monkeypatch):
 def no_decision_model(monkeypatch):
     """Chat routing makes model requests, so it is off unless a test enables it."""
     monkeypatch.setenv("DECISION_MODEL", "off")
-    decisions.get_decision_provider.cache_clear()
+    decisions._decision_provider.cache_clear()
     yield
-    decisions.get_decision_provider.cache_clear()
+    decisions._decision_provider.cache_clear()
 
 
 @pytest.fixture(autouse=True)

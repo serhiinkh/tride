@@ -3,7 +3,8 @@ from __future__ import annotations
 from functools import lru_cache
 from typing import TYPE_CHECKING
 
-from engine.config import get_settings
+from engine.chosen_models import with_chosen_models
+from engine.config import Settings, get_settings
 from engine.model_choice import (
     GEMINI_EMBEDDING_SIZE,
     ModelChoice,
@@ -108,9 +109,18 @@ def build_embedding_provider(dim: int, choice: ModelChoice | None = None) -> Emb
     )
 
 
-@lru_cache
 def get_llm_provider() -> LLMProvider:
-    s = get_settings()
+    """The answer model of now. An admin can change it while Tride runs."""
+    return _llm_provider(with_chosen_models(get_settings()).base_model)
+
+
+@lru_cache
+def _llm_provider(base_model: str) -> LLMProvider:
+    return build_llm_provider(get_settings().model_copy(update={"base_model": base_model}))
+
+
+def build_llm_provider(s: Settings) -> LLMProvider:
+    """The model from these settings. Needs no database."""
     if s.llm_gateway:
         # lazy: slow to load, and most requests need no model
         from engine.providers.openai_compat import OpenAICompatLLM

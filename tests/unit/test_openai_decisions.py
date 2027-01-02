@@ -13,7 +13,11 @@ from openai import OpenAI
 from api.agents.citation_check import check_claim, find_claims
 from engine.config import get_settings
 from engine.providers import decisions
-from engine.providers.decisions import OpenAIDecisionProvider, get_decision_provider
+from engine.providers.decisions import (
+    OpenAIDecisionProvider,
+    _decision_provider,
+    get_decision_provider,
+)
 from engine.providers.pricing import estimate_cost
 from engine.providers.usage import CallUsage
 
@@ -115,8 +119,8 @@ def test_it_is_used_when_the_settings_say_so(monkeypatch, gateway) -> None:
         }
     )
     monkeypatch.setattr(decisions, "get_settings", lambda: settings)
-    get_decision_provider.cache_clear()
+    _decision_provider.cache_clear()
     try:
         assert isinstance(get_decision_provider(), OpenAIDecisionProvider) == (not gateway)
     finally:
-        get_decision_provider.cache_clear()
+        _decision_provider.cache_clear()

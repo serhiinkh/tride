@@ -41,6 +41,19 @@ Tride checks the settings when it starts, and says which key or address is missi
 after a change. If documents are already stored, read
 [Changing the Embedding Model](#changing-the-embedding-model) first.
 
+## Choosing Models in Tride
+
+From version 0.7.0 on, an admin can also choose the answer model and the decision model under **Administration**, then
+**Models**. The choice counts for everybody and needs no restart. The worker and other API instances use it a few
+seconds later.
+
+The menus show tested models from Gemini and OpenAI, when the server settings have access to the provider. Tride sends
+the new model one tiny request first. If it does not answer, nothing changes.
+
+A choice comes before `BASE_MODEL` and `DECISION_MODEL`. Choose the entry marked **Server default** to use
+those again. Keys stay in the server settings and are never shown. With an [AI gateway](/operations/ai-gateway), the
+gateway settings decide, and there are no menus.
+
 ## Another Model
 
 For a model that is not in the table, put the provider in front:
@@ -146,7 +159,7 @@ them from the text it already stored. You don't add any file again, and search k
 
 1. Set the new `EMBEDDING_MODEL` and restart Tride. Keep the key of the old provider. Search still
    uses the old model, and nothing is sent to the new one yet.
-2. Open **Administration → Models**. It shows both models, the number of texts and an estimated
+2. Open **Administration**, then **Models**. It shows both models, the number of texts and an estimated
    price. Choose **Prepare documents**.
 3. Search changes to the new model when all documents and tickets are ready. Files that arrive in
    the meantime are included. You can cancel until then.

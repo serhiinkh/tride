@@ -1040,7 +1040,7 @@ def build_world(database_url, monkeypatch) -> Iterator:
     from engine.providers import decisions
     from engine.services import connected_source_service
 
-    for cached in (get_engine, get_sessionmaker, decisions.get_decision_provider):
+    for cached in (get_engine, get_sessionmaker, decisions._decision_provider):
         cached.cache_clear()
     monkeypatch.setattr(usage, "persist_usage", lambda values: None)
 
