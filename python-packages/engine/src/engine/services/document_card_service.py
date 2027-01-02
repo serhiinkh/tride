@@ -25,7 +25,7 @@ from engine.cards import CardDraft, Named
 from engine.document_dates import format_date, parse_date
 from engine.document_text import DOCUMENT_RULE, document_block, new_block_id
 from engine.ingestion.sections import Section, has_own_titles, split_chunks, split_markdown
-from engine.models import Card, DocumentMetadata, File, StoreFile
+from engine.models import Card, Chunk, DocumentMetadata, File, StoreFile
 from engine.providers.decisions import Decision, DecisionProvider, get_decision_provider
 from engine.providers.usage_context import usage_context
 from engine.queues import get_queue
@@ -34,6 +34,7 @@ from engine.repositories import (
     ChunkRepository,
     ConnectedSourceItemRepository,
     DocumentMetadataRepository,
+    EmbeddingStateRepository,
     FileRepository,
     StoreFileRepository,
 )
@@ -106,6 +107,7 @@ class DocumentCardService:
         self._session = session
         self._cards = CardRepository(session)
         self._chunks = ChunkRepository(session)
+        self._vectors = EmbeddingStateRepository(session)
         self._files = FileRepository(session)
         self._items = ConnectedSourceItemRepository(session)
         self._metadata = DocumentMetadataRepository(session)
@@ -211,11 +213,10 @@ class DocumentCardService:
         distances: dict[str, float] = {}
         files: set[UUID] = set()
         own_chunks = [UUID(chunk_id) for chunk_id in card.chunk_ids[:_CHUNKS_COMPARED]]
-        for chunk in self._chunks.list_by_ids(own_chunks):
-            if chunk.embedding is None:
-                continue
+        used = self._vectors.active()
+        for vector in self._vectors.read(Chunk, used, own_chunks).values():
             for chunk_id, file_id, distance in self._chunks.nearest(
-                card.project_id, chunk.embedding, limit=_NEAREST_CHUNKS
+                card.project_id, vector, limit=_NEAREST_CHUNKS, vectors=used
             ):
                 files.add(file_id)
                 key = str(chunk_id)

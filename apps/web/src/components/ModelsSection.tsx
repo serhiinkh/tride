@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { CircleHelp } from "lucide-react";
 import * as Popover from "@radix-ui/react-popover";
 
+import { EmbeddingModel } from "@/components/EmbeddingModel";
 import { ModelStates } from "@/components/ModelStates";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -123,6 +124,7 @@ export function ModelsSection() {
         </p>
       </div>
       <ModelStates />
+      <EmbeddingModel />
       <h3 className="text-sm font-semibold">Usage</h3>
       <div className="flex flex-wrap items-center gap-2">
         <Select value={project} onValueChange={setProject}>

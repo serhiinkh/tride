@@ -1077,7 +1077,7 @@ def build_world(database_url, monkeypatch) -> Iterator:
     )
     for module in (search_service, orchestrator, synthesizer, project_brief_service):
         monkeypatch.setattr(module, "get_llm_provider", Llm)
-    monkeypatch.setattr(search_service, "get_embedding_provider", lambda: embedding)
+    monkeypatch.setattr(search_service, "get_embedding_provider", lambda vectors: embedding)
     monkeypatch.setattr(synthesizer, "_use_direct_provider", lambda: True)
     for module in (file_service, file_note_service, connected_source_service):
         monkeypatch.setattr(module, "get_queue", lambda: queue)

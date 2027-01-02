@@ -320,7 +320,7 @@ connector_token_secret = "keep-me"
 
 def test_new_computer_starts_from_the_running_setup(cloud: Cloud, capsys) -> None:
     # Only Enter: nothing about the running setup may change, and the region is not asked.
-    assert cloud.run(["1", *[""] * 12, "y"], *running(RUNNING)) == 0
+    assert cloud.run(["1", *[""] * 13, "y"], *running(RUNNING)) == 0
     assert "No settings changed." in capsys.readouterr().out
     before = cloud.script.parse_tfvars(RUNNING)
     settings = {key: value for key, value in before.items() if not key.endswith("_secret")}
@@ -330,7 +330,7 @@ def test_new_computer_starts_from_the_running_setup(cloud: Cloud, capsys) -> Non
 
 def test_turning_off_parts_in_use_needs_a_second_answer(cloud: Cloud, capsys) -> None:
     # No, and then Enter for "Turn off?", for the domain and for Drive.
-    typed = ["1", "", "n", "", "", "n", "", *[""] * 7, "n"]
+    typed = ["1", "", "n", "", "", "n", "", *[""] * 8, "n"]
     cloud.run(typed, *running(RUNNING))
     assert cloud.settings["app_domain"] == "tride.example.com"
     assert cloud.settings["google_drive_client_id"] == "drive-id"
@@ -348,7 +348,7 @@ def test_a_new_setup_does_not_ask_about_drive(cloud: Cloud, capsys) -> None:
 
 
 def test_changes_are_listed_without_secrets_and_can_be_refused(cloud: Cloud, capsys) -> None:
-    typed = ["1", "", "", "", "n", "y", *[""] * 6, "n"]
+    typed = ["1", "", "", "", "n", "y", *[""] * 7, "n"]
     with pytest.raises(FileNotFoundError):  # No settings were written.
         cloud.run(typed, *running(RUNNING))
     output = capsys.readouterr().out
@@ -1063,7 +1063,7 @@ def test_nothing_to_do_is_not_asked(
         cloud.tfvars.unlink()
     capsys.readouterr()
     if other_computer:
-        typed = ["1", *[""] * 9]
+        typed = ["1", *[""] * 10]
     else:
         # Change the size, or continue after the failed update.
         typed = ["2", *OTHER_SIZE] if database_updated else ["", ""]
@@ -1556,6 +1556,15 @@ def test_the_provider_key_goes_only_to_secret_manager(cloud: Cloud) -> None:
     assert "my-api-key" not in cloud.tfvars.read_text()
     assert cloud.settings["base_model"] == "gpt-6-luna"
     assert cloud.settings["embedding_model"] == "text-embedding-3-small"
+
+
+def test_another_search_model_for_a_running_setup(cloud: Cloud, capsys) -> None:
+    # Enter for everything before the models.
+    typed = ["1", *[""] * 9, "", "2", "", "my-api-key", "", "n"]
+    cloud.run(typed, *running(RUNNING))
+    assert cloud.settings["embedding_model"] == "text-embedding-3-small"
+    output = " ".join(capsys.readouterr().out.split())
+    assert "Search keeps gemini-embedding-001 until you prepare your documents" in output
 
 
 def test_models_of_different_providers(cloud: Cloud) -> None:

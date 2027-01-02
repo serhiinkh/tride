@@ -17,6 +17,9 @@ from engine.providers.base import LlmMessage, ToolSpec, TurnToolCall
 from engine.providers.gateway import gateway_context, gateway_headers
 from engine.providers.gemini import GeminiEmbedding, GeminiLLM
 from engine.providers.openai_compat import OpenAICompatEmbedding, OpenAICompatLLM
+from engine.vectors import VectorSet
+
+VECTORS = VectorSet(1, "", 2)
 
 
 @pytest.fixture
@@ -35,7 +38,6 @@ def gateway_settings(monkeypatch):
         openai_api_key="other-direct-secret",
         custom_google_auth=True,
     )
-    monkeypatch.setattr(registry, "_embedding_dim", lambda: 2)
     for module in (registry, chat_model, synthesizer, gateway):
         monkeypatch.setattr(module, "get_settings", lambda: settings)
     registry.get_llm_provider.cache_clear()
@@ -69,18 +71,18 @@ def test_gateway_requires_both_model_aliases():
 def test_empty_gateway_preserves_direct_provider_selection(gateway_settings):
     gateway_settings.llm_gateway = ""
     assert isinstance(registry.get_llm_provider(), GeminiLLM)
-    assert isinstance(registry.get_embedding_provider(), GeminiEmbedding)
+    assert isinstance(registry.get_embedding_provider(VECTORS), GeminiEmbedding)
     gateway_settings.base_model = "gpt-6-luna"
     gateway_settings.embedding_model = "text-embedding-3-small"
     registry.get_llm_provider.cache_clear()
     registry.get_embedding_provider.cache_clear()
     assert registry.get_llm_provider().base_url == gateway_settings.openai_base_url
-    assert registry.get_embedding_provider().model == "text-embedding-3-small"
+    assert registry.get_embedding_provider(VECTORS).model == "text-embedding-3-small"
 
 
 def test_gateway_takes_precedence_for_both_roles_and_streaming(gateway_settings):
     llm = registry.get_llm_provider()
-    embedding = registry.get_embedding_provider()
+    embedding = registry.get_embedding_provider(VECTORS)
     assert isinstance(llm, OpenAICompatLLM)
     assert isinstance(embedding, OpenAICompatEmbedding)
     assert llm.base_url == embedding.base_url == "http://gateway.example/v1"
@@ -249,7 +251,7 @@ def test_gateway_wire_requests_cover_chat_tools_embeddings_and_usage(
         )
         llm = registry.get_llm_provider()
         llm._client = client
-        embedding = registry.get_embedding_provider()
+        embedding = registry.get_embedding_provider(VECTORS)
         embedding._client = client
         project = uuid4()
         tools = [
@@ -326,7 +328,7 @@ def test_gateway_rejects_wrong_embedding_dimensions(gateway_settings):
         )
 
     with httpx.Client(transport=httpx.MockTransport(wrong_dimension)) as http_client:
-        embedding = registry.get_embedding_provider()
+        embedding = registry.get_embedding_provider(VECTORS)
         embedding._client = OpenAI(
             api_key="key", base_url=embedding.base_url, http_client=http_client
         )

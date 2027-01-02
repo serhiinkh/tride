@@ -47,6 +47,7 @@ from engine.repositories import (
 from engine.services import (
     AppSettingsService,
     ConnectedSourceService,
+    EmbeddingStateService,
     GoogleGroupsService,
     JiraAccountService,
     JiraSourceService,
@@ -203,6 +204,12 @@ def get_connected_source_browser_service(
 
 
 # --- Annotated aliases (use these in router signatures) ---
+
+
+def get_embedding_state_service(
+    session: Session = Depends(get_session),
+) -> EmbeddingStateService:
+    return EmbeddingStateService(session)
 
 
 def get_usage_service(session: Session = Depends(get_session)) -> UsageService:

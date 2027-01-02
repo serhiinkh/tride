@@ -602,6 +602,11 @@ For project MCP tools, prefer:
 - **Models**: `BASE_MODEL`, `EMBEDDING_MODEL` and `DECISION_MODEL` name the models, and `engine/model_choice.py` lists the tested ones with their
   providers, roles and needs. Ask `choose_model(settings, role)`, never read the settings directly. Add a model to the list only after a real test
   for that role. The menu in `apps/site/public/try.sh` has its own copy, compared in a test. Names from before 0.6.0 stop the start.
+- **Vectors** (`embedding_sets`, `EmbeddingStateService`): search uses one set of vectors at a time, and an admin can prepare another one in the
+  background. The first set is in `chunks.embedding` and `ticket_chunks.embedding`, others are in `chunk_vectors` and `ticket_chunk_vectors`. Never read
+  those columns directly. Ask `EmbeddingStateRepository.active()`, build queries with `engine/vectors.py`, and get the model with
+  `get_embedding_provider(vectors)`. Call `hold(vectors)` in the same transaction before saving, so that no text misses the change. Indexes for
+  new vector sizes need a migration, because the worker in Google Cloud does not own the tables.
 - **Optional AI gateway**: non-empty `LLM_GATEWAY` takes precedence for all
   generation and embedding calls, including the LangChain synthesizer. Use
   separate gateway model aliases and credentials. Never silently fall back to

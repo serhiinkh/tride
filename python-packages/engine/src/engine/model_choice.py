@@ -126,6 +126,15 @@ def choose_model(settings: Settings, role: Role) -> ModelChoice | None:
     )
 
 
+def stored_embedding_model(settings: Settings, model: str, provider: str | None) -> ModelChoice:
+    """The model that made stored vectors, which can be another one than in the settings."""
+    configured = choose_model(settings, "embedding")
+    if model in ("", configured.model):
+        return configured
+    value = f"{provider}/{model}" if provider else model
+    return choose_model(settings.model_copy(update={"embedding_model": value}), "embedding")
+
+
 def check_model_settings(settings: Settings) -> None:
     """Raise when a model is unknown, has another job, or its provider is not set up."""
     for role in ("decision",) if settings.llm_gateway else ("base", "embedding", "decision"):

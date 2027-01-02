@@ -584,13 +584,23 @@ change_models() {
   while :; do
     title "Change the models"
     row "Answers" "$(describe ANSWERS)"
-    row "Search" "$(describe EMBEDS). Stays, your documents were prepared with it."
-    row "Decisions" "$(describe DECIDES)"
-    say
-    choose "What do you want to change?" "The model for answers" "The model for decisions" "Nothing, go back"
+    if can_change_search; then
+      row "Search" "$(describe EMBEDS)"
+      row "Decisions" "$(describe DECIDES)"
+      say
+      choose "What do you want to change?" "The model for answers" "The model for decisions" \
+        "The model for search" "Nothing, go back"
+    else
+      row "Search" "$(describe EMBEDS). Stays, your documents were prepared with it."
+      row "Decisions" "$(describe DECIDES)"
+      say
+      choose "What do you want to change?" "The model for answers" "The model for decisions" "Nothing, go back"
+      [ "$CHOICE" != 3 ] || return 0
+    fi
     case "$CHOICE" in
       1) role=ANSWERS question="Which model writes the answers?" ;;
       2) role=DECIDES question="Which model makes the small decisions?" ;;
+      3) role=EMBEDS question="Which model makes your documents searchable?" ;;
       *) return 0 ;;
     esac
     before="${!role}"
@@ -600,6 +610,7 @@ change_models() {
       write_settings
       write_compose
       say
+      [ "$role" != EMBEDS ] || say "To use it for search, open Administration, Models in Tride and prepare your documents."
       run
       return
     fi
@@ -607,6 +618,11 @@ change_models() {
     say
     say "Nothing was changed."
   done
+}
+
+# Older versions do not start when the model for search is another one.
+can_change_search() {
+  case "$VERSION" in 0.[0-6].*) return 1 ;; esac
 }
 
 try_changed() {

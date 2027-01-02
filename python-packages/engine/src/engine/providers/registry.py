@@ -4,10 +4,14 @@ from functools import lru_cache
 from typing import TYPE_CHECKING
 
 from engine.config import get_settings
-from engine.db import get_sessionmaker
-from engine.model_choice import GEMINI_EMBEDDING_SIZE, choose_model
+from engine.model_choice import (
+    GEMINI_EMBEDDING_SIZE,
+    ModelChoice,
+    choose_model,
+    stored_embedding_model,
+)
 from engine.providers.base import EmbeddingProvider, LLMProvider
-from engine.repositories import EmbeddingStateRepository
+from engine.vectors import VectorSet
 
 if TYPE_CHECKING:
     from engine.providers.gemini import GeminiAuthMode
@@ -36,15 +40,6 @@ def vertex_llm_location() -> str:
     return {"europe": "eu", "eu": "eu", "us": "us"}.get(area, "global")
 
 
-def _embedding_dim() -> int:
-    """The size the database stores."""
-    with get_sessionmaker()() as session:
-        stored = EmbeddingStateRepository(session).vector_size()
-    if stored is None:
-        raise RuntimeError("The database has no tables yet. Run the database migrations.")
-    return stored
-
-
 def new_database_vector_size() -> int:
     """Vector size for a new database. Only the first migrations use this."""
     s = get_settings()
@@ -64,12 +59,17 @@ def new_database_vector_size() -> int:
 
 
 @lru_cache
-def get_embedding_provider() -> EmbeddingProvider:
-    return build_embedding_provider(_embedding_dim())
+def get_embedding_provider(vectors: VectorSet) -> EmbeddingProvider:
+    """The model that made these vectors."""
+    s = get_settings()
+    choice = None
+    if not s.llm_gateway:
+        choice = stored_embedding_model(s, vectors.model, vectors.provider)
+    return build_embedding_provider(vectors.size, choice)
 
 
-def build_embedding_provider(dim: int) -> EmbeddingProvider:
-    """For a known vector size. Needs no database."""
+def build_embedding_provider(dim: int, choice: ModelChoice | None = None) -> EmbeddingProvider:
+    """The model from the settings, or the given one. Needs no database."""
     s = get_settings()
     if s.llm_gateway:
         # lazy: slow to load, and most requests need no model
@@ -82,7 +82,7 @@ def build_embedding_provider(dim: int) -> EmbeddingProvider:
             dim=dim,
             gateway=True,
         )
-    choice = choose_model(s, "embedding")
+    choice = choice or choose_model(s, "embedding")
     if choice.provider == "gemini":
         # lazy: slow to load, and most requests need no model
         from engine.providers.gemini import GeminiEmbedding

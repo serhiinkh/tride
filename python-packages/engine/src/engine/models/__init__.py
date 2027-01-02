@@ -18,7 +18,12 @@ from engine.models.chunk import Chunk
 from engine.models.connected_account import ConnectedAccount
 from engine.models.connected_source import ConnectedSource, ConnectedSourceItem
 from engine.models.document_metadata import DocumentMetadata
-from engine.models.embedding_state import EmbeddingState
+from engine.models.embedding_state import (
+    ChunkVector,
+    EmbeddingSet,
+    EmbeddingState,
+    TicketChunkVector,
+)
 from engine.models.file import File
 from engine.models.file_access import FileAccess
 from engine.models.file_note import FileNote
@@ -63,7 +68,10 @@ __all__ = [
     "ConnectedSource",
     "ConnectedSourceItem",
     "DocumentMetadata",
+    "ChunkVector",
+    "EmbeddingSet",
     "EmbeddingState",
+    "TicketChunkVector",
     "File",
     "FileAccess",
     "FileNote",

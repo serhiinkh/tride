@@ -9,6 +9,7 @@ from api.auth.admin import require_admin
 from api.connector_consent import consent_redirect, groups_done_url
 from api.dependencies import (
     get_app_settings_service,
+    get_embedding_state_service,
     get_google_drive_provider,
     get_google_groups_provider,
     get_google_groups_service,
@@ -16,6 +17,7 @@ from api.dependencies import (
     get_usage_service,
 )
 from api.schemas import (
+    EmbeddingStatusOut,
     GoogleClientCheckOut,
     GoogleDriveAppOut,
     GoogleDriveAppUpdate,
@@ -36,6 +38,8 @@ from engine.services import (
     AppManagedByServerError,
     AppSettingsInvalidError,
     AppSettingsService,
+    EmbeddingChangeError,
+    EmbeddingStateService,
     GoogleGroupsService,
 )
 
@@ -61,6 +65,46 @@ def get_usage(
 @router.get("/models", response_model=list[ModelStateOut])
 def get_model_states(svc: UsageService = Depends(get_usage_service)) -> list[ModelStateOut]:
     return [ModelStateOut(**asdict(state)) for state in svc.model_states()]
+
+
+@router.get("/embeddings", response_model=EmbeddingStatusOut)
+def get_embeddings(
+    embeddings: EmbeddingStateService = Depends(get_embedding_state_service),
+) -> EmbeddingStatusOut:
+    return EmbeddingStatusOut.model_validate(asdict(embeddings.status()))
+
+
+@router.post("/embeddings/prepare", response_model=EmbeddingStatusOut)
+def prepare_embeddings(
+    embeddings: EmbeddingStateService = Depends(get_embedding_state_service),
+) -> EmbeddingStatusOut:
+    """Sends the stored texts to the embedding model in the settings. Search changes to it when
+    all of them are ready. Also goes on after the work stopped."""
+    try:
+        embeddings.start()
+    except EmbeddingChangeError as error:
+        raise HTTPException(409, str(error))
+    return EmbeddingStatusOut.model_validate(asdict(embeddings.status()))
+
+
+@router.post("/embeddings/cancel", response_model=EmbeddingStatusOut)
+def cancel_embeddings(
+    embeddings: EmbeddingStateService = Depends(get_embedding_state_service),
+) -> EmbeddingStatusOut:
+    embeddings.cancel()
+    return EmbeddingStatusOut.model_validate(asdict(embeddings.status()))
+
+
+@router.delete("/embeddings/{set_id}", status_code=status.HTTP_202_ACCEPTED)
+def delete_old_embeddings(
+    set_id: int,
+    embeddings: EmbeddingStateService = Depends(get_embedding_state_service),
+) -> None:
+    """Deletes vectors that search does not use, in the background."""
+    try:
+        embeddings.delete_old(set_id)
+    except EmbeddingChangeError as error:
+        raise HTTPException(409, str(error))
 
 
 @router.get("/usage/projects", response_model=list[UsageProjectOut])

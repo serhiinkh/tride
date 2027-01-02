@@ -21,6 +21,7 @@ from api.vectors.base import Hit
 from engine.models import Chunk, File, StoreFile
 from engine.readers import JOINS_FILE
 from engine.repositories.chunk_repository import KEEP_SCANNING
+from engine.vectors import VectorSet, has_vector, with_vectors
 
 # The query must name the index, because it is text sent as a parameter.
 _BM25_INDEX = "ix_chunks_content_bm25"
@@ -33,6 +34,7 @@ class PgVectorStore:
         *,
         project_id: UUID,
         store_ids: list[UUID],
+        vectors: VectorSet,
         filter: dict[str, Any] | None = None,
         file_ids: list[UUID] | None = None,
     ) -> int:
@@ -47,7 +49,7 @@ class PgVectorStore:
             .where(
                 Chunk.project_id == project_id,
                 Chunk.store_id.in_(store_ids),
-                Chunk.embedding.is_not(None),
+                has_vector(Chunk, vectors),
                 StoreFile.status == "completed",
                 File.archived_at.is_(None),
             )
@@ -68,6 +70,7 @@ class PgVectorStore:
         store_ids: list[UUID],
         query_text: str,
         query_embedding: list[float],
+        vectors: VectorSet,
         top_k: int = 5,
         score_threshold: float = 0.0,
         filter: dict[str, Any] | None = None,
@@ -83,23 +86,23 @@ class PgVectorStore:
         attr_clause = compile_filter(filter, StoreFile.attributes) if filter else None
 
         # ---- vector ranker ----
-        vec_q = (
-            select(
-                Chunk.id.label("chunk_id"),
-                func.row_number()
-                .over(order_by=Chunk.embedding.cosine_distance(query_embedding))
-                .label("rank"),
-            )
+        vec_q, column_of_set = with_vectors(
+            select(Chunk.id.label("chunk_id"))
             .join(StoreFile, StoreFile.id == Chunk.store_file_id)
             .join(File, File.id == StoreFile.file_id)
             .where(
                 Chunk.project_id == project_id,
                 Chunk.store_id.in_(store_ids),
-                Chunk.embedding.is_not(None),
                 StoreFile.status == "completed",
                 File.archived_at.is_(None),
-            )
-            .order_by(Chunk.embedding.cosine_distance(query_embedding))
+            ),
+            Chunk,
+            vectors,
+        )
+        distance = column_of_set.cosine_distance(query_embedding)
+        vec_q = (
+            vec_q.add_columns(func.row_number().over(order_by=distance).label("rank"))
+            .order_by(distance)
             .limit(candidates_per_ranker)
         )
         if attr_clause is not None:

@@ -5,6 +5,7 @@ from sqlalchemy import func, or_, select, text
 from sqlalchemy.orm import Session
 
 from engine.models import Chunk, File, StoreFile
+from engine.vectors import VectorSet, has_vector, with_vectors
 
 # Go on until enough passages of the project are found. Older versions of pgvector do not
 # have this setting.
@@ -62,25 +63,25 @@ class ChunkRepository:
         return [(row[0], row[1]) for row in rows]
 
     def nearest(
-        self, project_id: UUID, embedding: list[float], limit: int
+        self, project_id: UUID, embedding: list[float], limit: int, vectors: VectorSet
     ) -> list[tuple[UUID, UUID, float]]:
         """Chunk, file and distance of the passages with the closest meaning, without notes."""
-        distance = Chunk.embedding.cosine_distance(embedding)
-        self._s.execute(KEEP_SCANNING)
-        rows = self._s.execute(
-            select(Chunk.id, StoreFile.file_id, distance)
+        query, column = with_vectors(
+            select(Chunk.id, StoreFile.file_id)
             .join(StoreFile, StoreFile.id == Chunk.store_file_id)
             .join(File, File.id == StoreFile.file_id)
             .where(
                 Chunk.project_id == project_id,
-                Chunk.embedding.is_not(None),
                 Chunk.file_note_id.is_(None),
                 StoreFile.status == "completed",
                 File.archived_at.is_(None),
-            )
-            .order_by(distance)
-            .limit(limit)
+            ),
+            Chunk,
+            vectors,
         )
+        distance = column.cosine_distance(embedding)
+        self._s.execute(KEEP_SCANNING)
+        rows = self._s.execute(query.add_columns(distance).order_by(distance).limit(limit))
         return [(row[0], row[1], float(row[2])) for row in rows]
 
     def list_notes(self, store_file_ids: Iterable[UUID]) -> list[Chunk]:
@@ -109,16 +110,18 @@ class ChunkRepository:
             ).scalars()
         )
 
-    def list_unembedded_ids(self, store_file_id: UUID) -> list[UUID]:
+    def list_unembedded_ids(self, store_file_id: UUID, vectors: VectorSet) -> list[UUID]:
         return list(
             self._s.scalars(
                 select(Chunk.id)
-                .where(Chunk.store_file_id == store_file_id, Chunk.embedding.is_(None))
+                .where(Chunk.store_file_id == store_file_id, ~has_vector(Chunk, vectors))
                 .order_by(Chunk.id)
             )
         )
 
-    def lock_unembedded_by_ids(self, store_file_id: UUID, chunk_ids: Iterable[UUID]) -> list[Chunk]:
+    def lock_unembedded_by_ids(
+        self, store_file_id: UUID, chunk_ids: Iterable[UUID], vectors: VectorSet
+    ) -> list[Chunk]:
         # A concurrent delivery waits here, then sees the committed embedding
         # and skips the row. Each chunk decrements pending work only once.
         return list(
@@ -127,7 +130,7 @@ class ChunkRepository:
                 .where(
                     Chunk.store_file_id == store_file_id,
                     Chunk.id.in_(list(chunk_ids)),
-                    Chunk.embedding.is_(None),
+                    ~has_vector(Chunk, vectors),
                 )
                 .order_by(Chunk.id)
                 .with_for_update()

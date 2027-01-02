@@ -235,6 +235,22 @@ export type ModelState = {
   no_residency: boolean;
 };
 
+export type EmbeddingStatus = {
+  /** "waiting": another model is in the settings. "stopped": the work failed several times. */
+  state: "current" | "waiting" | "preparing" | "stopped";
+  /** The one that search uses. */
+  model: string;
+  next_model: string | null;
+  texts: number;
+  /** Prepared by the next model. */
+  ready: number;
+  estimated_tokens: number | null;
+  estimated_cost_usd: string | null;
+  seconds_left: number | null;
+  /** Vectors that search does not use. */
+  old: { id: number; model: string; texts: number; deleting: boolean }[];
+};
+
 export type SystemStatus = {
   /** The commit that the running code comes from. */
   commit: string | null;
@@ -957,6 +973,13 @@ export const api = {
     usageProjects: (): Promise<Array<{ id: string; name: string }>> =>
       apiFetch('/v1/admin/usage/projects'),
     models: (): Promise<ModelState[]> => apiFetch("/v1/admin/models"),
+    embeddings: (): Promise<EmbeddingStatus> => apiFetch("/v1/admin/embeddings"),
+    prepareEmbeddings: (): Promise<EmbeddingStatus> =>
+      apiFetch("/v1/admin/embeddings/prepare", { method: "POST" }),
+    cancelEmbeddings: (): Promise<EmbeddingStatus> =>
+      apiFetch("/v1/admin/embeddings/cancel", { method: "POST" }),
+    deleteEmbeddings: (setId: number): Promise<void> =>
+      apiFetch(`/v1/admin/embeddings/${setId}`, { method: "DELETE" }),
     system: (): Promise<SystemStatus> => apiFetch("/v1/admin/system"),
     googleDrive: (): Promise<GoogleDriveApp> => apiFetch("/v1/admin/apps/google-drive"),
     saveGoogleDrive: (input: GoogleDriveAppInput): Promise<GoogleDriveApp> =>

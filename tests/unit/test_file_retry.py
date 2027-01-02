@@ -12,7 +12,9 @@ from api.services.file_service import (
     FileRetryUnavailableError,
     FileService,
 )
+from engine.services import ingestion_service as ingestion_module
 from engine.services.ingestion_service import IngestionService
+from tests.unit.fake_vectors import FakeVectors
 
 
 def file_service(status="failed", *, archived=False):
@@ -91,6 +93,13 @@ def test_retry_route_maps_errors(error, code):
     assert result.value.status_code == code
 
 
+@pytest.fixture(autouse=True)
+def embedding(monkeypatch):
+    model = Mock()
+    monkeypatch.setattr(ingestion_module, "get_embedding_provider", lambda vectors: model)
+    return model
+
+
 def ingestion_service(status="in_progress", pending=None):
     service = object.__new__(IngestionService)
     service._session = Mock()
@@ -100,7 +109,7 @@ def ingestion_service(status="in_progress", pending=None):
     )
     service._chunks = Mock()
     service._queue = Mock()
-    service._embedding = Mock()
+    service._vectors = FakeVectors()
     return service
 
 
@@ -143,23 +152,23 @@ def test_retry_finishes_when_all_chunks_are_already_embedded():
     )
 
 
-def test_duplicate_embedding_delivery_never_decrements_pending_again():
+def test_duplicate_embedding_delivery_never_decrements_pending_again(embedding):
     service = ingestion_service(pending=0)
     service._chunks.lock_unembedded_by_ids.return_value = []
     service.embed_chunks(uuid4(), [uuid4()])
-    service._embedding.embed.assert_not_called()
+    embedding.embed.assert_not_called()
     service._store_files.decrement_pending.assert_not_called()
 
 
-def test_embedding_counts_only_the_locked_unfinished_rows():
+def test_embedding_counts_only_the_locked_unfinished_rows(embedding):
     service = ingestion_service(pending=1)
-    chunk = SimpleNamespace(project_id=uuid4(), content="Sample text", embedding=None)
+    chunk = SimpleNamespace(id=uuid4(), project_id=uuid4(), content="Sample text")
     service._chunks.lock_unembedded_by_ids.return_value = [chunk]
-    service._embedding.embed.return_value = [[0.1, 0.2]]
+    embedding.embed.return_value = [[0.1, 0.2]]
     service._store_files.decrement_pending.return_value = 0
     store_file_id = uuid4()
     service.embed_chunks(store_file_id, [uuid4(), uuid4()])
-    assert chunk.embedding == [0.1, 0.2]
+    assert service._vectors.saved == {chunk.id: [0.1, 0.2]}
     service._store_files.decrement_pending.assert_called_once_with(store_file_id, 1)
 
 

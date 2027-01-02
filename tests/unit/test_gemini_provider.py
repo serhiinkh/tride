@@ -5,6 +5,7 @@ import pytest
 from engine.config import get_settings
 import engine.providers.gemini as gemini
 import engine.providers.registry as registry
+from engine.vectors import VectorSet
 
 
 @pytest.fixture(autouse=True)
@@ -109,10 +110,9 @@ def test_language_model_and_embeddings_use_locations_that_offer_them(
 ) -> None:
     monkeypatch.setenv("GEMINI_API_KEY", "")
     monkeypatch.setenv("LLM_GATEWAY", "")
-    monkeypatch.setattr(registry, "_embedding_dim", lambda: 768)
     monkeypatch.setenv("VERTEX_AI_PROJECT", "example-project")
     monkeypatch.setenv("VERTEX_AI_LOCATION", region)
     monkeypatch.setenv("VERTEX_AI_LLM_LOCATION", chosen)
 
     assert registry.get_llm_provider().location == expected
-    assert registry.get_embedding_provider().location == region
+    assert registry.get_embedding_provider(VectorSet(1, "", 768)).location == region

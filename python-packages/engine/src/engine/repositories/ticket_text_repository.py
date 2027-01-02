@@ -15,6 +15,7 @@ from engine.models import (
     TicketText,
 )
 from engine.repositories.chunk_repository import KEEP_SCANNING
+from engine.vectors import VectorSet, with_vectors
 
 # The query must name the index, because it is text sent as a parameter.
 _BM25_INDEX = "ix_ticket_chunks_content_bm25"
@@ -126,18 +127,19 @@ class TicketTextRepository:
             return []
         return list(self._s.scalars(select(TicketChunk).where(TicketChunk.id.in_(ids))))
 
-    def nearest(self, project_id: UUID, embedding: list[float], limit: int) -> list[UUID]:
+    def nearest(
+        self, project_id: UUID, embedding: list[float], limit: int, vectors: VectorSet
+    ) -> list[UUID]:
         """Chunks with the closest meaning first."""
         # The index gives a fixed number of results before hidden tickets are left out.
         self._s.execute(KEEP_SCANNING)
-        return list(
-            self._s.scalars(
-                select(TicketChunk.id)
-                .where(TicketChunk.project_id == project_id)
-                .order_by(TicketChunk.embedding.cosine_distance(embedding))
-                .limit(limit)
-            )
+        query, column = with_vectors(
+            select(TicketChunk.id).where(TicketChunk.project_id == project_id),
+            TicketChunk,
+            vectors,
         )
+        query = query.order_by(column.cosine_distance(embedding)).limit(limit)
+        return list(self._s.scalars(query))
 
     def matching(self, project_id: UUID, query_text: str, limit: int) -> list[UUID]:
         """Chunks with any word of the query, the best BM25 score first."""

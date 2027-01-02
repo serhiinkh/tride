@@ -181,6 +181,22 @@ def delete_source_files_job(payload: dict[str, Any]) -> None:
         storage.delete(key)
 
 
+@register("prepare_embeddings_job")
+def prepare_embeddings_job(payload: dict[str, Any]) -> None:
+    from engine.services import EmbeddingStateService  # lazy: see module docstring
+
+    with get_sessionmaker()() as session:
+        EmbeddingStateService(session).prepare(payload["set_id"], payload["step"])
+
+
+@register("delete_embeddings_job")
+def delete_embeddings_job(payload: dict[str, Any]) -> None:
+    from engine.services import EmbeddingStateService  # lazy: see module docstring
+
+    with get_sessionmaker()() as session:
+        EmbeddingStateService(session).delete_vectors(payload["set_id"])
+
+
 @register("connected_sources_due_job")
 def connected_sources_due_job(payload: dict[str, Any]) -> None:
     # The only job that always comes again, so it also looks after the others.

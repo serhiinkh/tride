@@ -39,7 +39,7 @@ def agent(documents, monkeypatch):
     monkeypatch.setattr(mcp_server, "get_settings", lambda: settings)
     monkeypatch.setattr(mcp_server, "get_sessionmaker", lambda: documents.world.sessions)
     embedding = SimpleNamespace(embed=lambda texts: [[1.0] + [0.0] * 767 for _ in texts])
-    monkeypatch.setattr(search_service, "get_embedding_provider", lambda: embedding)
+    monkeypatch.setattr(search_service, "get_embedding_provider", lambda vectors: embedding)
     monkeypatch.setattr(
         search_service, "get_llm_provider", lambda: SimpleNamespace(generate=answer)
     )

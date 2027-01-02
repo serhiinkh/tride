@@ -46,5 +46,5 @@ class TicketChunk(Base):
     )
     ordinal: Mapped[int] = mapped_column(Integer, nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)
-    # The migration gives it the size of `chunks.embedding`.
-    embedding: Mapped[list[float]] = mapped_column(Vector(), nullable=False)
+    # The migration gives it the size of `chunks.embedding`. See `EmbeddingSet`.
+    embedding: Mapped[list[float] | None] = mapped_column(Vector())

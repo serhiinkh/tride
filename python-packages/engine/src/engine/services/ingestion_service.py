@@ -21,9 +21,11 @@ from engine.ingestion.parse_client import parse_and_chunk_remote
 from engine.models import Chunk
 from engine.providers import get_embedding_provider
 from engine.providers.usage_context import usage_context
+from engine.vectors import VectorSet
 from engine.queues import get_queue
 from engine.repositories import (
     ChunkRepository,
+    EmbeddingStateRepository,
     FileNoteRepository,
     FileRepository,
     JobRepository,
@@ -51,7 +53,7 @@ class IngestionService:
         self._files = FileRepository(session)
         self._chunks = ChunkRepository(session)
         self._notes = FileNoteRepository(session)
-        self._embedding = get_embedding_provider()
+        self._vectors = EmbeddingStateRepository(session)
         self._queue = get_queue()
 
     def parse_and_chunk_store_file(self, store_file_id: UUID) -> None:
@@ -164,7 +166,9 @@ class IngestionService:
         # Without a count the parse has not run yet and will start this job itself.
         store_files = [row for row in locked if row.pending_chunk_count is not None]
         saved = self._chunks.list_notes([row.id for row in store_files])
-        waiting = [chunk for chunk in saved if chunk.embedding is None]
+        used = self._vectors.active()
+        ready = self._vectors.read(Chunk, used, [chunk.id for chunk in saved])
+        waiting = [chunk for chunk in saved if chunk.id not in ready]
         known = {(chunk.store_file_id, chunk.file_note_id) for chunk in saved}
         for row in store_files:
             for note in notes:
@@ -187,10 +191,16 @@ class IngestionService:
         if not waiting:
             return
         with usage_context(file_row.project_id, "document.embed"):
-            embeddings = self._embedding.embed([chunk.content for chunk in waiting])
-        for chunk, vector in zip(waiting, embeddings, strict=True):
-            chunk.embedding = vector
+            embeddings = get_embedding_provider(used).embed([chunk.content for chunk in waiting])
+        self._save_vectors(used, waiting, embeddings)
         self._session.commit()
+
+    def _save_vectors(
+        self, used: VectorSet, chunks: list[Chunk], embeddings: list[list[float]]
+    ) -> None:
+        self._vectors.hold(used)
+        by_chunk = {chunk.id: v for chunk, v in zip(chunks, embeddings, strict=True)}
+        self._vectors.save(Chunk, used, by_chunk)
 
     def _enqueue(self, task: str, **ids: UUID) -> None:
         """Part of the next commit."""
@@ -220,7 +230,7 @@ class IngestionService:
             self._session.commit()
             self.parse_and_chunk_store_file(store_file_id)
             return
-        chunk_ids = self._chunks.list_unembedded_ids(store_file_id)
+        chunk_ids = self._chunks.list_unembedded_ids(store_file_id, self._vectors.active())
         self._store_files.set_pending_chunk_count(store_file_id, len(chunk_ids))
         if not chunk_ids:
             self._store_files.mark_completed(store_file_id, datetime.now(timezone.utc))
@@ -230,23 +240,22 @@ class IngestionService:
 
     def embed_chunks(self, store_file_id: UUID, chunk_ids: list[UUID]) -> None:
         """Stage N: embed up to EMBED_BATCH_SIZE chunks and update progress."""
-        unembedded = self._chunks.lock_unembedded_by_ids(store_file_id, chunk_ids)
+        used = self._vectors.active()
+        unembedded = self._chunks.lock_unembedded_by_ids(store_file_id, chunk_ids, used)
         if not unembedded:
             log.info("embed_batch_job: store_file %s batch already embedded", store_file_id)
             return
 
         try:
             with usage_context(unembedded[0].project_id, "document.embed"):
-                embeddings = self._embedding.embed([r.content for r in unembedded])
+                embeddings = get_embedding_provider(used).embed([r.content for r in unembedded])
         except Exception as e:  # noqa: BLE001
             log.exception("embed_batch_job: embed call failed for store_file %s", store_file_id)
             self._store_files.mark_failed(store_file_id, f"embed failed: {e}")
             self._session.commit()
             return
 
-        for chunk_row, vec in zip(unembedded, embeddings, strict=True):
-            chunk_row.embedding = vec
-        self._session.flush()
+        self._save_vectors(used, unembedded, embeddings)
         self._finish_batch(store_file_id, len(unembedded))
 
     def _finish_batch(self, store_file_id: UUID, n: int) -> None:

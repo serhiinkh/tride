@@ -117,6 +117,12 @@ class JobRepository:
         ).one()
         return JobCounts(*row)
 
+    def open_payloads(self, task: str) -> list[dict[str, Any]]:
+        """Of the jobs that wait or run, not of those that were given up."""
+        return list(
+            self._s.scalars(select(Job.payload).where(Job.task == task, Job.failed_at.is_(None)))
+        )
+
     def list_failed(self, *, ignore: list[str], limit: int) -> list[Job]:
         return list(
             self._s.scalars(
